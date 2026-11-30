@@ -94,7 +94,6 @@
 | [`public/`](public/) | 随应用发布的静态资源，包括内置皮肤模板、字体和预览素材。 |
 | [`tests/`](tests/) | 模块测试、专项流程测试与测试样本。 |
 | [`scripts/`](scripts/) | 开发启动、构建辅助与界面快照等脚本。 |
-| [`research/`](research/) | 皮肤格式、原生预览与转换效果的研究笔记。 |
 | [`.github/workflows/`](.github/workflows/) | 自动构建、发布与在线版部署配置。 |
 
 ## 开发规范
