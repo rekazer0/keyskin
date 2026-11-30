@@ -15,7 +15,7 @@ import { bdaAppearancePath, bdaConfigPaths } from "../bda.ts"
 import { decodeBdaAppearance } from "../bda-decode.ts"
 import { toolbarConfigPath, legacyAnimationConfigPath } from "./config-context"
 import { firstExistingPath } from "../resources.ts"
-import { selectSourceRow, visibleSourceRows, isSourceMultiselect, filterSourceFiles, updateSourceFileActions, setSourceDropTarget, sourceDropFolder, commitSourceUploads, ensureSourcePathRendered, setSidebarView, setRowSelected } from "./source-files"
+import { openSourceFile, selectSourceRow, visibleSourceRows, isSourceMultiselect, filterSourceFiles, updateSourceFileActions, setSourceDropTarget, sourceDropFolder, commitSourceUploads, ensureSourcePathRendered, setSidebarView, setRowSelected } from "./source-files"
 import { isSoundPath, soundMimeType } from "../sounds.ts"
 import { commitBytes, isEditing, updateDirty } from "./edit-history"
 import { runFileOperation } from "./file-operations"
@@ -626,12 +626,7 @@ export function renderFiles(): void {
       button.dataset.path = path
       button.draggable = true
       const open = () => {
-        if (appState.archive?.isText(path) || appState.archive?.isImage(path) || appState.archive?.isBdaConfig(path)) {
-          appState.animationDesignMode = "all"
-          selectFile(path, "source")
-          if (mobilePortraitQuery.matches) setMobilePane("inspector")
-        } else selectSourceRow(button)
-        updateSourceFileActions()
+        if (!openSourceFile(path)) selectSourceRow(button)
       }
       button.addEventListener("click", event => {
         if (mobilePortraitQuery.matches || event.ctrlKey || event.metaKey || event.shiftKey) selectSourceRow(button, event)

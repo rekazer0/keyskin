@@ -1,11 +1,12 @@
 import { emptyState, searchField } from "../dom-element"
 import { appState } from "./state"
-import { sidebarViewButtons, files, sourceFileToolbar, sourceFileSearchToggle, sourceFileSearch, sourceMultiselect, sourceUploadReplace, sourceUploadButton, sourceDownloadButton, sourceCopyButton, sourcePasteButton, sourceMoveButton, sourceRenameButton, sourceDeleteButton } from "./dom"
+import { sidebarViewButtons, files, mobileAppMore, sourceFileToolbar, sourceFileSearchToggle, sourceFileSearch, sourceMultiselect, sourceUploadReplace, sourceUploadButton, sourceDownloadButton, sourceCopyButton, sourcePasteButton, sourceMoveButton, sourceRenameButton, sourceDeleteButton } from "./dom"
 import { isEditing, updateDirty, commitBatch } from "./edit-history"
 import { type SourceTransfer, type SourceUpload } from "./types"
 import { renderFiles } from "./file-tree"
 import { selectFile } from "./navigation"
 import { mobilePortraitQuery } from "./canvas-interaction"
+import { setMobilePane } from "./mobile-layout"
 import { refreshPreview } from "./preview-render"
 
 /** 左侧栏的行：源文件树是 tree（aria-selected），概览是导航（aria-current）。 */
@@ -75,6 +76,22 @@ export function selectSourceRow(row: HTMLElement, event?: MouseEvent | KeyboardE
   appState.selectedFileButton = row
   row.focus()
   updateSourceFileActions()
+}
+
+export function canOpenSourceFile(path: string): boolean {
+  const archive = appState.archive
+  return Boolean(archive && (archive.isText(path) || archive.isImage(path) || archive.isBdaConfig(path)))
+}
+
+export function openSourceFile(path: string): boolean {
+  if (!canOpenSourceFile(path)) return false
+  appState.animationDesignMode = "all"
+  selectFile(path, "source")
+  if (mobilePortraitQuery.matches) {
+    if (appState.archive?.isImage(path)) setMobilePane("inspector")
+    else mobileAppMore.querySelector<HTMLButtonElement>('[data-mobile-action="mobile-source-view"]')?.click()
+  }
+  return true
 }
 
 export function isSourceMultiselect(): boolean {

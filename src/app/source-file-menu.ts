@@ -1,6 +1,6 @@
 import { openActionMenu } from "./context-menu"
 import { zipSync } from "fflate"
-import { bindListActionKeys } from "../dom-element"
+import { bindListActionKeys, iconButton } from "../dom-element"
 import { ask, confirmDeletion, openRenameDialog } from "./ask"
 import { writeToChosenFile } from "./archive-io"
 import { runFileOperation, showStatus } from "./file-operations"
@@ -8,7 +8,7 @@ import { source } from "./canvas-interaction"
 import { files, sourceFileToolbar, sourceFileSearchToggle, sourceFileMore, sourceRenameButton, sourceCopyButton, sourceDownloadButton, sourceDeleteButton, sourceUploadButton, sourceUploadInput, sourceUploadReplace, sourceReplaceInput } from "./dom"
 import { commitBatch, isEditing } from "./edit-history"
 import { requestEditMode } from "./mobile-layout"
-import { selectSourceRow, refreshAfterSourceMutation, sourcePaths, sourceSelection, sourceActionScope, sourceTargetFolder, commitSourceUploads, setSourceTransfer } from "./source-files"
+import { canOpenSourceFile, isSourceMultiselect, openSourceFile, selectSourceRow, refreshAfterSourceMutation, sourcePaths, sourceSelection, sourceActionScope, sourceTargetFolder, commitSourceUploads, setSourceTransfer } from "./source-files"
 import { appState } from "./state"
 
 function renameSourceFile(): void {
@@ -122,8 +122,12 @@ export function wireSourceFileMenu(): void {
   sourceFileMore.addEventListener("click", () => {
     const box = sourceFileMore.getBoundingClientRect()
     const above = sourceFileSearchToggle.ariaExpanded === "true"
-    openActionMenu(sourceFileMore, box.left, above ? box.top : box.bottom, "更多源文件操作",
-      sourceFileToolbar.querySelectorAll<HTMLButtonElement>("[data-source-overflow]"), above)
+    const actions = [...sourceFileToolbar.querySelectorAll<HTMLButtonElement>("[data-source-overflow]")]
+    const selected = sourceSelection()
+    if (!isSourceMultiselect() && selected && !selected.folder && canOpenSourceFile(selected.path)) {
+      actions.unshift(iconButton("folder-open", "打开文件", () => openSourceFile(selected.path)))
+    }
+    openActionMenu(sourceFileMore, box.left, above ? box.top : box.bottom, "更多源文件操作", actions, above)
   })
   const openMenu = (row: HTMLElement, x: number, y: number) => {
     if (row.getAttribute("aria-selected") !== "true") row.click()
