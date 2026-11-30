@@ -405,7 +405,7 @@ export function wireCanvasAndInspector(): void {
     if (editorCrosshair.checked) previewCoordinates.hidden = true
   })
   const preparePreviewPan = (event: PointerEvent, spacePan = false) => {
-    if (event.button !== 0 || event.pointerType === "touch" || deviceShell.hidden) return
+    if (event.button !== 0 || event.pointerType === "touch" || deviceShell.hidden || appState.layoutOverview) return
     if (!spacePan && (
       preview.marquee?.pointerId === event.pointerId || appState.previewPanLocked ||
       canvasEditable() && appState.keyMode === "move" && previewPanelViewport.contains(event.target as Node)
