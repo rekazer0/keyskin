@@ -177,12 +177,14 @@ type CardReference = { path: string; section: string; key: string }
 
 /** A Sogou field that names another image section: show the reference as a card, not a text input. */
 function referenceCard(label: string, reference: CardReference, target: SsfLocation): HTMLElement {
+  const pressed = appState.previewLayerPressed && Boolean(appState.previewLayerSelection)
   const owner = ssfDocument(reference.path)
   const section = owner.get(reference.section, reference.key)?.split(",")[0] ?? ""
   const name = element("input", "ui-style-ref-name")
   name.value = section
   name.placeholder = "未设置"
   name.disabled = !isEditing()
+  name.readOnly = pressed
   name.spellcheck = false
   name.setAttribute("aria-label", label)
   const commit = (next: string) => editTargets([{ path: reference.path, section: reference.section }], (document, target) => {
@@ -202,7 +204,7 @@ function referenceCard(label: string, reference: CardReference, target: SsfLocat
     })
   }
   const image = ssfDocument(target.path)
-  const states = ["NORMAL", "PRESSED"].map((key) => ({
+  const states = (pressed ? ["PRESSED"] : ["NORMAL", "PRESSED"]).map((key) => ({
     label: `更换${key === "PRESSED" ? "按下" : "正常"}图片`,
     draw: async (canvas: HTMLCanvasElement) => drawVisualPreview(canvas, [await imageVisual(stateImage(image, target.section, key))], false),
     onClick: (edit: boolean) => edit ? editImage([target], key) : chooseImage([target], key),
@@ -210,7 +212,7 @@ function referenceCard(label: string, reference: CardReference, target: SsfLocat
   }))
   const row = element("div", "ui-field style-reference-field")
   caption(row, reference.key, label)
-  row.append(styleReferenceCard({ name, kind: styleKindIcon("image"), reference: { label: "更换样式", run: choose }, states, disabled: !isEditing(), remove: {
+  row.append(styleReferenceCard({ name, kind: styleKindIcon("image"), reference: pressed ? undefined : { label: "更换样式", run: choose }, states, disabled: !isEditing(), remove: pressed ? undefined : {
     label: `移除${label}`,
     run: () => editTargets([{ path: reference.path, section: reference.section }], (document, target) => document.remove(target.section, reference.key)),
   } }))
@@ -232,7 +234,7 @@ function imageCard(label: string, keys: readonly string[], targets: SsfLocation[
     const own = document.get(section, key)
     const value = stateImage(document, section, key)
     const file = parseSsfImage(value)?.file
-    const stateLabel = keys.length > 1 ? (/PRESSED/.test(key) ? "按下" : "正常") : ""
+    const stateLabel = /PRESSED/.test(key) ? "按下" : keys.length > 1 ? "正常" : ""
     // A pressed image the section leaves out is drawn from the normal one: its name stays empty.
     const inherited = stateLabel === "按下" && !own
     const name = element("input", "ui-style-ref-name")
@@ -601,6 +603,7 @@ function markMixed(row: HTMLElement, targets: SsfLocation[], keys: string[]): vo
 
 /** Rows of one section: its image pairs as cards, then every other value. */
 function renderBlock(block: SsfBlock, showHeading: boolean): HTMLElement[] {
+  const pressedOnly = appState.previewLayerPressed && Boolean(appState.previewLayerSelection)
   const nodes: HTMLElement[] = []
   const exists = ssfDocument(block.path).sections().includes(block.section)
   if (!exists && !block.template && !block.expect) return nodes
@@ -638,10 +641,14 @@ function renderBlock(block: SsfBlock, showHeading: boolean): HTMLElement[] {
   for (const [normal, pressed, label] of [["NORMAL", "PRESSED", "图片"], ["ICON", "ICON_PRESSED", "图标"]] as const) {
     const value = entries.find((entry) => entry.key === normal)?.value
     if (used.has(normal) || !keys.has(normal) || value && !parseSsfImage(value)) continue
-    grid.append(imageCard(label, [normal, pressed], targets))
+    grid.append(imageCard(label, pressedOnly ? [pressed] : [normal, pressed], targets))
     used.add(normal).add(pressed)
   }
   const textKeys = { font: "TYPEFACE", size: "TEXT_SIZE", bold: "BOLD", color: "TEXT_COLOR", pressed: "TEXT_COLOR_PRESSED" } as const
+  if (pressedOnly && (keys.has("TEXT_COLOR") || keys.has("TEXT_COLOR_PRESSED"))) {
+    used.add("TEXT_COLOR")
+    keys.add("TEXT_COLOR_PRESSED")
+  }
   const textFields = Object.fromEntries(Object.entries(textKeys).filter(([, key]) => keys.has(key) && !used.has(key)).map(([attribute, key]) => {
     used.add(key)
     const values = targets.map(target => ssfDocument(target.path).get(target.section, key) ?? "")

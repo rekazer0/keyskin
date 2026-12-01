@@ -46,6 +46,8 @@ export type SceneKey = {
 }
 
 export type NativeScene = {
+  /** Shared keyboard artwork underneath the candidate bar. */
+  panelUnderlay?: SceneLayer
   background: SceneLayer[]
   keys: SceneKey[]
   /** Native controls can replace just part of a legacy toolbar. */

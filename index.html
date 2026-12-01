@@ -99,7 +99,6 @@
             <div class="ui-menu-group-label" aria-hidden="true">偏好</div>
             <button class="ui-list-item" type="button" role="menuitem" data-settings-entry="settings"><span data-icon="settings" aria-hidden="true"></span><span>设置</span><span data-icon="chevron-right" aria-hidden="true"></span></button>
             <button class="ui-list-item" type="button" role="menuitem" data-settings-entry="about"><span data-icon="info" aria-hidden="true"></span><span>关于</span><span data-icon="chevron-right" aria-hidden="true"></span></button>
-            <button class="ui-list-item" type="button" role="menuitem" data-mobile-action="layout-overview-toggle"><span data-icon="grid-2x2" aria-hidden="true"></span><span>全局预览</span><span data-icon="chevron-right" aria-hidden="true"></span></button>
             <button class="ui-list-item" type="button" role="menuitem" data-mobile-action="toggle-guides" aria-pressed="false"><span data-icon="crosshair" aria-hidden="true"></span><span>辅助线与安全区</span><input class="ui-switch" type="checkbox" role="switch" tabindex="-1" aria-label="辅助线与安全区" aria-hidden="true"></button>
             <button class="ui-list-item" type="button" role="menuitem" data-mobile-action="mobile-preview-theme"><span data-icon="sun-moon" aria-hidden="true"></span><span>皮肤明暗状态</span><small id="mobile-skin-theme-label">浅色</small></button>
           </div>
@@ -240,6 +239,7 @@
           <div class="preview-toolbar-end">
             <select id="orientation" hidden><option value="port">竖屏</option><option value="land">横屏</option></select>
             <select id="theme" hidden><option value="light">浅色</option><option value="dark">深色</option></select>
+            <button id="preview-layer-press" class="ui-icon-button" data-variant="filled" type="button" aria-label="按下状态" title="按下状态" aria-pressed="false" data-icon="pointer" hidden></button>
             <button class="ui-icon-button preview-choice" data-variant="filled" type="button" data-mobile-choice="orientation" title="切换方向（当前竖屏）" aria-label="切换方向（当前竖屏）"><span class="system-symbol" data-mobile-current-icon data-icon="rectangle-vertical" aria-hidden="true"></span></button>
             <button class="ui-icon-button preview-choice" data-variant="filled" type="button" data-mobile-choice="theme" title="切换外观（当前浅色）" aria-label="切换外观（当前浅色）"><span class="system-symbol" data-mobile-current-icon data-icon="sun" aria-hidden="true"></span></button>
             <details id="mobile-preview-more" class="toolbar-more mobile-preview-more">
@@ -251,7 +251,6 @@
                 <button id="mobile-preview-guides" class="ui-list-item" type="button" role="menuitem" data-preview-action="guides" aria-pressed="false"><span class="system-symbol" data-icon="crosshair" aria-hidden="true"></span><span>辅助线</span></button>
                 <button id="mobile-preview-device" class="ui-list-item" type="button" role="menuitem" data-preview-action="device"><span class="system-symbol" data-icon="smartphone" aria-hidden="true"></span><span>设备</span></button>
                 <button id="mobile-preview-state" class="ui-list-item" type="button" role="menuitem" data-preview-action="state" hidden><span class="system-symbol" data-icon="layers" aria-hidden="true"></span><span>皮肤状态</span></button>
-                <button id="mobile-preview-overview" class="ui-list-item" type="button" role="menuitem" data-preview-action="overview"><span class="system-symbol" data-icon="grid-2x2" aria-hidden="true"></span><span>全局预览</span></button>
               </div>
             </details>
             <select id="layout" class="ui-select" aria-label="预览布局" hidden><option value="py_9.ini">9 键</option><option value="py_26.ini">26 键</option></select>
@@ -366,6 +365,7 @@
             <button class="ui-icon-button" data-size="lg" type="button" data-layout-action="horizontal-gap" title="水平等间距" aria-label="水平等间距"><span class="system-symbol" data-icon="fold-horizontal" aria-hidden="true"></span></button>
             <button class="ui-icon-button" data-size="lg" type="button" data-layout-action="vertical-gap" title="垂直等间距" aria-label="垂直等间距"><span class="system-symbol" data-icon="fold-vertical" aria-hidden="true"></span></button>
           </div>
+          <div id="preview-exploded" class="ui-exploded-preview" role="group" aria-label="图层预览" inert></div>
           <div id="layout-overview" class="layout-overview" hidden><div id="layout-overview-grid" class="layout-overview-grid" role="group" aria-label="全部布局"></div></div>
         </div>
         <div class="preview-zoom-control glass-module" aria-label="画布缩放">
@@ -373,8 +373,16 @@
           <button id="preview-zoom-fit" class="ui-icon-button" type="button" aria-label="适配窗口，画布已锁定，双击解锁" title="画布已锁定（双击解锁）" aria-pressed="true" data-icon="scan" data-icon-size="16"></button>
           <button id="preview-zoom-in" class="ui-icon-button" type="button" aria-label="放大画布" title="放大" data-icon="plus" data-icon-size="16"></button>
         </div>
-        <div class="preview-zoom-control preview-overview-control glass-module" aria-label="全局预览">
-          <button id="layout-overview-toggle" class="ui-icon-button" type="button" aria-label="全局预览全部布局" title="全局预览 · 切换布局" data-shortcut="方向键" aria-pressed="false" data-icon="grid-2x2" data-icon-size="16"></button>
+        <div class="preview-zoom-control preview-mode-control glass-module">
+          <details id="preview-modes" class="toolbar-more ui-preview-modes">
+            <summary id="preview-mode-trigger" class="ui-icon-button" aria-label="预览模式：默认预览" aria-haspopup="menu" aria-expanded="false" title="预览模式：默认预览"><span data-icon="keyboard" data-icon-size="16" aria-hidden="true"></span></summary>
+            <div class="ui-menu" role="menu" aria-label="预览模式">
+              <button class="ui-list-item" type="button" role="menuitemradio" aria-checked="true" data-preview-mode="default"><span data-icon="keyboard" aria-hidden="true"></span><span>默认预览</span></button>
+              <button id="layout-overview-toggle" class="ui-list-item" type="button" role="menuitemradio" aria-checked="false" data-preview-mode="overview"><span data-icon="grid-2x2" aria-hidden="true"></span><span>全局预览</span></button>
+              <button class="ui-list-item" type="button" role="menuitemradio" aria-checked="false" data-preview-mode="flat"><span data-icon="layers" aria-hidden="true"></span><span>图层预览</span></button>
+              <button class="ui-list-item" type="button" role="menuitemradio" aria-checked="false" data-preview-mode="3d"><span data-icon="box" aria-hidden="true"></span><span>3D 图层预览</span></button>
+            </div>
+          </details>
         </div>
         <div class="workspace-status" hidden aria-hidden="true"><div id="event-log" aria-live="polite"></div><div id="panel-status" title="面板尺寸 · 预览缩放"></div></div>
       </section>

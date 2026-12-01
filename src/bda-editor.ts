@@ -1,3 +1,4 @@
+import { previewLayers } from "./preview-planes.ts"
 import { drawVisualText, type Visual, type VisualResolver } from "./atlas.ts"
 import { bdaStyleID, type BdaAppearance, type BdaKey, type BdaStyleRef } from "./bda.ts"
 import { bdaColorHex } from "./bda-resolver.ts"
@@ -20,6 +21,8 @@ type LayoutEditorOptions = {
   panelName: string
   keys: Array<{ name: string; key: BdaKey }>
   scope?: BdaLayoutScope
+  layer?: "keyboard" | "background" | "foreground"
+  pressed?: boolean
   resolver?: VisualResolver
   editable: boolean
   onStyleChange: BdaStyleChange
@@ -319,6 +322,7 @@ export function renderBdaLayoutEditor(container: HTMLElement, options: LayoutEdi
     keyInput.placeholder = item.mixed ? "混合" : "未设置"
     // Mixed keys may reference different kinds of style: only the picker (which names the kind) changes them.
     keyInput.disabled = !options.editable || Boolean(item.mixed)
+    keyInput.readOnly = Boolean(options.pressed)
     keyInput.setAttribute("aria-label", `${item.label}编号`)
     const styles = { image: options.appearance.imageStyles, text: options.appearance.textStyles, color: options.appearance.colorStyles }[item.type]
     const currentRef = (): BdaStyleRef | undefined => {
@@ -344,37 +348,42 @@ export function renderBdaLayoutEditor(container: HTMLElement, options: LayoutEdi
     const reference = (edit: boolean) => act(edit ? "edit" : "replace")
     const ref = item.ref
     const states: StyleReferenceState[] = item.mixed ? [{ label: "混合", content: "混合", onClick: reference }]
-      : ref ? [false, true].map((highlighted) => ({
+      : ref ? (options.pressed ? [true] : [false, true]).map((highlighted) => ({
         label: ref.type === "image" ? `更换${highlighted ? "按下" : "正常"}图片` : highlighted ? "按下" : "正常",
         draw: async (canvas: HTMLCanvasElement) => drawVisual(canvas, await options.resolver?.resolve(bdaStyleID(ref), highlighted).catch(() => undefined)),
-        onClick: ref.type === "image" ? (edit: boolean) => act(edit ? "edit" : "image", highlighted) : undefined,
+        onClick: ref.type === "image" ? (edit: boolean) => act(edit && !options.pressed ? "edit" : "image", highlighted) : undefined,
       })) : []
     // 追加前景层：只有一行「前景」标签，右端 plus（排在前景层之前）。
     if (item.field === NEW_FORE_LAYER) {
       field.classList.add("bda-fore-style-add")
       caption.textContent = "前景"
       field.append(caption)
-      caption.append(styleReferenceAddButton("添加前景", () => act("replace"), !options.editable))
+      if (!options.pressed) caption.append(styleReferenceAddButton("添加前景", () => act("replace"), !options.editable))
       return field
     }
     field.append(caption)
     if (!ref && !item.mixed) {
-      caption.append(styleReferenceAddButton(`添加${item.label}`, () => act("replace"), !options.editable))
+      if (!options.pressed) caption.append(styleReferenceAddButton(`添加${item.label}`, () => act("replace"), !options.editable))
       return field
     }
-    if (ref && !item.mixed && options.editable && options.onStyleRefAction) {
+    if (ref && !item.mixed && options.editable && options.onStyleRefAction && !options.pressed) {
       const edit = iconButton("pencil-line", `编辑${item.label}样式`, () => act("edit"))
       edit.dataset.size = "lg"
       caption.append(edit)
     }
     field.append(styleReferenceCard({
       name: keyInput,
-      reference: { label: "更换样式", run: reference },
+      reference: options.pressed ? undefined : { label: "更换样式", run: reference },
       kind: ref || item.mixed ? styleKindIcon(item.type) : undefined,
-      states,
-      remove: ref || item.mixed ? { label: "移除", run: () => options.onStyleRefChange?.(item.paths ?? [item.path], undefined, field) } : undefined,
+      states: options.pressed && item.mixed ? [{ label: "混合", content: "混合" }] : states,
+      remove: !options.pressed && (ref || item.mixed) ? { label: "移除", run: () => options.onStyleRefChange?.(item.paths ?? [item.path], undefined, field) } : undefined,
       disabled: !options.editable,
     }))
+    if (options.pressed && ref?.type === "color" && !item.mixed) {
+      const color = options.appearance.colorStyles.get(ref.key)
+      field.append(colorField("按下颜色", color?.highlightColor ?? color?.normalColor ?? 0, !options.editable,
+        value => options.onStyleChange(ref, "HL_COLOR", value)))
+    }
     return field
   }
 
@@ -438,14 +447,17 @@ export function renderBdaLayoutEditor(container: HTMLElement, options: LayoutEdi
   }
 
   for (const group of groups) {
-    const grid = section(group.key === "candidate" ? "样式" : group.title, [], { className: "bda-inspector-section bda-panel-property-section" })
+    const items = options.layer === "foreground" ? group.items.filter(item => /fore|text/i.test(item.field))
+      : options.layer === "background" ? group.items.filter(item => /back|^candBarStyle$/i.test(item.field)) : group.items
+    if (!items.length) continue
+    const grid = section(options.layer ? previewLayers[options.layer].label : group.key === "candidate" ? "样式" : group.title, [], { className: "bda-inspector-section bda-panel-property-section" })
     // Panel switches and the swipe trail colour are proto3 values: absent means off / transparent.
-    if (scope === "panel" && !options.keys.length && group.key === "panel") {
+    if (!options.layer && scope === "panel" && !options.keys.length && group.key === "panel") {
       grid.append(booleanField("背景模糊", panel.shouldBgBlur, !options.editable, (value) => options.onPanelPropertyChange("shouldBgBlur", value)))
       grid.append(booleanField("按键开槽", panel.shouldKeySlotting, !options.editable, (value) => options.onPanelPropertyChange("shouldKeySlotting", value)))
       grid.append(colorField("滑动轨迹颜色", panel.trackColor ?? 0, !options.editable, (value) => options.onPanelPropertyChange("trackColor", value)))
     }
-    appendStyleReferences(grid, group.items)
+    appendStyleReferences(grid, items)
     container.append(grid)
   }
   if (!groups.length) {

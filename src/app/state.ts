@@ -1,3 +1,5 @@
+import type { PreviewLayer } from "../preview-planes.ts"
+import type { Preview } from "../preview.ts"
 import type { AiSession } from "./ai-sessions"
 import type { StyleLibraryPreview } from "../picker-window"
 // 编辑器的全部可变状态（原 main.ts 顶层 let）。各模块通过 appState.x 读写。
@@ -72,6 +74,8 @@ export const appState = {
   layoutPath: "",
   layoutDocument: undefined as IniDocument | undefined,
   selectedKeySections: [] as string[],
+  previewLayerSelection: undefined as { source: Preview; layer: PreviewLayer; sections: string[] } | undefined,
+  previewLayerPressed: false,
   selectedToolbarSections: [] as string[],
   selectedCandidate: false as CandidateSelection,
   /** Which text the 文字 group edits for the candidate bar or whole layout (候选字、首选、输入码……). */

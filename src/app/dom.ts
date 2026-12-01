@@ -297,6 +297,8 @@ export const previewZoomFit = $("#preview-zoom-fit") as HTMLButtonElement
 export const previewZoomIn = $("#preview-zoom-in") as HTMLButtonElement
 export const layoutOverview = $("#layout-overview")
 export const layoutOverviewGrid = $("#layout-overview-grid")
+export const previewModes = $<HTMLDetailsElement>("#preview-modes")
+export const previewModeTrigger = $<HTMLElement>("#preview-mode-trigger")
 export const layoutOverviewToggle = $("#layout-overview-toggle") as HTMLButtonElement
 
 export const panelScaleButton = $("#panel-scale") as HTMLButtonElement
@@ -466,12 +468,13 @@ export const deviceControl = $("#device-control")
 
 export const toggleGuides = $("#toggle-guides") as HTMLButtonElement
 
+export const previewExploded = $("#preview-exploded")
+export const previewLayerPress = $("#preview-layer-press") as HTMLButtonElement
 export const mobilePreviewGuides = $("#mobile-preview-guides") as HTMLButtonElement
 export const mobilePreviewOrientation = $("#mobile-preview-orientation") as HTMLButtonElement
 export const mobilePreviewTheme = $("#mobile-preview-theme") as HTMLButtonElement
 export const mobilePreviewDevice = $("#mobile-preview-device") as HTMLButtonElement
 export const mobilePreviewState = $("#mobile-preview-state") as HTMLButtonElement
-export const mobilePreviewOverview = $("#mobile-preview-overview") as HTMLButtonElement
 
 export const skinStateControl = $("#skin-state-control")
 

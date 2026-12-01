@@ -5,7 +5,7 @@ import { settingsWorkspace, aiDesignChat, pickerDialog, pickerFrame, theme, orie
 import { closeDialog } from "../../motion.ts"
 import { applyImageSliceSelection, resourcePickerPayload, selectImageResource, emitPickerView, emitToPicker, onPickerEvent } from "../image-pickers"
 import { appState } from "../state"
-import { isTauri, isAndroidTauri, mobilePortraitQuery, playSoundPath, syncDeviceControlIcon, clearSimulatedOutput } from "../canvas-interaction"
+import { isTauri, isAndroidTauri, mobilePortraitQuery, playSoundPath, syncDeviceControlIcon, clearSimulatedOutput, preview } from "../canvas-interaction"
 import { listen } from "@tauri-apps/api/event"
 import { emitStyleLibrary, emitStyleLibraryPreview, emitStyleLibraryImage, applyStyleLibrarySelection, editStyleLibrarySelection, addStyleFromLibrary, duplicateStyle } from "../style-picker"
 import { canvasEditable, isEditing, updateDirty, commitBatch, redo, undo, hasUnsavedChanges, prepareDocumentReplacement } from "../edit-history"
@@ -284,8 +284,9 @@ export function wireResourcesAndStartup(): void {
   window.addEventListener("keydown", (event) => {
     // 列表、菜单、搜索框已经处理过这次按键（方向键选项、Delete 删除列表项、Esc 清除）。
     if (event.defaultPrevented || !settingsWorkspace.hidden) return
+    const layerKey = event.target instanceof Element && event.target.closest('.ui-exploded-preview-key[data-section]')
     const deleting = event.key === "Delete" && !event.repeat && !event.metaKey && !event.ctrlKey
-      && !isTextEditingTarget(event.target) && !document.querySelector('dialog[open]:not(#atlas-editor-dialog)')
+      && (layerKey || !isTextEditingTarget(event.target)) && !document.querySelector('dialog[open]:not(#atlas-editor-dialog)')
     const movement: Record<string, readonly [number, number]> = {
       ArrowLeft: [-1, 0],
       ArrowRight: [1, 0],
@@ -301,7 +302,7 @@ export function wireResourcesAndStartup(): void {
         moveSelectedTile(direction[0] * distance, direction[1] * distance, event.repeat)
         return
       }
-      if (!canvasEditable() || !appState.selectedKeySections.length || isTextEditingTarget(event.target)) return
+      if (preview.planes || !canvasEditable() || !appState.selectedKeySections.length || isTextEditingTarget(event.target)) return
       event.preventDefault()
       const distance = event.shiftKey ? 10 : 1
       moveSelectedKeys(direction[0] * distance, direction[1] * distance, appState.selectedKeySections, event.repeat)

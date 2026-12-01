@@ -1,0 +1,344 @@
+import { PreviewPlanes, previewLayers, type PreviewLayer } from "../preview-planes.ts"
+import { candidateBackgroundPreview, mobilePortraitQuery, preview, previewKeySound, scheduleSelectionInspectorSync, toolbarPreview } from "./canvas-interaction"
+import { canvasWrap, deviceShell, layoutOverviewToggle, previewExploded, previewLayerPress, previewModes, previewModeTrigger, previewCoordinates, toolbarStrip, candidateArea } from "./dom"
+import { openLayoutOverview, closeLayoutOverview } from "./layout-overview"
+import { createIcon } from "../icons.ts"
+import { setMobilePane } from "./mobile-layout"
+import { selectParentObject } from "./key-editing"
+import { appState } from "./state"
+import { beginLayerViewport } from "./preview-render"
+
+type LayerMode = "flat" | "3d"
+const dragDegreesPerPixel = 0.5
+
+export function wirePreviewModes(): () => void {
+  let frame = 0
+  let generation = 0
+  let mode: LayerMode | undefined
+  let restoreViewport: (() => void) | undefined
+  let geometry: { bounds: DOMRect; left: number; top: number; width: number; height: number; gap: number } | undefined
+  let overviewClosing: Promise<void> | undefined
+  let request = 0
+  const restOrientation = new DOMMatrixReadOnly("rotateZ(-16deg) rotateY(45deg) rotateX(32deg)")
+  const restStep = new DOMPoint(0, -1, 0.5, 0)
+  const localStep = restOrientation.inverse().transformPoint(restStep)
+  let view = new DOMMatrix()
+  let orbit: { id: number; x: number; y: number } | undefined
+  const modeItems = [...previewModes.querySelectorAll<HTMLButtonElement>("[data-preview-mode]")]
+  function syncMenu(): void {
+    const active = layoutOverviewToggle.ariaChecked === "true" ? "overview" : mode ?? "default"
+    for (const item of modeItems) {
+      const checked = String(item.dataset.previewMode === active)
+      if (item.ariaChecked !== checked) item.ariaChecked = checked
+    }
+    const item = modeItems.find(item => item.dataset.previewMode === active)!
+    const icon = item.querySelector<HTMLElement>("[data-icon]")!.dataset.icon!
+    if (previewModeTrigger.querySelector("[data-pen-icon]")?.getAttribute("data-pen-icon") !== icon) {
+      previewModeTrigger.replaceChildren(createIcon(icon, 16))
+    }
+    previewModeTrigger.title = previewModeTrigger.ariaLabel = `预览模式：${item.textContent!.trim()}`
+  }
+  const categories = Object.keys(previewLayers) as PreviewLayer[]
+  const controls = new Map<PreviewLayer, HTMLDivElement>()
+  previewExploded.style.setProperty("--_exploded-label-depth", String(categories.length))
+  const layers = Object.fromEntries(categories.map((category, index) => {
+    const element = document.createElement("div")
+    element.className = "ui-exploded-preview-plane"
+    element.id = `preview-layer-${category}`
+    element.dataset.layer = category
+    element.style.setProperty("--_exploded-depth", String(index))
+    // Project the label separately so nearer planes cannot cover its hit area.
+    const control = document.createElement("div")
+    control.className = "ui-exploded-preview-plane ui-exploded-preview-control"
+    const label = document.createElement("button")
+    label.type = "button"
+    label.className = "ui-button ui-exploded-preview-label"
+    label.dataset.size = "sm"
+    label.setAttribute("aria-controls", element.id)
+    label.ariaPressed = "true"
+    const { label: title, icon } = previewLayers[category]
+    label.append(createIcon(icon), title)
+    label.addEventListener("click", () => {
+      element.inert = !element.inert
+      label.ariaPressed = String(!element.inert)
+      label.firstElementChild!.replaceWith(createIcon(element.inert ? "eye-off" : icon))
+    })
+    control.append(label)
+    controls.set(category, control)
+    return [category, element]
+  })) as Record<PreviewLayer, HTMLDivElement>
+  const sources = [[candidateBackgroundPreview, "候选栏", "candidate"], [toolbarPreview, "工具栏", "toolbar"], [preview, "按键", "keyboard"]] as const
+  const regions = sources.map(([source, name, type]) => ({ source, planes: new PreviewPlanes(source, name, layers,
+    scheduleLayout, key => previewKeySound(key.section, key.center, source.document),
+    () => appState.previewLayerSelection?.source === source ? appState.previewLayerSelection : undefined,
+    (layer, sections, panel) => {
+      const previous = appState.previewLayerSelection?.source
+      if (panel) {
+        selectParentObject()
+        if (mobilePortraitQuery.matches) setMobilePane("inspector")
+      } else if (source.animationView) source.onAnimationKeys(sections)
+      else source.onSelect(sections)
+      appState.previewLayerSelection = panel || sections.length ? { source, layer, sections } : undefined
+      source.setSelected(sections, source.joinedSelection)
+      if (panel || !sections.length) source.draw()
+      scheduleSelectionInspectorSync(source)
+      if (previous && previous !== source) previous.draw()
+    }, type, () => appState.previewLayerPressed) }))
+  previewLayerPress.addEventListener("click", () => {
+    appState.previewLayerPressed = !appState.previewLayerPressed
+    previewLayerPress.ariaPressed = String(appState.previewLayerPressed)
+    for (const { source } of regions) void source.draw()
+    scheduleSelectionInspectorSync(appState.previewLayerSelection?.source ?? preview)
+  })
+  const opened = () => Boolean(mode)
+  const available = () => !canvasWrap.classList.contains("empty") && !deviceShell.hidden && !appState.layoutOverview
+
+  function scheduleViewport(): void {
+    if (opened() && !frame) frame = requestAnimationFrame(layout)
+  }
+
+  function scheduleLayout(): void {
+    geometry = undefined
+    scheduleViewport()
+  }
+
+  function measureGeometry(): typeof geometry {
+    const bounds = previewExploded.getBoundingClientRect()
+    if (!bounds.width || !bounds.height) return
+    const regionsWithBoxes = regions.map(region => ({ ...region, box: region.source.canvas.getBoundingClientRect() }))
+    const boxes = regionsWithBoxes.map(({ box }) => box).filter(box => box.width && box.height)
+    if (!boxes.length || !layers.keyboard.querySelector("canvas")) return
+    const left = Math.min(...boxes.map(box => box.left))
+    const top = Math.min(...boxes.map(box => box.top))
+    const width = Math.max(...boxes.map(box => box.right)) - left
+    const height = Math.max(...boxes.map(box => box.bottom)) - top
+    const gap = parseFloat(getComputedStyle(canvasWrap).getPropertyValue("--space-xl"))
+    for (const { planes, box } of regionsWithBoxes) planes.position(box, { left, top })
+    const anchor = { left: `${left - bounds.left}px`, top: `${top - bounds.top}px` }
+    for (const category of categories) {
+      Object.assign(controls.get(category)!.style, anchor)
+      Object.assign(layers[category].style, { ...anchor, width: `${width}px`, height: `${height}px` })
+    }
+    return { bounds, left, top, width, height, gap }
+  }
+
+  function layout(): void {
+    frame = 0
+    if (!mode || !available()) return
+    const scene = geometry ??= measureGeometry()
+    if (!scene) return
+    const { bounds, left, top, width, height, gap } = scene
+    if (mode === "flat") {
+      const columns = mobilePortraitQuery.matches ? 2 : 3
+      const rows = Math.ceil(categories.length / columns)
+      const scale = Math.max(0.01, Math.min(1, (bounds.width * 0.92 - (columns - 1) * gap) / (columns * width),
+        (bounds.height * 0.9 - rows * gap) / (rows * height)))
+      const stepX = width * scale + gap, stepY = height * scale + gap
+      categories.forEach((category, index) => {
+        const row = Math.floor(index / columns)
+        const count = Math.min(columns, categories.length - row * columns)
+        place(category, (bounds.width - width * scale) / 2 + (index % columns - (count - 1) / 2) * stepX,
+          (bounds.height + gap - height * scale) / 2 + (row - (rows - 1) / 2) * stepY, scale)
+      })
+    } else {
+      const orientation = view.multiply(restOrientation)
+      previewExploded.toggleAttribute("data-back-facing", orientation.m33 < 0)
+      const rise = height * 0.42
+      const span = rise * (categories.length - 1)
+      // The diameter encloses every rotated corner without changing zoom during a drag.
+      const diameter = Math.hypot(width + Math.abs(localStep.x) * span,
+        height + Math.abs(localStep.y) * span, localStep.z * span)
+      const scale = Math.min(1, bounds.width * 0.88 / diameter, bounds.height * 0.82 / diameter)
+      const step = view.transformPoint(restStep)
+      const corner = orientation.transformPoint({ x: -width / 2, y: -height / 2 })
+      const camera = orientation.toString()
+      categories.forEach((category, index) => {
+        const offset = index * rise - span / 2
+        place(category, bounds.width / 2 + (corner.x + step.x * offset) * scale,
+          bounds.height / 2 + (corner.y + step.y * offset) * scale, scale, camera)
+      })
+    }
+    if (canvasWrap.dataset.explodedPreview !== mode) {
+      if (!canvasWrap.hasAttribute("data-exploded-preview")) void previewExploded.offsetWidth
+      canvasWrap.dataset.explodedPreview = mode
+      previewExploded.inert = false
+      deviceShell.inert = true
+    }
+
+    function place(category: PreviewLayer, x: number, y: number, scale: number, camera = ""): void {
+      const control = controls.get(category)!
+      const { previewZoom: zoom, previewPanX, previewPanY } = appState
+      const centerX = bounds.width / 2, centerY = bounds.height / 2
+      const dx = bounds.left + centerX + (x - centerX) * zoom + previewPanX - left
+      const dy = bounds.top + centerY + (y - centerY) * zoom + previewPanY - top
+      const translation = `translate(${dx}px, ${dy}px)`
+      control.style.setProperty("--_exploded-transform", translation)
+      layers[category].style.setProperty("--_exploded-transform", `${translation} scale(${scale * zoom}) ${camera}`)
+    }
+  }
+
+  function setMode(next?: LayerMode): void {
+    if (mode === next) return
+    const wasOpen = opened()
+    mode = next
+    previewLayerPress.hidden = !next
+    if (!next) {
+      appState.previewLayerPressed = false
+      previewLayerPress.ariaPressed = "false"
+    }
+    finishOrbit()
+    previewExploded.removeAttribute("data-instant")
+    if (next === "3d") {
+      view = new DOMMatrix()
+      previewExploded.tabIndex = 0
+      previewExploded.ariaLabel = "3D 图层视角"
+      previewExploded.ariaDescription = "拖动或用方向键旋转，Home 恢复默认视角"
+    } else {
+      previewExploded.removeAttribute("data-back-facing")
+      previewExploded.removeAttribute("tabindex")
+      previewExploded.ariaLabel = "图层预览"
+      previewExploded.removeAttribute("aria-description")
+    }
+    const change = ++generation
+    syncMenu()
+    if (next) {
+      if (!wasOpen) {
+        restoreViewport = beginLayerViewport(() => {
+          previewExploded.toggleAttribute("data-instant", true)
+          scheduleViewport()
+        })
+        previewCoordinates.hidden = true
+        appState.pendingPointerCoordinates = undefined
+        previewExploded.append(...categories.flatMap(category => [controls.get(category)!, layers[category]]))
+        for (const { source, planes } of regions) {
+          source.planes = planes
+          source.draw()
+        }
+      }
+      scheduleLayout()
+    } else {
+      restoreViewport?.()
+      restoreViewport = undefined
+      for (const { source } of regions) source.planes = undefined
+      if (appState.previewLayerSelection) {
+        appState.previewLayerSelection = undefined
+        scheduleSelectionInspectorSync(preview)
+      }
+      canvasWrap.removeAttribute("data-exploded-preview")
+      previewExploded.inert = true
+      deviceShell.inert = false
+      void Promise.all(previewExploded.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {}))).then(() => {
+        if (change !== generation) return
+        previewExploded.replaceChildren()
+        regions.forEach(({ planes }) => planes.clear())
+      })
+    }
+  }
+
+  function rotate(dx: number, dy: number, instant = false): void {
+    const angle = Math.hypot(dx, dy)
+    if (!angle) return
+    // Compose on screen axes so dragging follows the pointer at any orientation.
+    view.preMultiplySelf(new DOMMatrix().rotateAxisAngleSelf(-dy / angle, dx / angle, 0, angle))
+    previewExploded.toggleAttribute("data-instant", instant)
+    scheduleViewport()
+  }
+
+  function resetOrientation(): void {
+    view = new DOMMatrix()
+    previewExploded.removeAttribute("data-instant")
+    scheduleViewport()
+  }
+
+  function finishOrbit(event?: PointerEvent): void {
+    if (!orbit || event && event.pointerId !== orbit.id) return
+    const { id } = orbit
+    orbit = undefined
+    delete previewExploded.dataset.orbiting
+    if (previewExploded.hasPointerCapture(id)) previewExploded.releasePointerCapture(id)
+  }
+
+  previewExploded.addEventListener("pointerdown", event => {
+    if (mode !== "3d" || event.button !== 0 || (event.target as Element).closest(".ui-exploded-preview-label")) return
+    if (!event.isPrimary) { finishOrbit(); return } // Two fingers keep the existing canvas pinch gesture.
+    orbit = { id: event.pointerId, x: event.clientX, y: event.clientY }
+  })
+  previewExploded.addEventListener("pointermove", event => {
+    if (!orbit || event.pointerId !== orbit.id) return
+    const dx = event.clientX - orbit.x, dy = event.clientY - orbit.y
+    if (!previewExploded.hasAttribute("data-orbiting")) {
+      if (Math.hypot(dx, dy) < 4) return
+      // Capture only once moving: ordinary presses still land on the original key.
+      previewExploded.setPointerCapture(event.pointerId)
+      previewExploded.dataset.orbiting = ""
+      appState.canvasWrapClickStart = undefined
+    }
+    orbit.x = event.clientX
+    orbit.y = event.clientY
+    rotate(dx * dragDegreesPerPixel, dy * dragDegreesPerPixel, true)
+  })
+  previewExploded.addEventListener("pointerup", finishOrbit)
+  previewExploded.addEventListener("pointercancel", finishOrbit)
+  previewExploded.addEventListener("lostpointercapture", event => {
+    if (event.target === previewExploded) finishOrbit(event)
+  })
+  previewExploded.addEventListener("pointerleave", event => {
+    if (!previewExploded.hasPointerCapture(event.pointerId)) finishOrbit(event)
+  })
+  previewExploded.addEventListener("dblclick", event => {
+    if (mode === "3d" && event.target === previewExploded) resetOrientation()
+  })
+  previewExploded.addEventListener("keydown", event => {
+    if (mode !== "3d" || event.target !== previewExploded || event.ctrlKey || event.metaKey) return
+    switch (event.key) {
+      case "ArrowLeft": rotate(-10, 0); break
+      case "ArrowRight": rotate(10, 0); break
+      case "ArrowUp": rotate(0, -10); break
+      case "ArrowDown": rotate(0, 10); break
+      case "Home": resetOrientation(); break
+      default: return
+    }
+    event.preventDefault()
+    event.stopPropagation()
+  })
+
+  for (const item of modeItems) item.addEventListener("click", async () => {
+    previewModes.open = false
+    previewModeTrigger.focus({ preventScroll: true })
+    const next = item.dataset.previewMode
+    const currentRequest = ++request
+    if (overviewClosing) await overviewClosing
+    if (currentRequest !== request) return
+    if (next === "overview") {
+      setMode()
+      void openLayoutOverview()
+      return
+    }
+    if (appState.layoutOverview) {
+      overviewClosing = closeLayoutOverview().finally(() => { overviewClosing = undefined })
+      await overviewClosing
+    }
+    if (currentRequest !== request || !available()) return
+    appState.layoutOverviewReturn = false
+    setMode(next === "flat" || next === "3d" ? next : undefined)
+  })
+  previewModes.addEventListener("toggle", () => { previewModeTrigger.ariaExpanded = String(previewModes.open) })
+  previewModes.addEventListener("pointerenter", event => { if (event.pointerType === "mouse") previewModes.open = true })
+  previewModes.addEventListener("pointerleave", event => { if (event.pointerType === "mouse") previewModes.open = false })
+  new MutationObserver(syncMenu).observe(layoutOverviewToggle, { attributes: true, attributeFilter: ["aria-checked"] })
+  function syncAvailability(): void {
+    if (!available()) setMode()
+    else scheduleLayout()
+  }
+  const mutations = new MutationObserver(syncAvailability)
+  mutations.observe(canvasWrap, { attributes: true, attributeFilter: ["class", "data-layout-overview"] })
+  mutations.observe(deviceShell, { attributes: true, attributeFilter: ["hidden", "style", "class"] })
+  mutations.observe(candidateArea, { attributes: true, attributeFilter: ["hidden", "style"] })
+  mutations.observe(toolbarStrip, { attributes: true, attributeFilter: ["hidden"] })
+  const resize = new ResizeObserver(scheduleLayout)
+  resize.observe(canvasWrap)
+  regions.forEach(({ source }) => resize.observe(source.canvas))
+  syncAvailability()
+  syncMenu()
+  return () => setMode()
+}

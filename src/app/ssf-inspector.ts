@@ -1,3 +1,4 @@
+import { previewLayers, type PreviewLayer } from "../preview-planes.ts"
 // The property inspector for a Sogou skin. It shows what the canvas draws in Sogou terms: a key's
 // classes (background, foreground, label colour, animation, sound), a board's shared look, or every
 // section of a Sogou file. The canvas layout is the preview overlay and is never shown or edited here.
@@ -349,7 +350,7 @@ function commonKeyGroups(selections: Group[][]): Group[] {
  * Fills `container` for the current Sogou selection and returns whether there was anything to show.
  * Multiple selected keys expose only their common fields and write to every matching class.
  */
-export function populateSsfInspector(container: HTMLElement): boolean {
+export function populateSsfInspector(container: HTMLElement, layer?: PreviewLayer): boolean {
   const context = JSON.stringify([appState.selectedPath, appState.selectedKeySections, appState.selectedCandidate])
   const expanded = new Set(container.dataset.ssfContext === context
     ? Array.from(container.querySelectorAll<HTMLDetailsElement>("details[data-ssf-states][open]"), (details) => details.dataset.ssfStates)
@@ -366,13 +367,17 @@ export function populateSsfInspector(container: HTMLElement): boolean {
   } else if (appState.archive?.isText(path) && /\.ini$/i.test(path)) {
     groups = fileGroups(path)
   }
+  if (layer) {
+    const labels = layer === "foreground" ? ["前景", "文字", "候选字"] : layer === "background" ? ["背景", "候选栏"] : [previewLayers[layer].label]
+    groups = groups.filter(group => labels.includes(group.label))
+  }
   container.append(...groups.flatMap(({ label, blocks, code, key }) => {
     const group = renderSsfGroup(appState.selectedCandidate === true && label === "候选栏" ? "样式" : label, blocks, code, key)
     if (group && path === "phoneTheme.ini" && blocks.some(block => block.section === "General")) return skinMetadataSections([...group.querySelectorAll<HTMLElement>(".ui-field")])
     return group ? [group] : []
   }))
-  if (appState.selectedCandidate === true) container.prepend(nativeCandidateGeometrySection())
-  if (appState.selectedCandidate !== "input" && (appState.selectedCandidate || /phoneSkin\.ini$/i.test(path))) container.append(toolbarIconSection())
+  if (!layer && appState.selectedCandidate === true) container.prepend(nativeCandidateGeometrySection())
+  if (!layer && appState.selectedCandidate !== "input" && (appState.selectedCandidate || /phoneSkin\.ini$/i.test(path))) container.append(toolbarIconSection())
   for (const details of container.querySelectorAll<HTMLDetailsElement>("details[data-ssf-states]")) {
     details.open = expanded.has(details.dataset.ssfStates)
   }

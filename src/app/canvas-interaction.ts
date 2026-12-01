@@ -427,21 +427,26 @@ export function playSoundPath(path: string, onFinished?: (error?: string) => voi
 }
 
 /** Each format reads its own sound table; none falls through to another's parser. */
-function keySoundForEvent(event: PreviewEvent): string | undefined {
-  if (appState.archive?.format === "ssf") return ssfKeySoundPath(event.section)
+const bdaSounds = new WeakMap<Uint8Array, ReturnType<typeof decodeBdaSoundConfig>>()
+export function previewKeySound(section: string, code: string, layout = appState.layoutDocument): string | undefined {
+  if (appState.archive?.format === "ssf") return ssfKeySoundPath(section)
   if (appState.archive?.format === "sxi") {
-    const filename = palmKeySound(event.section)
+    const filename = palmKeySound(section)
     return filename ? soundPathForFilename(appState.archive.names(), theme.value, orientation.value, filename) : undefined
   }
-  if (!appState.archive || !appState.layoutDocument) return
+  if (!appState.archive || !layout) return
   if (appState.archive.format === "bda") {
     const path = bdaConfigPath(appState.archive, theme.value, orientation.value, "sound")
     const bytes = path ? appState.archive.getBytes(path) : undefined
     if (!bytes) return
-    const sound = decodeBdaSoundConfig(bytes)
+    let sound = bdaSounds.get(bytes)
+    if (!sound) {
+      sound = decodeBdaSoundConfig(bytes)
+      bdaSounds.set(bytes, sound)
+    }
     const sounds = bdaPlatform(appState.archive) === "ios" ? sound.iosKeySounds : sound.keySounds
     // Keys without their own entry play `default`; any other entry belongs to one key only.
-    const resource = sounds.get(bdaPanelKeyName(event.code)) ?? sounds.get("default")
+    const resource = sounds.get(bdaPanelKeyName(code)) ?? sounds.get("default")
     return resource?.resourceID
       ? soundPathForFilename(appState.archive.names(), theme.value, orientation.value, resource.resourceID)
       : undefined
@@ -450,12 +455,12 @@ function keySoundForEvent(event: PreviewEvent): string | undefined {
   if (!layouts) return
   const styles = cachedIniDocument(styleConfigPath(), layouts)
   if (!styles) return
-  const filename = soundFilenameForKey(appState.layoutDocument, event.section, styles, cachedIniDocument(genConfigPath(), layouts))
+  const filename = soundFilenameForKey(layout, section, styles, cachedIniDocument(genConfigPath(), layouts))
   return filename ? soundPathForFilename(appState.archive.names(), theme.value, orientation.value, filename) : undefined
 }
 
 function handlePreviewEvent(event: PreviewEvent): void {
-  const soundPath = keySoundForEvent(event)
+  const soundPath = previewKeySound(event.section, event.code)
   if (soundPath) playSoundPath(soundPath)
   eventLog.textContent =
     `${event.section} · ${event.direction.toUpperCase()} · ${event.code || "未设置"}`

@@ -29,6 +29,7 @@ import { editSxi } from "./sxi-fields"
 import { commitBytes, commitTextChanges, isEditing, updateDirty } from "./edit-history"
 import { refreshPreview } from "./preview-render"
 import { showError } from "./file-operations"
+import { field } from "./property-rows"
 import type { SkinArchive } from "../skin.ts"
 
 export const layoutAnimationFields = new Set(["ANIM_STYLE", "BACK_ANIM_STYLE", "FORE_ANIM_STYLE", "PRESS_STYLE"])
@@ -75,6 +76,9 @@ export function decorateStyleReferenceInput(input: HTMLInputElement, key = style
  */
 export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInputElement, key: string, resolver = visualResolver()): void {
   const animationReference = layoutAnimationFields.has(key)
+  const layer = appState.previewLayerSelection?.layer
+  const pressed = appState.previewLayerPressed && quickInspector.contains(list) && !animationReference && key !== "SOUND_STYLE"
+    && (layer === "keyboard" || layer === "background" || layer === "foreground")
   const multiple = input.dataset.keyField === "FORE_STYLE" || key === "PARTICLE_IMAGE"
   const values = () => {
     const items = input.value.split(",").map((value) => value.trim())
@@ -110,23 +114,24 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
   const cards = (mixed && !bound ? [""] : styleIDs).flatMap((styleID, index) => {
     if (emptySlot(styleID) && !mixed) return []
     const name = slotInput(index, styleID)
+    name.readOnly = pressed
     name.setAttribute("aria-label", key === "FORE_ANIM_STYLE" ? `前景 ${index + 1} 动画样式编号` : `样式 ${index + 1} 编号`)
-    const choose = (highlighted = false) => openStylePicker(slotInput(index, styleID), highlighted)
+    const choose = () => openStylePicker(slotInput(index, styleID))
     const empty = emptySlot(styleID)
     const kind = styleKind(styleID, styles)
     const replaceLabel = key === "SOUND_STYLE" ? "更换音效样式" : animationReference ? "更换动画样式" : "更换样式"
-    let states: StyleReferenceState[] = mixed && empty ? [{ label: "混合", content: "混合", onClick: () => choose() }] : []
+    let states: StyleReferenceState[] = mixed && empty ? [{ label: "混合", content: "混合", onClick: pressed ? undefined : choose }] : []
     if (key === "SOUND_STYLE" && !empty) {
       const path = soundPathForStyle(styleID)
       states = [{ label: "更换音效文件", content: keySoundSample(path?.split("/").pop() ?? styleSoundFile(styleID), path), onClick: (edit) => edit ? openStyleReferenceEditor(styleID) : chooseStyleSoundFile(styleID) }]
     } else if ((animationReference || kind === "anim") && !empty) {
       states = appState.archive?.format === "sxi" ? palmStyleAnimationStates(styleID) : styleAnimationReferenceStates(styleID, styles ?? IniDocument.parse(""))
     } else if (!empty) {
-      states = [false, true].map((highlighted) => ({
+      states = (pressed ? [true] : [false, true]).map((highlighted) => ({
         label: ["image", "empty"].includes(kind) ? `更换${highlighted ? "按下" : "正常"}图片` : highlighted ? "按下" : "正常",
         draw: async (canvas: HTMLCanvasElement) => drawVisualPreview(canvas, [await resolver?.resolve(styleID, highlighted).catch(() => undefined)], foreground),
         onClick: ["image", "empty"].includes(kind) ? (edit: boolean) => {
-          if (edit) return openStyleReferenceEditor(styleID)
+          if (edit && !pressed) return openStyleReferenceEditor(styleID)
           if (input.disabled || !isEditing()) return
           const target = styleWriteTarget(foreground ? "FORE_STYLE" : "BACK_STYLE", highlighted ? "HL_IMG" : "NM_IMG", [styleID])
           if (!target.sections?.length) return
@@ -137,11 +142,11 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
         } : undefined,
       }))
     }
-    const removable = !input.disabled && !empty
-    return [styleReferenceCard({
+    const removable = !pressed && !input.disabled && !empty
+    const card = styleReferenceCard({
       name,
       kind: empty ? undefined : styleKindIcon(kind),
-      reference: { label: replaceLabel, run: edit => edit && !empty ? openStyleReferenceEditor(styleID) : choose() },
+      reference: pressed ? undefined : { label: replaceLabel, run: edit => edit && !empty ? openStyleReferenceEditor(styleID) : choose() },
       states,
       remove: removable ? {
         label: "移除",
@@ -153,7 +158,15 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
         },
       } : undefined,
       disabled: input.disabled,
-    })]
+    })
+    if (pressed && kind === "color" && styles) {
+      const section = `STYLE${styleID}`
+      return [card, field({ key: "HL_COLOR", label: "按下颜色", editable: !input.disabled,
+        spec: { kind: "color", value: styles.get(section, "HL_COLOR") ?? styles.get(section, "NM_COLOR") ?? "", codec: "argb", details: true },
+        commit: value => { editStyleConfig(document => value ? document.set(section, "HL_COLOR", value) : document.remove(section, "HL_COLOR")) },
+      })]
+    }
+    return [card]
   })
   list.replaceChildren(input, ...cards)
   // 多张前景、粒子图片、前景动画：追加按钮在字段标签右端（没有标签时排在卡片末尾）。
@@ -166,9 +179,16 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
     if (meta) { meta.dataset.variant = "inline"; captionHost.append(meta) }
   }
   list.hidden = !cards.length && captionHost !== list
-  if (!bound || multiple || key === "FORE_ANIM_STYLE") {
+  if (pressed ? !bound && !mixed : !bound || multiple || key === "FORE_ANIM_STYLE") {
     const index = !bound ? Math.max(0, styleIDs.findIndex(emptySlot)) : styleIDs.length
-    captionHost.append(styleReferenceAddButton("添加", () => openStylePicker(slotInput(index, "")), input.disabled))
+    captionHost.append(styleReferenceAddButton("添加", () => {
+      const reference = slotInput(index, "")
+      if (!pressed) return openStylePicker(reference)
+      appState.stylePickerTarget = undefined
+      openStyleImageResourceChooser({ source: foreground ? "FORE_STYLE" : "BACK_STYLE", property: "HL_IMG",
+        selectReference: value => { createImageStyleReference(reference, "", value, true) },
+      })
+    }, input.disabled))
   }
 }
 

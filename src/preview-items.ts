@@ -57,6 +57,7 @@ function duplicateKeySignature(item: PreviewItem): string | undefined {
 export function visiblePreviewItems(
   items: readonly PreviewItem[],
   state?: number,
+  separateLayers = false,
 ): PreviewItem[] {
   const groups = new Map<string, PreviewItem[]>()
   for (const item of items) {
@@ -71,7 +72,8 @@ export function visiblePreviewItems(
     const group = signature ? groups.get(signature) ?? [item] : [item]
     const stateGroup = group.filter((candidate) => candidate.statStyle)
     const fallbackGroup = group.filter((candidate) => !candidate.statStyle)
-    if (stateGroup.length && fallbackGroup.length) {
+    const stacked = separateLayers && stateGroup.some(({ statStyle }) => /(?:^|\|)\s*S0_\d+\s*(?=\||$)/.test(statStyle))
+    if (!stacked && stateGroup.length && fallbackGroup.length) {
       group.forEach((candidate) => handled.add(candidate))
       const selected = stateGroup.find((candidate) =>
         stateTipSection(candidate.statStyle, state) !== undefined

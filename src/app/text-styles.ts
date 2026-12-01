@@ -217,6 +217,7 @@ export function renderKeyTypography(container: HTMLElement, hasSelection: boolea
   const available = hasSelection && (!bda || Boolean(info && (refs.length || canCreateBdaKeyText())))
   const properties = bda ? ["CONTENT_TEXT", "FONT_NAME", "FONT_SIZE", "NM_COLOR", "HL_COLOR"]
     : ["FONT_NAME", "FONT_SIZE", "FONT_WEIGHT", "FONT_CLEARTYPE", "NM_COLOR", "HL_COLOR", "BORDER_COLOR", "BORDER_SIZE"]
+  if (appState.previewLayerPressed && appState.previewLayerSelection?.layer === "foreground") properties.splice(properties.indexOf("NM_COLOR"), 1)
   const rows = available ? baiduTypographyRows(key => bda ? refs.map(ref => bdaStyleValue(info!.appearance, ref, key)) : textRefValues(cssRefs, key as TextProperty), (key, value) => {
     if (bda) {
       if (refs.length) updateBdaRefs(refs, key, value)

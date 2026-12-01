@@ -10,9 +10,10 @@ import { previewDrawOrder } from "./preview-items.ts"
 import { visiblePreviewItems } from "./preview-items.ts"
 import { effectivePreviewItem } from "./preview-items.ts"
 import { isTransparentColor, type Visual } from "./atlas.ts"
+import type { KeyPlane } from "./preview-planes.ts"
 import { type TextVisual } from "./atlas.ts"
 import { previewSurfaceColor } from "./preview-items.ts"
-import { drawVisual } from "./preview-draw.ts"
+import { drawKeySelection, drawVisual } from "./preview-draw.ts"
 import { previewSelectionVisible } from "./preview-items.ts"
 import { bdaTransforms, legacyAnimationMotion } from "./preview-animation.ts"
 import { phoneForegroundLayers } from "./preview-draw.ts"
@@ -104,6 +105,15 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture)
     self.panelWidth, self.panelHeight, capture ? undefined : self.legacyAnimationState?.key.section, android,
   )
 
+  const layered = !capture && self.planes && previewDrawOrder(
+    visiblePreviewItems(self.keys, self.skinState, true).map((key) =>
+      stateDocument ? effectivePreviewItem(stateDocument, key, self.skinState ?? 0) : key),
+    self.panelWidth, self.panelHeight, undefined, android,
+  )
+  const flatSections = new Set(layered ? keys.map(({ section }) => section) : [])
+  const resolveKeys = layered ? [...keys, ...layered.filter(({ section }) => !flatSections.has(section))] : keys
+  const layerPressed = !capture && self.planes?.pressed() === true
+
   // 拖拽时优先使用缓存的视觉数据，避免重复异步解析
   let panel: Visual | undefined
   let visuals: NonNullable<Preview["lastRenderCache"]>["visuals"]
@@ -122,12 +132,12 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture)
     // 正常渲染：完整解析所有视觉元素
     try {
       [panel, visuals, toolbarImages] = await Promise.all([
-        self.resolver?.resolve(self.panelStyle, false).catch(() => undefined),
-        Promise.all(keys.map(async (key) => {
+        self.resolver?.resolve(self.panelStyle, layerPressed).catch(() => undefined),
+        Promise.all(resolveKeys.map(async (key) => {
           const draft = !capture && self.draftVisual && key.sections.includes(self.draftVisual.section) ? self.draftVisual : undefined
           const foreStyles = [...key.foreStyles]
           if (draft?.foreground) foreStyles[draft.layer] = draft.styleID ?? ""
-          const highlighted = !capture && (self.active?.key.section === key.section ||
+          const highlighted = !capture && (layerPressed || self.active?.key.section === key.section ||
             draft?.pressed ||
             player?.motion && player.key?.section === key.section ||
             self.legacyAnimationStates.has(key.section) ||
@@ -158,7 +168,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture)
               styleTexts: [],
             }
           }
-        })).then((resolved) => new Map(keys.map((key, index) => [key.section, resolved[index]]))),
+        })).then((resolved) => new Map(resolveKeys.map((key, index) => [key.section, resolved[index]]))),
         self.resolveToolbar().catch(() => []),
       ])
       // 按键按下动画会改变绘制顺序，缓存必须按 section 匹配。
@@ -189,13 +199,14 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture)
 
   const paintPanel = (context: CanvasRenderingContext2D) => {
     if (scene) {
+      if (scene.panelUnderlay) drawSceneLayer(context, scene.panelUnderlay)
       for (const layer of scene.background) drawSceneLayer(context, layer)
     } else drawVisual(context, panel,
       { x: 0, y: -self.panelTopInset, width: self.panelWidth, height: self.surfaceHeight + self.panelTopInset }, true)
   }
 
   const sprites: SceneSprite[] = []
-  const paintKey = (key: PreviewItem, flat: CanvasRenderingContext2D | undefined, layer?: (slot: number, bounds?: Rect) => CanvasRenderingContext2D) => {
+  const paintKey = (key: PreviewItem, flat: CanvasRenderingContext2D | undefined, layer?: KeyPlane) => {
     const part = layer ?? (() => flat!)
     const keyAnimation = capture ? undefined : self.legacyAnimationStates.get(key.section)
     const animationElapsed = player?.motion && player.key?.section === key.section ? player.elapsed
@@ -204,7 +215,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture)
     const sceneKey = sceneKeys.get(key.section)
     if (scene && (!scene.partial || sceneKey)) {
       const press = !capture && self.nativePress?.section === key.section ? self.nativePress : undefined
-      const pressed = !capture && (Boolean(press) || self.active?.key.section === key.section || self.keyPressed(key))
+      const pressed = !capture && (layerPressed || Boolean(press) || self.active?.key.section === key.section || self.keyPressed(key))
       const layers = sceneKey?.layers(pressed)
       if (sceneKey && layers) {
         const motion = press && scene.effects?.press(key.section, Date.now() - press.startedAt, press.seed)
@@ -218,14 +229,16 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture)
           for (const layer of group) drawSceneLayer(context, layer)
           context.restore()
         }
-        const context = part(0)
-        withMotion(context, key.rect, motion?.back, () => draw(context, layers.back))
+        if (!layer || layers.back.length || !layers.fore.length) {
+          const context = part(0, undefined, !layers.back.length)
+          withMotion(context, key.rect, motion?.back, () => draw(context, layers.back))
+        }
         layers.fore.forEach((fore, index) => {
           const group = layers.groups?.[index] ?? 0
           const context = part(group + 1)
           withMotion(context, key.rect, motion?.fore[group], () => draw(context, [fore]))
         })
-      }
+      } else if (layer && key.editable) part(0, undefined, true)
       if (flat && !layer) strokeSelection(self, flat, key, scene)
       return
     }
@@ -249,7 +262,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture)
       withMotion(context, area, backMotion, () => {
         drawVisual(context, back?.inner && nineSlicePixelScale !== 1 ? { ...back, nineSlicePixelScale } : back, area, true)
       })
-    }
+    } else if (layer && key.editable && !hasForeground && !fallbackText) part(0, undefined, true)
     for (const [slot, fore] of foregrounds.entries()) {
       if (!fore) continue
       const offset = key.foreOffsets[slot] ?? offsetFromSection(
@@ -419,6 +432,9 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture)
   }
 
   paintToolbar?.(context)
+  const hasPanel = scene ? scene.panelUnderlay || scene.background.length : panel?.image || panel?.borderColor || panel?.color && !isTransparentColor(panel.color)
+  if (layered) self.planes?.paint(layered, hasPanel ? paintPanel : undefined,
+    (key, part) => paintKey(key, context, part), paintToolbar, scene)
 
   if (self.marquee?.rect) {
     const { x, y, width, height } = self.marquee.rect
@@ -447,29 +463,7 @@ function beginCanvas(self: Preview): CanvasRenderingContext2D | undefined {
 
 function strokeSelection(self: Preview, context: CanvasRenderingContext2D, key: PreviewItem, scene?: NativeScene): void {
   if (previewSelectionVisible(self.mode, !self.joinedSelection && self.itemSelected(key))) {
-    const { x, y, width, height } = self.editRect(key, scene ?? null)
-    const touch = self.toolbarSlots ? undefined : key.touchRect
-    const style = getComputedStyle(self.canvas)
-    if (width <= 0 || height <= 0) return
-    const displayColor = touch ? "--accent" : self.toolbarSlots || self.keyPressed(key) ? "--selection" : "--guide-selected"
-    context.strokeStyle = style.getPropertyValue(displayColor).trim()
-    context.lineWidth = 4
-    const inset = Math.min(2, width / 2, height / 2)
-    context.strokeRect(x + inset, y + inset, width - inset * 2, height - inset * 2)
-    if (touch) {
-      const original = self.editDrag?.original.get(key.section)
-      const tx = touch.x + (original ? key.rect.x - original.x : 0)
-      const ty = touch.y + (original ? key.rect.y - original.y : 0)
-      // Keep coincident rectangles readable without changing either hit area.
-      const inner = Math.min(tx === x && ty === y && touch.width === width && touch.height === height ? 6 : 2,
-        touch.width / 4, touch.height / 4)
-      context.save()
-      context.strokeStyle = style.getPropertyValue("--selection").trim()
-      context.lineWidth = 2
-      context.setLineDash([8, 5])
-      context.strokeRect(tx + inner, ty + inner, touch.width - inner * 2, touch.height - inner * 2)
-      context.restore()
-    }
+    drawKeySelection(self, context, key, scene)
   } else if (self.mode === "edit" && self.itemDrafted(key)) {
     // Unconfirmed AI draft: dashed orange, distinct from any solid selection.
     const inset = 3

@@ -1,3 +1,4 @@
+import { previewLayers } from "../preview-planes.ts"
 import { IniDocument } from "../ini.ts"
 import { resolveStylePropertyLayers } from "../style-properties.ts"
 import { appState } from "./state"
@@ -15,7 +16,7 @@ import { showError, showStatus } from "./file-operations"
 import { refreshBdaStyleReferenceField } from "../bda-editor.ts"
 import { actionFieldNames, preview, keyboardFields, layoutActionButtons, actionMeaningNodes } from "./canvas-interaction"
 import { actionDescription } from "../actions.ts"
-import { keyFields, primaryCssFields, skinFieldsGroup, toolbarFieldsGroup, keyboardFieldsGroup, keyOnlyGroups, keyGestureFieldsGroup, ssfGestureNote, keyTypographyFieldsGroup, selectedKeyName, selectedKeyPreview, selectedKeyContext, animationObjectHeading, quickInspector, skinFields, toolbarFields, keyTextLayerSwitch, $, canvasMultiToolbar, canvasMultiCount, keyLayoutFieldsGroup, keyModeButtons, keyActionButtons, keyActionMenuItems, gapFields, mode, theme } from "./dom"
+import { keyFields, primaryCssFields, skinFieldsGroup, toolbarFieldsGroup, keyboardFieldsGroup, keyOnlyGroups, textStyleGroup, keyGestureFieldsGroup, ssfGestureNote, keyTypographyFieldsGroup, selectedKeyName, selectedKeyPreview, selectedKeyContext, animationObjectHeading, quickInspector, skinFields, toolbarFields, keyTextLayerSwitch, $, canvasMultiToolbar, canvasMultiCount, keyLayoutFieldsGroup, keyModeButtons, keyActionButtons, keyActionMenuItems, gapFields, mode, theme } from "./dom"
 import { deferNumberInputRefresh } from "../number-input-wheel.ts"
 import { effectivePanelSection } from "../panel-tools.ts"
 import { createIcon } from "../icons"
@@ -245,6 +246,14 @@ export function populateKeyInspector(): void {
   const sections = appState.selectedKeySections
   // A Palm board has no layout document; its keys are read from skin.json.
   const hasSelection = Boolean((document || appState.archive?.format === "sxi") && sections.length && appState.selectedPath === appState.layoutPath)
+  const layer = appState.previewLayerSelection?.layer
+  const foregroundOnly = layer === "foreground"
+  const backgroundOnly = layer === "background"
+  const appearance = $(".key-appearance-fields")
+  const appearanceLabel = foregroundOnly || backgroundOnly ? previewLayers[layer].label : "样式"
+  if (appearance.dataset.inspectorGroupLabel !== appearanceLabel) {
+    appearance.dataset.inspectorGroupLabel = appearance.querySelector("h3")!.textContent = appearanceLabel
+  }
   const listSelected = sections.some(isListCell)
   // 动效设计 / 粒子设计：列表进左侧栏、播放器上画布（animation-workspace.ts）。
   appState.animationWorkspace?.update(!hasSelection && appState.animationDesignMode !== "all", appState.layoutPath)
@@ -267,12 +276,14 @@ export function populateKeyInspector(): void {
   const nativeSelected = ssfSelected || sxiSelected
   const candidateSelected = Boolean(bdaSelected && appState.selectedCandidate && appState.selectedPath === appState.layoutPath)
   skinFieldsGroup.hidden = !skinSelected || bdaSelected || sxiSelected
-  toolbarFieldsGroup.hidden = !toolbarSelected || bdaSelected || sxiSelected || toolbarHasSelection || appState.selectedCandidate === "input"
-  keyboardFieldsGroup.hidden = bdaSelected || nativeSelected || skinSelected || toolbarSelected || bdaConfigSelected || candidateSelected || appState.selectedPath !== appState.layoutPath || hasSelection
+  toolbarFieldsGroup.hidden = Boolean(layer) || !toolbarSelected || bdaSelected || sxiSelected || toolbarHasSelection || appState.selectedCandidate === "input"
+  keyboardFieldsGroup.hidden = Boolean(layer) || bdaSelected || nativeSelected || skinSelected || toolbarSelected || bdaConfigSelected || candidateSelected || appState.selectedPath !== appState.layoutPath || hasSelection
   for (const group of keyOnlyGroups) {
     const availableForBda = group === keyTypographyFieldsGroup || group === keyGestureFieldsGroup || group === keyLayoutFieldsGroup
     const nativeHidden = nativeSelected && !(ssfSelected && (group === keyGestureFieldsGroup || group === keyLayoutFieldsGroup))
-    group.hidden = skinSelected || bdaConfigSelected || !hasSelection || nativeHidden || (bdaSelected || listSelected) && !availableForBda
+    const matchesLayer = !layer || (foregroundOnly || backgroundOnly) && group === appearance ||
+      foregroundOnly && group === keyTypographyFieldsGroup || group.dataset.inspectorGroupLabel === previewLayers[layer].label
+    group.hidden = !matchesLayer || skinSelected || bdaConfigSelected || !hasSelection || nativeHidden || (bdaSelected || listSelected) && !availableForBda
   }
   ssfGestureNote.hidden = !ssfSelected && !bdaSelected
   ssfGestureNote.textContent = bdaSelected ? "动作来自布局模板，仅供查看；BDA 外观配置不保存手势动作。" : "点击与滑动显示默认动作，长按优先读取皮肤配置。动作只读；可在「按键」中修改长按按键。"
@@ -408,6 +419,9 @@ export function populateKeyInspector(): void {
           return soundStyleForKey(document!, effective, soundGeneral)
             ?? (effective === section ? "" : soundStyleForKey(document!, section, soundGeneral) ?? "")
         }
+        if (backgroundOnly && appState.previewLayerPressed && name === "BACK_STYLE") {
+          return effectiveKeyValue(section, "HL_BACK_STYLE") || effectiveKeyValue(section, name) || ""
+        }
         return effectiveKeyValue(section, name) ?? ""
       }
       const rect = document?.get(section, "VIEW_RECT")?.split(",").map(Number)
@@ -420,12 +434,16 @@ export function populateKeyInspector(): void {
   renderKeyGeometry(hasSelection, !bdaSelected && !ssfSelected && !listSelected, populateKeyInspector)
   populatePrimaryCssFields(hasSelection, sections)
   populateTextStyleGroup()
+  if (layer && !foregroundOnly) textStyleGroup.hidden = true
   // BDA 按键的外观只有前景偏移（renderForeLayerFields），其余百度字段隐藏。
   for (const field of keyFields) {
     const label = field.closest(".key-appearance-fields") && field.closest<HTMLElement>("label")
-    if (label) label.hidden = Boolean(bdaSelected)
+    if (label) label.hidden = bdaSelected || foregroundOnly && field.dataset.keyField !== "FORE_STYLE" ||
+      backgroundOnly && field.dataset.keyField !== "BACK_STYLE"
   }
   renderForeLayerFields($("#fore-layer-fields"))
+  $("#fore-layer-fields").hidden = backgroundOnly
+  $(".typography-content-fields").hidden = foregroundOnly
   const bdaTextCreatable = bdaSelected && hasSelection && canCreateBdaKeyText()
   if (bdaSelected && hasSelection) renderBdaTextLayerSwitch()
   else keyTextLayerSwitch.hidden = true
@@ -436,7 +454,7 @@ export function populateKeyInspector(): void {
   textNote.setAttribute("aria-label", textNote.title)
   textNote.hidden = !textNote.title
   const multiLayout = $("#inspector-multi-layout")
-  const multiAvailable = sections.length > 1 && !bdaSelected && !ssfSelected && !sections.some(isListCell)
+  const multiAvailable = !layer && sections.length > 1 && !bdaSelected && !ssfSelected && !sections.some(isListCell)
   multiLayout.dataset.available = String(multiAvailable)
   multiLayout.hidden = !multiAvailable
   canvasMultiToolbar.dataset.available = String(multiAvailable)
@@ -449,7 +467,7 @@ export function populateKeyInspector(): void {
   layoutNote.hidden = !bdaSelected && !ssfSelected
   layoutNote.title = "此格式的按键几何由输入法定义，仅供查看"
   layoutNote.setAttribute("aria-label", layoutNote.title)
-  const keyToolsAvailable = hasSelection && isEditing() && !bdaSelected && !ssfSelected && !listSelected
+  const keyToolsAvailable = !layer && hasSelection && isEditing() && !bdaSelected && !ssfSelected && !listSelected
   // Sogou skins carry no key geometry, so there is nothing to move, copy or delete.
   for (const button of [...keyModeButtons, ...keyActionButtons]) button.hidden = ssfSelected
   for (const button of keyModeButtons) button.disabled = !keyToolsAvailable
@@ -507,23 +525,23 @@ export function populateKeyInspector(): void {
   }
   void updateStylePreviews()
   animationObjectHeading.replaceChildren()
-  populateDocumentInspector()
+  populateDocumentInspector(layer)
   populateBdaConfigInspector()
-  populateAnimationStyleInspector(syncSelectionRows)
+  if (!layer) populateAnimationStyleInspector(syncSelectionRows)
   if (bdaSelected) {
     for (const field of keyFields) {
       if (field.dataset.keyField === "SHOW") field.closest("label")?.setAttribute("hidden", "")
     }
   }
   syncMobileInspectorGroups()
-  revealSinglePageInspectorGroup(JSON.stringify([appState.selectedPath, appState.selectedKeySections, appState.selectedCandidate]))
+  revealSinglePageInspectorGroup(JSON.stringify([appState.selectedPath, appState.selectedKeySections, appState.selectedCandidate, layer]))
   applyModeState()
   syncSelectionRows()
 }
 
 function syncSelectionRows(): void {
   syncInspectorRows(JSON.stringify([appState.selectedPath, appState.selectedKeySections, appState.selectedCandidate,
-    appState.selectedToolbarSections, currentSkinState(), theme.value, appState.bdaTextLayer, mode.value, animationSelectionContext()]), appState.archive)
+    appState.selectedToolbarSections, appState.previewLayerSelection?.layer, appState.previewLayerPressed, currentSkinState(), theme.value, appState.bdaTextLayer, mode.value, animationSelectionContext()]), appState.archive)
 }
 
 export function updateSkinInfo(field: HTMLInputElement): void {
@@ -651,7 +669,9 @@ export function updateToolbar(field: HTMLInputElement): void {
 }
 
 export function updateSelectedKey(field: HTMLInputElement, delta?: number): void {
-  const name = field.dataset.keyField ?? ""
+  const normalName = field.dataset.keyField ?? ""
+  const name = normalName === "BACK_STYLE" && appState.previewLayerPressed && appState.previewLayerSelection?.layer === "background"
+    ? "HL_BACK_STYLE" : normalName
   if (appState.archive?.format === "bda" || appState.archive?.format === "ssf") return
   if (!appState.archive || !appState.layoutDocument || !appState.selectedKeySections.length) return
   const rectNames = ["x", "y", "width", "height"]

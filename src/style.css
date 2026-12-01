@@ -328,6 +328,11 @@ aside:has(.raw-files:not([hidden])) #files { height: 100%; }
   --_canvas-secondary: var(--secondary);
 }
 
+#preview-exploded { z-index: 4; }
+.canvas-wrap > .device-shell { transition: opacity var(--duration-base) var(--ease-standard); }
+.canvas-wrap[data-exploded-preview] > .device-shell { opacity: 0; pointer-events: none; }
+.canvas-wrap[data-exploded-preview] > #preview-coordinates { display: none; }
+
 .canvas-wrap.preview-pan-ready,
 .canvas-wrap.preview-space-pan {
   cursor: grab;
@@ -514,9 +519,10 @@ aside:has(.raw-files:not([hidden])) #files { height: 100%; }
   background: color-mix(in srgb, var(--glass-surface) 64%, transparent);
 }
 
-.preview-overview-control {
+.preview-mode-control {
   right: auto;
-  left: 14px;
+  left: var(--space-md);
+  bottom: calc(var(--workspace-status-height) + var(--space-sm));
 }
 
 /* 全局预览：盖在画布上的布局网格，缩放平移由脚本写 transform，画布本身的键盘同时淡出。
@@ -2747,9 +2753,13 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   :root[data-mobile-pane="inspector"][data-mobile-resource-list="true"] main > .workspace,
   :root[data-mobile-pane="inspector"][data-mobile-resource-list="true"] #mobile-inspector-resize { visibility: hidden; pointer-events: none; }
   #mobile-inspector-resize > span { width: var(--mobile-control-height); height: var(--space-xs); border-radius: var(--radius-full); background: var(--line-strong); }
-  :root[data-mobile-pane="inspector"] .preview-zoom-control { display: none; }
+  :root[data-mobile-pane="inspector"] .preview-zoom-control:where(:not(.preview-mode-control)) { display: none; }
   .preview-zoom-control { right: var(--space-lg); bottom: var(--space-lg); gap: 0; padding: var(--space-2xs); border-radius: var(--radius-full); background: var(--panel); box-shadow: var(--shadow-sm); }
-  .preview-overview-control { right: auto; left: var(--space-lg); }
+  .preview-mode-control { right: auto; left: max(var(--space-md), var(--safe-area-left)); bottom: var(--space-sm); }
+  :root[data-mobile-mode="edit"][data-mobile-pane="inspector"] .ui-preview-modes > .ui-menu {
+    max-height: calc(var(--mobile-preview-height) - var(--mobile-control-height) - var(--space-md));
+    overflow-y: auto;
+  }
   .preview-zoom-control > .ui-icon-button { --_height: var(--control-height-lg); border-radius: var(--radius-full); }
 
 }
@@ -2801,9 +2811,10 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
     transform: none;
   }
 
-  .preview-zoom-control {
+  .preview-zoom-control:not(.preview-mode-control) {
     display: none;
   }
+  .preview-mode-control { bottom: var(--space-sm); }
 
   .canvas-wrap.empty .empty-state {
     overflow-y: auto;
@@ -2920,7 +2931,6 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   .canvas-wrap.empty { padding: 0; overflow: hidden; }
   .canvas-wrap.empty .mobile-preview-return { display: none; }
   .canvas-wrap:where(:not(.empty)) { margin: 0; padding: var(--space-md); border: 0; border-radius: 0; background: var(--window); }
-  .mobile-app-more .ui-menu > [data-mobile-action="layout-overview-toggle"],
   .mobile-app-more .ui-menu > [data-mobile-action="toggle-guides"],
   .mobile-app-more .ui-menu > [data-mobile-action="mobile-preview-theme"] { display: none; }
   .canvas-wrap.empty .empty-state { display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; }
@@ -2951,6 +2961,9 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   :root[data-mobile-mode="preview"][data-mobile-welcome="false"] main > .workspace { height: 100%; grid-template-rows: minmax(0, 1fr); }
   :root[data-mobile-mode="preview"] main > .source, :root[data-mobile-mode="preview"] #mobile-inspector-resize { visibility: hidden; pointer-events: none; }
   :root[data-mobile-mode="preview"][data-mobile-welcome="false"] .mobile-preview-return { display: flex; position: absolute; bottom: calc(var(--mobile-navigation-height) + var(--space-sm)); left: var(--space-sm); right: var(--space-sm); min-height: var(--mobile-control-height); }
+  :root[data-mobile-preview="true"] .preview-mode-control {
+    bottom: calc(var(--mobile-navigation-height) + var(--mobile-control-height) + var(--space-md));
+  }
   :root[data-mobile-mode="preview"] .device-shell { margin-bottom: 0; }
   :root[data-mobile-preview="true"] .canvas-wrap {
     padding-top: calc(var(--mobile-simulation-height) + var(--space-xl));

@@ -1,4 +1,4 @@
-import { element } from "../dom-element.ts"
+import { emptyState, element } from "../dom-element.ts"
 import { sourceKeyLabels } from "../config-labels.ts"
 import { baiduInspectorEntries, baiduInspectorTuple } from "../baidu-inspector-fields.ts"
 import { LEGACY_ANIMATION_FIELDS } from "../legacy-animation.ts"
@@ -6,6 +6,7 @@ import { visualResolver, isBdaLayoutPath, currentBdaAppearance, bdaAppearancePar
 import { documentFields, documentFieldsGroup, skinFields, toolbarFields, bdaConfigFields, bdaConfigFieldsGroup, theme, orientation } from "./dom"
 import { appState } from "./state"
 import { preview } from "./canvas-interaction"
+import { previewLayers, type PreviewLayer } from "../preview-planes.ts"
 import type { PreviewItem } from "../preview-items.ts"
 import { isListCell } from "../layout.ts"
 import { isToolbarPath, effectiveToolbarSections, isSkinInfoPath, setSourceValue, effectiveKeySection, currentSkinState, genConfigPath } from "./config-context"
@@ -13,7 +14,7 @@ import { IniDocument } from "../ini.ts"
 import { commitTextChanges, commitText, updateDirty, isEditing, commitBytes } from "./edit-history"
 import { inputBarInKeyboard, refreshPreview } from "./preview-render"
 import { isStyleReferenceKey, openStyleReferenceEditor, openBdaStyleReferencePicker, layoutAnimationFields } from "./style-references"
-import { bdaPanelKeyName, bdaStyleID } from "../bda.ts"
+import { bdaConfigPath, bdaPanelKeyName, bdaStyleID } from "../bda.ts"
 import { updateBdaDesignWidth, updateBdaAnimationFrame, updateBdaAnimationEffect, updateBdaKeySound, bdaSoundResourceType } from "../bda-encode.ts"
 import { renderBdaMetadataEditor, renderBdaLayoutEditor, renderBdaConfigEditor } from "../bda-editor.ts"
 import { updateBdaRefs, updateSelectedBdaPanelProperty, updateBdaAppearanceStyleRef } from "./key-inspector"
@@ -21,7 +22,7 @@ import { openImageResourceChooser, replaceBdaStyleImage } from "./resource-inspe
 import { populateSsfInspector } from "./ssf-inspector"
 import { populateSxiInspector } from "./sxi-inspector"
 import { populateLegacyAnimationInspector } from "./legacy-animation-inspector"
-import { keyAnimationItems, keyboardPlayback, selectAnimation, selectAnimationStyle, selectedAnimation, selectedAnimationStyle } from "./animation-resource"
+import { keyAnimationItems, keyboardPlayback, openAnimation, selectAnimation, selectAnimationStyle, selectedAnimation, selectedAnimationStyle } from "./animation-resource"
 import { bdaAnimationBindingsForKey, bdaBindingEffects } from "../preview-animation.ts"
 import { configField } from "./config-value-control"
 import { field, section, type FieldSpec } from "./property-rows"
@@ -271,14 +272,14 @@ function documentSubsection(title: string, code: string, rows: HTMLElement[]): H
   return block
 }
 
-export function populateDocumentInspector(): void {
+export function populateDocumentInspector(layer?: PreviewLayer): void {
   if (appState.archive?.format === "ssf") {
-    documentFieldsGroup.hidden = !populateSsfInspector(documentFields)
+    documentFieldsGroup.hidden = !populateSsfInspector(documentFields, layer)
     return
   }
   documentFields.replaceChildren()
   if (appState.archive?.format === "sxi") {
-    documentFieldsGroup.hidden = !populateSxiInspector(documentFields)
+    documentFieldsGroup.hidden = !populateSxiInspector(documentFields, layer)
     return
   }
   // 旧版百度皮肤的 anim.ini（粒子也只在这里）有自己的可视化动效检查器，不再按通用 INI 行展开。
@@ -288,7 +289,7 @@ export function populateDocumentInspector(): void {
   }
   const hasSelection = appState.selectedPath === appState.layoutPath && appState.selectedKeySections.length > 0
   const listSelected = hasSelection && appState.selectedKeySections.every(isListCell)
-  if (appState.archive?.format === "bda" || !appState.selectedDocument || hasSelection && !listSelected || !appState.archive?.isText(appState.selectedPath)) {
+  if (appState.archive?.format === "bda" || !appState.selectedDocument || hasSelection && (!listSelected || layer) || !appState.archive?.isText(appState.selectedPath)) {
     documentFieldsGroup.hidden = true
     return
   }
@@ -328,11 +329,15 @@ export function populateDocumentInspector(): void {
     (/\.pop$/i.test(appState.selectedPath) || !/^ICON\d+$/i.test(entry.section) || wholeToolbarSelected || toolbarSections.has(entry.section)) &&
     !isHiddenConfigEntry(entry.section, entry.key, isToolbarPath(appState.selectedPath)) &&
     (!toolbarSections.size || toolbarSections.has(entry.section)) &&
+    (!layer || (layer === "keyboard" ? /^PANEL\d*$/i.test(entry.section) && entry.key === "BACK_STYLE"
+      : layer === "foreground" ? /FORE_|POS_TYPE|FONT_STYLE/.test(entry.key) && !layoutAnimationFields.has(entry.key)
+        : layer === "background" ? /(BACK|BG)_STYLE$/.test(entry.key)
+          : layer === "sound" ? entry.key === "SOUND_STYLE" : layoutAnimationFields.has(entry.key))) &&
     !specialized.has(`${entry.section}\u0000${entry.key}`),
   )
   // 整条候选栏展示全部工具图标；F14 的原生图片与 SWITCH 的通用样式分别编辑。
   const document = appState.selectedDocument
-  if (wholeToolbarSelected || [...toolbarSections].some((name) => /^ICON\d+$/i.test(name) && document.get(name, "KEY")?.trim().toUpperCase() === "F14")) {
+  if (!layer && (wholeToolbarSelected || [...toolbarSections].some((name) => /^ICON\d+$/i.test(name) && document.get(name, "KEY")?.trim().toUpperCase() === "F14"))) {
     documentFields.append(toolbarIconSection())
     const existing = document.entries().filter((entry) => entry.section === "SWITCH" && !entries.some((item) => item.section === entry.section && item.key === entry.key))
     entries.push(...existing, ...SWITCH_STYLE_KEYS
@@ -399,6 +404,11 @@ export function populateDocumentInspector(): void {
     }
     return [row({ kind: "text", value: entry.value }, commit)]
   }
+  if (layer) {
+    documentFields.append(section(previewLayers[layer].label, entries.flatMap(renderEntry)))
+    documentFieldsGroup.dataset.path = appState.selectedPath
+    return
+  }
   const buttonBlocks: HTMLElement[] = []
   const animationBlocks: HTMLElement[] = []
   for (const sectionName of [...new Set(entries.map((entry) => entry.section))]) {
@@ -458,6 +468,7 @@ function bdaKeyPlays(id: string, key: PreviewItem): boolean {
 }
 
 export function populateBdaConfigInspector(): void {
+  const layer = appState.previewLayerSelection?.layer
   bdaConfigFields.replaceChildren()
   if (!appState.archive || appState.archive.format !== "bda") {
     bdaConfigFieldsGroup.hidden = true
@@ -486,8 +497,31 @@ export function populateBdaConfigInspector(): void {
   if (bdaAppearancePart(appState.selectedPath)?.kind === "panel" && info) {
     const panelName = appState.selectedPath.split("/").pop()?.replace(/\.ini$/i, "") ?? ""
     const panel = info.appearance.panels.get(panelName)
-    const selectedKeys = selectedBdaKeyNames().flatMap((name) => {
-      const key = panel?.keys.get(name)
+    const keyNames = selectedBdaKeyNames()
+    if (layer === "sound" || layer === "animation") {
+      const { label, icon } = previewLayers[layer]
+      const empty = () => emptyState(icon, "未设置")
+      if (layer === "sound") bdaConfigFields.append(bdaKeySoundSection(keyNames) ?? section(label, [empty()]))
+      else {
+        const { source, sections } = appState.previewLayerSelection!
+        const path = bdaConfigPath(appState.archive, theme.value, orientation.value, "animation")
+        const ids = new Map(source.keys.filter(key => sections.includes(key.section))
+          .flatMap(key => bdaAnimationBindingsForKey(source.animation, key))
+          .map(({ kind, key }) => [`${kind}:${key}`, kind === "emitter"]))
+        const rows = path ? [...ids].map(([id, particle]) => {
+          const button = element("button", "ui-button")
+          button.type = "button"
+          button.textContent = id
+          button.addEventListener("click", () => openAnimation(path, particle, id))
+          return button
+        }) : []
+        bdaConfigFields.append(section(label, rows.length ? rows : [empty()]))
+      }
+      bdaConfigFieldsGroup.hidden = false
+      return
+    }
+    const selectedKeys = keyNames.flatMap((name) => {
+      const key = panel?.keys.get(name) ?? (layer === "foreground" || layer === "background" ? { foreStyles: [], foreStyleOffsets: [] } : undefined)
       return key ? [{ name, key }] : []
     })
     bdaConfigFieldsGroup.hidden = false
@@ -495,6 +529,8 @@ export function populateBdaConfigInspector(): void {
       appearance: info.appearance,
       panelName,
       keys: selectedKeys,
+      layer,
+      pressed: Boolean(layer && appState.previewLayerPressed),
       scope: appState.selectedCandidate === "input" ? "input" : appState.selectedCandidate ? "candidate" : appState.selectedKeySections.some(isListCell) ? "list" : "panel",
       resolver: visualResolver(),
       editable: isEditing(),
@@ -507,8 +543,8 @@ export function populateBdaConfigInspector(): void {
         else openBdaStyleReferencePicker(paths, ref, field, owner, highlighted)
       },
     })
-    if (appState.selectedCandidate === true) bdaConfigFields.prepend(nativeCandidateGeometrySection())
-    const sound = !appState.selectedCandidate && !appState.selectedKeySections.some(isListCell) ? bdaKeySoundSection(selectedBdaKeyNames()) : undefined
+    if (!layer && appState.selectedCandidate === true) bdaConfigFields.prepend(nativeCandidateGeometrySection())
+    const sound = !layer && !appState.selectedCandidate && !appState.selectedKeySections.some(isListCell) ? bdaKeySoundSection(selectedBdaKeyNames()) : undefined
     if (sound) bdaConfigFields.append(sound)
     return
   }

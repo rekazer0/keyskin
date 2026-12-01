@@ -2,7 +2,7 @@ import { appState } from "./state"
 import { rebuildSsfPreview } from "./ssf-preview"
 import { type TextVisual, canvasFontFamily } from "../atlas.ts"
 import { setSimulatedComposition, toolbarPreview, currentDeviceValue, deviceGeometryProperties, preview, previewDevicePixelWidth, resizeKeyboardPreviews, schedulePreviewInteractionFrame, paintPreviewInteraction, applySkinState, REFERENCE_PHONE_WIDTH_SCALE, deviceFrameProperties } from "./canvas-interaction"
-import { simulatedOutput, skinState, candidateComposition, candidateInput, candidateInputText, candidateWords, candidateArea, toolbarStrip, deviceShell, orientation, theme, layout, hintPreviewEnabled, canvasWrap, toolbarCanvas, candidateBackgroundCanvas, candidateInputBackgroundCanvas, previewCanvas, panelStatus, previewZoomOut, previewZoomIn, $, skinStateValue, skinStateControl, mobilePreviewGuides, mobilePreviewState, toggleGuides } from "./dom"
+import { simulatedOutput, skinState, candidateComposition, candidateInput, candidateInputText, candidateWords, candidateArea, toolbarStrip, deviceShell, orientation, theme, layout, hintPreviewEnabled, canvasWrap, toolbarCanvas, candidateBackgroundCanvas, candidateInputBackgroundCanvas, previewCanvas, panelStatus, previewZoomOut, previewZoomFit, previewZoomIn, previewExploded, $, skinStateValue, skinStateControl, mobilePreviewGuides, mobilePreviewState, toggleGuides } from "./dom"
 import { candidatePreview } from "../simulation.ts"
 import { isConfiguredSymbolLayout, knownSkinStates, skinStateLabel } from "../actions.ts"
 import { cachedIniDocument } from "./style-document"
@@ -411,7 +411,7 @@ export function fitCanvasPreview(): void {
     appState.canvasLogicalSize.width,
     appState.canvasLogicalSize.height,
   )
-  const renderedWidth = width * appState.previewZoom
+  const renderedWidth = width * (layerViewport?.zoom ?? appState.previewZoom)
   const scale = renderedWidth / appState.canvasLogicalSize.width
   const panelViewportHeight = Math.round(appState.canvasLogicalSize.panelHeight * scale)
   deviceShell.style.setProperty("--canvas-fit-width", `${renderedWidth}px`)
@@ -444,10 +444,31 @@ function updateCanvasPanelStatus(renderedWidth: number): void {
   panelStatus.textContent = panelStatusText(appState.canvasLogicalSize.width, appState.canvasLogicalSize.layoutPanelHeight, renderedWidth / appState.canvasLogicalSize.width * 100)
 }
 
+let layerViewport: { x: number; y: number; zoom: number; update: () => void } | undefined
+
+export function beginLayerViewport(update: () => void): () => void {
+  const wasLocked = appState.previewPanLocked
+  setPreviewPanLocked(false)
+  const { previewPanX: x, previewPanY: y, previewZoom: zoom } = appState
+  // Keep the live keyboard in its original viewport so gestures only move the plates.
+  const saved = layerViewport = { x, y, zoom, update }
+  return () => {
+    setPreviewPanLocked(wasLocked)
+    layerViewport = undefined
+    Object.assign(appState, { previewPanX: saved.x, previewPanY: saved.y, previewZoom: saved.zoom })
+    syncPreviewZoomButtons()
+  }
+}
+
+function paintDeviceViewport(x: number, y: number, zoom: number): void {
+  deviceShell.style.transform = `translate(${x}px, ${y}px) scale(${currentDeviceValue() === "canvas" ? 1 : zoom})`
+}
+
 export function setPreviewPan(x: number, y: number): void {
   appState.previewPanX = x
   appState.previewPanY = y
-  deviceShell.style.transform = `translate(${x}px, ${y}px) scale(${currentDeviceValue() === "canvas" ? 1 : appState.previewZoom})`
+  if (layerViewport) layerViewport.update()
+  else paintDeviceViewport(x, y, appState.previewZoom)
 }
 
 export function schedulePreviewPan(x: number, y: number): void {
@@ -490,14 +511,19 @@ export function paintPreviewGesture(): void {
     if (gesture.x || gesture.y) setPreviewPan(previewPanX + gesture.x, previewPanY + gesture.y)
     return
   }
-  const before = deviceShell.getBoundingClientRect()
+  const viewport = layerViewport ? previewExploded : deviceShell
+  const before = viewport.getBoundingClientRect()
   const x = before.left + before.width / 2
   const y = before.top + before.height / 2
   appState.previewZoom = gesture.zoom
   syncPreviewZoomButtons()
+  if (layerViewport) {
+    setPreviewPan((x + previewPanX) * ratio + gesture.x - x, (y + previewPanY) * ratio + gesture.y - y)
+    return
+  }
   if (currentDeviceValue() === "canvas") {
     fitCanvasPreview()
-    const after = deviceShell.getBoundingClientRect()
+    const after = viewport.getBoundingClientRect()
     setPreviewPan(previewPanX + x * ratio + gesture.x - after.left - after.width / 2,
       previewPanY + y * ratio + gesture.y - after.top - after.height / 2)
   } else {
@@ -521,7 +547,8 @@ export function applyPreviewZoom(value: number): void {
   appState.pendingPreviewGesture = undefined
   appState.previewZoom = clampPreviewZoom(Math.round(value * 1000) / 1000)
   syncPreviewZoomButtons()
-  if (currentDeviceValue() === "canvas") fitCanvasPreview()
+  if (layerViewport) layerViewport.update()
+  else if (currentDeviceValue() === "canvas") fitCanvasPreview()
   else {
     setPreviewPan(appState.previewPanX, appState.previewPanY)
     syncDeviceZoomStatus()
@@ -535,6 +562,15 @@ export function scheduleFitCanvasPreview(): void {
   appState.fitCanvasDebounce = setTimeout(() => {
     if (currentDeviceValue() === "canvas") fitCanvasPreview()
   }, 50)
+}
+
+export function setPreviewPanLocked(locked: boolean): void {
+  appState.pendingPreviewGesture = undefined
+  appState.previewPanLocked = locked
+  previewZoomFit.ariaPressed = String(locked)
+  previewZoomFit.ariaLabel = locked ? "适配窗口，画布已锁定，双击解锁" : "适配窗口，双击锁定画布"
+  previewZoomFit.title = locked ? "画布已锁定（双击解锁）" : "适配窗口（双击锁定画布）"
+  finishPreviewPan()
 }
 
 export function finishPreviewPan(): void {
@@ -655,7 +691,12 @@ export function updateDevicePreview(): void {
     for (const property of deviceFrameProperties) deviceShell.style.removeProperty(property)
   }
   preview.setTransparent(devicePreviewTransparent())
-  applyPreviewZoom(appState.previewZoom)
+  if (layerViewport) {
+    layerViewport.x = layerViewport.y = 0
+    paintDeviceViewport(0, 0, layerViewport.zoom)
+    if (deviceValue === "canvas") fitCanvasPreview()
+    else requestAnimationFrame(resizeKeyboardPreviews)
+  } else applyPreviewZoom(appState.previewZoom)
   // Device switches change whether the canvas is the panel surface, which
   // decides if the gesture hot zones can line up.
   populateKeyInspector()

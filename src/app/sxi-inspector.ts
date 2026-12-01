@@ -1,3 +1,4 @@
+import { previewLayers, type PreviewLayer } from "../preview-planes.ts"
 // The property inspector for a Palm skin. It shows the skin.json model behind the selection in Palm's own
 // terms (a board's parts; a key's place, styles, text and gestures; a candidate bar or bubble; the skin
 // info) and writes every edit straight into skin.json.
@@ -121,11 +122,42 @@ function textBlocks(skin: JsonObject, models: SxiPointer[]): SxiBlock[] {
   })
 }
 
-function palmKeyGroups(skin: JsonObject, models: SxiPointer[]): Array<HTMLElement | undefined> {
-  if (!models.every((model) => model[model.length - 2] === "keys")) {
+function palmKeyGroups(skin: JsonObject, models: SxiPointer[], layer?: PreviewLayer): Array<HTMLElement | undefined> {
+  const styleGroup = () => renderSxiGroup(layer === "foreground" || layer === "background" ? previewLayers[layer].label : "样式", [{
+    targets: models, only: layer === "foreground" ? ["b.base_f", "b.base_o"] : layer === "background" ? ["b.base_b"] : STYLE_FIELDS,
+    expect: layer === "foreground" ? ["b.base_f"] : layer === "background" ? ["b.base_b"] : STYLE_FIELDS, keyForeground: layer !== "background",
+  }])
+  const soundGroup = () => renderSxiGroup("音效", [{ targets: models, only: ["b.base_s"], expect: ["b.base_s"] }])
+  const animationGroup = () => renderSxiGroup("动画", [{ targets: models, only: ANIMATION_FIELDS, expect: ["b.asi"] }])
+  if (layer === "background") return [styleGroup()]
+  if (layer === "sound") return [soundGroup()]
+  if (layer === "animation") return [animationGroup()]
+  if (!layer && !models.every((model) => model[model.length - 2] === "keys")) {
     return models.flatMap((model) => modelGroups(model, asObject(sxiValue(skin, model)) ?? {}, palmPartLabel(String(model[model.length - 2] === "key_fix" ? "key_fix" : model[model.length - 1]))))
   }
   const text = textBlocks(skin, models)
+  const textGroup = () => text.length
+    ? renderSxiGroup("文字", text.map((block, index) => index ? block : { ...block, note: "共享：可能被多个按键共用" }))
+    : renderSxiGroup("文字", [], { extra: typographyRows({
+      fields: Object.fromEntries(Object.entries({ text: "text", font: "f_n", size: "f_s", weight: "f_w", color: "c_normal", pressed: "c_hl" })
+        .filter(([attribute]) => attribute !== "color" || !appState.previewLayerPressed || layer !== "foreground")
+        .map(([attribute, key]) => [attribute, { key, values: [] }])),
+      editable: isEditing(), fonts: skinFontChoices(),
+      write: (key, value) => {
+        if (!value) return
+        editSxi(skin => {
+          const id = Number(addPalmStyle(skin, palmTheme(), { s_1: { [key]: ["f_s", "f_w"].includes(key) ? Number(value) : value } }))
+          for (const pointer of models) {
+            const model = asObject(sxiValue(skin, pointer))
+            if (!model) throw new Error(`skin.json 中缺少 ${pointer.join(".")}`)
+            const base = asObject(model.b) ?? {}
+            const layers = Array.isArray(base.base_f) ? base.base_f : typeof base.base_f === "number" ? [base.base_f] : []
+            model.b = { ...base, base_f: [...layers, id] }
+          }
+        })
+      },
+    }) })
+  if (layer === "foreground") return [styleGroup(), textGroup()]
   const note = models.length > 1 ? "作用于所有选中按键" : undefined
   const gestures = models.map((model) => sxiValue(skin, [...model, "values"]))
   const gestureBlock: SxiBlock = { targets: models, only: [] }
@@ -136,28 +168,7 @@ function palmKeyGroups(skin: JsonObject, models: SxiPointer[]): Array<HTMLElemen
   const rects = selectedRects()
   return [
     renderSxiGroup("布局", [{ targets: models, only: LAYOUT_FIELDS, expect: ["rect", "hit_rect"], note }], { extra: rects.length ? [geometryPreview(rects, isEditing() ? values => resizeSelectedKeys(values.map((rect, index) => ({ ...rect, section: rects[index].section }))) : undefined)] : [] }),
-    renderSxiGroup("样式", [{ targets: models, only: STYLE_FIELDS, expect: ["b.base_b", "b.base_f"], keyForeground: true }]),
-    renderSxiGroup("音效", [{ targets: models, only: ["b.base_s"], expect: ["b.base_s"] }]),
-    renderSxiGroup("动画", [{ targets: models, only: ANIMATION_FIELDS, expect: ["b.asi"] }]),
-    text.length
-      ? renderSxiGroup("文字", text.map((block, index) => index ? block : { ...block, note: "共享：可能被多个按键共用" }))
-      : renderSxiGroup("文字", [], { extra: typographyRows({
-        fields: Object.fromEntries(Object.entries({ text: "text", font: "f_n", size: "f_s", weight: "f_w", color: "c_normal", pressed: "c_hl" }).map(([attribute, key]) => [attribute, { key, values: [] }])),
-        editable: isEditing(), fonts: skinFontChoices(),
-        write: (key, value) => {
-          if (!value) return
-          editSxi(skin => {
-            const id = Number(addPalmStyle(skin, palmTheme(), { s_1: { [key]: ["f_s", "f_w"].includes(key) ? Number(value) : value } }))
-            for (const pointer of models) {
-              const model = asObject(sxiValue(skin, pointer))
-              if (!model) throw new Error(`skin.json 中缺少 ${pointer.join(".")}`)
-              const base = asObject(model.b) ?? {}
-              const layers = Array.isArray(base.base_f) ? base.base_f : typeof base.base_f === "number" ? [base.base_f] : []
-              model.b = { ...base, base_f: [...layers, id] }
-            }
-          })
-        },
-      }) }),
+    styleGroup(), soundGroup(), animationGroup(), textGroup(),
     gestureGroup,
     renderSxiGroup("状态", [{ targets: models, only: ["fix_a"] }]),
     renderSxiGroup("其他", [{ targets: models, omit: ["id", "values", "b", ...LAYOUT_FIELDS, "fix_a"] }]),
@@ -168,7 +179,7 @@ function palmKeyGroups(skin: JsonObject, models: SxiPointer[]): Array<HTMLElemen
  * Fills `container` for the current Palm selection and returns whether there was anything to show.
  * Several selected keys show the values they share and write to every one of them.
  */
-export function populateSxiInspector(container: HTMLElement): boolean {
+export function populateSxiInspector(container: HTMLElement, layer?: PreviewLayer): boolean {
   container.replaceChildren()
   if (populateSxiAnimationInspector(container)) return true
   const skin = openPalmSkin()
@@ -190,9 +201,10 @@ export function populateSxiInspector(container: HTMLElement): boolean {
     return container.childElementCount > 0
   }
   const groups = selected.kind === "keys"
-    ? palmKeyGroups(skin, selected.models)
+    ? palmKeyGroups(skin, selected.models, layer)
     : selected.kind === "board"
-      ? modelGroups(selected.board, asObject(sxiValue(skin, selected.board)) ?? {}, "键盘", [
+      ? layer === "keyboard" ? [renderSxiGroup(previewLayers.keyboard.label, [{ targets: [[...selected.board, "board"]], only: ["b.base_b"], expect: ["b.base_b"] }])]
+        : modelGroups(selected.board, asObject(sxiValue(skin, selected.board)) ?? {}, "键盘", [
         "keys", "type", "more",
         ...selected.board[3] === "defaultGlobal" ? [] : [
           "comm", "input", "cand", "hint", "emoji", "top_cand", "logo", "key_fix", "offset", "force", "list", "seg",

@@ -6,13 +6,13 @@ import { wheelZoomFactor } from "../../wheel-zoom.ts"
 import { isMixedKeyGeometry, keyEventElement, nudgeMixedKeyGeometry, selectParentObject } from "../key-editing"
 import { closeLayoutOverview, fitLayoutOverview, fitLiveKeyboard, openLayoutOverview, panLayoutOverview, stepLayout, zoomLayoutOverview } from "../layout-overview"
 import { renderSourceValueThumbnail, updateSourceFindVisibility, syncInspectorSourceToggle, toggleInspectorSource, updateSourceHighlight } from "../source-panel"
-import { settingsWorkspace, sidebarProjectName, documentName, aiDesignThinking, aiDesignIntensity, aiDesignScope, aiDesignModel, canvasWrap, deviceShell, toolbarStrip, previewCanvas, toolbarCanvas, editorCrosshair, previewCoordinates, previewCoordinateX, previewCoordinateY, mobileUndoButton, undoButton, mobileRedoButton, redoButton, quickInspector, mobileInspectorGroups, bdaInspectorStateButtons, bdaConfigFieldsGroup, files, previewZoomOut, previewZoomFit, previewZoomIn, layoutOverview, layoutOverviewToggle, toolbarMenus, previewPanelViewport, candidateArea, candidateInputText, styleDetailImageButtons, workspaceImage, sourceStyleProxy, toolbarFields, keyFields, mobilePreviewDevice, mobilePreviewState, mobilePreviewOverview, mobilePreviewOrientation, mobilePreviewTheme, device, deviceControl, skinState, skinStateControl, orientation, theme, mode } from "../dom"
+import { settingsWorkspace, sidebarProjectName, documentName, aiDesignThinking, aiDesignIntensity, aiDesignScope, aiDesignModel, canvasWrap, deviceShell, toolbarStrip, previewCanvas, toolbarCanvas, editorCrosshair, previewCoordinates, previewCoordinateX, previewCoordinateY, mobileUndoButton, undoButton, mobileRedoButton, redoButton, quickInspector, mobileInspectorGroups, bdaInspectorStateButtons, bdaConfigFieldsGroup, files, previewZoomOut, previewZoomFit, previewZoomIn, layoutOverview, previewModeTrigger, previewModes, toolbarMenus, previewPanelViewport, candidateArea, candidateInputText, styleDetailImageButtons, workspaceImage, sourceStyleProxy, toolbarFields, keyFields, mobilePreviewDevice, mobilePreviewState, mobilePreviewOrientation, mobilePreviewTheme, device, deviceControl, skinState, skinStateControl, orientation, theme, mode } from "../dom"
 import { appState } from "../state"
 import { hydrateIcons } from "../../icons"
 import { hydrateShortcuts } from "../../dom-element"
 import { syncSinglePageInspectorGroup, setMobilePane, syncMobileInspectorHeader } from "../mobile-layout"
 import { fitCandidateInputBar, scrollSelectedSource } from "../config-context"
-import { measureCanvasWrapInnerSize, scheduleFitCanvasPreview, applyPreviewZoom, setPreviewPan, finishPreviewPan, schedulePreviewPan, schedulePreviewGesture } from "../preview-render"
+import { measureCanvasWrapInnerSize, scheduleFitCanvasPreview, applyPreviewZoom, setPreviewPan, setPreviewPanLocked, finishPreviewPan, schedulePreviewPan, schedulePreviewGesture } from "../preview-render"
 import { canvasEditable, isEditing } from "../edit-history"
 import { chooseStyleImageSlice, clearImagePreviewError, showImagePreviewError } from "../resource-inspector"
 import { replacedSourceStyle } from "../../source-value-ranges.ts"
@@ -29,10 +29,12 @@ import { wireMobileInspector } from "../mobile-inspector"
 import { mobileKeyPreview, mobileAppMore, mobileMoreActions, mobileModeLabel, mobileSkinThemeLabel, mobileFilesClose, animationObjectHeading } from "../dom"
 
 /** 启动环境、全局指针、画布预览、检查器与缩放。只在启动时由 main.ts 按顺序调用一次。 */
+import { wirePreviewModes } from "../exploded-preview"
 import { wireAnimationDrop } from "../animation-drop"
 
 export function wireCanvasAndInspector(): void {
   wireAnimationDrop()
+  const closeLayers = wirePreviewModes()
   bindFieldServices({ editing: isEditing, decorateStyle: decorateStyleReferenceInput })
   bindAnimationInspectorShell({
     heading: animationObjectHeading,
@@ -82,7 +84,6 @@ export function wireCanvasAndInspector(): void {
     const control = document.querySelector<HTMLElement>(".preview-toolbar [data-mobile-choice=\"theme\"]")
     openMobilePicker(control ?? theme, theme)
   })
-  mobilePreviewOverview.addEventListener("click", () => layoutOverviewToggle.click())
   preview.onAnimationKeys = pickAnimationKeys
   installNumberInputWheel(document, { isMixed: isMixedKeyGeometry, moveMixed: nudgeMixedKeyGeometry })
   document.addEventListener("scroll", (event) => {
@@ -143,7 +144,7 @@ export function wireCanvasAndInspector(): void {
   aiDesignScope.addEventListener("click", () => setAiDesignScope(aiDesignScope.getAttribute("aria-pressed") !== "true"))
   aiDesignModel.addEventListener("change", rememberAiDesignModel)
   canvasWrap.addEventListener("pointermove", (event) => {
-    if (appState.previewPanStart || deviceShell.hidden) return
+    if (appState.previewPanStart || deviceShell.hidden || preview.planes) return
     const onToolbar = toolbarStrip.contains(event.target as Node)
     schedulePointerCoordinates(event, onToolbar ? toolbarStrip : previewCanvas, onToolbar ? toolbarCanvas : previewCanvas)
   })
@@ -250,7 +251,6 @@ export function wireCanvasAndInspector(): void {
       document.querySelector<HTMLButtonElement>('.titlebar [data-mobile-choice="mode"]')!.click()
     } else {
       const target = document.getElementById(button.dataset.mobileAction!)
-      if (button.dataset.mobileAction === "layout-overview-toggle") setMobilePane("canvas")
       if (button.dataset.mobileAction === "mobile-source-view") setMobilePane("inspector")
       target?.click()
     }
@@ -274,19 +274,13 @@ export function wireCanvasAndInspector(): void {
   })
   function toggleCanvasLock() {
     if (appState.layoutOverview) return
-    appState.pendingPreviewGesture = undefined
-    appState.previewPanLocked = !appState.previewPanLocked
-    previewZoomFit.ariaPressed = String(appState.previewPanLocked)
-    previewZoomFit.ariaLabel = appState.previewPanLocked ? "适配窗口，画布已锁定，双击解锁" : "适配窗口，双击锁定画布"
-    previewZoomFit.title = appState.previewPanLocked ? "画布已锁定（双击解锁）" : "适配窗口（双击锁定画布）"
-    finishPreviewPan()
+    setPreviewPanLocked(!appState.previewPanLocked)
   }
   previewZoomFit.addEventListener("dblclick", toggleCanvasLock)
   previewZoomIn.addEventListener("click", () => {
     if (appState.layoutOverview) zoomLayoutOverview(1.2)
     else applyPreviewZoom(appState.previewZoom + 0.1)
   })
-  layoutOverviewToggle.addEventListener("click", () => void (appState.layoutOverview ? closeLayoutOverview() : openLayoutOverview()))
   // 画布放进当前格子后，它的尺寸（布局、面板高度、窗口）一变就重新对齐。
   new ResizeObserver(() => { if (appState.layoutOverview) fitLiveKeyboard() }).observe(deviceShell)
   // 全局预览盖在画布上：滚轮缩放、拖动平移都只作用于网格；当前格子里的画布照常接收点击。
@@ -334,22 +328,32 @@ export function wireCanvasAndInspector(): void {
     if (!settingsWorkspace.hidden || event.isComposing || document.querySelector("dialog[open]")) return
     const target = keyEventElement(event.target)
     if (target?.closest("#ai-sessions")) return
+    if (target === previewModeTrigger && !event.ctrlKey && !event.metaKey &&
+        ["ArrowDown", "ArrowUp", "Home", "End", " ", "Enter"].includes(event.key)) return
     const typing = Boolean(target?.closest("input, textarea, select, [contenteditable], .cm-editor"))
-    if (appState.layoutOverview) {
+    if (previewModes.open) {
+      if (event.key !== "Escape") return
+      previewModes.open = false
+      previewModeTrigger.focus()
+    } else if (appState.layoutOverview) {
       if (typing) return
-      if (event.key === " ") void closeLayoutOverview()
+      if (event.key === " " || event.key === "Escape") void closeLayoutOverview()
       else if (step) stepLayout(...step)
-      else if (event.key !== "Escape") return
+      else return
+    } else if (event.key === "Escape" && preview.planes && !typing && !toolbarMenus.some(menu => menu.open)) {
+      closeLayers()
+      previewModeTrigger.focus()
     } else if (
       event.key === "Escape" && appState.layoutOverviewReturn && !typing && !appState.selectedKeySections.length &&
-      !appState.selectedToolbarSections.length && !toolbarMenus.some((menu) => menu.open) && layoutOverviewToggle.offsetParent !== null
+      !appState.selectedToolbarSections.length && !toolbarMenus.some((menu) => menu.open) && previewModeTrigger.offsetParent !== null
     ) {
       void openLayoutOverview()
     } else if (step && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && appState.archive && !typing) {
       stepLayout(...step)
     } else if (
       event.code === "Space" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey &&
-      !typing && (!target?.matches(":focus-visible") || canvasWrap.matches(":hover")) &&
+      !typing && !target?.closest(".ui-exploded-preview-label, .ui-exploded-preview-key") &&
+      (!target?.matches(":focus-visible") || canvasWrap.matches(":hover")) &&
       !toolbarMenus.some((menu) => menu.open) && canSpacePan()
     ) {
       canvasWrap.classList.add("preview-space-pan")
@@ -364,7 +368,7 @@ export function wireCanvasAndInspector(): void {
     if (event.defaultPrevented || !hasGestureCanvas()) return
     event.preventDefault()
     if (appState.previewPanLocked || appState.previewPanStart) return
-    if (event.ctrlKey || event.metaKey) {
+    if (event.ctrlKey || event.metaKey || (canvasWrap.dataset.explodedPreview && event.deltaY !== 0)) {
       if (gestureScale === undefined) schedulePreviewGesture(wheelZoomFactor(event), { x: event.clientX, y: event.clientY })
     } else {
       const mode = event.deltaMode
@@ -433,6 +437,7 @@ export function wireCanvasAndInspector(): void {
   const preparePreviewPan = (event: PointerEvent, spacePan = false) => {
     if (event.button !== 0 || event.pointerType === "touch" || deviceShell.hidden || appState.layoutOverview) return
     if (!spacePan && (
+      canvasWrap.dataset.explodedPreview === "3d" ||
       preview.marquee?.pointerId === event.pointerId || appState.previewPanLocked ||
       canvasEditable() && appState.keyMode === "move" && previewPanelViewport.contains(event.target as Node)
     )) return

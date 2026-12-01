@@ -4,3 +4,7 @@ export function wheelZoomFactor(event: WheelEvent): number {
   const delta = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaY
   return Math.exp(-Math.max(-100, Math.min(100, delta)) * 0.002)
 }
+
+export function zoomedPan(pan: number, anchor: number, ratio: number): number {
+  return anchor - (anchor - pan) * ratio
+}

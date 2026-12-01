@@ -550,7 +550,7 @@ export function refreshStyleReferenceThumbnails(): void {
     if (!(input instanceof HTMLInputElement)) continue
     const key = styleReferenceKey(input)
     if (appState.archive) {
-      const signature = `${appState.archive.revision}|${theme.value}|${orientation.value}|${key}|${input.value}|${input.disabled}`
+      const signature = `${appState.archive.revision}|${theme.value}|${orientation.value}|${key}|${input.value}|${input.disabled}|${appState.previewLayerPressed}|${appState.previewLayerSelection?.layer}`
       const previous = styleReferenceThumbnailInputs.get(list)
       if (previous?.archive === appState.archive && previous.signature === signature) continue
       styleReferenceThumbnailInputs.set(list, { archive: appState.archive, signature })

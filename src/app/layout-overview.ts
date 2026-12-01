@@ -1,3 +1,4 @@
+import { zoomedPan } from "../wheel-zoom.ts"
 import { appState } from "./state"
 import { canvasWrap, candidateArea, candidateInput, deviceShell, editorCrosshair, files, layoutOverview, layoutOverviewGrid, layoutOverviewToggle, mode, orientation, previewCanvas, previewZoomIn, previewZoomOut, theme } from "./dom"
 import { currentDeviceValue, preview, toolbarPreview } from "./canvas-interaction"
@@ -169,8 +170,8 @@ export function zoomLayoutOverview(factor: number, anchor?: { x: number; y: numb
   const y = (anchor?.y ?? bounds.top + bounds.height / 2) - bounds.top
   // 最大放大到截图的原生分辨率（与画布的位图一致），再放大只会变糊；倍率按排版前的尺寸算。
   const zoom = Math.min(state.maxZoom / state.scale, Math.max(0.05 / state.scale, state.zoom * factor))
-  state.x = x - (x - state.x) * zoom / state.zoom
-  state.y = y - (y - state.y) * zoom / state.zoom
+  state.x = zoomedPan(state.x, x, zoom / state.zoom)
+  state.y = zoomedPan(state.y, y, zoom / state.zoom)
   state.zoom = zoom
   state.touched = true
   state.idleAt = performance.now() + 250
@@ -231,7 +232,7 @@ export async function openLayoutOverview(): Promise<void> {
     return cell
   }))
   focusCell(state, state.index)
-  layoutOverviewToggle.ariaPressed = "true"
+  layoutOverviewToggle.ariaChecked = "true"
   previewZoomOut.disabled = previewZoomIn.disabled = false
   // 全局预览里的画布按交互预览响应点击，进入布局时恢复原来的模式。
   selectChoice(mode, "preview")
@@ -254,6 +255,7 @@ export async function openLayoutOverview(): Promise<void> {
   // 画布上现成的布局直接截，空格子按它的比例占位。
   if (originIndex >= 0) {
     await drawn()
+    if (!current(state)) return
     const first = keyboardSnapshot()
     if (first) {
       cache.snapshots.set(buttons[originIndex].dataset.path ?? "", first)
@@ -333,7 +335,7 @@ function finishClose(): void {
   appState.layoutOverview = undefined
   preview.setCrosshair(editorCrosshair.checked)
   toolbarPreview.setCrosshair(editorCrosshair.checked)
-  layoutOverviewToggle.ariaPressed = "false"
+  layoutOverviewToggle.ariaChecked = "false"
   applyPreviewZoom(appState.previewZoom)
 }
 

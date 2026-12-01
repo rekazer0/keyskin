@@ -7,6 +7,7 @@ import { type PreviewItem, type Rect, previewItems, visiblePreviewItems, preview
 import { type LegacyAnimation } from "./preview-animation.ts"
 import { type LegacyHint } from "./preview-hints.ts"
 import { constrainedCanvasSize, setCanvasSize } from "./preview-draw.ts"
+import type { PreviewPlanes } from "./preview-planes.ts"
 import { paintPreview } from "./preview-paint.ts"
 import type { NativeScene } from "./native-scene.ts"
 import type { PreviewClip } from "./animation-preview-model.ts"
@@ -32,6 +33,7 @@ export class Preview {
   readonly onMove: (sections: string[], deltaX: number, deltaY: number) => void
   readonly toolbarSlots: boolean
   readonly hintCanvas?: HTMLCanvasElement
+  planes?: PreviewPlanes
   document?: IniDocument
   private defaults?: IniDocument
   offsets?: IniDocument
@@ -477,7 +479,7 @@ export class Preview {
 
   expandSections(sections: readonly string[]): string[] {
     const requested = new Set(sections)
-    return visiblePreviewItems(this.keys, this.skinState).flatMap((item) =>
+    return visiblePreviewItems(this.keys, this.skinState, Boolean(this.planes)).flatMap((item) =>
       item.sections.some((section) => requested.has(section)) ? item.sections : []
     )
   }

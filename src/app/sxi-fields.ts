@@ -428,8 +428,12 @@ function blockRows(block: SxiBlock, skin: JsonObject): { rows: HTMLElement[]; ne
   const textStyle = block.targets[0].at(-1) === "s_1" && !models.some(model => model.for_back === true)
   const textKeys = { text: "text", font: "f_n", size: "f_s", weight: "f_w", color: "c_normal", pressed: "c_hl" } as const
   const used = new Set<string>()
+  if (textStyle && appState.previewLayerPressed && appState.previewLayerSelection?.layer === "foreground") {
+    used.add("c_normal")
+    if (!paths.some(path => path[0] === "c_hl")) paths.push(["c_hl"])
+  }
   if (textStyle) rows.push(...typographyRows({
-    fields: Object.fromEntries(Object.entries(textKeys).filter(([, key]) => paths.some(path => path.join(".") === key)).map(([attribute, key]) => {
+    fields: Object.fromEntries(Object.entries(textKeys).filter(([, key]) => !used.has(key) && paths.some(path => path.join(".") === key)).map(([attribute, key]) => {
       used.add(key)
       return [attribute, { key, values: models.map(model => model[key] === undefined ? "" : ["f_s", "f_w"].includes(key) ? numberText(model[key]) ?? String(model[key]) : String(model[key])) }]
     })), fonts: skinFontChoices(), editable: isEditing(),

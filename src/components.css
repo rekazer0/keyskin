@@ -648,7 +648,7 @@ input.ui-input, select.ui-input { padding: 0 var(--space-sm); }
   .ui-tool-grid .ui-list-item-text { flex: 1; gap: var(--space-2xs); }
 }
 @media (hover: hover) { .ui-list-item:hover { background: var(--hover); } }
-.ui-list-item:is([aria-selected="true"], [aria-current="true"], [aria-pressed="true"], :has(> input:checked)) { background: var(--accent-soft); color: var(--accent); }
+.ui-list-item:is([aria-selected="true"], [aria-current="true"], [aria-pressed="true"], [aria-checked="true"], :has(> input:checked)) { background: var(--accent-soft); color: var(--accent); }
 /* 单选行：label.ui-list-item 包一个 radio，radio 透明铺满整行，选中态与焦点环交给行本身 */
 label.ui-list-item { position: relative; }
 .ui-list-item > input[type="radio"] { position: absolute; top: 0; left: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
@@ -1499,3 +1499,100 @@ body {
 .ui-font-picker::before {
   content: ""; position: absolute; left: -1px; inset-block: var(--space-xs); width: 1px; background: var(--line-soft); border-radius: var(--radius-full); pointer-events: none;
 }
+
+/* 画布左下的预览模式入口。菜单与触发器相接，以便从悬停入口移进菜单。 */
+.ui-preview-modes > .ui-menu {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-end: 100%;
+  transform-origin: bottom left;
+}
+.ui-preview-modes > summary { border-radius: var(--radius-full); }
+@media (pointer: coarse) {
+  .ui-preview-modes > summary { --_height: var(--mobile-control-height); }
+  .ui-preview-modes .ui-list-item { min-height: var(--mobile-control-height); }
+}
+
+/* 画布图层预览：每层的画面与选区使用同一个投影。 */
+.ui-exploded-preview,
+.ui-exploded-preview-plane,
+.ui-exploded-preview-surface { position: absolute; pointer-events: none; }
+.ui-exploded-preview { inset: 0; }
+[data-exploded-preview="3d"] > .ui-exploded-preview {
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+}
+[data-exploded-preview="3d"].preview-space-pan > .ui-exploded-preview { pointer-events: none; }
+.ui-exploded-preview:focus-visible { outline: none; box-shadow: inset var(--focus-ring); }
+.ui-exploded-preview-plane {
+  opacity: 0;
+  transform: none;
+  transform-origin: top left;
+  transition: transform var(--duration-slow) var(--ease-emphasized), opacity var(--duration-slow) var(--ease-standard);
+}
+[data-exploded-preview] .ui-exploded-preview-plane {
+  transform: var(--_exploded-transform, none);
+}
+[data-exploded-preview] .ui-exploded-preview-plane:not([inert]) { opacity: 1; }
+.ui-exploded-preview-control { z-index: var(--_exploded-label-depth); }
+.ui-exploded-preview-plane[data-layer] { z-index: var(--_exploded-depth); }
+.ui-exploded-preview[data-back-facing] .ui-exploded-preview-plane[data-layer] {
+  z-index: calc(var(--_exploded-label-depth) - 1 - var(--_exploded-depth));
+}
+.ui-exploded-preview-label {
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline-start: 0;
+  padding-inline: var(--space-xs);
+  box-shadow: var(--shadow-sm);
+}
+.ui-exploded-preview-label[aria-pressed] { background: var(--panel); color: var(--text); }
+@media (hover: hover) {
+  .ui-exploded-preview-label[aria-pressed]:hover { background: color-mix(in srgb, var(--text) 8%, var(--panel)); }
+}
+.ui-exploded-preview-label .ui-icon { width: var(--icon-size-sm); height: var(--icon-size-sm); }
+.ui-exploded-preview-label[aria-pressed="false"] { color: var(--secondary); }
+.ui-exploded-preview-label:focus-visible { box-shadow: var(--focus-ring); }
+[data-exploded-preview]:not(.preview-space-pan) .ui-exploded-preview-label { pointer-events: auto; }
+.ui-exploded-preview-plane[data-layer]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--layer-preview-fill);
+  border: 1px solid var(--layer-preview-edge);
+  border-radius: var(--radius-sm);
+}
+.ui-exploded-preview-plane[data-layer="background"]::before { border-width: 3px; border-style: double; }
+.ui-exploded-preview-plane[data-layer="foreground"]::before { border-width: 2px; }
+.ui-exploded-preview-plane[data-layer="sound"]::before { border-width: 2px; border-style: dashed; }
+.ui-exploded-preview-plane[data-layer="animation"]::before { border-width: 2px; border-style: dotted; }
+[data-exploded-preview="flat"] .ui-exploded-preview-plane[data-layer]::before { box-shadow: var(--shadow-sm); }
+.ui-exploded-preview:is([data-instant], [data-orbiting]) .ui-exploded-preview-plane {
+  transition-property: opacity;
+}
+.ui-exploded-preview-surface canvas { width: 100%; height: 100%; }
+.ui-exploded-preview-key {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--secondary);
+  background: transparent;
+  cursor: default;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+[data-exploded-preview] .ui-exploded-preview-key { pointer-events: auto; }
+.preview-space-pan .ui-exploded-preview-key { pointer-events: none; }
+[data-exploded-preview="3d"] .ui-exploded-preview-key { cursor: grab; }
+[data-exploded-preview="3d"] > .ui-exploded-preview[data-orbiting],
+.ui-exploded-preview[data-orbiting] .ui-exploded-preview-key { cursor: grabbing; user-select: none; }
+.ui-exploded-preview-key[data-wireframe]:not([aria-selected="true"]) { outline: 1px dashed color-mix(in srgb, var(--secondary) 55%, transparent); outline-offset: -1px; }
+@media (hover: hover) {
+  .ui-exploded-preview-key:hover:not([aria-selected="true"]) { background: var(--hover); }
+}
+.ui-exploded-preview-key:active { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.ui-exploded-preview-key:focus-visible { box-shadow: var(--focus-ring); }

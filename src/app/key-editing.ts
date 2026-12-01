@@ -72,6 +72,7 @@ export async function deleteSelectedKeys(): Promise<void> {
     || appState.layoutPath !== layoutPath || appState.selectedKeySections !== selectedKeySections || !canvasEditable()) return
   if (palmBoard()) {
     deletePalmKeys(appState.selectedKeySections)
+    appState.previewLayerSelection = undefined
     return selectPalmKeys([])
   }
   if (!appState.archive || !appState.layoutDocument || !appState.selectedKeySections.length) return
@@ -82,6 +83,7 @@ export async function deleteSelectedKeys(): Promise<void> {
   commitText(appState.layoutPath, before, text)
   if (appState.selectedPath === appState.layoutPath) setSourceValue(text)
   appState.selectedKeySections = []
+  appState.previewLayerSelection = undefined
   preview.setDocument(appState.layoutDocument)
   preview.setSelected([])
   refreshPreview()
@@ -92,6 +94,9 @@ export async function deleteSelectedKeys(): Promise<void> {
 
 /** 取消按键、工具栏与候选栏的选择，检查器回到所在面板的属性。 */
 export function selectParentObject(): void {
+  const layerSource = appState.previewLayerSelection?.source
+  appState.previewLayerSelection = undefined
+  layerSource?.draw()
   // A selected .cnd file implies whole-bar selection even after the explicit selection is cleared.
   if (appState.layoutPath && isToolbarPath(appState.selectedPath)) selectFile(appState.layoutPath, appState.sidebarView, "document", true)
   else source.commit()

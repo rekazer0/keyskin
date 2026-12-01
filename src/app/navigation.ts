@@ -40,6 +40,9 @@ export function selectFile(
   if (path !== appState.selectedPath) source.commit()
   // 原地刷新（撤销、同步源码）不是换对象，不要短暂切回整页并重拍属性基线。
   if (!preserveInspectorView || path !== appState.selectedPath) {
+    const layerSource = appState.previewLayerSelection?.source
+    appState.previewLayerSelection = undefined
+    layerSource?.draw()
     appState.selectedToolbarSections = []
     appState.selectedCandidate = false
   }
