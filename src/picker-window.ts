@@ -711,10 +711,10 @@ libraryGrid.addEventListener("keydown", (event) => {
 const closeButton = $("#picker-close") as HTMLButtonElement
 closeButton.hidden = nativePickerWindow
 closeButton.addEventListener("click", () => void emitMain("picker-close"))
-// Esc 分层：搜索框先清除（searchField 自己拦下）→ 关预览 → 关窗口。
+// 更换样式时，底部预览是选择器的一部分，不单独响应 Esc。
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || event.isComposing) return
-  if (!libraryView.hidden && !libraryPreview.hidden) return closeLibraryPreview()
+  if (!library?.replaceReferences && !libraryView.hidden && !libraryPreview.hidden) return closeLibraryPreview()
   if (nativePickerWindow) void getCurrentWindow().close()
   else void emitMain("picker-close")
 })

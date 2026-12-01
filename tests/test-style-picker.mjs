@@ -67,6 +67,13 @@ async function checkReplacement(page, format, originalID) {
   }, { format, originalID })
   const before = await state()
   assert.ok(before.count > 1, 'the original style is shared')
+  await panel.locator('.ui-style-ref-action').click()
+  const candidate = library.locator('.ui-style-card[data-style-id="6"]')
+  await candidate.click()
+  await library.getByRole('button', { name: '更换', exact: true }).waitFor()
+  await candidate.press('Escape')
+  await page.locator('#picker-dialog').waitFor({ state: 'hidden', timeout: 2000 })
+  assert.deepEqual(await state(), before, 'Escape closes the replacement picker without changes')
   for (const [name, remaining] of [['更换', before.count - 1], ['全部更换', 0]]) {
     await panel.locator('.ui-style-ref-action').click()
     await library.locator('.ui-style-card[data-style-id="6"]').click()
