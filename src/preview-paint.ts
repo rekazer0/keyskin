@@ -5,12 +5,11 @@ import { scheduleNativeFrame } from "./preview-native.ts"
 import { bdaAnimationBindingsForKey } from "./preview-animation.ts"
 import { bdaBindingEffects } from "./preview-animation.ts"
 import { bdaParticleEmitter } from "./preview-animation.ts"
-import { legacyHintCandidates, legacyHintSelectedIndex } from "./preview-hints.ts"
-import { legacyHintIconID } from "./preview-hints.ts"
+import { legacyPreviewHint, resolvePreviewHint } from "./preview-hint-paint.ts"
 import { previewDrawOrder } from "./preview-items.ts"
 import { visiblePreviewItems } from "./preview-items.ts"
 import { effectivePreviewItem } from "./preview-items.ts"
-import { type Visual } from "./atlas.ts"
+import { isTransparentColor, type Visual } from "./atlas.ts"
 import { type TextVisual } from "./atlas.ts"
 import { previewSurfaceColor } from "./preview-items.ts"
 import { drawVisual } from "./preview-draw.ts"
@@ -26,30 +25,30 @@ import { drawStyleText } from "./preview-draw.ts"
 import { canvasFont, withTextShadow } from "./atlas.ts"
 import { previewFallbackText } from "./preview-items.ts"
 import { drawListText } from "./preview-draw.ts"
-import { isLegacyHintInputKey } from "./preview-hints.ts"
 import { setCanvasSize } from "./preview-draw.ts"
-import { phoneForegroundVisual } from "./preview-draw.ts"
-import { legacyHintText } from "./preview-hints.ts"
 import { dynamicToolbarRect, keyAnimationStyles } from "./preview-items.ts"
-import { type PreviewItem } from "./preview-items.ts"
+import { type PreviewItem, type Rect } from "./preview-items.ts"
 import { DEFAULT_PANEL_WIDTH } from "./keyboard.ts"
 import { drawSceneLayer, type SceneLayer, type NativeScene } from "./native-scene.ts"
 import { toolbarImageRect } from "./preview-draw.ts"
 
-export async function paintPreview(self: Preview): Promise<void> {
-  const drawID = ++self.drawID
-  const isDragging = Boolean(self.editDrag)
+type PreviewLayerCapture = (name: string, bounds?: Rect) => CanvasRenderingContext2D
+
+export async function paintPreview(self: Preview, capture?: PreviewLayerCapture): Promise<void> {
+  const drawID = capture ? self.drawID : ++self.drawID
+  const isDragging = !capture && Boolean(self.editDrag)
 
   // A native scene (Palm, Sogou) replaces the resolver's panel, key and toolbar visuals.
   // A running animation keeps the painted scene while the next one (a press refreshes it) builds.
   const next = self.sceneForState()
-  const animating = self.drawnScene && (self.nativePress || self.drawnScene.effects?.panel)
+  const animating = !capture && self.drawnScene && (self.nativePress || self.drawnScene.effects?.panel)
   const scene = next && animating && !self.builtScenes.has(next) ? self.drawnScene : await next?.catch((error) => {
+    if (capture) throw error
     console.warn("预览场景生成失败:", error)
     return undefined
   })
   const sceneKeys = new Map(scene?.keys.map((key) => [key.section, key]))
-  const panelAnimationElapsed = self.legacyPanelAnimationStartedAt
+  const panelAnimationElapsed = !capture && self.legacyPanelAnimationStartedAt
     ? Date.now() - self.legacyPanelAnimationStartedAt
     : -1
   // 面板自己的粒子：先看面板的显示动画（SHOW_ANIM），再看面板的按下动画。
@@ -60,7 +59,7 @@ export async function paintPreview(self: Preview): Promise<void> {
     : particles.flatMap((particle) =>
         legacyParticleFrames(particle, panelAnimationElapsed, self.panelWidth, self.panelHeight)
       )
-  const player = self.playerParticles
+  const player = capture ? undefined : self.playerParticles
   const playerRect = player?.key?.rect ?? { x: 0, y: 0, width: self.panelWidth, height: self.panelHeight }
   const playerParticleFrames = (player?.particles ?? []).flatMap((item) =>
     player!.elapsed < item.start || player!.elapsed > item.start + item.duration
@@ -68,7 +67,7 @@ export async function paintPreview(self: Preview): Promise<void> {
       : legacyParticleFrames(item.emitter, player!.elapsed - item.start, playerRect.width, playerRect.height)
         .map((frame) => ({ ...frame, x: frame.x + playerRect.x, y: frame.y + playerRect.y })),
   )
-  const bdaAnimationElapsed = self.bdaAnimationState ? Date.now() - self.bdaAnimationState.startedAt : -1
+  const bdaAnimationElapsed = !capture && self.bdaAnimationState ? Date.now() - self.bdaAnimationState.startedAt : -1
   // The player already draws this key's particles at its own time.
   const bdaParticleFrames = self.animation && self.bdaAnimationState && bdaAnimationElapsed >= 0 && player?.key !== self.bdaAnimationState.key
     ? bdaAnimationBindingsForKey(self.animation, self.bdaAnimationState.key).flatMap((binding) =>
@@ -86,7 +85,7 @@ export async function paintPreview(self: Preview): Promise<void> {
       )
     : []
   // 旧版按键按下时，它的动画样式引用的粒子从按键上发射；播放器已在画这个键时不重复。
-  const pressedParticleFrames = [...self.legacyAnimationStates.values()].flatMap((pressed) =>
+  const pressedParticleFrames = capture ? [] : [...self.legacyAnimationStates.values()].flatMap((pressed) =>
     player?.key?.section === pressed.key.section ? [] : keyAnimationStyles(pressed.key, self.panelAnimationStyle)
       .flatMap((style) => self.legacyAnimation?.get(style)?.particles ?? [])
       .flatMap((emitter) => legacyParticleFrames(emitter, Date.now() - pressed.startedAt, pressed.key.rect.width, pressed.key.rect.height))
@@ -94,25 +93,15 @@ export async function paintPreview(self: Preview): Promise<void> {
   )
   const allParticleFrames = [...particleFrames, ...bdaParticleFrames, ...playerParticleFrames, ...pressedParticleFrames]
   const particleStyleIDs = [...new Set(allParticleFrames.map((frame) => frame.styleID))]
-  const hintDirection = self.active?.direction ?? "center"
-  const hintConfig = hintDirection === "hold" ? self.longHint ?? self.shortHint : self.shortHint
-  const hintCandidates = self.active && (
-    hintDirection === "hold" || hintDirection === "up" && hintConfig?.upIcon
-  )
-    ? legacyHintCandidates(self.active.key, hintDirection, Boolean(self.stateDocument) || self.bdaHints || Boolean(hintConfig?.defaultCandidates))
-    : []
-  const hintBar = hintCandidates.length > 0 && Boolean(hintConfig?.barIcon)
-  const hintIconID = hintBar ? hintConfig?.barIcon : legacyHintIconID(hintConfig, hintDirection)
-  const hintIcon = hintIconID ? hintConfig?.icons.get(hintIconID) : undefined
-  const hintCellStyle = hintIcon?.cellStyle ?? hintConfig?.cellStyle
-  const hintCellSize = hintIcon?.cellSize ?? hintConfig?.cellSize
+  const active = capture ? undefined : self.active
+  const hint = active && legacyPreviewHint(self, active.key, active.direction)
   const visible = visiblePreviewItems(self.keys, self.skinState)
   const stateDocument = self.stateDocument
   const android = self.resolver?.androidKeyLayers
   const nineSlicePixelScale = android && self.devicePixelWidth ? self.devicePixelWidth / self.panelWidth : 1
   const keys = previewDrawOrder(
     stateDocument ? visible.map((key) => effectivePreviewItem(stateDocument, key, self.skinState ?? 0)) : visible,
-    self.panelWidth, self.panelHeight, self.legacyAnimationState?.key.section, android,
+    self.panelWidth, self.panelHeight, capture ? undefined : self.legacyAnimationState?.key.section, android,
   )
 
   // 拖拽时优先使用缓存的视觉数据，避免重复异步解析
@@ -135,14 +124,14 @@ export async function paintPreview(self: Preview): Promise<void> {
       [panel, visuals, toolbarImages] = await Promise.all([
         self.resolver?.resolve(self.panelStyle, false).catch(() => undefined),
         Promise.all(keys.map(async (key) => {
-          const draft = self.draftVisual && key.sections.includes(self.draftVisual.section) ? self.draftVisual : undefined
+          const draft = !capture && self.draftVisual && key.sections.includes(self.draftVisual.section) ? self.draftVisual : undefined
           const foreStyles = [...key.foreStyles]
           if (draft?.foreground) foreStyles[draft.layer] = draft.styleID ?? ""
-          const highlighted = self.active?.key.section === key.section ||
+          const highlighted = !capture && (self.active?.key.section === key.section ||
             draft?.pressed ||
             player?.motion && player.key?.section === key.section ||
             self.legacyAnimationStates.has(key.section) ||
-            self.keyPressed(key)
+            self.keyPressed(key))
           try {
             return {
               back: draft && !draft.foreground ? draft.visual : await self.resolveVisual(
@@ -173,7 +162,7 @@ export async function paintPreview(self: Preview): Promise<void> {
         self.resolveToolbar().catch(() => []),
       ])
       // 按键按下动画会改变绘制顺序，缓存必须按 section 匹配。
-      self.lastRenderCache = { panel, visuals, toolbarImages }
+      if (!capture) self.lastRenderCache = { panel, visuals, toolbarImages }
     } catch (error) {
       console.warn("预览渲染解析失败:", error)
       // 使用空数据继续渲染，避免完全失败
@@ -183,62 +172,45 @@ export async function paintPreview(self: Preview): Promise<void> {
     }
   }
 
-  const [particleVisuals, hintVisuals, hintTextVisual, hintSelectedTextVisual, hintCellVisuals] = await Promise.all([
-    Promise.all(particleStyleIDs.map(async (styleID) =>
-      await self.resolveResource(styleID).catch(() => undefined)
-    )),
-    hintIcon
-      ? Promise.all([
-          self.resolveVisual(hintIcon.backStyle, false).catch(() => undefined),
-          self.resolveVisual(hintIcon.foreStyle, false).catch(() => undefined),
-        ])
-      : Promise.resolve([undefined, undefined]),
-    hintIcon ? self.resolver?.resolveText(hintIcon.foreStyle, false) : undefined,
-    hintIcon ? self.resolver?.resolveText(hintIcon.foreStyle, true) : undefined,
-    hintBar && hintCellStyle
-      ? Promise.all([
-          self.resolveVisual(hintCellStyle, false).catch(() => undefined),
-          self.resolveVisual(hintCellStyle, true).catch(() => undefined),
-        ])
-      : Promise.resolve([undefined, undefined]),
+  const [particleVisuals, paintedHint] = await Promise.all([
+    Promise.all(particleStyleIDs.map(styleID => self.resolveResource(styleID).catch(() => undefined))),
+    hint && resolvePreviewHint(self, hint, active?.hintIndex),
   ])
   // 拖拽时跳过 resolver 的 ready 等待，使用已缓存的数据
   if (!isDragging) {
     try {
       await self.resolver?.ready?.()
     } catch (error) {
+      if (capture) throw error
       console.warn("预览解析准备失败:", error)
       return
     }
   }
 
-  if (drawID !== self.drawID) return
-  const context = beginCanvas(self)
-  if (!context) return
-  if (scene) for (const layer of scene.background) drawSceneLayer(context, layer)
-  else drawVisual(
-    context,
-    panel,
-    { x: 0, y: -self.panelTopInset, width: self.panelWidth, height: self.surfaceHeight + self.panelTopInset },
-    true,
-  )
+  const paintPanel = (context: CanvasRenderingContext2D) => {
+    if (scene) {
+      for (const layer of scene.background) drawSceneLayer(context, layer)
+    } else drawVisual(context, panel,
+      { x: 0, y: -self.panelTopInset, width: self.panelWidth, height: self.surfaceHeight + self.panelTopInset }, true)
+  }
 
   const sprites: SceneSprite[] = []
-  for (const key of keys) {
-    const keyAnimation = self.legacyAnimationStates.get(key.section)
+  const paintKey = (key: PreviewItem, flat: CanvasRenderingContext2D | undefined, layer?: (slot: number, bounds?: Rect) => CanvasRenderingContext2D) => {
+    const part = layer ?? (() => flat!)
+    const keyAnimation = capture ? undefined : self.legacyAnimationStates.get(key.section)
     const animationElapsed = player?.motion && player.key?.section === key.section ? player.elapsed
       : keyAnimation ? Date.now() - keyAnimation.startedAt : -1
-    const activeBdaElapsed = self.bdaAnimationState?.key.section === key.section ? bdaAnimationElapsed : -1
+    const activeBdaElapsed = !capture && self.bdaAnimationState?.key.section === key.section ? bdaAnimationElapsed : -1
     const sceneKey = sceneKeys.get(key.section)
     if (scene && (!scene.partial || sceneKey)) {
-      const press = self.nativePress?.section === key.section ? self.nativePress : undefined
-      const pressed = Boolean(press) || self.active?.key.section === key.section || self.keyPressed(key)
+      const press = !capture && self.nativePress?.section === key.section ? self.nativePress : undefined
+      const pressed = !capture && (Boolean(press) || self.active?.key.section === key.section || self.keyPressed(key))
       const layers = sceneKey?.layers(pressed)
       if (sceneKey && layers) {
         const motion = press && scene.effects?.press(key.section, Date.now() - press.startedAt, press.seed)
-        if (motion) sprites.push(...motion.sprites)
+        if (motion && !layer) sprites.push(...motion.sprites)
         // Scene layers sit where the skin puts the key; a key being dragged takes them along.
-        const draw = (group: SceneLayer[]) => {
+        const draw = (context: CanvasRenderingContext2D, group: SceneLayer[]) => {
           context.save()
           context.translate(key.rect.x, key.rect.y)
           context.scale(key.rect.width / sceneKey.rect.width, key.rect.height / sceneKey.rect.height)
@@ -246,11 +218,16 @@ export async function paintPreview(self: Preview): Promise<void> {
           for (const layer of group) drawSceneLayer(context, layer)
           context.restore()
         }
-        withMotion(context, key.rect, motion?.back, () => draw(layers.back))
-        layers.fore.forEach((layer, index) => withMotion(context, key.rect, motion?.fore[layers.groups?.[index] ?? 0], () => draw([layer])))
+        const context = part(0)
+        withMotion(context, key.rect, motion?.back, () => draw(context, layers.back))
+        layers.fore.forEach((fore, index) => {
+          const group = layers.groups?.[index] ?? 0
+          const context = part(group + 1)
+          withMotion(context, key.rect, motion?.fore[group], () => draw(context, [fore]))
+        })
       }
-      strokeSelection(self, context, key, scene)
-      continue
+      if (flat && !layer) strokeSelection(self, flat, key, scene)
+      return
     }
     const area = paddedRect(key)
     const backMotion = animationElapsed >= 0
@@ -264,48 +241,61 @@ export async function paintPreview(self: Preview): Promise<void> {
     const styleTexts = visual?.styleTexts ?? []
     const foregrounds = phoneForegroundLayers(visual?.fore ?? [])
     const hasForeground = foregrounds.some(Boolean) || styleTexts.some(Boolean)
-    if (shouldDrawItemBackground(key, self.panelStyle, self.panelWidth, self.panelHeight)) {
+    const back = visual?.back
+    const hasBack = Boolean(back?.image || back?.borderColor || back?.color && !isTransparentColor(back.color))
+    const fallbackText = previewFallbackText(key, hasForeground)
+    if (shouldDrawItemBackground(key, self.panelStyle, self.panelWidth, self.panelHeight) && (!layer || hasBack)) {
+      const context = part(0, area)
       withMotion(context, area, backMotion, () => {
-        const back = visual?.back
         drawVisual(context, back?.inner && nineSlicePixelScale !== 1 ? { ...back, nineSlicePixelScale } : back, area, true)
       })
     }
-    for (const [layer, fore] of foregrounds.entries()) {
-      const offset = key.foreOffsets[layer] ?? offsetFromSection(
+    for (const [slot, fore] of foregrounds.entries()) {
+      if (!fore) continue
+      const offset = key.foreOffsets[slot] ?? offsetFromSection(
         self.offsets,
-        `OFFSET${key.positionTypes[layer] ?? ""}`,
+        `OFFSET${key.positionTypes[slot] ?? ""}`,
         area,
       )
       const destination = key.foreRect ?? foregroundLayerRect(area, fore?.source, offset ?? [0, 0])
       const clipKey = android && /^KEY\d+$/.test(key.section) && fore?.source && animationElapsed < 0 && (
         destination.x < key.rect.x || destination.y < key.rect.y || destination.x + destination.width > key.rect.x + key.rect.width ||
         destination.y + destination.height > key.rect.y + key.rect.height)
+      const [,, sourceWidth = 0, sourceHeight = 0] = fore.source ?? []
+      const dx = Math.max(0, (sourceWidth - destination.width) / 2)
+      const dy = Math.max(0, (sourceHeight - destination.height) / 2)
+      const bounds = capture && (dx || dy) ? { x: destination.x - dx, y: destination.y - dy,
+        width: destination.width + 2 * dx, height: destination.height + 2 * dy } : destination
+      const context = part(slot + 1, clipKey ? key.rect : bounds)
       if (clipKey) {
         context.save()
         context.beginPath()
         context.rect(key.rect.x, key.rect.y, key.rect.width, key.rect.height)
         context.clip()
       }
-      withMotion(context, area, foreMotion(key.foreAnimStyles[layer]), () => {
+      withMotion(context, area, foreMotion(key.foreAnimStyles[slot]), () => {
         drawVisual(context, fore, destination, false)
       })
       if (clipKey) context.restore()
     }
 
-    for (const [layer, styleText] of styleTexts.entries()) {
-      if (!styleText || foregrounds[layer]) continue
-      const offset = key.foreOffsets[layer] ?? offsetFromSection(
+    for (const [slot, styleText] of styleTexts.entries()) {
+      if (!styleText || foregrounds[slot]) continue
+      const offset = key.foreOffsets[slot] ?? offsetFromSection(
         self.offsets,
-        `OFFSET${key.positionTypes[layer] ?? ""}`,
+        `OFFSET${key.positionTypes[slot] ?? ""}`,
         area,
       )
       const point = foregroundTextPoint(key.foreRect ?? area, offset)
-      withMotion(context, area, foreMotion(key.foreAnimStyles[layer]), () => {
+      const context = part(slot + 1)
+      withMotion(context, area, foreMotion(key.foreAnimStyles[slot]), () => {
         drawStyleText(context, styleText, point, self.theme)
       })
     }
 
-    strokeSelection(self, context, key, scene)
+    if (flat && !layer) strokeSelection(self, flat, key, scene)
+    if (!fallbackText) return
+    const context = part(1)
 
     const textVisual: TextVisual | undefined = visual?.text
     context.fillStyle = textVisual?.color ?? (self.theme === "dark" ? "#f5f5f7" : "#17191c")
@@ -313,19 +303,50 @@ export async function paintPreview(self: Preview): Promise<void> {
     context.font = canvasFont(fontSize, textVisual)
     context.textAlign = "center"
     context.textBaseline = "middle"
-    const fallbackText = previewFallbackText(key, hasForeground)
-    if (fallbackText) {
-      withMotion(context, area, foreMotion(), () => {
-        const centerX = area.x + area.width / 2
-        const centerY = area.y + area.height / 2
-        withTextShadow(context, textVisual, () => {
-          if (key.section.startsWith("LIST:")) drawListText(context, fallbackText, centerX, centerY)
-          else context.fillText(fallbackText, centerX, centerY)
-        })
+    withMotion(context, area, foreMotion(), () => {
+      const centerX = area.x + area.width / 2
+      const centerY = area.y + area.height / 2
+      withTextShadow(context, textVisual, () => {
+        if (key.section.startsWith("LIST:")) drawListText(context, fallbackText, centerX, centerY)
+        else context.fillText(fallbackText, centerX, centerY)
       })
-    }
-
+    })
   }
+  const toolbarRect = toolbarImages.length && self.document
+    ? dynamicToolbarRect(self.document, self.panelWidth, self.panelHeight)
+    : undefined
+  const paintToolbar = toolbarRect && (!scene || scene.partial && !keys.some((key) => key.center.trim() === "F14" && sceneKeys.has(key.section)))
+    ? (context: CanvasRenderingContext2D) => {
+      const slotWidth = toolbarRect.width / toolbarImages.length
+      toolbarImages.forEach((visual, index) => {
+        const destination = toolbarImageRect(visual, {
+          x: toolbarRect.x + index * slotWidth,
+          y: toolbarRect.y,
+          width: slotWidth,
+          height: toolbarRect.height,
+        }, self.panelWidth, self.devicePointWidth)
+        drawVisual(context, visual, destination, true)
+      })
+    } : undefined
+  if (capture) {
+    paintPanel(capture("背景"))
+    for (const key of keys) {
+      paintKey(key, undefined, (slot, rect) => capture(`${key.section} · ${slot ? `前景 ${slot}` : "背景"}`, rect))
+    }
+    if (paintToolbar) paintToolbar(capture("工具栏图标"))
+    return
+  }
+
+  if (drawID !== self.drawID) return
+  const context = beginCanvas(self)
+  if (!context) return
+  const surfaceColor = previewSurfaceColor(self.theme, self.transparent)
+  if (surfaceColor) {
+    context.fillStyle = surfaceColor
+    context.fillRect(0, 0, self.panelWidth, self.surfaceHeight)
+  }
+  paintPanel(context)
+  for (const key of keys) paintKey(key, context)
 
   const press = self.nativePress && { section: self.nativePress.section, elapsed: Date.now() - self.nativePress.startedAt, seed: self.nativePress.seed }
   const nativeSprites = [...scene?.effects?.panel?.(Date.now() - self.nativeShownAt, press) ?? [], ...sprites]
@@ -340,7 +361,7 @@ export async function paintPreview(self: Preview): Promise<void> {
   const popup = holdPopup && self.active
     ? holdPopup.layers(self.active.hintIndex ?? holdPopup.selected)
     : undefined
-  const shouldDrawHint = Boolean(popup?.length || self.active && (isLegacyHintInputKey(self.active.key) || hintCandidates.length) && hintIcon)
+  const shouldDrawHint = Boolean(popup?.length || paintedHint)
   let hintContext = context
   if (self.hintCanvas && (shouldDrawHint || self.hintVisible || overlaySprites.length || self.nativeOverlayVisible)) {
     const overlayBounds = self.hintCanvas.getBoundingClientRect()
@@ -369,48 +390,10 @@ export async function paintPreview(self: Preview): Promise<void> {
   if (popup?.length) {
     self.hintVisible = true
     for (const layer of popup) drawSceneLayer(hintContext, layer)
-  } else if (shouldDrawHint && self.active && hintIcon) {
+  } else if (paintedHint && self.active) {
     self.hintVisible = true
-    const [baseWidth, height] = hintIcon.size
-    const [offsetX, offsetY] = hintIcon.position
-    const key = self.active.key
-    const [left, top, right, bottom] = hintIcon.padding
-    const desiredCellWidth = hintCellSize?.[0] && hintCellSize[0] > 0 ? hintCellSize[0] : Math.max(
-      self.panelWidth / (self.stateDocument || self.bdaHints ? 14 : 24), hintTextVisual?.fontSize ?? 0, hintCellVisuals[1]?.source?.[2] ?? 0,
-    )
-    const width = hintBar ? Math.min(self.panelWidth, Math.max(baseWidth, left + right + hintCandidates.length * desiredCellWidth)) : baseWidth
-    const cellWidth = hintBar ? (width - left - right) / hintCandidates.length : desiredCellWidth
-    const x = Math.max(0, Math.min(self.panelWidth - width, key.rect.x + (key.rect.width - width) / 2 + offsetX))
-    const bdaNineKeyBar = self.bdaHints && hintDirection === "hold" && /^\d$/.test(key.up) && hintCandidates.length > 3
-    const rect = { x, y: bdaNineKeyBar ? -height + offsetY : key.rect.y - height + offsetY, width, height }
-    drawVisual(hintContext, hintVisuals[0], rect, true)
-    drawVisual(hintContext, phoneForegroundVisual(hintVisuals[1]), rect, false)
-    if (hintBar) {
-      const selected = hintDirection === "up"
-        ? 0
-        : self.active.hintIndex ?? legacyHintSelectedIndex(key, hintCandidates)
-      self.active.hintCellWidth = cellWidth
-      const cellHeight = hintCellSize?.[1] && hintCellSize[1] > 0 ? Math.min(hintCellSize[1], height - top - bottom) : height - top - bottom
-      hintCandidates.forEach((action, index) => {
-        const cell = { x: rect.x + left + index * cellWidth, y: rect.y + top, width: cellWidth, height: cellHeight }
-        drawVisual(hintContext, hintCellVisuals[index === selected ? 1 : 0], cell, true)
-        const text = index === selected ? hintSelectedTextVisual ?? hintTextVisual : hintTextVisual
-        hintContext.fillStyle = text?.color ?? (self.theme === "dark" ? "#f5f5f7" : "#17191c")
-        hintContext.font = canvasFont(text?.fontSize ?? Math.max(18, Math.min(42, height * 0.25)), text)
-        hintContext.textAlign = "center"
-        hintContext.textBaseline = "middle"
-        hintContext.fillText(action, cell.x + cell.width / 2, cell.y + cell.height / 2)
-      })
-    } else {
-      const action = legacyHintText(key, hintDirection)
-      if (action) {
-        hintContext.fillStyle = hintTextVisual?.color ?? (self.theme === "dark" ? "#f5f5f7" : "#17191c")
-        hintContext.font = canvasFont(hintTextVisual?.fontSize ?? Math.max(18, Math.min(42, height * 0.25)), hintTextVisual)
-        hintContext.textAlign = "center"
-        hintContext.textBaseline = "middle"
-        hintContext.fillText(action, rect.x + left + (width - left - right) / 2, rect.y + top + (height - top - bottom) / 2)
-      }
-    }
+    if (hint?.bar) self.active.hintCellWidth = paintedHint.cellWidth
+    paintedHint.paint(hintContext)
   } else {
     self.hintVisible = false
   }
@@ -435,21 +418,7 @@ export async function paintPreview(self: Preview): Promise<void> {
     drawVisual(context, self.animationVisual.visual, self.animationVisual.key.rect, false)
   }
 
-  const toolbarRect = toolbarImages.length && self.document
-    ? dynamicToolbarRect(self.document, self.panelWidth, self.panelHeight)
-    : undefined
-  if (toolbarRect && (!scene || scene.partial && !keys.some((key) => key.center.trim() === "F14" && sceneKeys.has(key.section)))) {
-    const slotWidth = toolbarRect.width / toolbarImages.length
-    toolbarImages.forEach((visual, index) => {
-      const destination = toolbarImageRect(visual, {
-        x: toolbarRect.x + index * slotWidth,
-        y: toolbarRect.y,
-        width: slotWidth,
-        height: toolbarRect.height,
-      }, self.panelWidth, self.devicePointWidth)
-      drawVisual(context, visual, destination, true)
-    })
-  }
+  paintToolbar?.(context)
 
   if (self.marquee?.rect) {
     const { x, y, width, height } = self.marquee.rect
@@ -473,11 +442,6 @@ function beginCanvas(self: Preview): CanvasRenderingContext2D | undefined {
   context.setTransform(self.canvas.width / self.panelWidth, 0, 0, self.canvas.height / self.surfaceHeight, 0, 0)
   context.imageSmoothingEnabled = true
   context.imageSmoothingQuality = "high"
-  const surfaceColor = previewSurfaceColor(self.theme, self.transparent)
-  if (surfaceColor) {
-    context.fillStyle = surfaceColor
-    context.fillRect(0, 0, self.panelWidth, self.surfaceHeight)
-  }
   return context
 }
 

@@ -10,11 +10,11 @@ export function exportFormatFromPath(path: string): ExportFormat | undefined {
     : undefined
 }
 
-function exportPath(path: string, format: ExportFormat): string {
+function exportPath(path: string, format: ExportFormat | "psd"): string {
   return /\.[^.\\/]+$/.test(path) ? path.replace(/\.[^.\\/]+$/, `.${format}`) : `${path}.${format}`
 }
 
-export function exportName(name: string, format: ExportFormat): string {
+export function exportName(name: string, format: ExportFormat | "psd"): string {
   return exportPath(name || "未命名皮肤", format).split(/[\\/]/).pop()!
 }
 

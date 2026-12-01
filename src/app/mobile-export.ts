@@ -1,5 +1,5 @@
 import { exportTargets, isAndroidTauri } from "./canvas-interaction"
-import { $, mobileExportOpen, mobileShareButton, shareDialog, mobileExportFormats, documentName, adbShareButton, saveButton, fileOperationDialog, fileOperationClose, shareTitle, shareDocumentName, shareDocumentFormat, shareAdbAction, shareExport, shareExportName, shareResourceCheck } from "./dom"
+import { $, mobileExportOpen, mobileShareButton, shareDialog, mobileExportFormats, documentName, adbShareButton, saveButton, fileOperationDialog, fileOperationClose, shareTitle, shareDocumentName, shareDocumentFormat, shareAdbAction, shareExport, shareExportPsd, shareDesignHint, shareExportName, shareResourceCheck } from "./dom"
 import { currentExportFormat, saveArchive } from "./archive-io"
 import { runFileOperation } from "./file-operations"
 import { type ExportFormat, exportName } from "../export.ts"
@@ -136,6 +136,7 @@ function setupFormatCheck() {
 export function wireMobileExport(): void {
   const shareHint = mobileShareButton.closest(".ui-share-action")!.querySelector("small")!
   const supportedHint = shareHint.textContent
+  const designHint = shareDesignHint.textContent
   const formatCheck = setupFormatCheck()
   const submit = shareExport
   const exportDetails = $("#share-export-details")
@@ -157,6 +158,10 @@ export function wireMobileExport(): void {
   const sync = () => {
     for (const button of shareDialog.querySelectorAll<HTMLButtonElement>(".ui-share-content > .ui-dialog-header button")) button.disabled = appState.fileOperationRunning
     formatCheck.sync()
+    const format = appState.archive?.format
+    const designUnsupported = format === "it" || format === "itx"
+    shareExportPsd.disabled = !format || designUnsupported || appState.fileOperationRunning
+    shareDesignHint.textContent = designUnsupported ? "暂不支持讯飞布局导出" : designHint
     mobileExportOpen.disabled = !appState.archive || exportTargets.every(input => input.disabled)
     for (const input of exportTargets) input.closest("label")!.setAttribute("aria-disabled", String(input.disabled))
     shareAdbAction.hidden = adbShareButton.hidden
@@ -198,6 +203,9 @@ export function wireMobileExport(): void {
       focus?.focus({ preventScroll: true })
     }
   }).observe(shareDialog, { attributes: true, attributeFilter: ["open"] })
+  shareExportPsd.addEventListener("click", () => {
+    void runFileOperation("导出", async () => (await import("./design-export")).exportDesignPsd())
+  })
   submit.addEventListener("click", () => {
     if (submit.disabled) return
     const input = selected()

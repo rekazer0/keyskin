@@ -1,6 +1,6 @@
 import { aiSessions, aiNewSession } from "./dom"
 import { clientLog, flushClientLogs } from "../client-log.ts"
-import { showSkinLoadProgress, showFileOperationProgress, showFileOperationResult, showFileOperationCompatibility, waitForInterfacePaint, updateFileOperationProgress, showStatus, showError, runFileOperation, readNativeSkinFile, readBrowserSkinFile, conversionProgress, percentProgress, waitForTap, logShareExport } from "./file-operations"
+import { showSkinLoadProgress, showFileOperationProgress, showFileOperationResult, acceptDowngrade, waitForInterfacePaint, updateFileOperationProgress, showStatus, showError, runFileOperation, readNativeSkinFile, readBrowserSkinFile, conversionProgress, percentProgress, waitForTap, logShareExport } from "./file-operations"
 import { flushSourceAutosave, activateSourceWorkspace, sourceFilesPayload, decodeBase64Archive, sourceArchiveFromFiles } from "./source-workspace"
 import { ask } from "./ask.ts"
 import { appState } from "./state"
@@ -12,7 +12,7 @@ import { exportFormatFromPath, exportName, skinFileName, summarizeWarnings, type
 import { bdaCompatibilityWarnings, bdaPlatform, type BdaPlatform, convertBdaPlatform } from "../bda-platform.ts"
 import { releaseImagePreviewURL } from "../image-preview.ts"
 import { clearImageSlicePicker } from "./image-pickers"
-import { aiDesignStatus, aiDesignPanel, theme, mode, device, canvasBackground, canvasWrap, documentName, saveButton, layout, fileOperationDialog, fileOperationDetail, fileOperationResult } from "./dom"
+import { aiDesignStatus, aiDesignPanel, theme, mode, device, canvasBackground, canvasWrap, documentName, saveButton, layout } from "./dom"
 import { setAiDesignDraft, syncAiDesignContext } from "./ai-panel"
 import { applyModeState, syncSegmentedControls, setMobilePane } from "./mobile-layout"
 import { canvasDeviceValue, type CanvasBackground } from "../canvas-background.ts"
@@ -155,7 +155,8 @@ export async function loadArchive(
     ? appState.layoutPath
     : appState.archive.names().includes(appState.layoutPath) || isSsfBoardPath(appState.layoutPath) || isSxiBoardAddress(appState.layoutPath)
       ? appState.layoutPath
-      : appState.archive.names().find((name) => appState.archive?.isText(name))
+      : (isNew ? nextArchive.names().find(name => /\/skin\/(?:port|land)\/(?!gen\.ini$)[^/]+\.ini$/i.test(name)) : undefined)
+        ?? nextArchive.names().find(name => nextArchive.isText(name))
   if (initial) {
     appState.layoutPath = initial
     updateFileOperationProgress(82, "正在生成皮肤预览…")
@@ -214,7 +215,7 @@ function startSourceWorkspace(archive: SkinArchive, path: string, name: string):
 export async function openNative(): Promise<boolean> {
   const path = isAndroidTauri() ? await pickAndroidSkinFile() : await open({
     multiple: false,
-    filters: [{ name: "输入法皮肤", extensions: ["bdi", "bds", "bda", "ssf", "mssf", "sxi", "it", "itx"] }],
+    filters: [{ name: "输入法皮肤与 PSD 设计稿", extensions: ["bdi", "bds", "bda", "ssf", "mssf", "sxi", "it", "itx", "psd"] }],
   })
   if (typeof path !== "string") return false
   if (!(await prepareDocumentReplacement("open"))) return false
@@ -277,18 +278,26 @@ export async function restoreLastSourceWorkspace(): Promise<void> {
     }
   })
 }
-export const UNSUPPORTED_SKIN_MESSAGE = "仅支持 .bda、.bdi、.bds、.ssf、.mssf、.sxi、.it 或 .itx 皮肤文件"
+export const UNSUPPORTED_SKIN_MESSAGE = "仅支持输入法皮肤文件或键设导出的 .psd 设计稿"
 /** Opens a skin file's bytes; a Sogou skin is unpacked first when it uses the encrypted container. */
 export async function openSkinBytes(bytes: Uint8Array, path: string): Promise<boolean> {
   // Android pickers return content:// URIs without the file name, so the bytes decide there.
-  const ssf = isSsfPath(path) || (path.startsWith("content://") && looksLikeSsf(bytes))
-
-  // Handle Xunfei format (.it/.itx)
-  if (path.endsWith(".it") || path.endsWith(".itx")) {
-    // Xunfei files are already in the correct format, pass them directly
-    await loadArchive(bytes, path)
-    return true
+  if (/\.psd$/i.test(path) || path.startsWith("content://") && bytes[0] === 0x38) {
+    const { importSkinPsd, isPsdFile } = await import("../psd-skin-import.ts")
+    if (/\.psd$/i.test(path) || isPsdFile(bytes)) {
+      const name = path.startsWith("content://") ? "PSD 皮肤" : path.split(/[\\/]/).pop()!.replace(/\.psd$/i, "")
+      showFileOperationProgress()
+      updateFileOperationProgress(6, "正在读取 PSD 图层…")
+      await waitForInterfacePaint()
+      const archive = await importSkinPsd(bytes, name, async (done, total) => {
+        updateFileOperationProgress(8 + 8 * done / total, `正在生成皮肤布局：${done} / ${total}`)
+        await waitForInterfacePaint()
+      })
+      await loadArchive(archive, "", true, "", name)
+      return true
+    }
   }
+  const ssf = isSsfPath(path) || (path.startsWith("content://") && looksLikeSsf(bytes))
 
   await loadArchive(ssf ? await ssfDocumentBytes(bytes) : bytes, path)
   return true
@@ -312,7 +321,7 @@ export async function loadNativePath(path: string): Promise<boolean> {
 }
 
 export function isSupportedSkinPath(path: string): boolean {
-  return path.startsWith("content://") || /\.(bdi|bds|bda|m?ssf|sxi|it|itx)$/i.test(path)
+  return path.startsWith("content://") || /\.(bdi|bds|bda|m?ssf|sxi|it|itx|psd)$/i.test(path)
 }
 
 export async function loadDroppedFile(file: File): Promise<boolean> {
@@ -495,20 +504,6 @@ async function exportArchiveBytes(format: ExportFormat, targetBdaPlatform?: Excl
 function reportExportWarnings(sounds: string[], adjustments: string[] = []): void {
   if (!sounds.length && !adjustments.length) return
   clientLog.info("export.warnings", { sounds: sounds.length, adjustments: adjustments.length, detail: [...adjustments, ...sounds].join("; ") })
-}
-
-/** 转换会降级内容时先问一次；没有降级时直接继续。 */
-async function acceptDowngrade(title: string, warnings: string[]): Promise<boolean> {
-  if (!warnings.length) return true
-  clientLog.info("export.downgrade", { count: warnings.length, detail: warnings.join("；") })
-  showFileOperationCompatibility(title, warnings)
-  fileOperationDialog.dataset.stage = "compatibility"
-  const accepted = await waitForTap(fileOperationDetail.textContent ?? title, "确认并继续")
-  logShareExport(accepted ? "已确认兼容性警告" : "已取消兼容性确认")
-  delete fileOperationDialog.dataset.stage
-  fileOperationResult.hidden = true
-  fileOperationResult.textContent = ""
-  return accepted
 }
 
 async function exportForSave(format: ExportFormat) {

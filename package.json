@@ -32,6 +32,7 @@
     "@tauri-apps/plugin-dialog": "^2.4.0",
     "@tauri-apps/plugin-fs": "^2.5.1",
     "@wasm-audio-decoders/ogg-vorbis": "^0.1.20",
+    "ag-psd": "^34.2.3",
     "deep-chat": "^2.5.1",
     "fflate": "^0.8.2",
     "lucide": "^1.45.0",

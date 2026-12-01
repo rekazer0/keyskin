@@ -202,12 +202,26 @@ export function showFileOperationProgress(): void {
   }
 }
 
-export function showFileOperationCompatibility(title: string, warnings: string[]): void {
+function showFileOperationCompatibility(title: string, warnings: string[]): void {
   logShareExport(`等待确认 ${warnings.length} 项兼容性警告：${title}`)
   fileOperationTitle.textContent = "兼容性确认"
   fileOperationResult.replaceChildren(...warnings.map(text => Object.assign(document.createElement("p"), { textContent: text })))
   fileOperationResult.hidden = false
   fileOperationDetail.textContent = `有 ${warnings.length} 项内容需要确认 · ${title}。原始皮肤保持不变`
+}
+
+/** 转换会降级内容时先问一次；没有降级时直接继续。 */
+export async function acceptDowngrade(title: string, warnings: string[]): Promise<boolean> {
+  if (!warnings.length) return true
+  clientLog.info("export.downgrade", { count: warnings.length, detail: warnings.join("；") })
+  showFileOperationCompatibility(title, warnings)
+  fileOperationDialog.dataset.stage = "compatibility"
+  const accepted = await waitForTap(fileOperationDetail.textContent ?? title, "确认并继续")
+  logShareExport(accepted ? "已确认兼容性警告" : "已取消兼容性确认")
+  delete fileOperationDialog.dataset.stage
+  fileOperationResult.hidden = true
+  fileOperationResult.textContent = ""
+  return accepted
 }
 
 export function showFileOperationResult(detail: string, outcome?: "download-requested"): void {
