@@ -7,7 +7,7 @@ import { createGestureHistory } from "../gesture-history"
 import { Preview, type PreviewEvent } from "../preview.ts"
 import { previewStateImpact } from "../preview-items.ts"
 import { appState } from "./state"
-import { syncCandidateSelection, setPreviewPan, refreshSimulationPreview, simulationLanguage } from "./preview-render"
+import { syncCandidateSelection, setPreviewPan, paintPreviewGesture, refreshSimulationPreview, simulationLanguage } from "./preview-render"
 import { selectFile } from "./navigation"
 import { setMobilePane, revealInspectorGroup } from "./mobile-layout"
 import { moveSelectedKeys, selectParentObject } from "./key-editing"
@@ -236,6 +236,7 @@ export function paintPreviewInteraction(): void {
   // artwork are painted from the same latest pointer snapshot, in a single frame.
   if (coordinates) updatePointerCoordinates(coordinates.event, coordinates.target, coordinates.canvas, coordinates.geometry)
   if (pan) setPreviewPan(pan.x, pan.y)
+  paintPreviewGesture()
 }
 
 export function schedulePreviewInteractionFrame(): void {

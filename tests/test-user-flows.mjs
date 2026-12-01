@@ -272,7 +272,9 @@ await check("preview: typing, devices, orientation, theme, guides, zoom, skin st
   // 触控板 / Cmd+滚轮会连发很多小 delta 事件，应按滚动量缩放，不能每个事件跳一大步
   const fit = await page.locator("#preview").boundingBox()
   await page.mouse.move(fit.x + fit.width / 2, fit.y + fit.height / 2)
+  await page.keyboard.down("Control")
   for (let i = 0; i < 10; i++) await page.mouse.wheel(0, -4)
+  await page.keyboard.up("Control")
   await page.waitForFunction((width) => document.querySelector("#preview").getBoundingClientRect().width > width + 1, fit.width)
   const wheeled = await page.locator("#preview").boundingBox()
   assert.ok(wheeled.width < fit.width * 1.2, "a burst of small wheel deltas zooms smoothly")
@@ -511,7 +513,7 @@ await check("overview: every sidebar item, image slices, sounds and info", () =>
   await page.mouse.up()
   await page.waitForFunction(() => document.querySelector("#tile-inspector")?.dataset.empty === "false", null, { timeout: 5000 }).catch(() => {})
   await page.locator("#atlas-zoom-in").click()
-  // Like the main canvas: wheel zooms around the pointer, dragging pans.
+  // The atlas uses its own controls: the wheel zooms around the pointer, dragging pans.
   const zoomed = await page.locator("#atlas-canvas").boundingBox()
   const anchor = { x: zoomed.x + zoomed.width * 0.7, y: zoomed.y + zoomed.height * 0.6 }
   await page.mouse.move(anchor.x, anchor.y)

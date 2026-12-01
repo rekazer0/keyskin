@@ -268,6 +268,7 @@ export const appState = {
   previewPanStart: undefined as { pointerId: number; x: number; y: number; panX: number; panY: number } | undefined,
   previewPanCandidate: undefined as { pointerId: number; x: number; y: number; panX: number; panY: number } | undefined,
   pendingPreviewPan: undefined as { x: number; y: number } | undefined,
+  pendingPreviewGesture: undefined as { zoom: number; x: number; y: number } | undefined,
   previewPanGeometry: undefined as { target: DOMRect; wrap: DOMRect; wrapWidth: number; wrapHeight: number } | undefined,
   // 点击画布外的空白区域（棋盘格背景）同样取消选中，回到面板配置；拖动平移不算点击。
   canvasWrapClickStart: undefined as { x: number; y: number } | undefined,

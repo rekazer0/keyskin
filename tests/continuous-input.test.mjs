@@ -226,7 +226,7 @@ test('pan and crosshair use the latest pointer snapshot in a single frame', () =
   const context = run(functions, {
     requestAnimationFrame: cb => { frames.set(++id, cb); return id }, cancelAnimationFrame: id => frames.delete(id),
     updatePointerCoordinates: e => paints.push(['crosshair', e.clientX]), setPreviewPan: x => paints.push(['pan', x]),
-    pointerCoordinatesFrame: 0,
+    paintPreviewGesture() {}, pointerCoordinatesFrame: 0,
   })
   vm.runInContext('for (let i=1; i<=100; i++) { schedulePointerCoordinates({clientX:i,clientY:0,pointerType:"mouse"},{},{}); schedulePreviewPan(i,0) }', context)
   assert.equal(frames.size, 1)

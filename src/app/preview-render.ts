@@ -459,29 +459,74 @@ export function flushPreviewPan(): void {
   paintPreviewInteraction()
 }
 
-export function applyPreviewZoom(value: number, anchor?: { x: number; y: number }): void {
-  const before = anchor ? deviceShell.getBoundingClientRect() : undefined
-  const anchorX = before && anchor ? (anchor.x - before.left) / before.width : 0.5
-  const anchorY = before && anchor ? (anchor.y - before.top) / before.height : 0.5
-  appState.previewZoom = Math.min(3, Math.max(0.4, Math.round(value * 1000) / 1000))
+function syncPreviewZoomButtons(): void {
   previewZoomOut.disabled = appState.previewZoom <= 0.4
   previewZoomIn.disabled = appState.previewZoom >= 3
-  if (currentDeviceValue() === "canvas") fitCanvasPreview()
-  else setPreviewPan(appState.previewPanX, appState.previewPanY)
-  if (anchor && before) {
+}
+
+const clampPreviewZoom = (zoom: number) => Math.min(3, Math.max(0.4, zoom))
+type Point = { x: number; y: number }
+
+export function schedulePreviewGesture(factor: number, from: Point, to = from): void {
+  const pending = appState.pendingPreviewGesture ?? { zoom: appState.previewZoom, x: 0, y: 0 }
+  const zoom = clampPreviewZoom(pending.zoom * factor)
+  const ratio = zoom / pending.zoom
+  if (ratio === 1 && from.x === to.x && from.y === to.y) return
+  // Compose the client-space transforms in input order, including moving pinch centers.
+  pending.x = to.x + (pending.x - from.x) * ratio
+  pending.y = to.y + (pending.y - from.y) * ratio
+  pending.zoom = zoom
+  appState.pendingPreviewGesture = pending
+  schedulePreviewInteractionFrame()
+}
+
+export function paintPreviewGesture(): void {
+  const gesture = appState.pendingPreviewGesture
+  appState.pendingPreviewGesture = undefined
+  if (!gesture || appState.previewPanLocked || appState.layoutOverview || deviceShell.hidden || canvasWrap.classList.contains("empty")) return
+  const { previewZoom, previewPanX, previewPanY } = appState
+  const ratio = gesture.zoom / previewZoom
+  if (ratio === 1) {
+    if (gesture.x || gesture.y) setPreviewPan(previewPanX + gesture.x, previewPanY + gesture.y)
+    return
+  }
+  const before = deviceShell.getBoundingClientRect()
+  const x = before.left + before.width / 2
+  const y = before.top + before.height / 2
+  appState.previewZoom = gesture.zoom
+  syncPreviewZoomButtons()
+  if (currentDeviceValue() === "canvas") {
+    fitCanvasPreview()
     const after = deviceShell.getBoundingClientRect()
-    setPreviewPan(
-      appState.previewPanX + anchor.x - (after.left + anchorX * after.width),
-      appState.previewPanY + anchor.y - (after.top + anchorY * after.height),
-    )
+    setPreviewPan(previewPanX + x * ratio + gesture.x - after.left - after.width / 2,
+      previewPanY + y * ratio + gesture.y - after.top - after.height / 2)
+  } else {
+    // The phone scales around its center without changing its CSS layout or bitmap dimensions.
+    setPreviewPan(previewPanX + x * (ratio - 1) + gesture.x, previewPanY + y * (ratio - 1) + gesture.y)
+    syncDeviceZoomStatus()
   }
-  if (currentDeviceValue() !== "canvas" && appState.canvasLogicalSize) {
-    requestAnimationFrame(() => {
-      const bounds = ($("#preview") as HTMLCanvasElement).getBoundingClientRect()
-      panelStatus.textContent = panelStatusText(appState.canvasLogicalSize!.width, appState.canvasLogicalSize!.layoutPanelHeight, previewScalePercent(bounds.width, bounds.height, appState.canvasLogicalSize!.width, appState.canvasLogicalSize!.panelHeight))
-    })
+}
+
+function syncDeviceZoomStatus(): void {
+  if (!appState.canvasLogicalSize) return
+  requestAnimationFrame(() => {
+    const size = appState.canvasLogicalSize
+    if (!size || currentDeviceValue() === "canvas") return
+    const bounds = previewCanvas.getBoundingClientRect()
+    panelStatus.textContent = panelStatusText(size.width, size.layoutPanelHeight, previewScalePercent(bounds.width, bounds.height, size.width, size.panelHeight))
+  })
+}
+
+export function applyPreviewZoom(value: number): void {
+  appState.pendingPreviewGesture = undefined
+  appState.previewZoom = clampPreviewZoom(Math.round(value * 1000) / 1000)
+  syncPreviewZoomButtons()
+  if (currentDeviceValue() === "canvas") fitCanvasPreview()
+  else {
+    setPreviewPan(appState.previewPanX, appState.previewPanY)
+    syncDeviceZoomStatus()
+    requestAnimationFrame(resizeKeyboardPreviews)
   }
-  requestAnimationFrame(resizeKeyboardPreviews)
 }
 
 export function scheduleFitCanvasPreview(): void {

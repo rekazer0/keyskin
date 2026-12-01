@@ -12,7 +12,7 @@ import { hydrateIcons } from "../../icons"
 import { hydrateShortcuts } from "../../dom-element"
 import { syncSinglePageInspectorGroup, setMobilePane, syncMobileInspectorHeader } from "../mobile-layout"
 import { fitCandidateInputBar, scrollSelectedSource } from "../config-context"
-import { measureCanvasWrapInnerSize, scheduleFitCanvasPreview, applyPreviewZoom, setPreviewPan, finishPreviewPan, schedulePreviewPan } from "../preview-render"
+import { measureCanvasWrapInnerSize, scheduleFitCanvasPreview, applyPreviewZoom, setPreviewPan, finishPreviewPan, schedulePreviewPan, schedulePreviewGesture } from "../preview-render"
 import { canvasEditable, isEditing } from "../edit-history"
 import { chooseStyleImageSlice, clearImagePreviewError, showImagePreviewError } from "../resource-inspector"
 import { replacedSourceStyle } from "../../source-value-ranges.ts"
@@ -274,6 +274,7 @@ export function wireCanvasAndInspector(): void {
   })
   function toggleCanvasLock() {
     if (appState.layoutOverview) return
+    appState.pendingPreviewGesture = undefined
     appState.previewPanLocked = !appState.previewPanLocked
     previewZoomFit.ariaPressed = String(appState.previewPanLocked)
     previewZoomFit.ariaLabel = appState.previewPanLocked ? "适配窗口，画布已锁定，双击解锁" : "适配窗口，双击锁定画布"
@@ -356,42 +357,66 @@ export function wireCanvasAndInspector(): void {
     event.preventDefault()
     event.stopPropagation()
   }, { capture: true })
-  canvasWrap.addEventListener("wheel", (event) => {
-    // 欢迎页（未打开皮肤）需要正常的纵向滚动，不能被画布缩放拦截
-    if (deviceShell.hidden || canvasWrap.classList.contains("empty")) return
-    event.preventDefault()
-    if (appState.previewPanLocked) return
-    applyPreviewZoom(appState.previewZoom * wheelZoomFactor(event), { x: event.clientX, y: event.clientY })
-  }, { passive: false })
-  // 触摸屏双指缩放：两指间距决定缩放，中点移动带动平移。捕获阶段处理，避免被画布内的按键拖动截走。
+  const hasGestureCanvas = () => !appState.layoutOverview && !deviceShell.hidden && !canvasWrap.classList.contains("empty")
   const touches = new Map<number, { x: number; y: number }>()
-  let pinch: { distance: number; zoom: number; x: number; y: number } | undefined
+  let gestureScale: number | undefined
+  canvasWrap.addEventListener("wheel", (event) => {
+    if (event.defaultPrevented || !hasGestureCanvas()) return
+    event.preventDefault()
+    if (appState.previewPanLocked || appState.previewPanStart) return
+    if (event.ctrlKey || event.metaKey) {
+      if (gestureScale === undefined) schedulePreviewGesture(wheelZoomFactor(event), { x: event.clientX, y: event.clientY })
+    } else {
+      const mode = event.deltaMode
+      const unitX = mode === WheelEvent.DOM_DELTA_PAGE ? canvasWrap.clientWidth : mode === WheelEvent.DOM_DELTA_LINE ? 16 : 1
+      const unitY = mode === WheelEvent.DOM_DELTA_PAGE ? canvasWrap.clientHeight : unitX
+      schedulePreviewGesture(1, { x: 0, y: 0 }, { x: -event.deltaX * unitX, y: -event.deltaY * unitY })
+    }
+  }, { passive: false })
+  // WebKit supplies a cumulative scale for trackpad pinch instead of Ctrl+wheel.
+  canvasWrap.addEventListener("gesturestart", (event) => {
+    if (!hasGestureCanvas()) return
+    event.preventDefault()
+    gestureScale = 1
+  }, { passive: false })
+  canvasWrap.addEventListener("gesturechange", (event) => {
+    if (gestureScale === undefined) return
+    event.preventDefault()
+    if (!hasGestureCanvas() || appState.previewPanLocked || appState.previewPanStart || touches.size > 1) return
+    const { scale, clientX: x, clientY: y } = event as Event & { scale: number; clientX: number; clientY: number }
+    if (scale > 0) {
+      schedulePreviewGesture(scale / gestureScale, { x, y })
+      gestureScale = scale
+    }
+  }, { passive: false })
+  canvasWrap.addEventListener("gestureend", () => { gestureScale = undefined })
+  // 触摸屏双指缩放：两指间距决定缩放，中点移动带动平移。捕获阶段避免触发按键拖动。
+  let pinching = false
   const pinchPoint = () => {
-    const [a, b] = [...touches.values()]
+    const [a, b] = touches.values()
     return { distance: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
   }
   canvasWrap.addEventListener("pointerdown", (event) => {
-    if (event.pointerType !== "touch" || appState.previewPanLocked && !isEditing() || appState.layoutOverview || deviceShell.hidden || canvasWrap.classList.contains("empty")) return
+    if (event.pointerType !== "touch" || !hasGestureCanvas() || appState.previewPanLocked && !isEditing()) return
     touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
     if (touches.size !== 2) return
-    pinch = { ...pinchPoint(), zoom: appState.previewZoom }
+    pinching = true
     preview.setPointerInteractionLocked(true)
     toolbarPreview.setPointerInteractionLocked(true)
   }, { capture: true })
   canvasWrap.addEventListener("pointermove", (event) => {
     if (!touches.has(event.pointerId)) return
+    const before = pinching && touches.size === 2 ? pinchPoint() : undefined
     touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
-    if (!pinch || touches.size !== 2 || appState.previewPanLocked) return
+    if (!before || appState.previewPanLocked) return
     event.preventDefault()
     const point = pinchPoint()
-    setPreviewPan(appState.previewPanX + point.x - pinch.x, appState.previewPanY + point.y - pinch.y)
-    Object.assign(pinch, { x: point.x, y: point.y })
-    if (pinch.distance > 0) applyPreviewZoom(pinch.zoom * point.distance / pinch.distance, point)
+    schedulePreviewGesture(before.distance && point.distance ? point.distance / before.distance : 1, before, point)
   }, { capture: true })
   const endTouch = (event: PointerEvent) => {
     touches.delete(event.pointerId)
-    if (!pinch || touches.size >= 2) return
-    pinch = undefined
+    if (!pinching || touches.size >= 2) return
+    pinching = false
     preview.setPointerInteractionLocked(false)
     toolbarPreview.setPointerInteractionLocked(false)
   }
@@ -400,7 +425,8 @@ export function wireCanvasAndInspector(): void {
   window.addEventListener("blur", () => {
     clearSpacePan()
     touches.clear()
-    pinch = undefined
+    pinching = false
+    gestureScale = undefined
     finishPreviewPan()
     if (editorCrosshair.checked) previewCoordinates.hidden = true
   })
