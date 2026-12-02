@@ -2,7 +2,7 @@ import { type RecentFile, type RecentThumb } from "./types"
 import { appState } from "./state"
 import { runFileOperation, showError, showStatus } from "./file-operations"
 import { prepareDocumentReplacement, updateDirty } from "./edit-history"
-import { loadNativePath } from "./archive-io"
+import { loadNativePath, loadSourceWorkspace } from "./archive-io"
 import { activateSourceWorkspace, flushSourceAutosave } from "./source-workspace"
 import { newDocument } from "./new-document"
 import { builtInProjectTemplateExtension } from "../operations"
@@ -24,7 +24,7 @@ const recentFilesKey = "recent-files"
 const templatePrefix = "template:"
 
 function recentTemplateId(path: string): string | undefined {
-  return path.startsWith(templatePrefix) ? path.slice(templatePrefix.length) : undefined
+  return path.startsWith(templatePrefix) ? path.slice(templatePrefix.length).split(":", 1)[0] : undefined
 }
 
 const mobileRecentPageSize = 9
@@ -64,14 +64,21 @@ export function recentSourceForPath(path: string): string | undefined {
   return readRecentFiles().find(item => item.path === path)?.source
 }
 
-export function recordRecentTemplate(id: string, name: string): void {
-  recordRecentFile(templatePrefix + id, name)
+export function recentTemplateForSource(source: string): RecentFile | undefined {
+  return readRecentFiles().find(item => item.source === source && recentTemplateId(item.path) !== undefined)
 }
 
-export function recordRecentFile(path: string, name: string, source = "", replacedTemplateId = ""): void {
+export function recordRecentTemplate(id: string, name: string, withSource: boolean, replacedPath = templatePrefix + id): string {
+  const base = templatePrefix + id
+  const path = withSource ? `${base}:${crypto.randomUUID()}` : base
+  recordRecentFile(path, name, "", replacedPath)
+  return path
+}
+
+export function recordRecentFile(path: string, name: string, source = "", replacedPath = ""): void {
   if (!path) return
   const next = [{ path, name, at: Date.now(), source: source || recentSourceForPath(path) }, ...readRecentFiles().filter(
-    (item) => item.path !== path && item.path !== templatePrefix + replacedTemplateId,
+    (item) => item.path !== path && item.path !== replacedPath,
   )]
   const limit = fileRetentionLimit()
   localStorage.setItem(recentFilesKey, JSON.stringify(limit ? next.slice(0, limit) : next))
@@ -97,7 +104,7 @@ function openRecentFile(item: RecentFile): void {
   const template = recentTemplateId(item.path)
   // 当前皮肤直接重用内存中的文档，不重新加载、不丢未保存修改。
   if (appState.archive && (template !== undefined
-    ? template === appState.currentTemplateId
+    ? item.path === appState.currentTemplatePath
     : !appState.unsavedNew && item.path === appState.currentPath)) {
     canvasWrap.classList.remove("empty")
     if (mobilePortraitQuery.matches) {
@@ -107,9 +114,9 @@ function openRecentFile(item: RecentFile): void {
     return
   }
   void runFileOperation("打开", async () => {
-    if (template !== undefined) return newDocument(template)
+    if (template !== undefined && !item.source) return newDocument(template, item.path)
     if (!(await prepareDocumentReplacement("open"))) return false
-    return loadNativePath(item.path)
+    return template !== undefined && item.source ? loadSourceWorkspace(item.source, "", item) : loadNativePath(item.path)
   })
 }
 
@@ -131,7 +138,7 @@ function recentCard(item: RecentFile): HTMLButtonElement {
   card.dataset.variant = "recent"
   card.dataset.recent = item.path
   const template = recentTemplateId(item.path)
-  if (template === undefined) card.title = `打开 ${item.name}\n${item.path}${item.source ? `\n源码目录：${item.source}` : ""}`
+  if (template === undefined || item.source) card.title = `打开 ${item.name}${template === undefined ? `\n${item.path}` : ""}${item.source ? `\n源码目录：${item.source}` : ""}`
   const preview = document.createElement("span")
   preview.className = "template-preview"
   preview.ariaHidden = "true"
@@ -392,7 +399,7 @@ async function deleteRecentFiles(paths: ReadonlySet<string>, trigger: HTMLElemen
       source: source && !recent.some(other => other.path !== path && other.source === source) ? source : undefined,
     }))
     const scope = files.length ? `删除皮肤文件${skins.some(item => item.source) ? "、关联的编辑器源码目录" : ""}及其记录${files.length < items.length ? "；内置模板只移除记录" : ""}`
-      : "仅移除打开记录，不删除内置模板"
+      : "仅移除打开记录，不删除内置模板或本地源码目录"
     const targets = items.flatMap(item => {
       const source = skins.find(skin => skin.path === item.path)?.source
       const label = recentTemplateId(item.path) !== undefined || item.path.startsWith("content://") ? item.name : item.path

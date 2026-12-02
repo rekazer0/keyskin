@@ -58,7 +58,7 @@ export const appState = {
   /** The open SSF document's own files as a package, for the archive revision it was read at. */
   ssfPackage: undefined as { archive: SkinArchive; revision: number; pkg: SsfPackage } | undefined,
   currentPath: "",
-  currentTemplateId: "",
+  currentTemplatePath: "",
   sourceWorkspacePath: "",
   sourceWorkspacePrefix: "",
   sourceWorkspaceCreation: undefined as Promise<void> | undefined,

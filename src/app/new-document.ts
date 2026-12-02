@@ -1,11 +1,11 @@
-import { isTauri, mobileLayoutQuery } from "./canvas-interaction"
+import { isTauri, mobileLayoutQuery, sourceDirectoryEnabledBySettings } from "./canvas-interaction"
 import { appState } from "./state"
 import { initializeProjectChooser, projectChoice } from "../project-chooser"
 import { bindDialog } from "./ask.ts"
 import { closeDialog } from "../motion.ts"
 import { newProjectForm, newProjectDialog, openButton, $ } from "./dom"
 import { prepareDocumentReplacement } from "./edit-history"
-import { loadArchive } from "./archive-io"
+import { loadArchive, startSourceWorkspace } from "./archive-io"
 import { loadBuiltInProjectTemplate } from "../operations.ts"
 import { recordRecentTemplate } from "./recent-files"
 import { showStatus, runFileOperation } from "./file-operations"
@@ -49,13 +49,15 @@ export function wireNewProjectChooser(): void {
   })
 }
 
-export async function newDocument(templateID: string): Promise<boolean> {
+export async function newDocument(templateID: string, replacedPath?: string): Promise<boolean> {
   if (!(await prepareDocumentReplacement("open"))) return false
   await loadArchive(await loadBuiltInProjectTemplate(templateID), "", true)
-  if (isTauri()) {
-    appState.currentTemplateId = templateID
-    const name = newProjectForm.querySelector(`[data-template="${CSS.escape(templateID)}"] strong`)?.textContent
-    recordRecentTemplate(templateID, name || "内置模板")
+  if (isTauri() && appState.archive) {
+    const name = newProjectForm.querySelector(`[data-template="${CSS.escape(templateID)}"] strong`)?.textContent || "内置模板"
+    const withSource = sourceDirectoryEnabledBySettings()
+    const path = recordRecentTemplate(templateID, name, withSource, replacedPath)
+    appState.currentTemplatePath = path
+    if (withSource) startSourceWorkspace(appState.archive, path, name)
   }
   return true
 }

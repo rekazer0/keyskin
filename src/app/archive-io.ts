@@ -21,14 +21,14 @@ import { composeAtlasPng } from "../ssf/ssf-png.ts"
 import { completeBdsPackage } from "../bds-package.ts"
 import { invokeBinary } from "../native-binary.ts"
 import { updateHistoryButtons, updateDirty, prepareDocumentReplacement } from "./edit-history"
-import { fileRetentionLimit, recentSourceForPath, recordRecentFile } from "./recent-files"
+import { fileRetentionLimit, recentSourceForPath, recentTemplateForSource, recordRecentFile } from "./recent-files"
 import { dismissLayoutOverview } from "./layout-overview"
 import { renderFiles } from "./file-tree"
 import { bdaAvailableLayoutPaths, preferredPath, isBdaLayoutPath } from "./bda-documents"
 import { selectFile } from "./navigation"
 import { invoke } from "@tauri-apps/api/core"
 import { open, save } from "@tauri-apps/plugin-dialog"
-import { type SourceFilePayload, type BrowserSaveFileHandle } from "./types"
+import { type SourceFilePayload, type BrowserSaveFileHandle, type RecentFile } from "./types"
 import { readFile, writeFile } from "@tauri-apps/plugin-fs"
 import { flushNumberInputWheel } from "../number-input-wheel.ts"
 import { loadBdaBase, operationErrorLog } from "../operations.ts"
@@ -128,7 +128,7 @@ export async function loadArchive(
   if (mobilePortraitQuery.matches) mode.value = "preview"
   canvasWrap.classList.remove("empty")
   appState.currentPath = path
-  appState.currentTemplateId = ""
+  appState.currentTemplatePath = ""
   appState.unsavedNew = isNew
   appState.undoStack = []
   appState.redoStack = []
@@ -175,7 +175,7 @@ export async function loadArchive(
     durationMs: Math.round(performance.now() - started),
   })
 }
-function startSourceWorkspace(archive: SkinArchive, path: string, name: string): void {
+export function startSourceWorkspace(archive: SkinArchive, path: string, name: string): void {
   if (!isTauri() || !sourceDirectoryEnabledBySettings()) return
   const directory = localStorage.getItem("source-directory") || null
   if (isAndroidTauri() && !directory) return
@@ -196,7 +196,7 @@ function startSourceWorkspace(archive: SkinArchive, path: string, name: string):
       workspace = await create(null)
       showStatus("自定义源码目录不可用，本次已保存到内置目录")
     }
-    recordRecentFile(path, documentName.textContent, workspace)
+    recordRecentFile(path, name, workspace)
     if (!stillPending()) return
     await activateSourceWorkspace(workspace, "", true)
     if (!stillPending()) return
@@ -236,7 +236,7 @@ function themeFolderPrefix(name: string, files: readonly { path: string }[]): st
   return files.some(file => /^(?:skin\/)?(?:port|land)\//.test(file.path)) ? `${name}/` : ""
 }
 /** skinPath 非空时表示从最近皮肤打开：保存仍写回原皮肤文件，并沿用这个源码目录。 */
-export async function loadSourceWorkspace(path: string, skinPath = ""): Promise<boolean> {
+export async function loadSourceWorkspace(path: string, skinPath = "", template?: RecentFile): Promise<boolean> {
   let files: Array<{ path: string; data: string | Uint8Array }>
   let name: string
   if (isAndroidTauri() && path.startsWith("content://")) {
@@ -261,7 +261,12 @@ export async function loadSourceWorkspace(path: string, skinPath = ""): Promise<
     }))
   if (!sourceFiles.length) throw new Error("源码文件夹为空")
   const sourceArchive = sourceArchiveFromFiles(sourceFiles)
-  await loadArchive(sourceArchive, skinPath, false, path, skinPath ? "" : name, sourcePrefix)
+  const connected = !template || sourceDirectoryEnabledBySettings()
+  await loadArchive(sourceArchive, skinPath, Boolean(template), connected ? path : "", skinPath || template ? "" : name, sourcePrefix)
+  if (template) {
+    appState.currentTemplatePath = template.path
+    recordRecentFile(template.path, template.name, path)
+  }
   return true
 }
 
@@ -271,7 +276,7 @@ export async function restoreLastSourceWorkspace(): Promise<void> {
   if (!lastSourceWorkspace) return
   await runFileOperation("恢复上次皮肤源码", async () => {
     try {
-      return await loadSourceWorkspace(lastSourceWorkspace)
+      return await loadSourceWorkspace(lastSourceWorkspace, "", recentTemplateForSource(lastSourceWorkspace))
     } catch (error) {
       localStorage.removeItem(LAST_SOURCE_WORKSPACE_KEY)
       throw error
@@ -553,10 +558,10 @@ async function saveNative(saveAs: boolean, format: ExportFormat, suggestedName: 
     documentName.textContent = documentNameForPath(path, exported.archive)
     if (firstSave || changedPath) {
       if (changedPath && !firstSave) await activateSourceWorkspace("")
-      recordRecentFile(path, documentName.textContent, appState.sourceWorkspacePath, appState.currentTemplateId)
+      recordRecentFile(path, documentName.textContent, appState.sourceWorkspacePath, appState.currentTemplatePath)
       if (!appState.sourceWorkspacePath) startSourceWorkspace(exported.archive, path, documentName.textContent)
     }
-    appState.currentTemplateId = ""
+    appState.currentTemplatePath = ""
     updateDirty()
   }
   return true
