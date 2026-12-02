@@ -5,6 +5,7 @@ import { openLayoutOverview, closeLayoutOverview } from "./layout-overview"
 import { createIcon } from "../icons.ts"
 import { setMobilePane } from "./mobile-layout"
 import { selectParentObject } from "./key-editing"
+import { highlightPreviewLayer, wirePreviewLayerFiles } from "./preview-layer-files"
 import { appState } from "./state"
 import { beginLayerViewport } from "./preview-render"
 
@@ -12,6 +13,7 @@ type LayerMode = "flat" | "3d"
 const dragDegreesPerPixel = 0.5
 
 export function wirePreviewModes(): () => void {
+  wirePreviewLayerFiles()
   let frame = 0
   let generation = 0
   let mode: LayerMode | undefined
@@ -181,6 +183,7 @@ export function wirePreviewModes(): () => void {
     if (mode === next) return
     const wasOpen = opened()
     mode = next
+    highlightPreviewLayer()
     previewLayerPress.hidden = !next
     if (!next) {
       appState.previewLayerPressed = false

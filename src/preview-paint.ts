@@ -35,7 +35,8 @@ import { toolbarImageRect } from "./preview-draw.ts"
 
 type PreviewLayerCapture = (name: string, bounds?: Rect) => CanvasRenderingContext2D
 
-export async function paintPreview(self: Preview, capture?: PreviewLayerCapture): Promise<void> {
+export async function paintPreview(self: Preview, capture?: PreviewLayerCapture,
+  material?: { layer: "keyboard" | "background" | "foreground"; pressed: boolean }): Promise<void> {
   const drawID = capture ? self.drawID : ++self.drawID
   const isDragging = !capture && Boolean(self.editDrag)
 
@@ -112,7 +113,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture)
   )
   const flatSections = new Set(layered ? keys.map(({ section }) => section) : [])
   const resolveKeys = layered ? [...keys, ...layered.filter(({ section }) => !flatSections.has(section))] : keys
-  const layerPressed = !capture && self.planes?.pressed() === true
+  const layerPressed = material?.pressed ?? (!capture && self.planes?.pressed() === true)
 
   // 拖拽时优先使用缓存的视觉数据，避免重复异步解析
   let panel: Visual | undefined
@@ -137,7 +138,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture)
           const draft = !capture && self.draftVisual && key.sections.includes(self.draftVisual.section) ? self.draftVisual : undefined
           const foreStyles = [...key.foreStyles]
           if (draft?.foreground) foreStyles[draft.layer] = draft.styleID ?? ""
-          const highlighted = !capture && (layerPressed || self.active?.key.section === key.section ||
+          const highlighted = layerPressed || !capture && (self.active?.key.section === key.section ||
             draft?.pressed ||
             player?.motion && player.key?.section === key.section ||
             self.legacyAnimationStates.has(key.section) ||
@@ -215,7 +216,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture)
     const sceneKey = sceneKeys.get(key.section)
     if (scene && (!scene.partial || sceneKey)) {
       const press = !capture && self.nativePress?.section === key.section ? self.nativePress : undefined
-      const pressed = !capture && (layerPressed || Boolean(press) || self.active?.key.section === key.section || self.keyPressed(key))
+      const pressed = layerPressed || !capture && (Boolean(press) || self.active?.key.section === key.section || self.keyPressed(key))
       const layers = sceneKey?.layers(pressed)
       if (sceneKey && layers) {
         const motion = press && scene.effects?.press(key.section, Date.now() - press.startedAt, press.seed)
@@ -229,13 +230,14 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture)
           for (const layer of group) drawSceneLayer(context, layer)
           context.restore()
         }
-        if (!layer || layers.back.length || !layers.fore.length) {
+        if (material?.layer !== "foreground" && (!layer || layers.back.length || !layers.fore.length)) {
           const context = part(0, undefined, !layers.back.length)
           withMotion(context, key.rect, motion?.back, () => draw(context, layers.back))
         }
         layers.fore.forEach((fore, index) => {
+          if (material && (material.layer !== "foreground" || fore.kind === "text")) return
           const group = layers.groups?.[index] ?? 0
-          const context = part(group + 1)
+          const context = part(group + 1, material && fore.kind !== "text" ? fore.rect : undefined)
           withMotion(context, key.rect, motion?.fore[group], () => draw(context, [fore]))
         })
       } else if (layer && key.editable) part(0, undefined, true)
@@ -257,12 +259,13 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture)
     const back = visual?.back
     const hasBack = Boolean(back?.image || back?.borderColor || back?.color && !isTransparentColor(back.color))
     const fallbackText = previewFallbackText(key, hasForeground)
-    if (shouldDrawItemBackground(key, self.panelStyle, self.panelWidth, self.panelHeight) && (!layer || hasBack)) {
+    if (material?.layer !== "foreground" && shouldDrawItemBackground(key, self.panelStyle, self.panelWidth, self.panelHeight) && (!layer || hasBack)) {
       const context = part(0, area)
       withMotion(context, area, backMotion, () => {
         drawVisual(context, back?.inner && nineSlicePixelScale !== 1 ? { ...back, nineSlicePixelScale } : back, area, true)
       })
-    } else if (layer && key.editable && !hasForeground && !fallbackText) part(0, undefined, true)
+    } else if (!material && layer && key.editable && !hasForeground && !fallbackText) part(0, undefined, true)
+    if (material?.layer === "background") return
     for (const [slot, fore] of foregrounds.entries()) {
       if (!fore) continue
       const offset = key.foreOffsets[slot] ?? offsetFromSection(
@@ -292,6 +295,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture)
       if (clipKey) context.restore()
     }
 
+    if (material) return
     for (const [slot, styleText] of styleTexts.entries()) {
       if (!styleText || foregrounds[slot]) continue
       const offset = key.foreOffsets[slot] ?? offsetFromSection(
@@ -342,11 +346,12 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture)
       })
     } : undefined
   if (capture) {
-    paintPanel(capture("背景"))
-    for (const key of keys) {
+    if (!material || material.layer === "keyboard") paintPanel(capture("背景"))
+    if (material?.layer !== "keyboard") for (const key of keys) {
+      if (material && !key.editable) continue
       paintKey(key, undefined, (slot, rect) => capture(`${key.section} · ${slot ? `前景 ${slot}` : "背景"}`, rect))
     }
-    if (paintToolbar) paintToolbar(capture("工具栏图标"))
+    if (!material && paintToolbar) paintToolbar(capture("工具栏图标"))
     return
   }
 

@@ -11,6 +11,7 @@ export type LayoutImagePlan = {
   slices: TileSlice[]
   indices: Map<string, number>
   panelIndex?: number
+  replaceLayer?: boolean
 }
 type LayoutImageAlphaMode = 1 | 2
 
@@ -161,6 +162,7 @@ function cloneBackground(styles: IniDocument, config: IniDocument, section: stri
   const nextID = nextStyleID(styles)
   const source = `STYLE${config.get(section, "BACK_STYLE") ?? "0"}`
   const cloned = cloneStyle(styles, source, nextID)
+  if (plan.replaceLayer) for (const field of ["NM_COLOR", "HL_COLOR", "BORDER_COLOR"]) styles.remove(cloned, field)
   styles.set(cloned, "NM_IMG", `${base},${plan.panelIndex}`)
   styles.set(cloned, "HL_IMG", `${base},${plan.panelIndex}`)
   config.set(section, "BACK_STYLE", cloned.replace("STYLE", ""))
@@ -179,17 +181,43 @@ export function applyLayoutImageStyles(target: LayoutImageTarget, layout: IniDoc
   }
   for (const key of plan.keys) {
     const index = plan.indices.get(key.section)
-    if (index === undefined) continue
     if (target === "key-normal" || target === "key-highlight") {
-      const sourceID = `STYLE${layout.get(key.section, "BACK_STYLE") ?? "0"}`
+      if (index === undefined) continue
+      const highlight = target === "key-highlight"
+      const field = plan.replaceLayer && highlight && layout.get(key.section, "HL_BACK_STYLE") ? "HL_BACK_STYLE" : "BACK_STYLE"
+      const sourceID = `STYLE${layout.get(key.section, field)?.split(",")[0] ?? "0"}`
       const cloned = cloneStyle(styles, sourceID, nextID++)
-      styles.set(cloned, target === "key-normal" ? "NM_IMG" : "HL_IMG", `${base},${index}`)
-      layout.set(key.section, "BACK_STYLE", cloned.replace("STYLE", ""))
+      if (plan.replaceLayer) {
+        if (!highlight) for (const attribute of ["IMG", "COLOR"]) {
+          const normal = styles.get(cloned, `NM_${attribute}`)
+          if (styles.get(cloned, `HL_${attribute}`) === undefined) styles.set(cloned, `HL_${attribute}`, normal ?? "")
+        }
+        styles.set(cloned, highlight ? "HL_COLOR" : "NM_COLOR", "")
+      }
+      styles.set(cloned, highlight ? "HL_IMG" : "NM_IMG", `${base},${index}`)
+      layout.set(key.section, field, cloned.replace("STYLE", ""))
     } else {
-      const cloned = `STYLE${nextID++}`
-      styles.appendSection(cloned, [{ key: target === "fore-normal" ? "NM_IMG" : "HL_IMG", value: `${base},${index}` }])
-      const existing = layout.get(key.section, "FORE_STYLE")?.trim()
-      layout.set(key.section, "FORE_STYLE", existing ? `${existing},${cloned.replace("STYLE", "")}` : cloned.replace("STYLE", ""))
+      const pressed = target === "fore-highlight"
+      const field = pressed ? "HL_IMG" : "NM_IMG"
+      const old = layout.get(key.section, "FORE_STYLE")?.trim()
+      const existing = old ? old.split(",") : []
+      if (plan.replaceLayer) for (const [slot, id] of existing.entries()) {
+        const source = `STYLE${id.trim()}`
+        const normal = styles.get(source, "NM_IMG")
+        const highlight = styles.get(source, "HL_IMG")
+        if (!(pressed ? highlight ?? normal : normal)) continue
+        const clone = cloneStyle(styles, source, nextID++)
+        if (!pressed && highlight === undefined && normal) styles.set(clone, "HL_IMG", normal)
+        styles.set(clone, field, "")
+        existing[slot] = clone.replace("STYLE", "")
+      }
+      if (index !== undefined) {
+        const cloned = `STYLE${nextID++}`
+        styles.appendSection(cloned, [{ key: field, value: `${base},${index}` },
+          ...(plan.replaceLayer && !pressed ? [{ key: "HL_IMG", value: "" }] : [])])
+        existing.push(cloned.replace("STYLE", ""))
+      }
+      if (existing.length) layout.set(key.section, "FORE_STYLE", existing.join(","))
     }
   }
   updateStyleCounter(styles)

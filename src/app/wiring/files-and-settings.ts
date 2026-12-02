@@ -1,3 +1,4 @@
+import { highlightPreviewLayer, isLayerImagePath, previewLayerTarget, replacePreviewLayer } from "../preview-layer-files"
 import { ask } from "../ask"
 import { wireSourceFileMenu } from "../source-file-menu"
 import { wireAiSessions } from "../ai-sessions"
@@ -483,7 +484,21 @@ export function wireFilesAndSettings(): void {
   })
   // A skin package opens a document even when dropped on a resource upload target.
   document.addEventListener("drop", (event) => {
-    const file = Array.from(event.dataTransfer?.files ?? []).find(file => isSupportedSkinPath(file.name))
+    const files = Array.from(event.dataTransfer?.files ?? [])
+    const target = previewLayerTarget(event.target as Element)
+    const picture = target && files.find(file => isLayerImagePath(file.name))
+    if (target && picture) {
+      event.preventDefault()
+      event.stopPropagation()
+      highlightPreviewLayer()
+      appState.canvasDragDepth = 0
+      setCanvasDropState(false)
+      setLayoutImageHighlight(false)
+      setSourceDropTarget()
+      replacePreviewLayer(target, picture.name, async () => new Uint8Array(await picture.arrayBuffer()))
+      return
+    }
+    const file = files.find(file => isSupportedSkinPath(file.name))
     if (!file) return
     event.preventDefault()
     event.stopPropagation()
@@ -496,26 +511,36 @@ export function wireFilesAndSettings(): void {
   canvasWrap.addEventListener("dragenter", (event) => {
     event.preventDefault()
     appState.canvasDragDepth += 1
-    setCanvasDropState(true)
+    if (!previewLayerTarget(event.target as Element)) setCanvasDropState(true)
   })
   canvasWrap.addEventListener("dragover", (event) => {
     event.preventDefault()
     if (event.dataTransfer) {
       event.dataTransfer.dropEffect = "copy"
       const file = event.dataTransfer.files[0]
+      const target = previewLayerTarget(event.target as Element)
+      if (target && event.dataTransfer.types.includes("Files")) {
+        setCanvasDropState(false)
+        setLayoutImageHighlight(false)
+        highlightPreviewLayer(!file || isLayerImagePath(file.name) ? target : undefined)
+        return
+      }
+      highlightPreviewLayer()
       setLayoutImageHighlight(Boolean(appState.archive && appState.archive.format !== "bda" && file && /\.png$/i.test(file.name)))
     }
   })
   canvasWrap.addEventListener("dragleave", (event) => {
     event.preventDefault()
     appState.canvasDragDepth = Math.max(0, appState.canvasDragDepth - 1)
-    if (!appState.canvasDragDepth) {
+    if (!appState.canvasDragDepth || !canvasWrap.contains(event.relatedTarget as Node | null)) {
+      highlightPreviewLayer()
       setCanvasDropState(false)
       setLayoutImageHighlight(false)
     }
   })
   canvasWrap.addEventListener("drop", (event) => {
     event.preventDefault()
+    highlightPreviewLayer()
     appState.canvasDragDepth = 0
     setCanvasDropState(false)
     setLayoutImageHighlight(false)

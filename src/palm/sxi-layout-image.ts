@@ -61,8 +61,10 @@ export function applySxiLayoutImage(text: string, pointer: readonly string[], pl
   const own = asObject(asObject(struct[`s_${layoutKey.replace(/_layout$/, "")}`] ?? null)?.ss_1 ?? null)
   const styles = object(shared, "ss_1")
   let next = Math.max(0, ...STYLE_TABLES.flatMap((table) => Object.keys(asObject(asObject(struct[table] ?? null)?.ss_1 ?? null) ?? {})).map(Number).filter(Number.isFinite)) + 1
+  const modelFor = (id: Json | undefined) => asObject(own?.[String(id)] ?? styles[String(id)] ?? null)
+  const imagesFor = (id: Json | undefined) => asObject(modelFor(id)?.s_2 ?? null)
   const style = (from: Json | undefined, images: JsonObject): number => {
-    const source = from === undefined ? undefined : asObject(own?.[String(from)] ?? styles[String(from)] ?? null)
+    const source = modelFor(from)
     const model: JsonObject = source ? cloneJson(source) : { f: 0 }
     const id = next++
     model.id = `STYLE${id}`
@@ -85,13 +87,25 @@ export function applySxiLayoutImage(text: string, pointer: readonly string[], pl
     for (const { section } of plan.keys) {
       const key = keys.get(section)
       const index = plan.indices.get(section)
-      if (!key || index === undefined) continue
+      if (!key) continue
       const base = object(key, "b")
       if (plan.target === "key-normal" || plan.target === "key-highlight") {
-        base.base_b = style(base.base_b, { [plan.target === "key-normal" ? "normal" : "hl"]: slice(index) })
+        if (index === undefined) continue
+        const normal = plan.target === "key-normal"
+        const images = imagesFor(base.base_b)
+        base.base_b = style(base.base_b, { ...(plan.replaceLayer && normal && images?.hl === undefined ? { hl: images?.normal ?? "" } : {}),
+          [normal ? "normal" : "hl"]: slice(index) })
       } else {
-        const fores = Array.isArray(base.base_f) ? base.base_f : []
-        base.base_f = [...fores, style(undefined, { [plan.target === "fore-normal" ? "normal" : "hl"]: slice(index) })]
+        const normal = plan.target === "fore-normal"
+        const state = normal ? "normal" : "hl"
+        let fores = Array.isArray(base.base_f) ? base.base_f : []
+        if (plan.replaceLayer) fores = fores.map(id => {
+          const images = imagesFor(id)
+          if (!(normal ? images?.normal : images?.hl ?? images?.normal)) return id
+          return style(id, { ...(normal && images?.hl === undefined ? { hl: images?.normal ?? "" } : {}), [state]: "" })
+        })
+        if (index !== undefined) fores = [...fores, style(undefined, { ...(plan.replaceLayer && normal ? { hl: "" } : {}), [state]: slice(index) })]
+        if (fores.length) base.base_f = fores
       }
     }
     for (const [section, cell] of image.follow?.rects ?? []) {

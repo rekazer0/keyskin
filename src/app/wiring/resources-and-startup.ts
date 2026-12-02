@@ -1,3 +1,4 @@
+import { highlightPreviewLayer, isLayerImagePath, previewLayerTarget, replacePreviewLayer } from "../preview-layer-files"
 import { ask, bindDialog, confirmDeletion } from "../ask"
 import { renameResourceImage } from "../image-rename"
 import { ssfPackage, ssfTheme } from "../ssf-documents"
@@ -423,9 +424,12 @@ export function wireResourcesAndStartup(): void {
     })
     void (async () => {
       const scaleFactor = await getCurrentWindow().scaleFactor()
+      let layerImageDragged = false
       await getCurrentWebview().onDragDropEvent((event) => {
         const payload = event.payload
         if (payload.type === "leave") {
+          layerImageDragged = false
+          highlightPreviewLayer()
           setSourceDropTarget()
           return
         }
@@ -434,11 +438,21 @@ export function wireResourcesAndStartup(): void {
           payload.position.y / scaleFactor,
         )
         const folder = sourceDropFolder(target)
+        const layer = previewLayerTarget(target)
+        if (payload.type === "enter") layerImageDragged = payload.paths.some(isLayerImagePath)
         if (payload.type === "enter" || payload.type === "over") {
+          highlightPreviewLayer(layerImageDragged ? layer : undefined)
           setSourceDropTarget(folder === undefined ? undefined : target)
           return
         }
+        layerImageDragged = false
+        highlightPreviewLayer()
         setSourceDropTarget()
+        const image = layer && payload.paths.find(isLayerImagePath)
+        if (layer && image) {
+          replacePreviewLayer(layer, image, async () => new Uint8Array(await invoke<ArrayBuffer>("read_file", { path: image })))
+          return
+        }
         const archive = appState.archive
         const uploadResources = resourceDropTarget(target)
         void (async () => {

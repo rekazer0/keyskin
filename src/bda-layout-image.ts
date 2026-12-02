@@ -48,7 +48,12 @@ export function applyBdaLayoutImage(
     const normal = style?.normalColor ?? style?.highlightColor ?? 0
     return highlighted ? message(1, atom(normal)) : message(2, atom(style?.highlightColor ?? normal))
   }
-  const addImage = (index: number, from?: BdaStyleRef, highlighted?: boolean): BdaStyleRef => {
+  const transparent = () => {
+    const id = `${base}_transparent`
+    if (!resources.has(id)) resources.set(id, encodePng({ width: 1, height: 1, data: new Uint8Array(4) }))
+    return id
+  }
+  const addImage = (index: number | undefined, from?: BdaStyleRef, highlighted?: boolean, isolateNormal = false): BdaStyleRef => {
     let style = originalStyle(from, highlighted)
     // Keep an implicit pressed fallback before replacing the normal image.
     const normal = rawFields(style).find((field) => field.number === 1)?.bytes
@@ -58,13 +63,11 @@ export function applyBdaLayoutImage(
       // Old stretch, inset, opacity and tint must not distort the new slice; unknown fields survive.
       style = replaceField(style, field, 2, join([removeFields(old, new Set([1, 2, 3, 4, 5])), atom]))
     }
-    if (highlighted === true && !normal) {
-      const id = `${base}_transparent`
-      resources.set(id, encodePng({ width: 1, height: 1, data: new Uint8Array(4) }))
-      setAtom(1, imageAtom(id))
-    }
-    if (highlighted !== true) setAtom(1, imageAtom(resourceID(index)))
-    if (highlighted !== false) setAtom(2, imageAtom(resourceID(index)))
+    if (highlighted === true && !normal) setAtom(1, imageAtom(transparent()))
+    const id = index === undefined ? transparent() : resourceID(index)
+    if (highlighted !== true) setAtom(1, imageAtom(id))
+    if (highlighted !== false) setAtom(2, imageAtom(id))
+    else if (isolateNormal) setAtom(2, imageAtom(transparent()))
     const ref = { type: "image" as const, key: nextID++ }
     output = join([output, message(1, join([integer(1, ref.key), message(2, style)]))])
     return ref
@@ -79,7 +82,7 @@ export function applyBdaLayoutImage(
   } else if (target === "candidate") {
     // A legacy candidate file is shared by every layout of this appearance; keep that scope in BDA.
     const ref = addImage(plan.panelIndex!)
-    for (const name of appearance.panels.keys()) {
+    for (const name of plan.replaceLayer ? [panelName] : appearance.panels.keys()) {
       const candidatePart = { kind: "panel" as const, name }
       const panel = JSON.parse(decodedBdaAppearancePart(output, candidatePart)) as PanelSource
       panel.cand = { ...panel.cand, candBarStyle: ref }
@@ -90,13 +93,20 @@ export function applyBdaLayoutImage(
     for (const key of plan.keys) {
       const name = keyNames.get(key.section)
       const index = plan.indices.get(key.section)
-      if (!name || index === undefined) throw new Error(`无法找到 ${key.section} 对应的 BDA 按键。`)
+      if (!name) {
+        if (plan.replaceLayer) continue
+        throw new Error(`无法找到 ${key.section} 对应的 BDA 按键。`)
+      }
       const owner = source.keys[name] ?? (source.keys[name] = {})
       if (target.startsWith("key")) {
         const field = target === "key-highlight" && owner.backStyleState ? "backStyleState" : "backStyle"
         owner[field] = addImage(index, owner[field], target === "key-highlight")
       } else {
-        const ref = addImage(index, undefined, target === "fore-highlight")
+        const pressed = target === "fore-highlight"
+        if (plan.replaceLayer && owner.foreStyles) owner.foreStyles = owner.foreStyles.map(ref =>
+          ref.type === "image" || ref.type === "color" ? addImage(undefined, ref, pressed) : ref)
+        if (index === undefined) continue
+        const ref = addImage(index, undefined, pressed, Boolean(plan.replaceLayer))
         // The new layer fills the key; prior offsets keep their layer indices.
         owner.foreStyleOffsets ??= []
         while (owner.foreStyleOffsets.length < (owner.foreStyles?.length ?? 0)) owner.foreStyleOffsets.push({ x: 0, y: 0 })
