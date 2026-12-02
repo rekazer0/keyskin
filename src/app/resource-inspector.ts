@@ -381,12 +381,10 @@ async function renderStyleResourceGallery(galleryCanvas: ReturnType<typeof thumb
   const categories = appState.styleUsageFilter !== "all" ? styleLibraryCategories() : undefined
   const styleIDs = sortResources(availableStyleIDs().filter((styleID) => {
     if (!resourceStyleMatchesUsage(styleID)) return false
-    const sound = category === "sound" ? styleSoundFile(styleID, stylesDocument) : undefined
     return styleMatches({
       kind: category === "all" ? "all" : styleKind(styleID, stylesDocument),
-      sound: Boolean(sound),
       categories: categories?.get(styleID) ?? [],
-      search: query ? [styleID, ...notes(styleID), sound].join(" ") : "",
+      search: query ? [styleID, ...notes(styleID), styleSoundFile(styleID, stylesDocument)].join(" ") : "",
     }, category, appState.styleUsageFilter, query)
   }))
   listHeader("样式", styleIDs.length)
