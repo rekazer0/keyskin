@@ -140,7 +140,7 @@ export async function editReferencedStyle(input: HTMLInputElement, allStyles: ()
   form.method = "dialog"
   const header = element("header", "ui-dialog-header")
   const title = element("h2")
-  title.textContent = `编辑${kind === "text" ? "文字" : kind === "color" ? "颜色" : "动画"}样式 · ${stylePickerLabel(id)}`
+  title.textContent = `编辑${kind === "anim" ? "动画" : "文字"}样式 · ${stylePickerLabel(id)}`
   dialog.setAttribute("aria-label", title.textContent)
   const heading = element("div")
   heading.append(title)

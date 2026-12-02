@@ -96,7 +96,6 @@ export function currentBdaAppearance(): { path: string; bytes: Uint8Array; appea
 export const bdaAppearanceStyleGroups = [
   ["imageStyles", "图片样式"],
   ["textStyles", "文字样式"],
-  ["colorStyles", "颜色样式"],
 ] as const satisfies ReadonlyArray<readonly [BdaAppearanceStyleGroup, string]>
 
 export function bdaAppearanceStylePath(group: BdaAppearanceStyleGroup): string {

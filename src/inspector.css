@@ -360,8 +360,9 @@
   font-size: var(--font-size-xs);
 }
 .source #style-detail-previews canvas { display: block; box-sizing: border-box; width: 100%; height: auto; border: 1px solid var(--line-soft); border-radius: var(--radius-md); }
+.source #style-detail-previews > button:disabled { opacity: 1; }
 .source #style-detail-previews > button:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
-@media (hover: hover) { .source #style-detail-previews > button:hover { color: var(--text); } }
+@media (hover: hover) { .source #style-detail-previews > button:hover:not(:disabled) { color: var(--text); } }
 .source #style-detail-previews[hidden] { display: none; }
 .source #style-detail-fields > .ui-style-preview[data-variant="joined"] {
   aspect-ratio: auto;

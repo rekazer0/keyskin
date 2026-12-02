@@ -5,6 +5,7 @@ import { bdaStyleRef, bdaStyleID } from "../bda.ts"
 import { currentBdaAppearance, visualResolver } from "./bda-documents"
 import { styleConfigPath } from "./config-context"
 import { IniDocument } from "../ini.ts"
+import { isStyleAnimationField } from "../legacy-animation.ts"
 import { cachedIniDocument } from "./style-document"
 import { type StyleKind } from "./types"
 import { isStyleReferenceKey, styleReferenceForeground, styleWriteTarget, styleReferenceKey, openStyleReferenceEditor, refreshStyleReferenceThumbnail, layoutAnimationFields, styleUsages, replaceStyleReferences } from "./style-references"
@@ -67,15 +68,15 @@ export function availableStyleIDs(): string[] {
     .sort(new Intl.Collator(undefined, { numeric: true }).compare)
 }
 
-/** 按样式内容判定类型：有图即图片样式，其次动画、颜色、声音，只剩文字属性的归为文字样式；INFO 只是备注，不算属性。 */
+/** 按样式内容判定类型：动画优先，其次图片、文字、纯颜色和音效；INFO 只是备注，不算属性。 */
 export function styleKind(styleID: string, styles = styleConfigDocument()): StyleKind {
   if (appState.archive?.format === "bda") return bdaStyleRef(styleID)?.type ?? "empty"
   if (appState.archive?.format === "sxi") return palmStyleKind(styleID)
   const keys = new Set(styles?.entries(`STYLE${styleID}`).filter((entry) => entry.key !== "INFO" && entry.value.trim()).map((entry) => entry.key) ?? [])
   const has = (pattern: RegExp) => [...keys].some((key) => pattern.test(key))
+  if ([...keys].some(isStyleAnimationField)) return "anim"
   if (has(/^(?:NM|HL)_IMG$/)) return "image"
-  if (has(/ANIM|^EVENT\d+$/)) return "anim"
-  if (styles?.get(`STYLE${styleID}`, "SHOW") !== undefined || has(/^(FONT_SIZE|FONT_NAME|FONT|BOLD|ITALIC)$/)) return "text"
+  if (styles?.get(`STYLE${styleID}`, "SHOW") !== undefined || has(/^(?:FONT(?:_|$)|BOLD$|ITALIC$|UNDERLINE$|STRIKE)/)) return "text"
   if (has(/^(?:NM|HL)_COLOR$/)) return "color"
   if (keys.has("PRESS_SOUND_PATH")) return "sound"
   return keys.size ? "text" : "empty"
@@ -174,7 +175,7 @@ export function removeStyleIDs(candidates: string[]): number {
 
 /** 由引用字段推断应优先展示的样式类型，打开样式库时据此预选筛选。 */
 function styleKindForKey(key: string): StyleKind | "all" {
-  if (key === "HW_FORE_STYLE") return "color"
+  if (key === "HW_FORE_STYLE") return "text"
   return "all"
 }
 

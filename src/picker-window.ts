@@ -6,7 +6,7 @@ import { tileSliceAt, type TileSlice } from "./tiles.ts"
 import { drawVisualPreview, retinaThumbnail, type Visual } from "./atlas.ts"
 import { hydrateIcons } from "./icons.ts"
 import { nativePickerWindow, pickerEmitter, pickerListener } from "./picker-channel.ts"
-import { imageResourceCard, soundStyleSample, styleAddCard, styleCard, styleFilterButtons, styleMatches, styleTypeOptions, styleUsageOptions, textStyleSample } from "./style-card"
+import { imageResourceCard, soundStyleSample, styleAddCard, styleCard, styleCategory, styleFilterButtons, styleMatches, styleTypeOptions, styleUsageOptions, textStyleSample } from "./style-card"
 import { animationPlayer } from "./animation-player"
 import { emptyClip, iniPreviewClip } from "./animation-preview-model"
 import { SsfMotion } from "./ssf/ssf-motion"
@@ -519,8 +519,8 @@ function libraryCards(payload: StyleLibraryPayload | undefined, chooser: boolean
       draw: (canvas, highlighted) => style.kind === "text"
         ? textStyleSample(canvas, libraryTextResolver(style), style.styleID, highlighted)
         : loadLibraryStyle(style).then(() => drawLibraryVisual(canvas, style.visuals[Number(highlighted)], Boolean(payload.foreground))),
-      animation: () => libraryAnimationPlayers(style), summary: style.summary,
-      sound: style.sound ? () => librarySound(style.sound!, Boolean(style.soundPlayable)) : undefined,
+      animation: () => style.kind === "anim" ? libraryAnimationPlayers(style) : [], summary: style.summary,
+      sound: style.kind === "sound" && style.sound ? () => librarySound(style.sound!, Boolean(style.soundPlayable)) : undefined,
     })
     bindLibraryCard(card, { styleID: style.styleID }, false)
     return card
@@ -618,7 +618,7 @@ function showStyleLibrary(payload?: StyleLibraryPayload): void {
     }
     library = payload
     libraryMode = !payload.animationOnly && (payload.imageSelection || payload.initialImages) ? "images" : "styles"
-    libraryKind = payload.kind
+    libraryKind = styleCategory(payload.kind)
     libraryFilter = "all"
   } else if (reset) library = undefined
   if (reset) clearSearch()

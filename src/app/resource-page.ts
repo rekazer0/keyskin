@@ -7,8 +7,8 @@ import { skinFontFiles, themeOfPath } from "../font-files"
 import { loadEmbeddedFont } from "../atlas"
 import { appState } from "./state"
 import { $, resourceGallery, resourceListView, resourceSearch, resourceUsage, resourceDetail, resourceListTitle, resourceCount, resourceUploadButton, resourceUploadInput, resourceDownloadButton, resourceDeleteButton, resourceRenameButton, resourceSelectionActions, resourceName, resourceMeta, resourceCategory, resourceTheme, theme, orientation } from "./dom"
-import { addStyle, availableStyleIDs, canAddStyle, styleKind, styleConfigDocument, styleSoundFile } from "./style-picker"
-import { styleKindIcon, styleTypeOptions, styleFilterButtons, styleUsageOptions } from "../style-card"
+import { addStyle, availableStyleIDs, canAddStyle, styleKind, styleConfigDocument } from "./style-picker"
+import { styleCategory, styleKindIcon, styleTypeOptions, styleFilterButtons, styleUsageOptions } from "../style-card"
 import { styleUsages } from "./style-references"
 import { currentSoundEntries, renderResourceInspector, showStyle } from "./resource-inspector"
 import { pickableImagePaths } from "./image-pickers"
@@ -77,8 +77,8 @@ export function renderStyleFilters(bdaGroup?: string): void {
   bar.dataset.kind = filterKind
   bar.replaceChildren(
     select("样式用途", styleUsageOptions.map(([value, label]) => [value, value === "all" ? "用途" : label] as const), appState.styleUsageFilter, value => { appState.styleUsageFilter = value; renderResourceInspector() }),
-    styleFilterButtons(bdaGroup ? styleTypeOptions.filter(([kind]) => ["image", "color", "text"].includes(kind)) : styleTypeOptions, "styleKind", bdaGroup ?? resourceCategory.value, value => {
-      resourceCategory.value = bdaGroup ? value === "image" ? "imageStyles" : value === "text" ? "textStyles" : "colorStyles" : value
+    styleFilterButtons(bdaGroup ? styleTypeOptions.filter(([kind]) => ["image", "text"].includes(kind)) : styleTypeOptions, "styleKind", bdaGroup ?? resourceCategory.value, value => {
+      resourceCategory.value = bdaGroup ? value === "image" ? "imageStyles" : "textStyles" : value
       if (bdaGroup) resourceCategory.dispatchEvent(new Event("change"))
       else renderResourceInspector()
     }),
@@ -155,9 +155,7 @@ export function updateResourcePage(title: string, count: number, fontCatalog = f
     const types: Record<string, number> = Object.fromEntries(styleTypeOptions.map(([type]) => [type, 0]))
     const styles = styleConfigDocument()
     for (const id of ids) {
-      const kind = styleKind(id, styles)
-      types[kind]++
-      if (kind !== "sound" && styleSoundFile(id, styles)) types.sound++
+      types[styleCategory(styleKind(id, styles))]++
     }
     appState.resourcePageStatistics = { archive, key, types, unused: supported ? ids.filter(id => !styleUsages(id).length).length : 0 }
   }
@@ -180,7 +178,7 @@ export function updateResourcePage(title: string, count: number, fontCatalog = f
         && (appState.resourceInspectorMode !== "image" || !appState.resourceImageFolder)
     button.setAttribute("aria-pressed", String(selected))
     if (type) {
-      button.disabled = !archive || archive.format === "ssf" || archive.format === "bda" && !["image", "color", "text"].includes(type)
+      button.disabled = !archive || archive.format === "ssf" || archive.format === "bda" && !["image", "text"].includes(type)
       setText(`[data-resource-style-count="${type}"]`, (appState.resourcePageStatistics?.types[type] ?? 0).toLocaleString())
     }
   }
@@ -348,7 +346,7 @@ function syncMobileResourceCategory(): void {
 
 export function wireResourcePage(): void {
   const types = $("#resource-style-types")
-  for (const type of ["anim", "text", "image", "color", "sound", "empty"]) {
+  for (const type of ["anim", "text", "image", "sound", "empty"]) {
     const label = styleTypeOptions.find(([value]) => value === type)![1]
     const button = Object.assign(element("button"), { type: "button" })
     button.dataset.resourceStyleType = type

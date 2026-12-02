@@ -51,10 +51,9 @@ try {
     } else {
       await fields.getByRole('button', { name: '添加文字', exact: true }).click()
       assert.equal(await row('FONT_CLEARTYPE').getByRole('switch').isVisible(), true)
-      await row('BORDER_COLOR').locator('[data-config-add]').click()
       assert.equal(await row('BORDER_COLOR').locator('.ui-color-field').isVisible(), true)
       assert.equal(await row('PRESS_SOUND_PATH').getByRole('button', { name: '添加按下音效路径' }).isVisible(), true, 'sound can be added before any sound is imported')
-      await row('BORDER_SIZE').locator('[data-config-add]').click()
+      assert.equal(await row('BORDER_SIZE').getByRole('spinbutton').isVisible(), true, '文字分组同时展开颜色与阴影设置')
       assert.deepEqual(await snapshot(path), created)
       for (const key of ['PRESS_ANIM', 'RELEASE_ANIM', 'SHOW_ANIM', 'HIDE_ANIM']) assert.equal(await row(key).locator('input').count() > 0, true)
       const size = row('BORDER_SIZE').getByRole('spinbutton')

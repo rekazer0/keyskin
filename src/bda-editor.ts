@@ -237,15 +237,6 @@ function styleCard(
     }
     atomFields("正常", style.normalImage)
     atomFields("按下", style.highlightImage)
-    if (style.fontInfo) {
-      const font = style.fontInfo
-      if (font.contentText !== undefined) advanced.append(readonlyField("图片内文字", font.contentText))
-      if (font.fontSize !== undefined) advanced.append(readonlyField("图片内字号", font.fontSize))
-      if (font.normalColor !== undefined) advanced.append(readonlyField("图片内正常文字色", bdaColorHex(font.normalColor)))
-      if (font.highlightColor !== undefined) advanced.append(readonlyField("图片内按下文字色", bdaColorHex(font.highlightColor)))
-      if (font.scaledOffset) advanced.append(readonlyField("图片内文字偏移", `${font.scaledOffset.x}, ${font.scaledOffset.y}`))
-      if (font.drawType !== undefined) advanced.append(readonlyField("图片内文字绘制方式", font.drawType))
-    }
     if (advanced.childElementCount) {
       const note = element("p", "bda-advanced-note")
       note.textContent = "高级图片字段（只读）"
@@ -349,7 +340,7 @@ export function renderBdaLayoutEditor(container: HTMLElement, options: LayoutEdi
     const ref = item.ref
     const states: StyleReferenceState[] = item.mixed ? [{ label: "混合", content: "混合", onClick: reference }]
       : ref ? (options.pressed ? [true] : [false, true]).map((highlighted) => ({
-        label: ref.type === "image" ? `编辑${highlighted ? "按下" : "正常"}图片` : ref.type === "text" ? "编辑文字样式" : "编辑颜色样式",
+        label: ref.type === "image" ? `编辑${highlighted ? "按下" : "正常"}图片` : "编辑文字样式",
         draw: async (canvas: HTMLCanvasElement) => drawVisual(canvas, await options.resolver?.resolve(bdaStyleID(ref), highlighted).catch(() => undefined)),
         onClick: (modifier: boolean) => act(modifier && ref.type === "image" ? "image" : "edit", highlighted),
       })) : []

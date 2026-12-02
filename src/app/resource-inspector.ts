@@ -38,8 +38,8 @@ import { field, section as sectionNode } from "./property-rows"
 import { renderSoundLibrary } from "./sound-library"
 import { baiduTypographyRows } from "./text-styles"
 import { keySoundSample } from "./style-card-preview"
-import { imageResourceCard, styleAddCard, styleCard, styleMatches, textStylePreview, textStyleSample } from "../style-card"
-import { STYLE_ANIM_FIELDS } from "../legacy-animation.ts"
+import { imageResourceCard, styleAddCard, styleCard, styleCategory, styleMatches, textStylePreview, textStyleSample } from "../style-card"
+import { isStyleAnimationField, STYLE_ANIM_FIELDS } from "../legacy-animation.ts"
 import { bindListActionKeys, emptyState, listToolbar } from "../dom-element.ts"
 import { releaseOnRemove } from "../dom-lifecycle.ts"
 import { appendResourceCards, clearResourceWindow } from "./resource-grid-window"
@@ -92,7 +92,7 @@ function editBdaStyleImageSlice(ref: BdaStyleRef, highlighted: boolean): void {
 }
 
 export function chooseStyleImageSlice(property: "NM_IMG" | "HL_IMG"): void {
-  if (styleDetailPreviews.hidden) return
+  if (!isEditing() || styleDetailPreviews.hidden) return
   const target = styleSectionTarget(appState.selectedStyleID, property)
   const image = appState.archive?.format === "sxi"
     ? palmStyleImage(appState.selectedStyleID, property === "HL_IMG")
@@ -119,8 +119,6 @@ function styleSectionTarget(styleID: string, property: "NM_IMG" | "HL_IMG"): Sty
   }
 }
 
-
-const isStyleAnimationField = (key: string) => STYLE_ANIM_FIELDS.some(field => field === key) || /^(?:HOLD_ANIM|EVENT\d+)$/.test(key)
 
 /** The library, the animation workspace and the reference editor share these fields. */
 export async function renderStyleResourceDetail(embedded?: {
@@ -161,25 +159,22 @@ export async function renderStyleResourceDetail(embedded?: {
   if (!styleID || !stylesDocument && !palm) return
   const section = `STYLE${styleID}`
   const existing = stylesDocument?.entries(section) ?? []
-  const model = palm ? palmStyle(styleID, draft?.palm) : undefined
-  const palmEvents = asObject(model?.s_5)
-  const hasOtherFields = palm
-    ? Object.keys(model ?? {}).some(key => key !== "id" && key !== "f" && key !== "s_5")
-    : existing.some(({ key, value }) => key !== "INFO" && !isStyleAnimationField(key) && value.trim())
-  // 旧皮肤即使同时带图或颜色，也只在属性检查器中编辑动画；原字段不动。
-  const animated = draft?.animated ?? (Boolean(embedded) || (palm
-    ? Boolean(palmEvents && (!hasOtherFields || Object.keys(palmEvents).length))
-    : existing.some(({ key, value }) => isStyleAnimationField(key) && (!hasOtherFields || value.trim()))))
+  const kind = (draft?.animated ?? Boolean(embedded)) ? "anim" : styleKind(styleID, stylesDocument)
+  const animated = kind === "anim"
+  const textStyle = styleCategory(kind) === "text"
+  const empty = kind === "empty"
   const resolver = embedded || animated ? undefined : visualResolver()
-  const textPreview = resolver && styleKind(styleID, stylesDocument) === "text" ? textStylePreview(resolver, styleID) : undefined
+  const textPreview = resolver && kind === "text" ? textStylePreview(resolver, styleID) : undefined
   if (!embedded) {
     resourceName.textContent = section
     resourceMeta.textContent = palm ? `${SXI_SKIN_PATH} · ${palm.join(".")}` : path
     imageResourceDetail.hidden = true
     styleResourceDetail.hidden = appState.inspectorTab === "source"
     soundResourceDetail.hidden = true
-    styleDetailPreviews.hidden = animated || Boolean(textPreview)
-    if (resolver && !textPreview) {
+    styleDetailPreviews.hidden = kind !== "image" && !empty
+    fieldsHost.replaceChildren()
+    for (const button of styleDetailPreviews.querySelectorAll("button")) button.disabled = !isEditing()
+    if (resolver && !styleDetailPreviews.hidden) {
       const archive = appState.archive
       const visuals = await Promise.all([false, true].map(highlighted => resolver.resolve(styleID, highlighted).catch(() => undefined)))
       if (appState.archive !== archive || appState.selectedStyleID !== styleID || styleConfigPath() !== path) return
@@ -192,9 +187,9 @@ export async function renderStyleResourceDetail(embedded?: {
     const group = renderSxiGroup(animated ? "动画" : "样式", [{
       targets: [target],
       draft: draft?.palm && embedded ? { skin: draft.palm, refresh: embedded.refresh } : undefined,
-      expect: draft?.animated ? PALM_ANIMATION_EVENTS.map(([key]) => key) : undefined,
-      only: animated ? PALM_ANIMATION_EVENTS.map(([key]) => key) : undefined,
-      omit: !animated && hasOtherFields ? ["s_5"] : undefined,
+      expect: animated ? PALM_ANIMATION_EVENTS.map(([key]) => key) : undefined,
+      only: animated ? PALM_ANIMATION_EVENTS.map(([key]) => key) : kind === "image" ? ["s_2"]
+        : kind === "sound" ? ["s_4"] : textStyle ? ["s_1", "s_3"] : undefined,
     }], { code: target.slice(1).join("."), typographyPreview: !textPreview })
     fieldsHost.replaceChildren(...textPreview ? [textPreview] : [], ...group ? [group] : [])
     return
@@ -204,20 +199,22 @@ export async function renderStyleResourceDetail(embedded?: {
   fieldsHost.replaceChildren(...textPreview ? [textPreview] : [], ...animated && (!embedded || draft) ? styleAnimationPlayers(styleID, stylesDocument) : [])
   const fontKeys = ["FONT_NAME", "FONT_SIZE", "FONT_WEIGHT", "FONT_CLEARTYPE"]
   const colorKeys = ["NM_COLOR", "HL_COLOR", "BORDER_COLOR", "BORDER_SIZE"]
-  const common = ["SHOW", "INFO", "PRESS_SOUND_PATH"]
-  const keys = [...new Set([...common, ...STYLE_ANIM_FIELDS, ...existing.map(({ key }) => key)])]
-    .filter(key => animated ? isStyleAnimationField(key) : key !== "NM_IMG" && key !== "HL_IMG" && (!hasOtherFields || !isStyleAnimationField(key)))
+  const contentKeys = ["SHOW", "INFO"]
+  const textKeys = [...fontKeys, ...colorKeys]
+  const isSound = (key: string) => key.endsWith("SOUND_PATH")
+  const isExtraText = (key: string) => /^(?:FONT(?:_|$)|BORDER_|BOLD$|ITALIC$|UNDERLINE$|STRIKE)/.test(key)
+  const keys = [...new Set([...contentKeys, "PRESS_SOUND_PATH", ...STYLE_ANIM_FIELDS, ...existing.map(({ key }) => key)])]
+    .filter(key => animated ? isStyleAnimationField(key) : kind === "sound" ? isSound(key)
+      : textStyle ? contentKeys.includes(key) || isExtraText(key) : empty && key !== "NM_IMG" && key !== "HL_IMG")
   const groups = [
-    ["typography", "文字"],
-    ["color", "颜色"],
-    ["content", "内容与说明", (key: string) => key === "SHOW" || key === "INFO"],
+    ["content", "内容与说明", (key: string) => contentKeys.includes(key)],
+    ["typography", "文字", isExtraText],
     ["animation", "动画", isStyleAnimationField],
-    ["sound", "音效", (key: string) => key.endsWith("SOUND_PATH")],
-    ["advanced", "边框与扩展", () => true],
+    ["sound", "音效", isSound],
+    ["advanced", "扩展", () => true],
   ] as const
   const groupRows = new Map<string, HTMLElement[]>(groups.map(([id]) => [id, []]))
-  const files = animated ? [] : currentSoundEntries().map((entry) => entry.filename)
-  const textKeys = [...fontKeys, ...colorKeys]
+  const files = kind === "sound" || empty ? currentSoundEntries().map((entry) => entry.filename) : []
   const write = (key: string, next: string) => {
     if (draft?.ini && embedded) {
       if (draft.ini.set(section, key, next)) embedded.refresh()
@@ -235,11 +232,8 @@ export async function renderStyleResourceDetail(embedded?: {
     else void renderStyleResourceDetail()
     updateDirty()
   }
-  if (!animated) {
-    for (const row of baiduTypographyRows(key => [stylesDocument.get(section, key) ?? ""], write, textKeys, isEditing(), "", { sample: stylesDocument.get(section, "SHOW"), showPreview: !textPreview })) {
-      const key = row.dataset.documentKey?.split(" ")[0] ?? ""
-      groupRows.get(colorKeys.includes(key) ? "color" : "typography")!.push(row)
-    }
+  if (textStyle || empty) {
+    groupRows.get("typography")!.push(...baiduTypographyRows(key => [stylesDocument.get(section, key) ?? ""], write, textKeys, isEditing(), "", { sample: stylesDocument.get(section, "SHOW"), showPreview: !textPreview && kind !== "color" }))
   }
   const textIndex = embedded?.textIndex ?? 1
   for (const key of keys) {
@@ -257,8 +251,7 @@ export async function renderStyleResourceDetail(embedded?: {
       row = configField(section, key, label, value, isEditing(), commit, options.rowKey) ?? field({ ...options, spec: { kind: "text", value } })
       decorateStyleAnimationField(row, styleID, key, value, !draft)
     }
-    if (key === "SHOW" && embedded?.textIndex) groupRows.get("typography")!.unshift(row)
-    else groupRows.get(groups.find(([, , matches]) => matches?.(key))![0])!.push(row)
+    groupRows.get(groups.find(([, , matches]) => matches?.(key))![0])!.push(row)
   }
   for (const [id, title] of groups) {
     const rows = groupRows.get(id)!
@@ -403,8 +396,8 @@ async function renderStyleResourceGallery(galleryCanvas: ReturnType<typeof thumb
   const names = appState.archive.names()
   appendResourceCards(styleIDs.map(id => `STYLE${id}`), index => {
     const styleID = styleIDs[index]
-    const kind = category === "sound" ? "sound" : styleKind(styleID, stylesDocument)
-    const soundFilename = styleSoundFile(styleID, stylesDocument)
+    const kind = styleKind(styleID, stylesDocument)
+    const soundFilename = kind === "sound" ? styleSoundFile(styleID, stylesDocument) : undefined
     const soundPath = soundFilename ? soundPathForFilename(names, theme.value, orientation.value, soundFilename) : undefined
     const button = styleCard({
       id: styleID, label: `STYLE${styleID}`, kind,
@@ -415,9 +408,9 @@ async function renderStyleResourceGallery(galleryCanvas: ReturnType<typeof thumb
         if (kind === "text") await textStyleSample(canvas, resolver, styleID, highlighted)
         else drawVisualPreview(canvas, [await resolver.resolve(styleID, highlighted).catch(() => undefined)], false)
       },
-      animation: () => stylesDocument ? styleAnimationPlayers(styleID, stylesDocument, true) : [],
+      animation: () => kind === "anim" && stylesDocument ? styleAnimationPlayers(styleID, stylesDocument, true) : [],
       summary: kind === "anim" && stylesDocument ? styleAnimationSummary(styleID, stylesDocument) : undefined,
-      sound: soundFilename || kind === "sound" ? () => keySoundSample(soundFilename, soundPath) : undefined,
+      sound: kind === "sound" ? () => keySoundSample(soundFilename, soundPath) : undefined,
     })
     button.classList.add("resource-item", "style-resource-item")
     button.dataset.path = `STYLE${styleID}`
@@ -472,13 +465,14 @@ async function renderBdaStyleResourceGallery(galleryCanvas: ReturnType<typeof th
   } as const
   const definition = definitions[part.group]
   const sharedCategories = usesResourceStyleCategories()
-  renderStyleFilters(definition.type)
+  const group = styleCategory(definition.type)
+  renderStyleFilters(group)
   resourceCategory.dataset.styleCategories = "bda"
   resourceCategory.replaceChildren(...bdaAppearanceStyleGroups.map(([value, label]) => new Option(label, value)))
-  resourceCategory.value = part.group
+  resourceCategory.value = group === "text" ? "textStyles" : "imageStyles"
   const query = resourceSearch.value.trim().toLowerCase()
   const categories = appState.styleUsageFilter !== "all" ? styleLibraryCategories() : undefined
-  const entries = sortResources((sharedCategories ? Object.values(definitions) : [definition]).flatMap(({ type, styles }) =>
+  const entries = sortResources((sharedCategories ? Object.values(definitions) : Object.values(definitions).filter(({ type }) => styleCategory(type) === group)).flatMap(({ type, styles }) =>
     [...styles.keys()].map(key => ({ type, key }))).filter(ref => styleMatches({ kind: ref.type, categories: categories?.get(bdaStyleID(ref)) ?? [], search: String(ref.key) }, sharedCategories ? appState.resourceStyleType : "all", appState.styleUsageFilter, query)), ref => String(ref.key))
   listHeader("样式", entries.length)
   resourceUploadButton.hidden = true

@@ -99,9 +99,9 @@ try {
   assert.deepEqual(await state(), start, 'one Undo restores the reference and removes the new style')
 
   await selectKey()
-  await card('编辑颜色样式').focus()
+  await page.locator('#quick-inspector .ui-style-ref:visible').filter({ has: page.locator('input[data-key-field="FORE_STYLE"][data-style-reference-index="1"]') }).getByRole('button', { name: '编辑文字样式', exact: true }).first().focus()
   await page.keyboard.press('Enter')
-  await editor.getByRole('heading', { name: /^编辑颜色样式/ }).waitFor()
+  await editor.getByRole('heading', { name: /^编辑文字样式/ }).waitFor()
   await button(editor, '全部样式').click()
   await page.frameLocator('#picker-frame').locator('[data-style-id="4"][aria-selected="true"]').waitFor()
   await page.keyboard.press('Escape')

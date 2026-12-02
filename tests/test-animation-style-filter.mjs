@@ -175,7 +175,7 @@ try {
   assert.equal(await page.locator('#style-detail-previews').isHidden(), true, '旧混合样式也不提供图片配置')
   assert.deepEqual(await page.locator('#style-detail-fields [data-style-detail-group]').evaluateAll(nodes => nodes.map(node => node.dataset.styleDetailGroup)), ['animation'])
   await page.locator('#resource-gallery [data-style-id="9"]').click()
-  await page.locator('#style-detail-fields [data-style-detail-group="color"]').waitFor()
+  await page.locator('#style-detail-fields [data-style-detail-group="typography"]').waitFor()
   assert.equal(await page.locator('#style-detail-fields [data-style-detail-group="animation"]').count(), 0, '已有颜色的样式不能追加动画')
 
   /* —— BDA：没有样式上的动画指针，第二份列表是绑定了效果的目标 —— */

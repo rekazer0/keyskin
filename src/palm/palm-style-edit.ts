@@ -40,17 +40,18 @@ export function remapPalmLayoutStyles(value: Json | undefined, ids: ReadonlyMap<
 }
 
 /**
- * What a style draws, sorted by the style library's rule for Baidu styles (style-picker.ts): an image,
- * an animation, a colour (`c_normal` / `c_hl`, Baidu's NM_COLOR / HL_COLOR), a sound, else text.
+ * What the style primarily draws. Text with colour is still text; background fills get a swatch.
  */
 export function palmStyleKindOf(style: JsonObject | undefined): PalmStyleKind {
   if (!style) return "empty"
   const image = asObject(style.s_2)
   const text = asObject(style.s_1)
-  if (image?.normal !== undefined || image?.hl !== undefined) return "image"
   if (Object.keys(asObject(style.s_5) ?? {}).length) return "anim"
+  if (image?.normal !== undefined || image?.hl !== undefined) return "image"
+  if (text && text.for_back !== true && [text.text, text.f_s, text.f_n, text.f_w, text.c_type, text.file].some(value => value !== undefined)) return "text"
   if (text?.c_normal !== undefined || text?.c_hl !== undefined) return "color"
-  if (typeof asObject(style.s_4)?.path_1 === "string") return "sound"
+  const sound = asObject(style.s_4)
+  if ([sound?.path_1, sound?.path_2, sound?.path_3].some(path => typeof path === "string" && path.trim())) return "sound"
   return text || asObject(style.s_3) ? "text" : "empty"
 }
 

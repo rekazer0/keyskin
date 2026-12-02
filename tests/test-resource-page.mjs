@@ -57,16 +57,16 @@ try {
 
       await page.getByRole("button", { name: /^音效样式/ }).click()
       const cards = page.locator('#resource-gallery [role="option"]')
-      assert.equal(await optionCount(cards), 2)
-      assert.equal(await page.locator('[data-resource-style-count="sound"]').textContent(), "2")
-      for (const [id, file] of [[7, "click.wav"], [8, "soft.wav"]]) {
-        const card = page.locator(`#resource-gallery [data-style-id="${id}"]`)
-        assert.equal(await card.getAttribute("data-style-kind"), "sound")
-        assert.equal(await card.locator(".ui-style-sound-info > strong").textContent(), file)
-        assert.equal(await card.getByRole("button", { name: "试听", exact: true }).isEnabled(), true)
-      }
+      assert.equal(await optionCount(cards), 1)
+      assert.equal(await page.locator('[data-resource-style-count="sound"]').textContent(), "1")
+      const sound = page.locator('#resource-gallery [data-style-id="8"]')
+      assert.equal(await sound.getAttribute("data-style-kind"), "sound")
+      assert.equal(await sound.locator(".ui-style-sound-info > strong").textContent(), "soft.wav")
+      assert.equal(await sound.getByRole("button", { name: "试听", exact: true }).isEnabled(), true)
       if (format === "bdi") await page.screenshot({ path: `.ui-current/resource-sound-styles-${colorScheme}.png` })
       await page.locator("#resource-search").fill("click.wav")
+      assert.equal(await optionCount(cards), 0, "带附加音效的图片不在音效样式中")
+      await page.locator("#resource-search").fill("soft.wav")
       assert.equal(await optionCount(cards), 1)
       await page.locator("#resource-search").fill("")
       await page.locator('[data-resource-page="style"]').click()
@@ -74,7 +74,9 @@ try {
     if (format !== "ssf") {
       await page.locator('#resource-gallery [role="option"]').first().waitFor()
       assert.equal(await optionCount(page.locator('#resource-gallery [role="option"]')), Number(await page.locator('[data-resource-count="style"]').textContent()), "全部样式展示所有类型")
-      for (const type of ["image", "text", "color"]) {
+      assert.equal(await page.locator('[data-resource-style-type="color"]').count(), 0)
+      assert.equal(await page.locator('#mobile-resource-category option[value="style:color"]').count(), 0)
+      for (const type of ["image", "text"]) {
         await page.locator(`[data-resource-style-type="${type}"]`).click()
         const cards = page.locator('#resource-gallery [role="option"]')
         assert.equal(await optionCount(cards), Number(await page.locator(`[data-resource-style-count="${type}"]`).textContent()))
