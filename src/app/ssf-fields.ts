@@ -672,7 +672,7 @@ function renderBlock(block: SsfBlock, showHeading: boolean): HTMLElement[] {
     if (!used.has(key) && !entries.some((entry) => entry.key === key)) grid.append(ssfField({ key, value: "" }, targets))
   }
   for (const row of Array.from(grid.children) as HTMLElement[]) {
-    if (!row.classList.contains("ui-field") || row.dataset.supported === "false") continue
+    if (!row.classList.contains("ui-field")) continue
     const card = row.classList.contains("style-reference-field")
     const rowKeys = row.dataset.documentKey!.split(" ")
     const savedKeys = rowKeys.flatMap((key) => [key, ...LINKED_STATES[key] ?? []])

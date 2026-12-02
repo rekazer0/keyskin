@@ -67,7 +67,7 @@ function focusFirstControl(container: HTMLElement): void {
 
 function sectionFields(section: HTMLElement): HTMLElement[] {
   return Array.from(section.querySelectorAll<HTMLElement>(".ui-field"))
-    .filter(row => row.closest(".ui-section") === section && row.dataset.supported !== "false" && !isHidden(row, section))
+    .filter(row => row.closest(".ui-section") === section && !isHidden(row, section))
 }
 
 /** 整组未配置时只留标题和添加入口；展开只改变界面，不创建默认配置。 */
@@ -107,7 +107,7 @@ function syncEmptySections(fresh = false): void {
 function syncEmptyFields(root: HTMLElement, fresh = false): void {
   for (const row of root.querySelectorAll<HTMLElement>(".ui-field")) {
     const soundPicker = row.querySelector<HTMLElement>('.ui-style-ref[data-variant="sound"] .ui-style-state')
-    if (row.classList.contains("style-reference-field") && !soundPicker || row.dataset.supported === "false"
+    if (row.classList.contains("style-reference-field") && !soundPicker
       || row.querySelector('.ui-list-toolbar, .ui-field-pair[data-variant="colors"]')) continue
     const caption = row.firstElementChild
     if (!(caption instanceof HTMLElement) || caption.matches("input, select, textarea")) continue

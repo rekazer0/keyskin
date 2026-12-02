@@ -429,7 +429,7 @@ function blockPaths(block: SxiBlock, models: JsonObject[]): string[][] {
 }
 
 /** Rows for one block, plus blocks for the nested models it holds. */
-function blockRows(block: SxiBlock, skin: JsonObject): { rows: HTMLElement[]; nested: SxiBlock[] } {
+function blockRows(block: SxiBlock, skin: JsonObject, showPreview?: boolean): { rows: HTMLElement[]; nested: SxiBlock[] } {
   const models = block.targets.map((target) => asObject(sxiValue(skin, target)) ?? {})
   const rows: HTMLElement[] = []
   const nested: SxiBlock[] = []
@@ -445,7 +445,7 @@ function blockRows(block: SxiBlock, skin: JsonObject): { rows: HTMLElement[]; ne
     fields: Object.fromEntries(Object.entries(textKeys).filter(([, key]) => !used.has(key) && paths.some(path => path.join(".") === key)).map(([attribute, key]) => {
       used.add(key)
       return [attribute, { key, values: models.map(model => model[key] === undefined ? "" : ["f_s", "f_w"].includes(key) ? numberText(model[key]) ?? String(model[key]) : String(model[key])) }]
-    })), fonts: skinFontChoices(), editable: isEditing(),
+    })), fonts: skinFontChoices(), editable: isEditing(), showPreview,
     write: (key, value, merge) => writeBlock(block, [key], current => !value ? undefined : merge ? merge(typeof current === "string" ? current : "") : ["f_s", "f_w"].includes(key) ? numberValue(value) : value),
     track: (row, keys) => {
       if (keys.length === 1) trackRow(row, block, keys, "", models.map(model => model[keys[0]]))
@@ -545,7 +545,7 @@ function palmBlockHeading(title: string, code?: string): HTMLElement {
 }
 
 /** One inspector group (a rail entry): blocks under one title, nested models as further subsections. */
-export function renderSxiGroup(label: string, blocks: SxiBlock[], options: { code?: string; extra?: HTMLElement[] } = {}): HTMLElement | undefined {
+export function renderSxiGroup(label: string, blocks: SxiBlock[], options: { code?: string; extra?: HTMLElement[]; typographyPreview?: boolean } = {}): HTMLElement | undefined {
   // Reading only: the parse is shared with the canvas (edits go through editSxi on their own copy).
   const skin = blocks[0]?.draft?.skin ?? openPalmSkin()
   if (!skin) return
@@ -554,7 +554,7 @@ export function renderSxiGroup(label: string, blocks: SxiBlock[], options: { cod
   const many = blocks.length > 1
   let shown = Boolean(options.extra?.length)
   for (let block = queue.shift(); block; block = queue.shift()) {
-    const { rows, nested } = blockRows(block, skin)
+    const { rows, nested } = blockRows(block, skin, options.typographyPreview)
     queue.push(...nested)
     if (!rows.length && !block.note) continue
     const subsection = element("div", "ui-subsection")

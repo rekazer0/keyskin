@@ -181,8 +181,7 @@
 .source #primary-css-fields { display: grid; gap: var(--_field-gap); }
 .source .inspector-grid > [hidden] { display: none; }
 
-.source .ui-section:has(.ui-typography-preview) { --_label: var(--inspector-typography-label-width); }
-.source .ui-section:has(.ui-typography-preview) .ui-field[data-supported="false"] > .document-field-caption { color: var(--tertiary); }
+.source .ui-section:is(:has(.ui-typography-preview), [data-style-detail-group="typography"]) { --_label: var(--inspector-typography-label-width); }
 .source .typography-content-fields { padding-bottom: var(--space-lg); }
 .source .ui-section:has(.ui-typography-preview) .ui-field[data-typography="color"] > .document-field-caption { padding-top: var(--space-md); }
 
@@ -364,6 +363,13 @@
 .source .inspector-empty { display: none; }
 .source:not(:has(#quick-inspector:not([hidden]), #resource-inspector:not([hidden]), #source-editor:not([hidden]), #ai-design-panel:not([hidden]), .asset:not([hidden]))) .inspector-empty {
   display: grid;
+.source #style-detail-fields > .ui-style-preview[data-variant="joined"] {
+  aspect-ratio: auto;
+  height: var(--style-reference-height);
+  margin: var(--space-lg) var(--_gutter);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-lg);
+}
   flex: 1;
   place-content: center;
   justify-items: center;

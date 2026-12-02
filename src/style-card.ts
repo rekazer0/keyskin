@@ -125,6 +125,34 @@ function lazyDraw(owner: Element, target: Element, canvases: HTMLCanvasElement[]
   releaseOnRemove(owner, () => {
     drawObserver().unobserve(target)
     resizeObserver().unobserve(target)
+function drawStyleStates(previews: HTMLElement, options: {
+  stateLayout?: "single" | "joined"
+  canvas?: (width: number, height: number) => HTMLCanvasElement
+  draw?: (canvas: HTMLCanvasElement, highlighted: boolean) => void | Promise<void>
+}): void {
+  const merged = options.stateLayout === "single"
+  const canvases = (merged ? [false] : [false, true]).map((highlighted) => {
+    const state = element("span", "ui-style-state")
+    state.dataset.state = highlighted ? "pressed" : "normal"
+    const canvas = options.canvas?.(160, 80) ?? element("canvas")
+    canvas.setAttribute("role", "img")
+    canvas.setAttribute("aria-label", merged ? "正常与按下状态" : highlighted ? "按下状态" : "正常状态")
+    state.append(canvas)
+    previews.append(state)
+    return canvas
+  })
+  if (options.draw) lazyDraw(previews, previews, canvases, (canvas, index) => options.draw?.(canvas, Boolean(index)))
+}
+
+export function textStylePreview(resolver: VisualResolver, id: string): HTMLElement {
+  const previews = element("div", "ui-style-preview")
+  previews.dataset.variant = "joined"
+  previews.setAttribute("role", "group")
+  previews.setAttribute("aria-label", "文字预览")
+  drawStyleStates(previews, { draw: (canvas, highlighted) => textStyleSample(canvas, resolver, id, highlighted) })
+  return previews
+}
+
     for (const canvas of canvases) if (!canvas.isConnected) canvas.width = canvas.height = 0
   })
 }
@@ -206,21 +234,8 @@ export function styleCard(options: {
     previews.title = "暂无样式属性"
     previews.setAttribute("aria-label", previews.title)
   } else if (options.kind !== "sound") {
-    const merged = options.stateLayout === "single"
     if (options.stateLayout) previews.dataset.variant = options.stateLayout
-    pendingDraws.set(previews, () => {
-      const canvases = (merged ? [false] : [false, true]).map((highlighted) => {
-        const state = element("span", "ui-style-state")
-        state.dataset.state = highlighted ? "pressed" : "normal"
-        const canvas = options.canvas?.(160, 80) ?? element("canvas")
-        canvas.setAttribute("role", "img")
-        canvas.setAttribute("aria-label", merged ? "正常与按下状态" : highlighted ? "按下状态" : "正常状态")
-        state.append(canvas)
-        previews.append(state)
-        return canvas
-      })
-      if (options.draw) lazyDraw(card, previews, canvases, (canvas, index) => options.draw?.(canvas, Boolean(index)))
-    })
+    pendingDraws.set(previews, () => drawStyleStates(previews, options))
     drawObserver().observe(previews)
     releaseOnRemove(card, () => drawObserver().unobserve(previews))
   }

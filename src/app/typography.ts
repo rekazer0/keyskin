@@ -17,6 +17,7 @@ type TypographyOptions = {
   editable: boolean
   name?: string
   sample?: string
+  showPreview?: boolean
   track?(row: HTMLElement, keys: string[]): void
 }
 
@@ -26,7 +27,7 @@ export function typographyRows(options: TypographyOptions): HTMLElement[] {
   const common = (values: string[]) => values.every(value => value === values[0]) ? values[0] ?? "" : ""
   const fonts = options.fonts ?? SYSTEM_FONTS
   const font = common(fields.font?.values ?? [])
-  if (fields.font || fields.size) rows.push(typographyPreview({
+  if (options.showPreview !== false && (fields.font || fields.size)) rows.push(typographyPreview({
     text: fields.text ? common(fields.text.values) : options.sample,
     font: fonts.find(choice => choice.value === font) ?? { value: font, label: font || "系统默认", family: font, missing: /\.(?:ttf|otf|ttc)$/i.test(font) },
     size: common(fields.size?.values ?? []), unit: options.size?.unit,
@@ -79,21 +80,6 @@ export function typographyRows(options: TypographyOptions): HTMLElement[] {
       : ["color", "pressed", "shadowColor"].includes(attribute) ? { kind: "color", value, codec: options.codec ?? "argb", details: true }
       : { kind: "text", value }
     add([attribute], label, spec, (next, { merge }) => write(binding.key, typeof next === "boolean" ? next ? "1" : "0" : next as string, merge))
-  }
-  if (fields.font) {
-    const unsupported: Array<[string, string, FieldSpec]> = [
-      ["lineHeight", "行高", { kind: "number", value: "", unit: "×" }],
-      ["spacing", "字间距", { kind: "number", value: "", unit: "px" }],
-      ["decoration", "装饰", { kind: "flags", values: [], options: [["italic", "斜体", "italic"], ["underline", "下划线", "underline"], ["strikethrough", "删除线", "strikethrough"]] }],
-      ["align", "对齐", { kind: "choice", value: "", options: [["left", "左对齐", "align-left"], ["center", "居中", "align-center"], ["right", "右对齐", "align-right"]] }],
-    ]
-    for (const [attribute, label, spec] of unsupported) {
-      const row = field({ key: attribute, label, spec, editable: false, hint: `当前格式的文字样式不支持${label}` })
-      row.dataset.typography = attribute
-      row.dataset.supported = "false"
-      const colorIndex = rows.findIndex(row => row.dataset.typography === "color")
-      rows.splice(colorIndex < 0 ? rows.length : colorIndex, 0, row)
-    }
   }
   const textRow = rows.find(row => row.dataset.typography === "text")
   if (textRow) {

@@ -180,7 +180,7 @@ function writable(target: TextTarget): boolean {
 }
 
 /** 按键、候选栏、样式详情使用同一套文字字段。 */
-export function baiduTypographyRows(values: (key: string) => string[], write: (key: string, value: string) => void, properties: string[], editable: boolean, name = "", sample?: string): HTMLElement[] {
+export function baiduTypographyRows(values: (key: string) => string[], write: (key: string, value: string) => void, properties: string[], editable: boolean, name = "", preview?: { sample?: string; showPreview?: boolean }): HTMLElement[] {
   const mapping = { text: "CONTENT_TEXT", font: "FONT_NAME", size: "FONT_SIZE", weight: "FONT_WEIGHT", smooth: "FONT_CLEARTYPE", color: "NM_COLOR", pressed: "HL_COLOR", shadowColor: "BORDER_COLOR", shadowSize: "BORDER_SIZE" } as const
   return typographyRows({
     fields: Object.fromEntries(Object.entries(mapping).filter(([, key]) => properties.includes(key)).map(([attribute, key]) => {
@@ -188,7 +188,7 @@ export function baiduTypographyRows(values: (key: string) => string[], write: (k
       return [attribute, { key, values: list, ...(key === "FONT_CLEARTYPE" ? { checked: list[0] !== "0" } : {}), hint: HINTS[key as TextProperty] }]
     })),
     size: { min: 1 }, fonts: properties.includes("FONT_NAME") ? styleFontChoices() : [], fontPlaceholder: appState.archive?.format === "bda" ? "系统默认" : "继承皮肤字体", editable, name, write,
-    sample,
+    ...preview,
   })
 }
 
@@ -204,7 +204,7 @@ export function renderBdaKeyTypography(container: HTMLElement, selected: boolean
   for (const row of rows) {
     const key = row.dataset.documentKey
     const input = row.querySelector<HTMLInputElement>("input:not([type=range])")
-    if (input && key && !key.includes(" ") && row.dataset.supported !== "false") input.dataset.styleField = key
+    if (input && key && !key.includes(" ")) input.dataset.styleField = key
   }
   const content = rows.find(row => row.dataset.typography === "text")
   primaryCssFields.replaceChildren(...content ? [content] : [])

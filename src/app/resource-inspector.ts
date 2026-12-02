@@ -38,7 +38,7 @@ import { field, section as sectionNode } from "./property-rows"
 import { renderSoundLibrary } from "./sound-library"
 import { baiduTypographyRows } from "./text-styles"
 import { keySoundSample } from "./style-card-preview"
-import { imageResourceCard, styleAddCard, styleCard, styleMatches, textStyleSample } from "../style-card"
+import { imageResourceCard, styleAddCard, styleCard, styleMatches, textStylePreview, textStyleSample } from "../style-card"
 import { STYLE_ANIM_FIELDS } from "../legacy-animation.ts"
 import { bindListActionKeys, emptyState, listToolbar } from "../dom-element.ts"
 import { releaseOnRemove } from "../dom-lifecycle.ts"
@@ -170,15 +170,16 @@ export async function renderStyleResourceDetail(embedded?: {
   const animated = draft?.animated ?? (Boolean(embedded) || (palm
     ? Boolean(palmEvents && (!hasOtherFields || Object.keys(palmEvents).length))
     : existing.some(({ key, value }) => isStyleAnimationField(key) && (!hasOtherFields || value.trim()))))
+  const resolver = embedded || animated ? undefined : visualResolver()
+  const textPreview = resolver && styleKind(styleID, stylesDocument) === "text" ? textStylePreview(resolver, styleID) : undefined
   if (!embedded) {
     resourceName.textContent = section
     resourceMeta.textContent = palm ? `${SXI_SKIN_PATH} · ${palm.join(".")}` : path
     imageResourceDetail.hidden = true
     styleResourceDetail.hidden = appState.inspectorTab === "source"
     soundResourceDetail.hidden = true
-    styleDetailPreviews.hidden = animated
-    const resolver = visualResolver()
-    if (resolver && !animated) {
+    styleDetailPreviews.hidden = animated || Boolean(textPreview)
+    if (resolver && !textPreview) {
       const archive = appState.archive
       const visuals = await Promise.all([false, true].map(highlighted => resolver.resolve(styleID, highlighted).catch(() => undefined)))
       if (appState.archive !== archive || appState.selectedStyleID !== styleID || styleConfigPath() !== path) return
@@ -194,13 +195,13 @@ export async function renderStyleResourceDetail(embedded?: {
       expect: draft?.animated ? PALM_ANIMATION_EVENTS.map(([key]) => key) : undefined,
       only: animated ? PALM_ANIMATION_EVENTS.map(([key]) => key) : undefined,
       omit: !animated && hasOtherFields ? ["s_5"] : undefined,
-    }], { code: target.slice(1).join(".") })
-    fieldsHost.replaceChildren(...group ? [group] : [])
+    }], { code: target.slice(1).join("."), typographyPreview: !textPreview })
+    fieldsHost.replaceChildren(...textPreview ? [textPreview] : [], ...group ? [group] : [])
     return
   }
   if (!stylesDocument) return
   const archive = appState.archive!
-  fieldsHost.replaceChildren(...animated && (!embedded || draft) ? styleAnimationPlayers(styleID, stylesDocument) : [])
+  fieldsHost.replaceChildren(...textPreview ? [textPreview] : [], ...animated && (!embedded || draft) ? styleAnimationPlayers(styleID, stylesDocument) : [])
   const fontKeys = ["FONT_NAME", "FONT_SIZE", "FONT_WEIGHT", "FONT_CLEARTYPE"]
   const colorKeys = ["NM_COLOR", "HL_COLOR", "BORDER_COLOR", "BORDER_SIZE"]
   const common = ["SHOW", "INFO", "PRESS_SOUND_PATH"]
@@ -235,7 +236,7 @@ export async function renderStyleResourceDetail(embedded?: {
     updateDirty()
   }
   if (!animated) {
-    for (const row of baiduTypographyRows(key => [stylesDocument.get(section, key) ?? ""], write, textKeys, isEditing(), "", stylesDocument.get(section, "SHOW"))) {
+    for (const row of baiduTypographyRows(key => [stylesDocument.get(section, key) ?? ""], write, textKeys, isEditing(), "", { sample: stylesDocument.get(section, "SHOW"), showPreview: !textPreview })) {
       const key = row.dataset.documentKey?.split(" ")[0] ?? ""
       groupRows.get(colorKeys.includes(key) ? "color" : "typography")!.push(row)
     }
