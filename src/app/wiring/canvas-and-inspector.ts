@@ -1,19 +1,19 @@
 import { installClientLogging } from "../../client-log.ts"
 import { installSafeAreaLock } from "../../safe-area.ts"
-import { isTauri, scrollbarIdleTimers, source, schedulePointerCoordinates, syncMobileShareLabel, syncUndoButtons, mobilePortraitQuery, preview, toolbarPreview, keyboardFields } from "../canvas-interaction"
+import { isTauri, isIOSWeb, scrollbarIdleTimers, source, schedulePointerCoordinates, syncMobileShareLabel, syncUndoButtons, mobilePortraitQuery, preview, toolbarPreview, keyboardFields } from "../canvas-interaction"
 import { installNumberInputWheel } from "../../number-input-wheel.ts"
 import { wheelZoomFactor } from "../../wheel-zoom.ts"
 import { isMixedKeyGeometry, keyEventElement, nudgeMixedKeyGeometry, selectParentObject } from "../key-editing"
 import { closeLayoutOverview, dismissLayoutOverview, fitLayoutOverview, fitLiveKeyboard, openLayoutOverview, panLayoutOverview, stepLayout, zoomLayoutOverview } from "../layout-overview"
 import { renderSourceValueThumbnail, updateSourceFindVisibility, syncInspectorSourceToggle, toggleInspectorSource, updateSourceHighlight } from "../source-panel"
-import { settingsWorkspace, sidebarProjectName, documentName, aiDesignThinking, aiDesignIntensity, aiDesignScope, aiDesignModel, canvasWrap, deviceShell, toolbarStrip, previewCanvas, toolbarCanvas, editorCrosshair, previewCoordinates, previewCoordinateX, previewCoordinateY, mobileUndoButton, undoButton, mobileRedoButton, redoButton, quickInspector, mobileInspectorGroups, bdaInspectorStateButtons, bdaConfigFieldsGroup, files, previewLayout, previewZoomOut, previewZoomFit, previewZoomIn, layoutOverview, previewModeTrigger, previewModes, toolbarMenus, previewPanelViewport, candidateArea, candidateInputText, styleDetailImageButtons, workspaceImage, sourceStyleProxy, toolbarFields, keyFields, mobilePreviewDevice, mobilePreviewState, mobilePreviewOrientation, mobilePreviewTheme, device, deviceControl, skinState, skinStateControl, orientation, theme, mode } from "../dom"
+import { settingsWorkspace, sidebarProjectName, documentName, aiDesignThinking, aiDesignIntensity, aiDesignScope, aiDesignModel, canvasWrap, deviceShell, toolbarStrip, previewCanvas, toolbarCanvas, editorCrosshair, previewCoordinates, previewCoordinateX, previewCoordinateY, mobileUndoButton, undoButton, mobileRedoButton, redoButton, quickInspector, mobileInspectorGroups, bdaInspectorStateButtons, bdaConfigFieldsGroup, files, previewLayout, previewZoomOut, previewZoomFit, previewZoomIn, layoutOverview, previewModeTrigger, previewModes, toolbarMenus, candidateArea, candidateInputText, styleDetailImageButtons, workspaceImage, sourceStyleProxy, toolbarFields, keyFields, mobilePreviewDevice, mobilePreviewState, mobilePreviewOrientation, mobilePreviewTheme, device, deviceControl, skinState, skinStateControl, orientation, theme, mode } from "../dom"
 import { appState } from "../state"
 import { hydrateIcons } from "../../icons"
 import { hydrateShortcuts } from "../../dom-element"
 import { syncSinglePageInspectorGroup, setMobilePane, syncMobileInspectorHeader } from "../mobile-layout"
 import { fitCandidateInputBar, scrollSelectedSource } from "../config-context"
 import { measureCanvasWrapInnerSize, scheduleFitCanvasPreview, applyPreviewZoom, setPreviewPan, setPreviewPanLocked, finishPreviewPan, schedulePreviewPan, schedulePreviewGesture } from "../preview-render"
-import { canvasEditable, isEditing } from "../edit-history"
+import { isEditing } from "../edit-history"
 import { chooseStyleImageSlice, clearImagePreviewError, showImagePreviewError } from "../resource-inspector"
 import { replacedSourceStyle } from "../../source-value-ranges.ts"
 import { decorateStyleReferenceInput } from "../style-references"
@@ -36,7 +36,12 @@ import { wireAnimationDrop } from "../animation-drop"
 export function wireCanvasAndInspector(): void {
   wireAnimationDrop()
   const closeLayers = wirePreviewModes()
-  bindFieldServices({ editing: isEditing, decorateStyle: decorateStyleReferenceInput })
+  bindFieldServices({
+    editing: isEditing,
+    decorateStyle: decorateStyleReferenceInput,
+    // iPad 原生弹窗关闭后可能仍保留焦点，不能依赖 blur。
+    colorPickerCommitsOnBlur: () => isIOSWeb() && /iPhone|iPod/i.test(navigator.userAgent),
+  })
   bindAnimationInspectorShell({
     heading: animationObjectHeading,
     format: () => appState.archive?.format,
@@ -446,8 +451,7 @@ export function wireCanvasAndInspector(): void {
     if (event.button !== 0 || event.pointerType === "touch" || deviceShell.hidden || appState.layoutOverview) return
     if (!spacePan && (
       canvasWrap.dataset.explodedPreview === "3d" ||
-      preview.marquee?.pointerId === event.pointerId || appState.previewPanLocked ||
-      canvasEditable() && appState.keyMode === "move" && previewPanelViewport.contains(event.target as Node)
+      preview.marquee?.pointerId === event.pointerId || appState.previewPanLocked
     )) return
     appState.previewPanCandidate = {
       pointerId: event.pointerId,
@@ -472,7 +476,6 @@ export function wireCanvasAndInspector(): void {
   }, { capture: true })
   canvasWrap.addEventListener("pointerdown", (event) => { if (!event.defaultPrevented) preparePreviewPan(event) })
   canvasWrap.addEventListener("pointermove", (event) => {
-    if (canvasEditable() && appState.keyMode === "move" && previewPanelViewport.contains(event.target as Node)) return
     if (!appState.previewPanStart && appState.previewPanCandidate?.pointerId === event.pointerId) {
       const dx = event.clientX - appState.previewPanCandidate.x
       const dy = event.clientY - appState.previewPanCandidate.y

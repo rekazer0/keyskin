@@ -112,7 +112,7 @@ export function groupIcon(label: string): SVGElement {
     : label === "变换中心" ? "crosshair"
     : label === "运动" ? "move"
     : label === "发射" ? "sparkles"
-    : /资源|图片/.test(label) ? "images"
+    : label === "图标" || /资源|图片/.test(label) ? "images"
     : /动画|动效|粒子/.test(label) ? "clapperboard"
     : /声音|音效/.test(label) ? "volume-2"
     : /气泡/.test(label) ? "message-square"

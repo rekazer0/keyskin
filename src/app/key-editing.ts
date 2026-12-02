@@ -1,4 +1,3 @@
-import { confirmDeletion } from "./ask"
 import { appState } from "./state"
 import { preview, source, toolbarPreview } from "./canvas-interaction"
 import { normalizeKeySections } from "../ini.ts"
@@ -64,18 +63,14 @@ export function copySelectedKeys(): void {
   updateDirty()
 }
 
-export async function deleteSelectedKeys(): Promise<void> {
-  const { archive, layoutPath, selectedKeySections } = appState
-  if (!canvasEditable() || !selectedKeySections.length) return
-  const revision = archive?.revision
-  if (!await confirmDeletion(`删除 ${selectedKeySections.length} 个按键？`) || appState.archive !== archive || archive?.revision !== revision
-    || appState.layoutPath !== layoutPath || appState.selectedKeySections !== selectedKeySections || !canvasEditable()) return
+export function deleteSelectedKeys(): void {
+  if (!canvasEditable() || !appState.selectedKeySections.length) return
   if (palmBoard()) {
     deletePalmKeys(appState.selectedKeySections)
     appState.previewLayerSelection = undefined
     return selectPalmKeys([])
   }
-  if (!appState.archive || !appState.layoutDocument || !appState.selectedKeySections.length) return
+  if (!appState.archive || !appState.layoutDocument) return
   const before = appState.layoutDocument.toString()
   if (!appState.layoutDocument.removeSections(preview.expandSections(appState.selectedKeySections))) return
   normalizeKeySections(appState.layoutDocument)

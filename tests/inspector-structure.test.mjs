@@ -39,12 +39,12 @@ test("batch arrange tools only exist for multi-selection", () => {
   assert.match(main, /multiLayout\.hidden = !multiAvailable/)
 })
 
-test("the category rail only navigates: there is no grouped display mode", () => {
-  assert.doesNotMatch(html, /inspector-grouped-display/)
-  assert.doesNotMatch(main, /inspectorGroupedDisplay/)
+test("grouped display is a checked switch in appearance settings", () => {
+  const appearance = html.slice(html.indexOf('data-settings-panel="appearance"'), html.indexOf('data-settings-panel="canvas"'))
+  assert.match(appearance, /id="inspector-grouped-display" class="ui-switch" type="checkbox" role="switch" checked/)
 })
 
-test("sections are always expanded; edits can be reset from the rail", () => {
+test("sections are not collapsible; edits can be reset from the rail", () => {
   assert.doesNotMatch(shell, /collapse|chevron/)
   // 属性分组不折叠；唯一的 <details> 是手机上的对象操作菜单（.toolbar-more，与预览「更多」同一套）
   assert.doesNotMatch(pane.replace(/<details[^>]*class="[^"]*toolbar-more[^"]*"[\s\S]*?<\/details>/g, ""), /<details|<summary/)

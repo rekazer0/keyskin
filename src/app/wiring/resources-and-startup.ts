@@ -292,7 +292,8 @@ export function wireResourcesAndStartup(): void {
     // 列表、菜单、搜索框已经处理过这次按键（方向键选项、Delete 删除列表项、Esc 清除）。
     if (event.defaultPrevented || !settingsWorkspace.hidden) return
     const layerKey = event.target instanceof Element && event.target.closest('.ui-exploded-preview-key[data-section]')
-    const deleting = event.key === "Delete" && !event.repeat && !event.metaKey && !event.ctrlKey
+    const deleting = (event.key === "Delete" || (event.key === "Backspace" && !event.altKey && !event.shiftKey))
+      && !event.repeat && !event.metaKey && !event.ctrlKey
       && (layerKey || !isTextEditingTarget(event.target)) && !document.querySelector('dialog[open]:not(#atlas-editor-dialog)')
     const movement: Record<string, readonly [number, number]> = {
       ArrowLeft: [-1, 0],
@@ -316,7 +317,7 @@ export function wireResourcesAndStartup(): void {
       return
     }
     if (appState.resourceConfigActive && !isTextEditingTarget(event.target)) {
-      if (deleting && isEditing()) {
+      if (deleting && event.key === "Delete" && isEditing()) {
         event.preventDefault()
         deleteSelectedTile()
         return
@@ -342,7 +343,7 @@ export function wireResourcesAndStartup(): void {
         }
       }
     }
-    if (deleting && canvasEditable() && appState.selectedKeySections.length) {
+    if (deleting && !appState.resourceConfigActive && !appState.atlasEdits && canvasEditable() && appState.selectedKeySections.length) {
       event.preventDefault()
       deleteSelectedKeys()
       return

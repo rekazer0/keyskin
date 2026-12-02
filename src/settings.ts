@@ -14,6 +14,7 @@ export function initializeSettings(workspace: HTMLElement, setGuides: (enabled: 
   const safe = input('safe-area-guides') as HTMLInputElement
   const guides = input('settings-layout-guides') as HTMLInputElement
   const sectionScrollbar = input('source-section-scrollbar') as HTMLInputElement
+  const groupedInspector = input('inspector-grouped-display') as HTMLInputElement
   const read = (control: Control) => control instanceof HTMLInputElement && control.type === 'checkbox' ? String(control.checked) : control.value
   const write = (control: Control, value: string) => {
     if (control instanceof HTMLInputElement && control.type === 'checkbox') control.checked = value === 'true'
@@ -21,18 +22,20 @@ export function initializeSettings(workspace: HTMLElement, setGuides: (enabled: 
   }
   const reduceMotion = input('reduce-interface-motion') as HTMLInputElement
   reduceMotion.checked = localStorage.getItem(reduceMotion.id) === 'true'
-  const preferences = [density, accent, soften, safe, guides, sectionScrollbar, reduceMotion]
+  const preferences = [density, accent, soften, safe, guides, sectionScrollbar, reduceMotion, groupedInspector]
   const defaultAccent = '#3a6df0'
   density.value = localStorage.getItem(density.id) === 'compact' ? 'compact' : 'standard'
   const savedAccent = localStorage.getItem(accent.id)
   accent.value = savedAccent && /^#[0-9a-f]{6}$/i.test(savedAccent) ? savedAccent : defaultAccent
   sectionScrollbar.checked = localStorage.getItem(sectionScrollbar.id) !== 'false'
+  groupedInspector.checked = localStorage.getItem(groupedInspector.id) !== 'false'
   soften.checked = localStorage.getItem(soften.id) !== 'false'
   safe.checked = localStorage.getItem(safe.id) === 'true'
   guides.checked = localStorage.getItem(guides.id) === 'true'
   const apply = () => {
     root.dataset.reducedMotion = String(reduceMotion.checked)
     root.dataset.sourceSectionScrollbar = String(sectionScrollbar.checked)
+    root.toggleAttribute('data-inspector-grouped-display', groupedInspector.checked)
     root.dataset.interfaceDensity = density.value
     // 默认强调色交还给主题，深色模式才能用它自己的提亮蓝
     if (accent.value.toLowerCase() === defaultAccent) for (const name of ['--accent', '--accent-soft']) root.style.removeProperty(name)

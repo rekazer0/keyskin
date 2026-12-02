@@ -37,7 +37,7 @@
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
 
-  --inspector-sound-height: 60px;
+  --inspector-sound-height: 80px;
   --inspector-geometry-height: 200px;
   --geometry-box-min-width: 208px;
   --geometry-box-min-height: 144px;
@@ -78,7 +78,7 @@
   --dialog-max-height: 480px;
   --style-card-width: 160px; /* 样式库与动画列表卡片的最小宽度，随容器拉伸并自动加列 */
   --resource-sidebar-width: 240px;
-  --style-reference-height: 88px;
+  --style-reference-height: 112px;
   --style-reference-meta-width: 84px;
   --project-template-card-width: 200px;
   --home-card-width: 228px;
@@ -277,7 +277,7 @@
 @media (max-width: 760px) {
   :root, :root.macos { --titlebar-height: calc(48px + var(--safe-area-top)); }
   /* 手机：控件抬到手指尺寸（44 触控目标）。与桌面同名同档，不另起一套控件 */
-  :root { --tool-tile-min-width: 76px; --control-height-sm: 28px; --control-height-md: 36px; --control-height-lg: 44px; --mobile-workspace-height: calc(var(--viewport-height) - var(--titlebar-height) - var(--mobile-navigation-height)); --mobile-inspector-split: min(calc(var(--mobile-workspace-height) / 2), 324px); --mobile-page-gutter: 12px; --mobile-preview-height: var(--mobile-inspector-split); --style-card-width: 128px; --style-reference-height: 72px; --style-reference-meta-width: 48px; }
+  :root { --tool-tile-min-width: 76px; --control-height-sm: 28px; --control-height-md: 36px; --control-height-lg: 44px; --mobile-workspace-height: calc(var(--viewport-height) - var(--titlebar-height) - var(--mobile-navigation-height)); --mobile-inspector-split: min(calc(var(--mobile-workspace-height) / 2), 324px); --mobile-page-gutter: 12px; --mobile-preview-height: var(--mobile-inspector-split); --style-card-width: 128px; --style-reference-height: 88px; --style-reference-meta-width: 48px; }
   :root { --ai-chat-input-min-height: var(--control-height-lg); --ai-chat-input-max-height: 30vh; }
   :root[data-mobile-resource-list="true"] { --mobile-preview-height: 0px; }
   :root[data-mobile-dock="true"] {

@@ -7,7 +7,6 @@ import { playEnter } from "./motion.ts"
 /** 样式类型的名称与图标：样式列表、全部样式、检查器引用卡共用，同一类型处处同一图标。 */
 const styleKinds: Record<string, { label: string; icon: string }> = {
   image: { label: "图片", icon: "image" },
-  color: { label: "颜色", icon: "palette" },
   anim: { label: "动画", icon: "clapperboard" },
   text: { label: "文字", icon: "type" },
   sound: { label: "音效", icon: "volume-2" },
@@ -15,15 +14,20 @@ const styleKinds: Record<string, { label: string; icon: string }> = {
 }
 
 export const styleTypeOptions = [
-  ["all", "全部"], ["image", "图片"], ["color", "颜色"], ["text", "文字"],
+  ["all", "全部"], ["image", "图片"], ["text", "文字"],
   ["anim", "动画"], ["sound", "音效"], ["empty", "空"],
 ] as const
 export const styleUsageOptions = [
   ["all", "全部"], ["panel", "键盘背景"], ["key", "按键背景"], ["candidate", "候选栏"], ["foreground", "前景"],
 ] as const
 
-export function styleMatches(item: { kind: string; categories: Iterable<string>; search: string; sound?: boolean }, kind: string, usage: string, query: string): boolean {
-  return (kind === "all" || (kind === "sound" ? item.sound || item.kind === "sound" : item.kind === kind))
+/** Native color-only styles keep their own data and previews, but belong to the text category. */
+export function styleCategory(kind: string): string {
+  return kind === "color" ? "text" : kind
+}
+
+export function styleMatches(item: { kind: string; categories: Iterable<string>; search: string }, kind: string, usage: string, query: string): boolean {
+  return (kind === "all" || styleCategory(item.kind) === kind)
     && (usage === "all" || [...item.categories].includes(usage))
     && item.search.toLowerCase().includes(query.trim().toLowerCase().replace(/^#/, ""))
 }
@@ -59,18 +63,14 @@ export function styleFilterButtons(options: readonly (readonly [string, string])
   return group
 }
 
-export async function textStyleSample(canvas: HTMLCanvasElement, resolver: VisualResolver, styleID: string, highlighted: boolean, fallback = "键设 Aa"): Promise<void> {
+export async function textStyleSample(canvas: HTMLCanvasElement, resolver: VisualResolver, styleID: string, highlighted: boolean): Promise<void> {
   const text = resolver.resolveStyleText?.(styleID, highlighted)
-  const sample = text?.text || fallback
-  const visual = text ?? (sample ? resolver.resolveText(styleID, highlighted) : undefined)
-  if (sample) await resolver.ready?.()
+  const sample = text?.text || "键设 Aa"
+  const visual = text ?? resolver.resolveText(styleID, highlighted)
+  await resolver.ready?.()
   const context = canvas.getContext("2d")
   if (!context) return
   context.clearRect(0, 0, canvas.width, canvas.height)
-  if (!sample) {
-    canvas.removeAttribute("aria-label")
-    return
-  }
   context.fillStyle = visual?.color ?? getComputedStyle(canvas).getPropertyValue("--text").trim()
   // 字号随预览块高度缩放：保留样式间的大小差别，又不会在宽卡片里撑满或在窄卡片里小到看不清。
   // 放不下时等比缩小字号，不用 fillText 的 maxWidth 把字形横向压扁。
@@ -125,6 +125,10 @@ function lazyDraw(owner: Element, target: Element, canvases: HTMLCanvasElement[]
   releaseOnRemove(owner, () => {
     drawObserver().unobserve(target)
     resizeObserver().unobserve(target)
+    for (const canvas of canvases) if (!canvas.isConnected) canvas.width = canvas.height = 0
+  })
+}
+
 function drawStyleStates(previews: HTMLElement, options: {
   stateLayout?: "single" | "joined"
   canvas?: (width: number, height: number) => HTMLCanvasElement
@@ -153,12 +157,8 @@ export function textStylePreview(resolver: VisualResolver, id: string): HTMLElem
   return previews
 }
 
-    for (const canvas of canvases) if (!canvas.isConnected) canvas.width = canvas.height = 0
-  })
-}
-
 /** 类型标识只放图标，类型名在悬停提示与无障碍名称里。 */
-export function styleKindIcon(kind: string, label = styleKinds[kind]?.label ?? kind, icon = styleKinds[kind]?.icon ?? "square-dashed"): HTMLElement {
+export function styleKindIcon(kind: string, label = styleKinds[styleCategory(kind)]?.label ?? kind, icon = styleKinds[styleCategory(kind)]?.icon ?? "square-dashed"): HTMLElement {
   const badge = element("span", "ui-style-card-kind")
   badge.dataset.styleKind = kind
   badge.title = label
@@ -168,11 +168,11 @@ export function styleKindIcon(kind: string, label = styleKinds[kind]?.label ?? k
   return badge
 }
 
-/** 卡片底部只在有短摘要时显示。 */
-function cardMeta(note?: string): HTMLElement | undefined {
-  if (!note) return
+function cardMeta(note?: string, icon?: HTMLElement): HTMLElement | undefined {
+  if (!note && !icon) return
   const meta = element("span", "ui-list-item-meta")
-  meta.append(Object.assign(element("small"), { textContent: note }))
+  if (note) meta.append(Object.assign(element("small"), { textContent: note }))
+  if (icon) meta.append(icon)
   return meta
 }
 
@@ -195,6 +195,7 @@ function bindCardKeys(card: HTMLElement): void {
 export function styleCard(options: {
   id: string; label: string; kind: string; kindLabel?: string; kindIcon?: string
   info?: string
+  variant?: "animation"
   animationPreview?: boolean
   stateLayout?: "single" | "joined"
   draw?: (canvas: HTMLCanvasElement, highlighted: boolean) => void | Promise<void>
@@ -212,11 +213,16 @@ export function styleCard(options: {
   card.title = [options.label, options.info].filter(Boolean).join(" · ")
   card.dataset.styleKind = options.kind
   card.dataset.styleId = options.id
+  if (options.variant) card.dataset.variant = options.variant
+  else delete card.dataset.variant
+  const animation = options.variant === "animation"
+  const primaryInfo = animation ? options.info : undefined
   const heading = element("span", "ui-style-card-heading")
   const label = element("strong")
-  label.textContent = options.label
+  label.textContent = primaryInfo || options.label
   heading.append(label)
-  heading.append(styleKindIcon(options.kind, options.kindLabel, options.kindIcon))
+  const icon = styleKindIcon(options.kind, options.kindLabel, options.kindIcon)
+  if (!animation) heading.append(icon)
   if (!existing) bindCardKeys(card)
   const previews = element("span", "ui-style-preview")
   if (options.kind === "anim" || options.animationPreview) {
@@ -241,15 +247,16 @@ export function styleCard(options: {
   }
   const caption = element("span", "ui-style-card-caption")
   caption.append(heading)
-  if (options.info) {
+  const subtitle = primaryInfo ? options.label : options.info
+  if (subtitle) {
     const info = element("span", "ui-style-card-info")
-    info.textContent = options.info
-    caption.append(info)
+    info.textContent = subtitle
+    ;(primaryInfo ? heading : caption).append(info)
   }
   const sample = options.sound?.()
   if (options.kind === "sound" && sample) {
     sample.dataset.variant = "card"
-    heading.querySelector(".ui-style-card-kind")?.remove()
+    icon.remove()
     sample.querySelector(".ui-style-sound-info")?.prepend(caption)
     previews.setAttribute("aria-hidden", "true")
     card.append(previews, sample)
@@ -257,7 +264,7 @@ export function styleCard(options: {
     card.append(caption, previews)
     if (sample) heading.append(sample)
   }
-  const meta = cardMeta(options.note)
+  const meta = cardMeta(options.note, animation ? icon : undefined)
   if (meta) (options.kind === "sound" && sample ? heading : card).append(meta)
   return card
 }

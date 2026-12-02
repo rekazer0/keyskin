@@ -55,11 +55,12 @@ export function textStyleValue(document: IniDocument, ref: TextStyleRef, propert
 }
 
 /** The smallest unused id whose STYLE<id/100> fallback is also unused, so a new style inherits nothing. */
-export function freeStyleId(document: IniDocument): number {
+export function freeStyleId(document: IniDocument, reserved?: (id: number) => boolean): number {
   const sections = new Set(document.sections())
   const ids = document.sections().flatMap((section) => /^STYLE(\d+)$/.exec(section) ? [Number(section.slice(5))] : [])
-  for (let id = Math.max(0, ...ids) + 1; ; id += 1) {
-    if (!sections.has(`STYLE${id}`) && !sections.has(`STYLE${Math.floor(id / 100)}`)) return id
+  const counter = Number(document.get("GLOBAL", "STYLE_NUM"))
+  for (let id = Math.max(0, Number.isSafeInteger(counter) ? counter : 0, ...ids) + 1; ; id += 1) {
+    if (!sections.has(`STYLE${Math.floor(id / 100)}`) && !reserved?.(id)) return id
   }
 }
 

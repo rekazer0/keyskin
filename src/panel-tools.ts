@@ -67,6 +67,28 @@ export function effectivePanelSection(
   return target && document.sections().includes(target) ? target : section
 }
 
+/** A TIP may be shared by other keys or states: redirect only this key's active mapping before editing. */
+export function privatePanelStateSection(layout: IniDocument, key: string, state?: number): string {
+  const section = effectivePanelSection(layout, key, state)
+  if (section === key) return section
+  const tip = section.replace(/^TIP/, "")
+  const mappings = layout.entries().filter(({ key }) => key === "STAT_STYLE")
+    .flatMap(({ value }) => [...value.matchAll(/S\d+_(\d+)/g)]).filter((match) => match[1] === tip)
+  if (mappings.length < 2) return section
+  const id = String(Math.max(0, ...layout.sections().flatMap((name) => name.match(/^TIP(\d+)$/)?.[1] ?? []).map(Number)) + 1)
+  const next = `TIP${id}`
+  layout.appendSection(next, layout.entries(section))
+  let replaced = false
+  const mapping = layout.get(key, "STAT_STYLE") ?? ""
+  layout.set(key, "STAT_STYLE", mapping.replace(/S\d+_\d+/g, (token) => {
+    if (replaced || stateTipSection(token, state) !== Number(tip)) return token
+    replaced = true
+    return token.replace(/_\d+$/, `_${id}`)
+  }))
+  if (layout.sections().includes("PANEL")) layout.set("PANEL", "TIP_NUM", String(layout.sections().filter((name) => /^TIP\d+$/.test(name)).length))
+  return next
+}
+
 export function previewScalePercent(
   renderedWidth: number,
   renderedHeight: number,

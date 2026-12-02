@@ -16,6 +16,13 @@ for (const path of archive.names().filter(path => archive.isImage(path))) {
   archive.setBytes(path, encodePng({ width: 32, height: 16, data: new Uint8Array(32 * 16 * 4).fill(0x80) }))
 }
 
+const button = { width: 32, height: 16, data: new Uint8Array(32 * 16 * 4) }
+for (let i = 0; i < button.width * button.height; i++) {
+  const x = i % button.width
+  button.data.set(x < 12 ? [255, 0, 0, 255] : x < 18 ? [0, 255, 0, 255] : [0, 0, 255, 255], i * 4)
+}
+archive.setBytes('light/res/btn.png', encodePng(button))
+
 const grid = { width: 35, height: 25, data: new Uint8Array(35 * 25 * 4) }
 for (let y = 0; y < grid.height; y++) {
   for (let x = 0; x < grid.width; x++) {
@@ -91,7 +98,33 @@ try {
         assert.deepEqual(await savedState(), before)
       }
       await slice.dblclick()
-      await dialog.getByRole('switch', { name: '按九宫格拉伸' }).click()
+      const stretch = dialog.getByRole('switch', { name: '按九宫格拉伸' })
+      const leftMargin = dialog.getByLabel('拉伸 左', { exact: true })
+      const pixel = (x, y) => dialog.locator('#tile-preview').evaluate((canvas, [x, y]) =>
+        Array.from(canvas.getContext('2d').getImageData(x, y, 1, 1).data), [x, y])
+      assert.deepEqual(await pixel(55, 120), [255, 0, 0, 255], 'the normal preview shows the cropped source')
+      await stretch.click()
+      const [red, green] = await pixel(55, 120)
+      assert.ok(green > red, 'stretch widens the center without scaling the fixed left edge with it')
+      assert.equal((await pixel(120, 40))[3], 0, 'the wider result is centered at its new aspect ratio')
+      await page.screenshot({ path: `.ui-current/image-slice-stretch-${engine.name()}.png` })
+      await leftMargin.fill('0')
+      await leftMargin.press('Tab')
+      const [draftRed, draftGreen] = await pixel(55, 120)
+      assert.ok(draftRed > draftGreen, 'the draft margin updates the rendered result immediately')
+      await stretch.click()
+      assert.equal((await pixel(120, 40))[3], 255, 'turning off stretch restores the raw crop')
+      await stretch.click()
+      await page.evaluate(async () => {
+        const { preview } = await import('/src/app/canvas-interaction.ts')
+        await preview.whenDrawn()
+        const setDocument = preview.setDocument
+        window.overviewRebuilds = 0
+        preview.setDocument = function (...args) {
+          window.overviewRebuilds++
+          return setDocument.apply(this, args)
+        }
+      })
       await width.fill('9')
       await save.click()
       await dialog.waitFor({ state: 'hidden' })
@@ -99,6 +132,19 @@ try {
       await page.waitForFunction(() => document.querySelector('#image-resource-slices [data-slice-index="1"]')?.title === '10, 0, 9, 10')
       assert.equal(saved.undo, before.undo + 1)
       assert.match(saved.til, /\[IMG1\]\nSOURCE_RECT=10,0,9,10\nSCALE=1,1,1,1,1\nINNER_RECT=12,2,5,6/)
+      const hiddenRebuilds = await page.evaluate(() => window.overviewRebuilds)
+      await page.locator('[data-workspace-page="overview"]').click()
+      const overview = await page.evaluate(async () => {
+        const { preview } = await import('/src/app/canvas-interaction.ts')
+        await preview.whenDrawn()
+        return { rebuilds: window.overviewRebuilds, inner: (await preview.resolveVisual('2', true))?.inner }
+      })
+      console.log(`${engine.name()}: overview rebuilds while saving / total after return = ${hiddenRebuilds} / ${overview.rebuilds}`)
+      assert.equal(hiddenRebuilds, 0, 'skip rebuilding the hidden overview on save')
+      assert.deepEqual(overview, { rebuilds: 1, inner: [2, 2, 5, 6] }, 'overview rebuilds once with the saved stretch margins')
+      await page.locator('[data-workspace-page="resources"]').click()
+      await page.locator('[data-resource-page="image"]').click()
+      await card.click()
       await page.keyboard.press('ControlOrMeta+z')
       await page.waitForFunction(() => document.querySelector('#image-resource-slices [data-slice-index="1"]')?.title === '10, 0, 10, 10')
       assert.deepEqual(await savedState(), before)

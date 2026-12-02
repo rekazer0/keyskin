@@ -638,11 +638,8 @@ export function renderFiles(): void {
         if (!openSourceFile(path)) selectSourceRow(button)
       }
       button.addEventListener("click", event => {
-        if (mobilePortraitQuery.matches || event.ctrlKey || event.metaKey || event.shiftKey) selectSourceRow(button, event)
+        if (isSourceMultiselect() || event.ctrlKey || event.metaKey || event.shiftKey) selectSourceRow(button, event)
         else open()
-      })
-      button.addEventListener("dblclick", event => {
-        if (mobilePortraitQuery.matches && !isSourceMultiselect() && !event.ctrlKey && !event.metaKey && !event.shiftKey) open()
       })
       button.addEventListener("dragstart", (event) => {
         const bytes = appState.archive?.getBytes(path)
@@ -771,7 +768,7 @@ export function renderFiles(): void {
           selectSourceRow(current, event)
           break
         }
-        current.dispatchEvent(new MouseEvent(mobilePortraitQuery.matches || current.matches("summary") ? "dblclick" : "click", { bubbles: true }))
+        current.dispatchEvent(new MouseEvent(current.matches("summary") ? "dblclick" : "click", { bubbles: true }))
         break
       default:
         return

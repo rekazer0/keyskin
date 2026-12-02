@@ -141,7 +141,7 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
       states = (pressed ? [true] : [false, true]).map((highlighted) => ({
         label: kind === "image" ? `编辑${highlighted ? "按下" : "正常"}图片` : kind === "text" ? "编辑文字样式" : kind === "color" ? "编辑颜色样式" : `更换${highlighted ? "按下" : "正常"}图片`,
         draw: async (canvas: HTMLCanvasElement) => {
-          if (kind === "text" && resolver) await textStyleSample(canvas, resolver, styleID, highlighted, "")
+          if (kind === "text" && resolver) await textStyleSample(canvas, resolver, styleID, highlighted)
           else drawVisualPreview(canvas, [await resolver?.resolve(styleID, highlighted).catch(() => undefined)], foreground)
         },
         onClick: (modifier: boolean) => {

@@ -1,7 +1,7 @@
 // BDI/BDS layout → animation style → event binding. No preview-item values: comma slots and
 // inherited state sections must be read from the source document without normalising other fields.
 import { IniDocument } from "./ini.ts"
-import { effectivePanelSection, stateTipSection } from "./panel-tools.ts"
+import { effectivePanelSection, privatePanelStateSection } from "./panel-tools.ts"
 
 type LayoutAnimationField = "ANIM_STYLE" | "BACK_ANIM_STYLE" | "FORE_ANIM_STYLE"
 type AnimationBindingTarget = { section: string; field: LayoutAnimationField; index?: number; state?: number }
@@ -74,27 +74,6 @@ function styleWith(styles: IniDocument, binding: AnimationBinding, trigger: stri
   return id
 }
 
-/** A TIP may be shared by other keys or states: redirect only this key's active mapping before editing. */
-function privateStateSection(layout: IniDocument, target: AnimationBindingTarget, section: string): string {
-  if (section === target.section) return section
-  const tip = section.replace(/^TIP/, "")
-  const mappings = layout.entries().filter(({ key }) => key === "STAT_STYLE")
-    .flatMap(({ value }) => [...value.matchAll(/S\d+_(\d+)/g)]).filter((match) => match[1] === tip)
-  if (mappings.length < 2) return section
-  const id = String(Math.max(0, ...layout.sections().flatMap((name) => name.match(/^TIP(\d+)$/)?.[1] ?? []).map(Number)) + 1)
-  const next = `TIP${id}`
-  layout.appendSection(next, layout.entries(section))
-  let replaced = false
-  const mapping = layout.get(target.section, "STAT_STYLE") ?? ""
-  layout.set(target.section, "STAT_STYLE", mapping.replace(/S\d+_\d+/g, (token) => {
-    if (replaced || stateTipSection(token, target.state) !== Number(tip)) return token
-    replaced = true
-    return token.replace(/_\d+$/, `_${id}`)
-  }))
-  if (layout.sections().includes("PANEL")) layout.set("PANEL", "TIP_NUM", String(layout.sections().filter((name) => /^TIP\d+$/.test(name)).length))
-  return next
-}
-
 /** Copy-on-write for both key and panel bindings. Inputs and shared styles are never mutated. */
 export function writeAnimationBindings(
   layoutBefore: string, stylesBefore: string, targets: readonly AnimationBindingTarget[],
@@ -107,7 +86,7 @@ export function writeAnimationBindings(
     const binding = readAnimationBinding(layout, styles, target, trigger)
     if (animation === undefined ? !binding.animation || binding.animation === "0" : binding.animation === animation) continue
     const id = styleWith(styles, binding, trigger, animation, label)
-    binding.section = privateStateSection(layout, target, binding.section)
+    binding.section = privatePanelStateSection(layout, target.section, target.state)
     if (target.field === "FORE_ANIM_STYLE") {
       const slots = binding.raw?.split(",") ?? []
       while (slots.length <= binding.index) slots.push(slots[0] ?? "")

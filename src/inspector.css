@@ -55,7 +55,7 @@
 .source:has(> #source-editor:not([hidden])) #quick-inspector,
 .source:has(> #source-editor:not([hidden])) .inspector-object-actions { display: none; }
 
-/* —— 右侧分类栏：顶部筛选，中间分组（图标 + 文字，点击滚动到分组），底部「已改 n · 重置」 —— */
+/* —— 右侧分类栏：顶部筛选，中间分组，底部「已改 n · 重置」 —— */
 .source .inspector-rail {
   position: sticky;
   top: 0;
@@ -132,6 +132,11 @@
 .source #quick-inspector[data-filtering] [data-filter-miss] { display: none; }
 /* 筛选时折叠的分组也展开（见分组折叠规则），说明文字收起，只留命中的属性行 */
 .source #quick-inspector[data-filtering] :is(.inspector-group-subtitle, .bda-advanced-note) { display: none; }
+
+:root[data-inspector-grouped-display] .source #quick-inspector:not([data-filtering]) :is(
+  .mobile-inspector-managed:not([data-inspector-group-active]),
+  .bda-config-fields:not(:has(.bda-panel-property-section[data-inspector-group-active])) > .bda-selected-style-heading
+) { display: none; }
 
 /* —— 分组 —— */
 .source .ui-section {
@@ -358,11 +363,6 @@
 .source #style-detail-previews > button:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
 @media (hover: hover) { .source #style-detail-previews > button:hover { color: var(--text); } }
 .source #style-detail-previews[hidden] { display: none; }
-
-/* ================================ 空状态 ================================ */
-.source .inspector-empty { display: none; }
-.source:not(:has(#quick-inspector:not([hidden]), #resource-inspector:not([hidden]), #source-editor:not([hidden]), #ai-design-panel:not([hidden]), .asset:not([hidden]))) .inspector-empty {
-  display: grid;
 .source #style-detail-fields > .ui-style-preview[data-variant="joined"] {
   aspect-ratio: auto;
   height: var(--style-reference-height);
@@ -370,6 +370,11 @@
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-lg);
 }
+
+/* ================================ 空状态 ================================ */
+.source .inspector-empty { display: none; }
+.source:not(:has(#quick-inspector:not([hidden]), #resource-inspector:not([hidden]), #source-editor:not([hidden]), #ai-design-panel:not([hidden]), .asset:not([hidden]))) .inspector-empty {
+  display: grid;
   flex: 1;
   place-content: center;
   justify-items: center;
@@ -420,7 +425,6 @@
   .source > .pane-heading, .source:has(#quick-inspector[hidden]) > .pane-heading { display: block; padding: var(--space-xl) var(--_gutter) 0; border-bottom: 0; background: var(--panel); }
   .source .inspector-view-controls { grid-template-columns: minmax(0, 1fr) auto; gap: 0; align-items: center; }
   .source .key-inspector-title { grid-column: 1 / -1; grid-row: 1; padding: 0; }
-  .source .inspector-object-actions > button { display: none; }
   .source .inspector-tabs { display: flex; grid-column: 1; grid-row: 1; width: auto; padding: 0; background: transparent; gap: 0; }
   .source .inspector-tabs > button { display: grid; place-items: center; flex: none; width: var(--control-height-lg); height: var(--control-height-lg); padding: 0; }
   .source .inspector-tabs > button > span:last-child { display: none; }
@@ -444,7 +448,6 @@
 
 }
 @media (max-width: 760px) {
-  .source .inspector-object-actions > button[data-key-action] { display: none; }
   .source .inspector-object-actions :is(button, summary) { --_height: var(--control-height-lg); }
   .source .inspector-actions-more { display: block; }
 }

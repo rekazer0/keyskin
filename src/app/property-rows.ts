@@ -77,7 +77,11 @@ type FieldOptions<S extends FieldSpec> = {
   editable?: boolean
 }
 
-const services = { editing: () => false, decorateStyle: (_input: HTMLInputElement, _reference: string) => {} }
+const services = {
+  editing: () => false,
+  decorateStyle: (_input: HTMLInputElement, _reference: string) => {},
+  colorPickerCommitsOnBlur: () => false,
+}
 
 /** 应用启动时接上编辑模式与样式引用卡；纯模块（BDA 动画检查器）直接传 editable。 */
 export function bindFieldServices(next: typeof services): void {
@@ -541,7 +545,20 @@ function colorControl(value: string, { codec, details, clearable = true }: Color
     const merge = (other: string) => encodeColor(codec, { rgb: "000000", alpha: 255, ...decodeColor(other), ...part })
     commit(merge(mixed ? "" : value), merge)
   }
-  picker.addEventListener("change", () => write({ rgb: picker.value.slice(1).toUpperCase() }))
+  let committedColor = picker.value
+  const commitColor = () => {
+    committedColor = picker.value
+    write({ rgb: committedColor.slice(1).toUpperCase() })
+  }
+  const commitAfterPickerCloses = () => {
+    if (picker.isConnected && picker.value !== committedColor) commitColor()
+  }
+  picker.addEventListener("change", () => {
+    // iPhone 在拖动原生滑块时就发 change；写回会重建控件并关闭弹窗。
+    if (services.colorPickerCommitsOnBlur() && picker === picker.ownerDocument.activeElement) {
+      picker.addEventListener("blur", commitAfterPickerCloses, { once: true })
+    } else commitColor()
+  })
   const clearColor = () => commit("", () => "")
   const code = details ? textInput(current ? `#${current.rgb}` : "", `${label}色值`, mixed ? "混合" : "未设置", disabled) : undefined
   if (code) {

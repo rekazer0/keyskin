@@ -98,14 +98,17 @@ export function setMobileInspectorGroup(id: string, scroll = true): void {
     const active = button.dataset.mobileInspectorGroup === id
     button.setAttribute("aria-pressed", String(active))
   }
-  const current = Array.from(quickInspector.querySelectorAll<HTMLElement>(".mobile-inspector-managed"))
-    .find((group) => group.dataset.mobileInspectorGroup === id)
+  let current: HTMLElement | undefined
+  for (const group of quickInspector.querySelectorAll<HTMLElement>(".mobile-inspector-managed")) {
+    const active = group.dataset.mobileInspectorGroup === id
+    group.toggleAttribute("data-inspector-group-active", active)
+    if (active) current = group
+  }
   appState.inspectorGroupKey = current ? mobileInspectorGroupKey(current) : ""
-  // 分类栏只定位同一列内的分组，不切换或隐藏属性。
   revealActiveRailButton()
   if (scroll) {
     if (mobilePortraitQuery.matches && document.documentElement.dataset.mobilePanel === "peek") resizeMobileInspector(50)
-    scrollToSinglePageInspectorGroup()
+    scrollToInspectorGroup()
     playEnter(current)
   }
   // 点击或编辑了露出一部分的分区：实际滚动前保持选中，不回跳上一组。
@@ -132,13 +135,14 @@ function revealActiveRailButton(): void {
   else if (box.bottom > view.bottom) rail.scrollTop += box.bottom - view.bottom
 }
 
-/** 一页显示时把当前分区滚到检查器顶部；第一个分区保留顶部留白。 */
-function scrollToSinglePageInspectorGroup(): void {
+/** 分组切换后从顶部开始；连续显示或筛选时滚到当前分区。 */
+function scrollToInspectorGroup(): void {
+  quickInspector.scrollTop = 0
+  if (document.documentElement.hasAttribute("data-inspector-grouped-display") && !quickInspector.hasAttribute("data-filtering")) return
   const groups = Array.from(quickInspector.querySelectorAll<HTMLElement>(".mobile-inspector-managed"))
     .filter((group) => group.getClientRects().length > 0)
     .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
   const current = groups.find((group) => group.dataset.mobileInspectorGroup === quickInspector.dataset.mobileInspectorGroup)
-  quickInspector.scrollTop = 0
   if (current && current !== groups[0]) quickInspector.scrollTop = current.getBoundingClientRect().top - quickInspector.getBoundingClientRect().top
 }
 
@@ -149,11 +153,12 @@ export function revealSinglePageInspectorGroup(context: string): void {
     return
   }
   appState.singlePageInspectorContext = context
-  scrollToSinglePageInspectorGroup()
+  scrollToInspectorGroup()
 }
 
 /** 一页显示时按滚动位置点亮分类轨：最后一个顶边越过检查器顶部的分区即为当前分区。 */
 export function syncSinglePageInspectorGroup(): void {
+  if (document.documentElement.hasAttribute("data-inspector-grouped-display")) return
   const groups = Array.from(quickInspector.querySelectorAll<HTMLElement>(".mobile-inspector-managed"))
     .filter((group) => group.getClientRects().length > 0)
     .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
@@ -197,11 +202,12 @@ export function syncMobileInspectorGroups(): void {
   const arrange = changedObject && mobilePortraitQuery.matches && groups.find(group => group.id === "inspector-multi-layout")
   if (arrange) appState.inspectorGroupKey = mobileInspectorGroupKey(arrange)
   const managed = Array.from(quickInspector.querySelectorAll<HTMLElement>(".mobile-inspector-managed"))
-  if (appState.archive?.format !== "bda" && groups.length === managed.length && groups.every((group, index) =>
+  if (!arrange && appState.archive?.format !== "bda" && groups.length === managed.length && groups.every((group, index) =>
     group === managed[index] && mobileInspectorGroupLabel(group) === mobileInspectorGroups.children[index]?.querySelector(".inspector-group-label")?.textContent,
   )) return
-  for (const group of Array.from(quickInspector.querySelectorAll<HTMLElement>(".mobile-inspector-managed"))) {
+  for (const group of managed) {
     group.classList.remove("mobile-inspector-managed")
+    group.removeAttribute("data-inspector-group-active")
     delete group.dataset.mobileInspectorGroup
   }
   const selectedBdaKey = appState.archive?.format === "bda" && appState.selectedKeySections.length > 0 && !appState.selectedCandidate
@@ -319,7 +325,6 @@ export function applyModeState(): void {
   deviceShell.dataset.mode = canvasMode
   preview.setMode(canvasMode)
   toolbarPreview.setMode(canvasMode)
-  preview.setEditTool(appState.keyMode)
   source.readOnly = !editing
   replaceAssetButton.disabled = !editing
   for (const view of [quickInspector, resourceInspector]) view.dataset.readonly = editing ? "false" : "true"

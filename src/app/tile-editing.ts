@@ -3,7 +3,7 @@ import type { JsonObject } from "../palm/sxi-ini.ts"
 import { type BdaTileUsage } from "./types"
 import { appState } from "./state"
 import { currentBdaAppearance } from "./bda-documents"
-import { type TileSlice, type TileRect, nextTileIndex, tilePreviewDestination, tilePreviewInnerRect, tileSlices, tileCorners, type TilePoint, updateTileSlice, removeTileSlice, moveTileRect, duplicateTileSlice, withTileHeader } from "../tiles.ts"
+import { type TileSlice, type TileRect, nextTileIndex, tilePreviewDestination, tileSlices, tileCorners, type TilePoint, updateTileSlice, removeTileSlice, moveTileRect, duplicateTileSlice, withTileHeader } from "../tiles.ts"
 import { bdaStyleID } from "../bda.ts"
 import { updateBdaImageInnerRect } from "../bda-encode.ts"
 import { sourceName, workspaceImage, atlasCanvas, tilePreviewWrap, tilePreview, tileInspector, bdaTileUsage, tileSourceFieldsGroup, tileInnerTitle, newTileButton, duplicateTileButton, deleteTileButton, moveTileButton, tileTitle, tileSourceFields, tileInnerFields, resourceGallery } from "./dom"
@@ -22,6 +22,7 @@ import { editSxi } from "./sxi-fields"
 import { palmTileSlices, removePalmTile, setPalmTile, setPalmTiles } from "../palm/palm-style-edit.ts"
 import { openPalmSkin, refreshSxiDocument } from "./sxi-documents"
 import { renderResourceInspector } from "./resource-inspector"
+import { drawNineSliceImage } from "../preview-draw.ts"
 
 function bdaTileUsageKey(usage: BdaTileUsage | undefined): string {
   return usage ? `${usage.ref.key}:${usage.highlighted ? "highlight" : "normal"}` : ""
@@ -212,8 +213,8 @@ export function syncAtlasWorkspace(): void {
   const [width, height] = atlasImageSize()
   appState.atlasWorkspace?.update({
     active: appState.resourceConfigActive && appState.resourceInspectorMode === "image",
-    preview: Boolean(appState.selectedResourceGalleryPath),
     reference: appState.atlasStyleEdit,
+    preview: Boolean(appState.selectedResourceGalleryPath),
     styleActive: appState.resourceConfigActive && appState.resourceInspectorMode === "style",
     soundActive: appState.resourceConfigActive && appState.resourceInspectorMode === "sound",
     styleSelected: Boolean(appState.selectedStyleID),
@@ -385,29 +386,22 @@ function drawTilePreview(): void {
   const expanded = expandedAtlasCanvas()
   if (!slice || !expanded && (!workspaceImage.complete || !workspaceImage.naturalWidth)) return
   const [x, y, width, height] = slice.source
-  const destination = tilePreviewDestination(width, height, tilePreview.width)
+  if (width <= 0 || height <= 0) return
+  const image = expanded ?? workspaceImage
   context.imageSmoothingEnabled = false
-  context.drawImage(
-    expanded ?? workspaceImage,
-    x, y, width, height,
-    destination.x, destination.y, destination.width, destination.height,
-  )
-  context.lineWidth = 2
-  context.strokeStyle = getComputedStyle(atlasCanvas).getPropertyValue("--accent").trim() || "#3a6df0"
-  context.strokeRect(destination.x + 1, destination.y + 1, destination.width - 2, destination.height - 2)
-  if (slice.inner) {
-    const inner = tilePreviewInnerRect(slice.source, slice.inner, destination)
-    if (inner) {
-      context.save()
-      context.beginPath()
-      context.rect(destination.x, destination.y, destination.width, destination.height)
-      context.clip()
-      context.strokeStyle = "#ff9500"
-      context.setLineDash([6, 4])
-      context.strokeRect(inner.x, inner.y, inner.width, inner.height)
-      context.restore()
-    }
+  const [ix, iy, iw, ih] = slice.inner ?? [0, 0, 0, 0]
+  const left = ix - x, top = iy - y
+  if (iw > 0 && ih > 0 && left >= 0 && top >= 0 && left + iw <= width && top + ih <= height) {
+    const stretchedWidth = width * 1.75
+    const destination = tilePreviewDestination(stretchedWidth, height * 1.25, tilePreview.width)
+    drawNineSliceImage(context, { image, source: slice.source, inner: [left, top, iw, ih] }, destination, undefined, destination.width / stretchedWidth)
+    return
   }
+  const destination = tilePreviewDestination(width, height, tilePreview.width)
+  context.drawImage(image, x, y, width, height, destination.x, destination.y, destination.width, destination.height)
+  context.lineWidth = 2
+  context.strokeStyle = getComputedStyle(atlasCanvas).getPropertyValue("--accent").trim()
+  context.strokeRect(destination.x + 1, destination.y + 1, destination.width - 2, destination.height - 2)
 }
 
 export function populateTileInspector(): void {
@@ -423,6 +417,7 @@ export function populateTileInspector(): void {
   tileInnerTitle.nextElementSibling!.querySelectorAll(".ui-field > span").forEach((label, index) => {
     label.textContent = (bdaSelected ? ["位置", "尺寸"] : ["左上", "右下"])[index]
   })
+  tilePreviewWrap.hidden = !slice
   tileInspector.dataset.empty = String(!slice)
   bdaTileUsage.replaceChildren(...appState.bdaTileUsages.map((item) => {
     const option = new Option(item.label, String(item.index))
@@ -455,7 +450,6 @@ export function populateTileInspector(): void {
     field.min = "0"
     field.disabled = !slice || !isEditing()
   }
-  drawTilePreview()
   syncAtlasWorkspace()
 }
 

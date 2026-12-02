@@ -4,7 +4,6 @@ import { createServer } from 'vite'
 import { strToU8, zipSync } from 'fflate'
 import { encodePng } from '../src/ssf/ssf-png.ts'
 import { dismissStartupDisclaimer } from '../tests/helpers/open-editor-template.mjs'
-import { confirmDeletion } from '../tests/helpers/ask-dialogs.mjs'
 
 const files = {
   'skin/port/gen.ini': '[PANEL]\nSIZE=600,300\n',
@@ -326,11 +325,13 @@ try {
   assert.deepEqual((await state(page)).sections, ['KEY1', 'KEY2'])
   await page.waitForSelector(`${key('background', 'KEY2')}[aria-selected="true"]`)
   assert.deepEqual(await selectedTargets(page), [['background', 'KEY1'], ['background', 'KEY2']])
-  await page.keyboard.press('Delete')
-  const deletion = page.locator('dialog[open][data-delete-confirmation]')
-  await deletion.getByRole('button', { name: '取消' }).click()
-  await deletion.waitFor({ state: 'detached' })
-  assert.deepEqual((await state(page)).sections, ['KEY1', 'KEY2'])
+  await page.locator('.inspector-filter-open').click()
+  const filter = page.locator('#inspector-filter')
+  await filter.fill('x')
+  await filter.press('Backspace')
+  assert.equal(await filter.inputValue(), '')
+  assert.deepEqual((await state(page)).sections, ['KEY1', 'KEY2'], 'Backspace in a text field does not delete selected keys')
+  await filter.press('Escape')
   await page.locator(key('background', 'KEY2')).press('ArrowLeft')
   await page.keyboard.press('ArrowRight')
   assert.deepEqual((await state(page)).sections, ['KEY2'])
@@ -488,14 +489,16 @@ try {
     await page.waitForFunction(() => !document.querySelector('#preview-exploded').childElementCount)
   }
   await choose(page, 'flat')
-  await page.locator(key('background', 'KEY1')).click()
-  await page.locator(key('background', 'KEY3')).click({ modifiers: ['Shift'], position: { x: 6, y: 6 } })
-  await page.keyboard.press('Delete')
-  await confirmDeletion(page)
-  await page.waitForFunction(async () => (await import('/src/app/state.ts')).appState.layoutDocument.get('PANEL', 'KEY_NUM') === '1')
-  assert.deepEqual(await selectedTargets(page), [], 'deleting clears the layer selection before keys are renumbered')
-  await page.keyboard.press('Control+z')
-  await page.waitForFunction(async () => (await import('/src/app/state.ts')).appState.layoutDocument.get('PANEL', 'KEY_NUM') === '4')
+  for (const shortcut of ['Backspace', 'Delete']) {
+    await page.locator(key('background', 'KEY1')).click()
+    await page.locator(key('background', 'KEY3')).click({ modifiers: ['Shift'], position: { x: 6, y: 6 } })
+    await page.keyboard.press(shortcut)
+    assert.equal(await page.locator('dialog[open][data-delete-confirmation]').count(), 0)
+    await page.waitForFunction(async () => (await import('/src/app/state.ts')).appState.layoutDocument.get('PANEL', 'KEY_NUM') === '1')
+    assert.deepEqual(await selectedTargets(page), [], 'deleting clears the layer selection before keys are renumbered')
+    await page.keyboard.press('Control+z')
+    await page.waitForFunction(async () => (await import('/src/app/state.ts')).appState.layoutDocument.get('PANEL', 'KEY_NUM') === '4')
+  }
   assert.deepEqual(errors, [])
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' })
   await open(mobile, { 'skin/port/gen.ini': `${files['skin/port/gen.ini']}BACK_STYLE=3\n` })
@@ -558,6 +561,15 @@ try {
   await choose(mobile, 'default', true)
   await settled(mobile)
   assert.deepEqual(await livePanel.boundingBox(), originalPanel, 'leaving layers restores the default viewport')
+  const keyCount = async () => mobile.evaluate(async () =>
+    (await import('/src/app/state.ts')).appState.layoutDocument.get('PANEL', 'KEY_NUM'))
+  assert.equal(await keyCount(), '4')
+  await mobile.locator('#inspector-actions-more > summary').tap()
+  await mobile.locator('[data-key-action-ref="delete"]').tap()
+  assert.equal(await mobile.locator('dialog[open][data-delete-confirmation]').count(), 0)
+  assert.equal(await keyCount(), '2', 'the mobile menu deletes both keys in the stacked selection')
+  await mobile.locator('#mobile-undo').tap()
+  assert.equal(await keyCount(), '4')
   const candidatePage = await browser.newPage()
   await open(candidatePage, {
     'skin/port/gen.ini': `${files['skin/port/gen.ini']}BACK_STYLE=4\n[CAND]\nLAYOUT_NAME=cand1\nVIEW_RECT=0,0,600,65\n`,

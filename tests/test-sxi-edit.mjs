@@ -1,4 +1,3 @@
-import { confirmDeletion } from "../tests/helpers/ask-dialogs.mjs"
 import assert from 'node:assert/strict'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
@@ -225,7 +224,7 @@ try {
   assert.deepEqual(await page.evaluate(async () => (await import('/src/app/state.ts')).appState.selectedKeySections), [`KEY${copy.id}`])
   assert.equal(copied.undo, beforeCopy.undo + 1)
   await page.locator('[data-key-action="delete"]').click()
-  await confirmDeletion(page)
+  assert.equal(await page.locator('dialog[open][data-delete-confirmation]').count(), 0)
   assert.deepEqual(keysOf((await state()).skin), keysOf(beforeCopy.skin))
   await undoRedo('undo')
   assert.deepEqual(keysOf((await state()).skin), keysOf(copied.skin))

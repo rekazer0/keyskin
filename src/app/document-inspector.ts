@@ -13,8 +13,8 @@ import { isToolbarPath, effectiveToolbarSections, isSkinInfoPath, setSourceValue
 import { IniDocument } from "../ini.ts"
 import { commitTextChanges, commitText, updateDirty, isEditing, commitBytes } from "./edit-history"
 import { inputBarInKeyboard, refreshPreview } from "./preview-render"
-import { isStyleReferenceKey, openStyleReferenceEditor, openBdaStyleReferencePicker, layoutAnimationFields } from "./style-references"
-import { bdaConfigPath, bdaPanelKeyName, bdaStyleID } from "../bda.ts"
+import { isStyleReferenceKey, openBdaStyleReferencePicker, layoutAnimationFields } from "./style-references"
+import { bdaConfigPath, bdaPanelKeyName } from "../bda.ts"
 import { updateBdaDesignWidth, updateBdaAnimationFrame, updateBdaAnimationEffect, updateBdaKeySound, bdaSoundResourceType } from "../bda-encode.ts"
 import { renderBdaMetadataEditor, renderBdaLayoutEditor, renderBdaConfigEditor } from "../bda-editor.ts"
 import { updateBdaRefs, updateSelectedBdaPanelProperty, updateBdaAppearanceStyleRef } from "./key-inspector"
@@ -31,6 +31,7 @@ import { keySoundSample } from "./style-card-preview"
 import { soundResourcePaths, soundPathForFilename } from "../sounds.ts"
 import { bdaKeySoundSection } from "./bda-key-sound"
 import { nativeCandidateGeometrySection } from "./candidate-fields"
+import { syncMobileInspectorGroups } from "./mobile-layout"
 
 const documentFieldLabels: Record<string, string> = {
   BACK_STYLE: "背景样式",
@@ -411,27 +412,40 @@ export function populateDocumentInspector(layer?: PreviewLayer): void {
   }
   const buttonBlocks: HTMLElement[] = []
   const animationBlocks: HTMLElement[] = []
+  const buttonStyleRows: HTMLElement[] = []
+  const sharedToolbarStyleRows: HTMLElement[] = []
   for (const sectionName of [...new Set(entries.map((entry) => entry.section))]) {
     const sectionEntries = entries.filter((item) => item.section === sectionName)
+    const singleToolButton = toolbarSections.size === 1 && /^ICON\d+$/i.test(sectionName)
+    const sharedToolbarStyles = toolbarSections.size === 1 && sectionName === "SWITCH"
     const title = /\.pop$/i.test(appState.selectedPath) && /^ICON\d+$/i.test(sectionName)
       ? `气泡图案 ${sectionName.slice(4)}`
-      : toolbarSections.size === 1 && /^ICON\d+$/i.test(sectionName) ? "按钮"
-        : sectionName ? translatedSectionLabel(sectionName).replace(/\s*[（(][^）)]*[）)]\s*$/, "") : "基本信息"
-    const rows = sectionEntries.filter((entry) => !layoutAnimationFields.has(entry.key)).flatMap(renderEntry)
-    const animations = sectionEntries.filter((entry) => layoutAnimationFields.has(entry.key)).flatMap(renderEntry)
+      : singleToolButton ? "布局"
+        : sharedToolbarStyles ? "样式"
+          : sectionName ? translatedSectionLabel(sectionName).replace(/\s*[（(][^）)]*[）)]\s*$/, "") : "基本信息"
+    const rows: HTMLElement[] = []
+    const animations: HTMLElement[] = []
+    for (const entry of sectionEntries) {
+      const target = layoutAnimationFields.has(entry.key) ? animations
+        : singleToolButton && isStyleReferenceKey(entry.key) ? buttonStyleRows : rows
+      target.push(...renderEntry(entry))
+    }
     if (wholeToolbarSelected && /^ICON\d+$/i.test(sectionName)) {
       buttonBlocks.push(documentSubsection(title, sectionName, [...rows, ...animations]))
       continue
     }
-    documentFields.append(section(title, rows, { code: sectionName && title !== sectionName ? sectionName : undefined }))
+    if (sharedToolbarStyles) sharedToolbarStyleRows.push(...rows)
+    else documentFields.append(section(title, rows, { code: sectionName && title !== sectionName ? sectionName : undefined }))
     if (!animations.length) continue
     if (wholeToolbarSelected && ["CAND", "INPUT", "SWITCH"].includes(sectionName)) {
       animationBlocks.push(documentSubsection(title, sectionName, animations))
     } else {
       // 其他文档仍按分区命名动画，避免出现多组同名「动画」。
-      documentFields.append(section(sectionName ? `${title}动画` : "动画", animations, { code: sectionName || undefined }))
+      documentFields.append(section(singleToolButton ? "按钮动画" : sectionName ? `${title}动画` : "动画", animations, { code: sectionName || undefined }))
     }
   }
+  if (sharedToolbarStyleRows.length) buttonStyleRows.push(documentSubsection("工具栏共用样式", "SWITCH", sharedToolbarStyleRows))
+  if (buttonStyleRows.length) documentFields.append(section("样式", buttonStyleRows))
   if (buttonBlocks.length) documentFields.append(section("工具按钮", buttonBlocks))
   if (animationBlocks.length) documentFields.append(section("动画", animationBlocks))
   documentFieldsGroup.dataset.path = appState.selectedPath
@@ -489,6 +503,7 @@ export function populateBdaConfigInspector(): void {
         commitText(appState.selectedPath, before, after)
         setSourceValue(after)
         populateBdaConfigInspector()
+        syncMobileInspectorGroups()
         updateDirty()
       },
     })
@@ -538,9 +553,8 @@ export function populateBdaConfigInspector(): void {
       onPanelPropertyChange: (property, value) => { updateSelectedBdaPanelProperty(property, value) },
       onStyleRefChange: (paths, ref, owner) => { updateBdaAppearanceStyleRef(paths, ref, owner) },
       onStyleRefAction: (paths, ref, field, action, owner, highlighted) => {
-        if (action === "edit") openStyleReferenceEditor(bdaStyleID(ref))
-        else if (action === "image") replaceBdaStyleImage(ref, Boolean(highlighted))
-        else openBdaStyleReferencePicker(paths, ref, field, owner, highlighted)
+        if (action === "image") replaceBdaStyleImage(ref, Boolean(highlighted))
+        else openBdaStyleReferencePicker(paths, ref, field, owner, highlighted, action === "edit")
       },
     })
     if (!layer && appState.selectedCandidate === true) bdaConfigFields.prepend(nativeCandidateGeometrySection())
@@ -557,6 +571,7 @@ export function populateBdaConfigInspector(): void {
     refreshSelectedBdaSource()
     refreshPreview()
     populateBdaConfigInspector()
+    syncMobileInspectorGroups()
     updateDirty()
   }
   renderBdaConfigEditor(bdaConfigFields, {

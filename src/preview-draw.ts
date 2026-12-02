@@ -71,9 +71,10 @@ function nineSliceAxis(size: number, leading: number, trailing: number): [number
 
 export function drawNineSliceImage(
   context: Pick<CanvasRenderingContext2D, "drawImage">,
-  visual: Visual,
+  visual: Pick<Visual, "source" | "inner" | "nineSlicePixelScale"> & { image?: CanvasImageSource },
   destination: Rect,
   createCanvas: () => NineSliceCanvas = sharedNineSliceBuffer,
+  borderScale = 1,
 ): void {
   if (!visual.image || !visual.source || !visual.inner) return
   const [sx, sy, sw, sh] = visual.source
@@ -96,8 +97,8 @@ export function drawNineSliceImage(
 
   const xs = [0, ix, ix + iw, sw]
   const ys = [0, iy, iy + ih, sh]
-  const dx = nineSliceAxis(width, ix, sw - ix - iw)
-  const dy = nineSliceAxis(height, iy, sh - iy - ih)
+  const dx = nineSliceAxis(width, ix * borderScale, (sw - ix - iw) * borderScale)
+  const dy = nineSliceAxis(height, iy * borderScale, (sh - iy - ih) * borderScale)
   for (let row = 0; row < 3; row++) {
     for (let column = 0; column < 3; column++) {
       const sourceWidth = xs[column + 1] - xs[column]

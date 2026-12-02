@@ -1,4 +1,3 @@
-import { confirmDeletion } from "../tests/helpers/ask-dialogs.mjs"
 import { openEditorTemplate } from "../tests/helpers/open-editor-template.mjs"
 // Mobile layout regression test.
 // Run: node scripts/test-mobile-layout.mjs
@@ -428,7 +427,7 @@ await check('geometry, undo and selection survive navigation with the PC inspect
   await page.locator('#inspector-actions-more > summary').click()
   assert.equal(await page.locator('#inspector-actions-more [data-key-action-ref="copy"]').isVisible(), true)
   await page.locator('#inspector-actions-more [data-key-action-ref="delete"]').click()
-  await confirmDeletion(page)
+  assert.equal(await page.locator('dialog[open][data-delete-confirmation]').count(), 0)
   await page.waitForFunction(selected => document.querySelector('#selected-key').textContent !== selected, selected)
   await page.locator('#mobile-undo').tap()
   await assertNoPageOverflow(page, 'geometry and object menu')

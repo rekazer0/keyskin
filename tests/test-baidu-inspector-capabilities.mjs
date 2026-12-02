@@ -103,8 +103,13 @@ try {
     populateKeyInspector()
   })
   assert.deepEqual(await sectionCodes(), ["ICON1", "SWITCH"])
-  assert.deepEqual(await group("ICON1").locator(".document-section-title").allTextContents(), ["按钮", "按钮动画"])
-  assert.ok((await railTitles()).some(title => title.startsWith("按钮")), "分类栏与正文使用相同的简洁名称")
+  assert.deepEqual(await group("ICON1").locator(".document-section-title").allTextContents(), ["布局", "按钮动画"])
+  assert.equal(await page.locator('#document-fields > [data-inspector-group-label="样式"]').locator('.ui-subsection h4 .document-section-code').textContent(), "SWITCH")
+  const rail = page.locator("#mobile-inspector-groups")
+  for (const [label, icon] of [["图标", "images"], ["布局", "frame"], ["按钮动画", "clapperboard"], ["样式", "palette"]]) {
+    assert.equal(await rail.getByRole("button", { name: label, exact: true }).locator("svg").getAttribute("data-pen-icon"), icon)
+  }
+  await rail.getByRole("button", { name: "布局", exact: true }).click()
   assert.equal(await row("ICON1", "SIZE").getByRole("spinbutton").count(), 2)
   assert.equal(await row("ICON1", "PERSIST").getByRole("button", { name: "始终", exact: true }).count(), 1)
   assert.equal(await source(CAND), candBefore)
