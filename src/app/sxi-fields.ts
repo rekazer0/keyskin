@@ -29,6 +29,7 @@ export type SxiPointer = Array<string | number>
 /** Rows of one skin.json model; with several targets (multi-selection) the rows show what they share. */
 export type SxiBlock = {
   targets: SxiPointer[]
+  draft?: { skin: JsonObject; refresh(): void }
   /** Subheading; a group with one untitled block shows none. */
   title?: string
   /** The model's place in skin.json, shown next to the subheading. */
@@ -91,28 +92,36 @@ export function editSxi(change: (skin: JsonObject) => void, coalesce = false): v
  * objects on the way are added. Shared with the animation inspector, whose rows target one model.
  */
 export function writeSxiValue(targets: SxiPointer[], path: string[], next: Json | ((current: Json, index: number) => Json)): void {
-  editSxi((skin) => {
-    for (const [index, target] of targets.entries()) {
-      const full = [...target, ...path]
-      const current = sxiValue(skin, full)
-      const value = typeof next === "function" ? next(current, index) : next
-      if (sameJson(current, value)) continue
-      let model: Json = skin
-      for (const [position, step] of full.slice(0, -1).entries()) {
-        const object = asObject(model)
-        if (object && typeof step === "string") {
-          object[step] ??= typeof full[position + 1] === "number" ? [] : {}
-          model = object[step]
-        } else if (Array.isArray(model) && typeof step === "number" && step in model) model = model[step]
-        else throw new Error(`skin.json 中无法创建 ${full.slice(0, position + 1).join(".")}`)
-      }
+  editSxi(skin => setSxiValues(skin, targets, path, next))
+}
+
+function setSxiValues(skin: JsonObject, targets: SxiPointer[], path: string[], next: Parameters<typeof writeSxiValue>[2]): void {
+  for (const [index, target] of targets.entries()) {
+    const full = [...target, ...path]
+    const current = sxiValue(skin, full)
+    const value = typeof next === "function" ? next(current, index) : next
+    if (sameJson(current, value)) continue
+    let model: Json = skin
+    for (const [position, step] of full.slice(0, -1).entries()) {
       const object = asObject(model)
-      const key = String(full[full.length - 1])
-      if (!object) throw new Error(`skin.json 中缺少 ${full.slice(0, -1).join(".")}`)
-      if (value === undefined) delete object[key]
-      else object[key] = value
+      if (object && typeof step === "string") {
+        object[step] ??= typeof full[position + 1] === "number" ? [] : {}
+        model = object[step]
+      } else if (Array.isArray(model) && typeof step === "number" && step in model) model = model[step]
+      else throw new Error(`skin.json 中无法创建 ${full.slice(0, position + 1).join(".")}`)
     }
-  })
+    const object = asObject(model)
+    const key = String(full[full.length - 1])
+    if (!object) throw new Error(`skin.json 中缺少 ${full.slice(0, -1).join(".")}`)
+    if (value === undefined) delete object[key]
+    else object[key] = value
+  }
+}
+
+function writeBlock(block: SxiBlock, path: string[], next: Parameters<typeof writeSxiValue>[2]): void {
+  if (!block.draft) return writeSxiValue(block.targets, path, next)
+  setSxiValues(block.draft.skin, block.targets, path, next)
+  block.draft.refresh()
 }
 
 function sameJson(left: Json, right: Json): boolean {
@@ -140,7 +149,7 @@ const isPrimitiveList = (value: Json): value is Array<string | number> => Array.
 function trackRow(row: HTMLElement, block: SxiBlock, path: string[], rowKey: unknown, saved: Json[], restore: (current: Json, saved: Json) => Json = (_current, value) => value ?? undefined): void {
   row.dataset.inspectorRowKey = JSON.stringify([block.targets[0], path, rowKey])
   bindFieldReset(row, saved.map((value) => value ?? null), (baseline) => {
-    writeSxiValue(block.targets, path, (current, index) => restore(current, baseline[index]))
+    writeBlock(block, path, (current, index) => restore(current, baseline[index]))
   })
 }
 
@@ -160,9 +169,9 @@ function numberRow(block: SxiBlock, path: string[], label: string, values: Json[
   const text = numberText(value) ?? ""
   // Int.max reads as "inf", which a number box cannot show.
   row.append(fieldControl({ kind: "number", value: text, expression: text === "inf", stepper: key === "f_s", min: key === "f_s" ? 0 : undefined, range: key === "f_w" ? "weight" : undefined }, label, (entered) => {
-    if (!entered) return writeSxiValue(block.targets, path, undefined)
+    if (!entered) return writeBlock(block, path, undefined)
     try {
-      writeSxiValue(block.targets, path, numberValue(entered))
+      writeBlock(block, path, numberValue(entered))
     } catch (error) {
       showError(error, label)
     }
@@ -174,13 +183,13 @@ function textRow(block: SxiBlock, path: string[], label: string, values: Json[])
   const row = palmRow("label", block, path, label, values)
   const { value, mixed } = sharedValue(values)
   row.append(fieldControl({ kind: "text", value: typeof value === "string" ? value : "" }, label,
-    (next) => writeSxiValue(block.targets, path, next === "" ? undefined : next), { editable: isEditing(), mixed }))
+    (next) => writeBlock(block, path, next === "" ? undefined : next), { editable: isEditing(), mixed }))
   return row
 }
 
 function switchRow(block: SxiBlock, path: string[], label: string, values: Json[]): HTMLElement {
   const row = palmRow("label", block, path, label, values)
-  row.append(fieldControl({ kind: "switch", checked: values[0] === true }, label, (checked) => writeSxiValue(block.targets, path, checked), { editable: isEditing() }))
+  row.append(fieldControl({ kind: "switch", checked: values[0] === true }, label, (checked) => writeBlock(block, path, checked), { editable: isEditing() }))
   return row
 }
 
@@ -189,7 +198,7 @@ function palmColorRow(block: SxiBlock, path: string[], label: string, values: Js
   const row = palmRow("div", block, path, label, values)
   const { value, mixed } = sharedValue(values)
   row.append(fieldControl({ kind: "color", value: typeof value === "string" ? value : "", codec: "argb" }, label, (next, { merge }) =>
-    writeSxiValue(block.targets, path, (color) => !next ? undefined : merge ? merge(typeof color === "string" ? color : "") : next), { editable: isEditing(), mixed }))
+    writeBlock(block, path, (color) => !next ? undefined : merge ? merge(typeof color === "string" ? color : "") : next), { editable: isEditing(), mixed }))
   return row
 }
 
@@ -201,7 +210,7 @@ function listRow(block: SxiBlock, path: string[], label: string, values: Json[])
   const spaced = list.some((item) => typeof item === "string") || palmInspectorKind([...block.targets[0], ...path.slice(0, -1)], path.at(-1)!) === "strings"
   row.append(fieldControl({ kind: "text", value: list.join(spaced ? " " : ",") }, label, (next) => {
     const parts = next.split(spaced ? /\s+/ : ",").map((part) => part.trim()).filter(Boolean)
-    writeSxiValue(block.targets, path, parts.length ? parts.map((part) => !spaced && Number.isFinite(Number(part)) ? Number(part) : part) : undefined)
+    writeBlock(block, path, parts.length ? parts.map((part) => !spaced && Number.isFinite(Number(part)) ? Number(part) : part) : undefined)
   }, { editable: isEditing(), mixed }))
   return row
 }
@@ -211,7 +220,7 @@ function partsRow(block: SxiBlock, path: string[], label: string, affixes: strin
   const row = palmRow("div", block, path, label, values, tracking)
   if (affixes.length === 4) row.dataset.stack = ""
   numberParts(row, label, affixes, parts.map((part, index) => mixedParts[index] || part === undefined ? "" : String(part)), (values, index) => {
-    writeSxiValue(block.targets, path, (current, model) => update(index, Number(values[index]), current, model))
+    writeBlock(block, path, (current, model) => update(index, Number(values[index]), current, model))
   }, affixes.length === 4 ? 4 : undefined)
   row.querySelectorAll<HTMLInputElement>('input:not([type="range"])').forEach((input, index) => {
     if (mixedParts[index]) {
@@ -286,7 +295,7 @@ function borderRangeRows(block: SxiBlock, path: string[], label: string, values:
   const control = palmRow("div", block, path, label, values)
   control.append(listToolbar({ create: {
     label: `添加${label}`, disabled: !isEditing(),
-    run: () => writeSxiValue(block.targets, path, (current) => [...Array.isArray(current) ? current : [], [0, 1]]),
+    run: () => writeBlock(block, path, (current) => [...Array.isArray(current) ? current : [], [0, 1]]),
   } }))
   const ranges = values.map((value) => Array.isArray(value) ? value : [])
   const rows = [control]
@@ -310,7 +319,7 @@ function borderRangeRows(block: SxiBlock, path: string[], label: string, values:
     row.append(listToolbar({ remove: {
       label: `删除${label} ${index + 1}`, disabled: !isEditing(),
       run: async () => {
-        if (await confirmDeletion(`删除${label} ${index + 1}？`) && row.isConnected) writeSxiValue(block.targets, path, (current) => Array.isArray(current) ? current.filter((_, at) => at !== index) : current)
+        if (await confirmDeletion(`删除${label} ${index + 1}？`) && row.isConnected) writeBlock(block, path, (current) => Array.isArray(current) ? current.filter((_, at) => at !== index) : current)
       },
     } }))
     rows.push(row)
@@ -338,7 +347,7 @@ function styleRow(block: SxiBlock, path: string[], label: string, reference: str
       showError(new Error("样式编号必须是非负整数"), label)
       return refreshSxiDocument()
     }
-    writeSxiValue(block.targets, path, list.length ? listed ? list : list[0] : undefined)
+    writeBlock(block, path, list.length ? listed ? list : list[0] : undefined)
   })
   row.append(input)
   decorateStyleReferenceInput(input, reference)
@@ -387,7 +396,7 @@ export function gestureRows(block: SxiBlock, path: string[], values: Json[]): HT
     input.placeholder = mixed ? "混合" : "+"
     input.disabled = !isEditing()
     input.setAttribute("aria-label", `${label}动作`)
-    input.addEventListener("change", () => writeSxiValue(block.targets, path, (current) => setGesture(current, button, input.value.trim())))
+    input.addEventListener("change", () => writeBlock(block, path, (current) => setGesture(current, button, input.value.trim())))
     node.append(input)
     if (icon) {
       const meaning = element("small")
@@ -437,7 +446,7 @@ function blockRows(block: SxiBlock, skin: JsonObject): { rows: HTMLElement[]; ne
       used.add(key)
       return [attribute, { key, values: models.map(model => model[key] === undefined ? "" : ["f_s", "f_w"].includes(key) ? numberText(model[key]) ?? String(model[key]) : String(model[key])) }]
     })), fonts: skinFontChoices(), editable: isEditing(),
-    write: (key, value, merge) => writeSxiValue(block.targets, [key], current => !value ? undefined : merge ? merge(typeof current === "string" ? current : "") : ["f_s", "f_w"].includes(key) ? numberValue(value) : value),
+    write: (key, value, merge) => writeBlock(block, [key], current => !value ? undefined : merge ? merge(typeof current === "string" ? current : "") : ["f_s", "f_w"].includes(key) ? numberValue(value) : value),
     track: (row, keys) => {
       if (keys.length === 1) trackRow(row, block, keys, "", models.map(model => model[keys[0]]))
       else trackRow(row, block, [], keys, models.map(model => Object.fromEntries(keys.map(key => [key, model[key] ?? null]))), (current, saved) => {
@@ -469,7 +478,7 @@ function blockRows(block: SxiBlock, skin: JsonObject): { rows: HTMLElement[]; ne
       const control = palmRow("div", block, path, label, values)
       control.append(listToolbar({ create: {
         label: `添加${palmFieldLabel(key)}`, disabled: !isEditing(),
-        run: () => writeSxiValue(block.targets, path, (current) => {
+        run: () => writeBlock(block, path, (current) => {
           if (collection === "array") return [...Array.isArray(current) ? current : [], {}]
           const dictionary = asObject(current) ?? {}
           const id = String(Math.max(0, ...Object.keys(dictionary).filter((item) => /^\d+$/.test(item)).map(Number)) + 1)
@@ -478,9 +487,10 @@ function blockRows(block: SxiBlock, skin: JsonObject): { rows: HTMLElement[]; ne
       } }))
       rows.push(control)
       for (const entry of entries) nested.push({
+        draft: block.draft,
         targets: block.targets.map((target) => [...target, ...path, entry]),
         title: `${palmFieldLabel(key)} ${typeof entry === "number" ? entry + 1 : entry}`, code: `${key}.${entry}`,
-        remove: () => writeSxiValue(block.targets, path, (current) => {
+        remove: () => writeBlock(block, path, (current) => {
           if (Array.isArray(current) && typeof entry === "number") return current.filter((_, index) => index !== entry)
           const dictionary = { ...asObject(current) }
           delete dictionary[entry]
@@ -508,7 +518,7 @@ function blockRows(block: SxiBlock, skin: JsonObject): { rows: HTMLElement[]; ne
       const filename = typeof value.value === "string" ? value.value : ""
       row.append(fieldControl({ kind: "sound", value: filename, files: soundResourcePaths(appState.archive?.names() ?? [], theme.value, orientation.value).map(path => path.split("/").pop()!),
         sample: keySoundSample(filename || undefined, soundPathForFilename(appState.archive?.names() ?? [], theme.value, orientation.value, filename)),
-      }, label, next => writeSxiValue(block.targets, path, () => next || undefined), { editable: isEditing(), mixed: value.mixed }))
+      }, label, next => writeBlock(block, path, () => next || undefined), { editable: isEditing(), mixed: value.mixed }))
       rows.push(row)
     } else if (typeof sample === "string" || sample === undefined) rows.push(textRow(block, path, label, values))
     else if (Array.isArray(sample)) {
@@ -537,7 +547,7 @@ function palmBlockHeading(title: string, code?: string): HTMLElement {
 /** One inspector group (a rail entry): blocks under one title, nested models as further subsections. */
 export function renderSxiGroup(label: string, blocks: SxiBlock[], options: { code?: string; extra?: HTMLElement[] } = {}): HTMLElement | undefined {
   // Reading only: the parse is shared with the canvas (edits go through editSxi on their own copy).
-  const skin = openPalmSkin()
+  const skin = blocks[0]?.draft?.skin ?? openPalmSkin()
   if (!skin) return
   const group = section(label, options.extra, { code: options.code })
   const queue = [...blocks]

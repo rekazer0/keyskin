@@ -116,7 +116,9 @@ export function finishAtlasEdits(save: boolean, back: () => void): void {
   }
   back()
   if (save && changes?.size) {
-    if (sliceStore() === "palm") refreshSxiDocument()
+    // Leaving the image workspace refreshes the keyboard from the saved archive.
+    if (appState.resourceConfigActive && appState.resourceInspectorMode === "image") updateDirty()
+    else if (sliceStore() === "palm") refreshSxiDocument()
     else {
       refreshPreview()
       populateKeyInspector()
@@ -211,6 +213,7 @@ export function syncAtlasWorkspace(): void {
   appState.atlasWorkspace?.update({
     active: appState.resourceConfigActive && appState.resourceInspectorMode === "image",
     preview: Boolean(appState.selectedResourceGalleryPath),
+    reference: appState.atlasStyleEdit,
     styleActive: appState.resourceConfigActive && appState.resourceInspectorMode === "style",
     soundActive: appState.resourceConfigActive && appState.resourceInspectorMode === "sound",
     styleSelected: Boolean(appState.selectedStyleID),

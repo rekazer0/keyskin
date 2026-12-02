@@ -339,7 +339,7 @@ export function renderBdaLayoutEditor(container: HTMLElement, options: LayoutEdi
       options.onStyleRefChange?.(item.paths ?? [item.path], ref, field)
     }
     keyInput.addEventListener("change", commit)
-    // 单击换样式，⌘ 单击编辑样式；没有引用时从标题添加。
+    // 编号区更换样式，预览区打开编辑；没有引用时从标题添加。
     const act = (action: "replace" | "edit" | "image", highlighted = false) => {
       const ref = currentRef()
       if (action !== "replace" && !ref) return
@@ -349,9 +349,9 @@ export function renderBdaLayoutEditor(container: HTMLElement, options: LayoutEdi
     const ref = item.ref
     const states: StyleReferenceState[] = item.mixed ? [{ label: "混合", content: "混合", onClick: reference }]
       : ref ? (options.pressed ? [true] : [false, true]).map((highlighted) => ({
-        label: ref.type === "image" ? `更换${highlighted ? "按下" : "正常"}图片` : highlighted ? "按下" : "正常",
+        label: ref.type === "image" ? `编辑${highlighted ? "按下" : "正常"}图片` : ref.type === "text" ? "编辑文字样式" : "编辑颜色样式",
         draw: async (canvas: HTMLCanvasElement) => drawVisual(canvas, await options.resolver?.resolve(bdaStyleID(ref), highlighted).catch(() => undefined)),
-        onClick: ref.type === "image" ? (edit: boolean) => act(edit && !options.pressed ? "edit" : "image", highlighted) : undefined,
+        onClick: (modifier: boolean) => act(modifier && ref.type === "image" ? "image" : "edit", highlighted),
       })) : []
     // 追加前景层：只有一行「前景」标签，右端 plus（排在前景层之前）。
     if (item.field === NEW_FORE_LAYER) {

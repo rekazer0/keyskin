@@ -8,6 +8,7 @@ import "./atlas-workspace.css"
 type AtlasState = {
   active: boolean
   preview: boolean
+  reference?: { saveAs(): string | undefined }
   styleActive: boolean
   soundActive: boolean
   styleSelected: boolean
@@ -26,7 +27,7 @@ type AtlasState = {
 
 export function createAtlasWorkspace(actions: {
   begin(): void
-  finish(save: boolean): void
+  finish(action: string): void
   copy(): void
   /** 校验失败时返回错误文字，对话框保持打开并在框内显示。 */
   create(name: string, width: number, height: number): string | undefined
@@ -61,7 +62,10 @@ export function createAtlasWorkspace(actions: {
   const dialogHeader = element("header", "ui-dialog-header")
   const dialogTitle = element("div")
   dialogTitle.append(Object.assign(element("h2"), { textContent: "编辑切片" }))
-  dialogHeader.append(dialogTitle)
+  const allStyles = Object.assign(element("button", "ui-button"), { type: "button", textContent: "全部样式", hidden: true })
+  allStyles.dataset.variant = "quiet"
+  allStyles.addEventListener("click", () => { void closeDialog(dialog, "styles") })
+  dialogHeader.append(allStyles, dialogTitle)
   const body = element("div", "ui-dialog-body")
   const stage = element("div", "ui-image-editor-preview")
   const controls = element("div", "ui-image-editor-controls")
@@ -82,13 +86,20 @@ export function createAtlasWorkspace(actions: {
   const cancel = Object.assign(element("button", "ui-button"), { type: "button", textContent: "取消", autofocus: true })
   const save = Object.assign(element("button", "ui-button"), { type: "submit", textContent: "保存", value: "save" })
   save.dataset.variant = "primary"
+  const saveAs = Object.assign(element("button", "ui-button"), { type: "submit", textContent: "另存为新样式", value: "save-as", hidden: true })
   const discard = () => { void closeDialog(dialog, "cancel") }
   cancel.addEventListener("click", discard)
   form.addEventListener("submit", event => {
     if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
-    if (save.disabled || state?.feedback) event.preventDefault()
+    if (save.disabled || state?.feedback) return event.preventDefault()
+    if ((event.submitter as HTMLButtonElement | null)?.value !== "save-as") return
+    const error = state?.reference?.saveAs()
+    if (!error) return
+    event.preventDefault()
+    status.classList.add("ui-field-error")
+    status.textContent = error
   })
-  footer.append(status, cancel, save)
+  footer.append(status, cancel, saveAs, save)
   form.append(dialogHeader, body, footer)
   dialog.append(form)
   bindDialog(dialog, discard)
@@ -259,7 +270,7 @@ export function createAtlasWorkspace(actions: {
   let finishing = false
   dialog.addEventListener("close", () => {
     finishing = true
-    actions.finish(dialog.returnValue === "save")
+    actions.finish(dialog.returnValue)
     finishing = false
   })
   const isDesktopEditor = () => media.matches && !canvasWrap.classList.contains("empty")
@@ -269,7 +280,9 @@ export function createAtlasWorkspace(actions: {
     form.dataset.readonly = String(!next.editable)
     desktopEditor = isDesktopEditor()
     const mobileEditor = portrait.matches && Boolean(next.selectMobileSlice)
-    editorActive = (desktopEditor || mobileEditor) && next.active && Boolean(next.path)
+    editorActive = Boolean(next.path) && (Boolean(next.reference) || (desktopEditor || mobileEditor) && next.active)
+    allStyles.hidden = saveAs.hidden = !next.reference
+    saveAs.disabled = !next.editable
     if (mobileEditor && editorActive) dialog.dataset.mobileAtlas = "true"
     else delete dialog.dataset.mobileAtlas
     sliceList.hidden = !mobileEditor || !editorActive || !next.slices.length
@@ -321,7 +334,7 @@ export function createAtlasWorkspace(actions: {
         dialog.returnValue = ""
         dialog.showModal()
       }
-      if (desktopEditor) list.hidden = false
+      if (desktopEditor && next.active) list.hidden = false
     } else {
       if (dialog.open) discard()
       if (figure.parentElement === wrap) figureHome.append(figure)

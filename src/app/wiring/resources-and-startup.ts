@@ -148,13 +148,19 @@ export function wireResourcesAndStartup(): void {
   appState.atlasWorkspace = {
     viewportCanvas: () => undefined,
     update(state) {
-      if (!state.active && !state.styleActive && !state.soundActive) return
+      if (!state.active && !state.styleActive && !state.soundActive && !state.reference) return
       loadingAtlas ??= import("../../atlas-workspace").then(({ createAtlasWorkspace }) => {
         appState.atlasWorkspace = createAtlasWorkspace({
           begin: () => { appState.atlasEdits = new Map() },
-          finish: save => finishAtlasEdits(save, () => {
-            if (appState.selectedResourcePath) resourceBackButton.click()
-          }),
+          finish: action => {
+            const reference = appState.atlasStyleEdit
+            appState.atlasStyleEdit = undefined
+            finishAtlasEdits(action === "save", () => {
+              if (reference) reference.restore()
+              else if (appState.selectedResourcePath) resourceBackButton.click()
+            })
+            if (action === "styles") reference?.allStyles()
+          },
           autoSlice: () => { void autoSliceSelectedImage() },
           guides: () => setGuidesVisible(!appState.guidesVisible),
           redraw: scheduleAtlasDraw,

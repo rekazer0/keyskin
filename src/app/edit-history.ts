@@ -135,6 +135,16 @@ export function commitBatch(changes: Change[]): void {
   updateHistoryButtons()
 }
 
+/** A save-as operation creates resources and changes their reference as one undo step. */
+export function groupUndoChanges<T>(run: () => T): T {
+  const previous = appState.undoStack.at(-1)
+  try { return run() } finally {
+    const changes = appState.undoStack.splice(previous ? appState.undoStack.indexOf(previous) + 1 : 0)
+    if (changes.length) appState.undoStack.push(changes.length === 1 ? changes[0] : { kind: "batch", changes })
+    updateHistoryButtons()
+  }
+}
+
 /**
  * Commits text edits of several INI files as one undo step, then shows them: the source panel if it
  * holds one of the files, the layout document, the canvas and the inspector.

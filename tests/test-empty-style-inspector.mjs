@@ -3,7 +3,8 @@ import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { strToU8, zipSync } from 'fflate'
 import { SkinArchive } from '../src/skin.ts'
-import { bdsFixture } from '../tests/helpers/baidu-fixture.mjs'
+import { bdsFixture } from './helpers/baidu-fixture.mjs'
+import { dismissStartupDisclaimer } from './helpers/open-editor-template.mjs'
 
 const palm = JSON.stringify({ info: { name: '从零创建样式' }, default: { port_layout: { b: { full26Pinyin: { board: { size: [1080, 600] }, keys: [] } } } } })
 const baidu = SkinArchive.open(bdsFixture())
@@ -28,6 +29,7 @@ try {
     ['bds', baidu.toBytes('bds'), css],
   ]) {
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    await dismissStartupDisclaimer(page)
     await page.locator('#browser-open').setInputFiles({ name: `empty.${format}`, mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) })
     await page.waitForFunction(() => !document.querySelector('#open').disabled)
     const close = page.locator('#file-operation-dialog[open] #file-operation-close')

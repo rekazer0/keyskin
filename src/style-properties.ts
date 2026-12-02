@@ -25,16 +25,6 @@ function stylePropertySource(
   }
 }
 
-export function resolveStylePropertyLayers(
-  document: IniDocument,
-  foreground: string,
-  property: string,
-): StylePropertySource[] {
-  return foreground.split(",").map((token) => token.trim()).filter(Boolean).flatMap((token) =>
-    stylePropertySource(document, token, property) ?? []
-  )
-}
-
 /**
  * The text styles a FORE_STYLE draws: each layer's `STYLE<n>`, else `STYLE<⌊n/100⌋>`, skipping image
  * layers (NM_IMG / HL_IMG). New text properties are written here when no layer has them yet.

@@ -597,7 +597,7 @@ export function styleAnimationReferenceStates(styleID: string, styles: IniDocume
 }
 
 /** 样式里 PRESS_ANIM 等字段：预览格只更换对应槽位，⌘ 单击打开动画。 */
-export function decorateStyleAnimationField(row: HTMLElement, styleID: string, key: string, value: string): void {
+export function decorateStyleAnimationField(row: HTMLElement, styleID: string, key: string, value: string, navigate = true): void {
   const path = legacyAnimationConfigPath()
   const input = row.querySelector("input")
   if (!STYLE_ANIM_FIELDS.some((field) => field === key) || !path || !input) return
@@ -619,7 +619,7 @@ export function decorateStyleAnimationField(row: HTMLElement, styleID: string, k
       ...legacyPlayerArtwork(boundStyles, path),
       thumbnail: true,
     }) : createIcon("image-off", 16),
-    onClick: edit => edit && entry ? openAnimation(path, entry.kind === "particle", entry.section) : choose(id, slot),
+    onClick: edit => edit && navigate && entry ? openAnimation(path, entry.kind === "particle", entry.section) : choose(id, slot),
   }))
   row.classList.add("style-reference-field")
   if (!animations.length) {

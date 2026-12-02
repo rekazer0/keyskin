@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
+import { dismissStartupDisclaimer } from './helpers/open-editor-template.mjs'
 
 const template = readFileSync(new URL('../public/default-template.bda', import.meta.url))
 const server = await createServer({ root: new URL('..', import.meta.url).pathname, logLevel: 'error', server: { port: 41797, strictPort: false, host: '127.0.0.1' } })
@@ -30,11 +31,13 @@ async function selectKey(action) {
   await page.mouse.click(point.x, point.y)
   await page.waitForFunction((section) => JSON.parse(document.querySelector('#quick-inspector').dataset.selectionNames ?? '[]').includes(section), point.section)
 }
+const group = name => page.locator('#mobile-inspector-groups').getByRole('button', { name, exact: true })
 const typography = page.locator('.key-typography-fields')
 const style = (property) => typography.locator(`[data-style-field="${property}"]`)
 async function change(input, value) { await input.fill(value); await input.press('Enter') }
 try {
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+  await dismissStartupDisclaimer(page)
   await page.locator('#browser-open').setInputFiles({ name: '文字层.bda', mimeType: 'application/octet-stream', buffer: template })
   await page.waitForFunction(() => !document.querySelector('#open').disabled)
   const close = page.locator('#file-operation-dialog[open] #file-operation-close')
@@ -43,15 +46,18 @@ try {
 
   // Backspace only has an image: its first size edit adds a text layer copied from the panel's key text.
   await selectKey('F36')
+  await group('文字').click()
+  await typography.getByRole('button', { name: '添加文字', exact: true }).click()
   // BDA 的文字样式没有字体平滑 / 阴影字段；旧版百度 CSS 才有。
   assert.equal(await typography.locator('[data-style-field="FONT_CLEARTYPE"]').isVisible(), false)
-  assert.equal(await page.locator('#key-text-shadow').isHidden(), true)
+  assert.equal(await typography.locator('[data-typography^=shadow]').count(), 0)
   assert.deepEqual((await appearanceKey('KEY_F36')).layers.map((ref) => ref.type), ['image'])
   assert.ok(await style('FONT_SIZE').isVisible(), 'text fields are offered for an image-only key')
   await change(style('FONT_SIZE'), '44')
   const added = await appearanceKey('KEY_F36')
   assert.deepEqual(added.layers.map((ref) => ref.type), ['image', 'text'])
   assert.equal(added.texts[0].fontSize, 44)
+  await typography.getByRole('button', { name: '添加样式内容', exact: true }).click()
   await change(style('CONTENT_TEXT'), '删')
   assert.equal((await appearanceKey('KEY_F36')).texts[0].contentText, '删')
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Z' : 'Control+Z')
@@ -63,6 +69,7 @@ try {
 
   // ABC has a main text and a hint (2): the switch picks which one the fields edit.
   await selectKey('b')
+  await group('文字').click()
   const layers = page.locator('#key-text-layers')
   assert.ok(await layers.isVisible())
   const before = await appearanceKey('KEY_B')
@@ -77,6 +84,7 @@ try {
 
   // The layout style editor adds a foreground layer after the existing ones.
   await selectKey('F36')
+  await group('已选按键').click()
   const slot = page.locator('#bda-config-fields [data-bda-style-path="keys.KEY_F36.foreStyles.1"]')
   await slot.scrollIntoViewIfNeeded()
   const image = (await appearanceKey('KEY_F36')).layers[0]

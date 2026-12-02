@@ -1,22 +1,21 @@
 import { previewLayers } from "../preview-planes.ts"
 import { IniDocument } from "../ini.ts"
-import { resolveStylePropertyLayers } from "../style-properties.ts"
 import { appState } from "./state"
 import { cachedIniDocument } from "./style-document"
-import { styleConfigPath, effectiveKeyValue, isSkinInfoPath, isToolbarPath, effectiveToolbarSections, currentSkinState, genConfigPath, keyboardContext, listGeometryDocument, effectiveKeySection, setSourceValue } from "./config-context"
+import { effectiveKeyValue, isSkinInfoPath, isToolbarPath, effectiveToolbarSections, currentSkinState, genConfigPath, keyboardContext, listGeometryDocument, effectiveKeySection, setSourceValue } from "./config-context"
 import { isListCell, listCellValue, setListCellValue } from "../layout.ts"
 import { type BdaStyleRef, bdaStyleRef, type BdaAppearance } from "../bda.ts"
 import { bdaColorHex } from "../bda-resolver.ts"
 import { addBdaStyle, updateBdaStyle } from "../bda-encode.ts"
 import { decodedBdaAppearancePart, applyDecodedBdaAppearancePart } from "../bda-source.ts"
 import { currentBdaAppearance, refreshBdaLayout, refreshSelectedBdaSource, bdaAppearancePart, visualResolver } from "./bda-documents"
-import { commitBytes, updateDirty, isEditing, commitText, commitTextChanges } from "./edit-history"
+import { commitBytes, updateDirty, isEditing, commitText } from "./edit-history"
 import { refreshPreview } from "./preview-render"
 import { showError, showStatus } from "./file-operations"
 import { refreshBdaStyleReferenceField } from "../bda-editor.ts"
 import { actionFieldNames, preview, keyboardFields, layoutActionButtons, actionMeaningNodes } from "./canvas-interaction"
 import { actionDescription } from "../actions.ts"
-import { keyFields, primaryCssFields, skinFieldsGroup, toolbarFieldsGroup, keyboardFieldsGroup, keyOnlyGroups, textStyleGroup, keyGestureFieldsGroup, ssfGestureNote, keyTypographyFieldsGroup, selectedKeyName, selectedKeyPreview, selectedKeyContext, animationObjectHeading, quickInspector, skinFields, toolbarFields, keyTextLayerSwitch, $, canvasMultiToolbar, canvasMultiCount, keyLayoutFieldsGroup, keyModeButtons, keyActionButtons, keyActionMenuItems, gapFields, mode, theme } from "./dom"
+import { keyFields, skinFieldsGroup, toolbarFieldsGroup, keyboardFieldsGroup, keyOnlyGroups, textStyleGroup, keyGestureFieldsGroup, ssfGestureNote, keyTypographyFieldsGroup, selectedKeyName, selectedKeyPreview, selectedKeyContext, animationObjectHeading, quickInspector, skinFields, toolbarFields, keyTextLayerSwitch, $, canvasMultiToolbar, canvasMultiCount, keyLayoutFieldsGroup, keyModeButtons, keyActionButtons, keyActionMenuItems, gapFields, mode, theme } from "./dom"
 import { deferNumberInputRefresh } from "../number-input-wheel.ts"
 import { effectivePanelSection } from "../panel-tools.ts"
 import { createIcon } from "../icons"
@@ -32,7 +31,7 @@ import { sxiInspectorTitle } from "./sxi-inspector"
 import { legacyAnimationInspectorTitle } from "./legacy-animation-inspector"
 import { populateDocumentInspector, populateBdaConfigInspector } from "./document-inspector"
 import { renderForeLayerFields } from "./fore-layer-fields"
-import { populateTextStyleGroup, renderKeyTypography } from "./text-styles"
+import { populateTextStyleGroup, renderBdaKeyTypography } from "./text-styles"
 import { skinMetadataSections } from "./skin-metadata"
 import { canCreateBdaKeyText, renderBdaTextLayerSwitch } from "./bda-key-text"
 import { animationSelectionContext } from "./animation-resource"
@@ -170,7 +169,7 @@ export function updateBdaAppearanceStyleRef(paths: string[][], ref: BdaStyleRef 
   refreshBdaLayout(appState.layoutPath)
   refreshSelectedBdaSource()
   refreshPreview()
-  // Rebuild the inspector: rows and the 文字 group hold the old reference (and its kind) otherwise.
+  // Rebuild the inspector: the rows hold the old reference (and its kind) otherwise.
   populateKeyInspector()
   if (ref && owner?.isConnected) void refreshBdaStyleReferenceField(owner, ref, visualResolver())
   updateDirty()
@@ -194,44 +193,6 @@ export function updateSelectedBdaPanelProperty(
   populateKeyInspector()
   updateDirty()
   return true
-}
-
-function populatePrimaryCssFields(hasSelection: boolean, sections: string[]): void {
-  primaryCssFields.replaceChildren()
-  if (!hasSelection || appState.archive?.format === "bda" || sections.length !== 1 || !appState.layoutDocument) return
-  const path = styleConfigPath()
-  const styles = cachedIniDocument(path)
-  if (!styles) return
-  const section = sections[0]
-  const foreground = isListCell(section)
-    ? appState.layoutDocument.get("LIST", "FORE_STYLE") ?? ""
-    : effectiveKeyValue(section, "FORE_STYLE") ?? ""
-  const sources = [...new Map(
-    resolveStylePropertyLayers(styles, foreground, "SHOW").map((source) => [source.section, source]),
-  ).values()]
-  for (const [index, source] of sources.entries()) {
-    const label = document.createElement("label")
-    label.className = "ui-field"
-    label.dataset.inspectorRowKey = JSON.stringify([path, source.section, "SHOW"])
-    const caption = `显示内容（来自 CSS · ${source.section}）`
-    label.title = `${path} [${source.section}] SHOW`
-    const name = document.createElement("span")
-    // 前景有多层时按层区分，否则几行同名分不清
-    name.textContent = sources.length > 1 ? `第 ${index + 1} 层` : "样式内容"
-    label.append(name)
-    const input = document.createElement("input")
-    input.value = source.value
-    input.disabled = !isEditing()
-    input.setAttribute("aria-label", caption)
-    input.addEventListener("change", () => {
-      if (!isEditing() || !appState.archive?.isText(path)) return
-      const before = appState.archive.getText(path)
-      const current = IniDocument.parse(before)
-      if (current.set(source.section, "SHOW", input.value)) commitTextChanges([{ path, before, after: current.toString() }])
-    })
-    label.append(input)
-    primaryCssFields.append(label)
-  }
 }
 
 export function populateKeyInspector(): void {
@@ -283,7 +244,7 @@ export function populateKeyInspector(): void {
     const nativeHidden = nativeSelected && !(ssfSelected && (group === keyGestureFieldsGroup || group === keyLayoutFieldsGroup))
     const matchesLayer = !layer || (foregroundOnly || backgroundOnly) && group === appearance ||
       foregroundOnly && group === keyTypographyFieldsGroup || group.dataset.inspectorGroupLabel === previewLayers[layer].label
-    group.hidden = !matchesLayer || skinSelected || bdaConfigSelected || !hasSelection || nativeHidden || (bdaSelected || listSelected) && !availableForBda
+    group.hidden = group === keyTypographyFieldsGroup && !bdaSelected || !matchesLayer || skinSelected || bdaConfigSelected || !hasSelection || nativeHidden || (bdaSelected || listSelected) && !availableForBda
   }
   ssfGestureNote.hidden = !ssfSelected && !bdaSelected
   ssfGestureNote.textContent = bdaSelected ? "动作来自布局模板，仅供查看；BDA 外观配置不保存手势动作。" : "点击与滑动显示默认动作，长按优先读取皮肤配置。动作只读；可在「按键」中修改长按按键。"
@@ -330,10 +291,6 @@ export function populateKeyInspector(): void {
   syncAiDesignContext()
   quickInspector.dataset.selectionCount = String(hasSelection ? sections.length : 0)
   quickInspector.dataset.selectionNames = JSON.stringify(hasSelection ? sections : [])
-  for (const field of keyFields.filter((field) => field.dataset.keyField === "SHOW")) {
-    const label = field.closest("label")
-    if (label) label.hidden = bdaSelected
-  }
   setInspectorKind(appState.archive?.format === "bda" ? "bda" : appState.archive ? "bds" : "")
   syncMobileInspectorHeader()
   if (!skinFieldsGroup.hidden) {
@@ -432,7 +389,6 @@ export function populateKeyInspector(): void {
     if (!common && new Set(values).size > 1) field.placeholder = "混合"
   }
   renderKeyGeometry(hasSelection, !bdaSelected && !ssfSelected && !listSelected, populateKeyInspector)
-  populatePrimaryCssFields(hasSelection, sections)
   populateTextStyleGroup()
   if (layer && !foregroundOnly) textStyleGroup.hidden = true
   // BDA 按键的外观只有前景偏移（renderForeLayerFields），其余百度字段隐藏。
@@ -447,9 +403,9 @@ export function populateKeyInspector(): void {
   const bdaTextCreatable = bdaSelected && hasSelection && canCreateBdaKeyText()
   if (bdaSelected && hasSelection) renderBdaTextLayerSwitch()
   else keyTextLayerSwitch.hidden = true
-  const hasTextStyle = renderKeyTypography($("#key-typography-controls"), hasSelection)
+  const hasTextStyle = renderBdaKeyTypography($("#key-typography-controls"), bdaSelected && hasSelection)
   const textNote = $("#key-text-note")
-  textNote.title = !hasSelection || hasTextStyle ? ""
+  textNote.title = !bdaSelected || !hasSelection || hasTextStyle ? ""
     : bdaSelected && !bdaTextCreatable ? "前景没有文字样式，只能修改显示内容" : "前景没有文字层，修改文字会新建一个"
   textNote.setAttribute("aria-label", textNote.title)
   textNote.hidden = !textNote.title
@@ -528,11 +484,6 @@ export function populateKeyInspector(): void {
   populateDocumentInspector(layer)
   populateBdaConfigInspector()
   if (!layer) populateAnimationStyleInspector(syncSelectionRows)
-  if (bdaSelected) {
-    for (const field of keyFields) {
-      if (field.dataset.keyField === "SHOW") field.closest("label")?.setAttribute("hidden", "")
-    }
-  }
   syncMobileInspectorGroups()
   revealSinglePageInspectorGroup(JSON.stringify([appState.selectedPath, appState.selectedKeySections, appState.selectedCandidate, layer]))
   applyModeState()

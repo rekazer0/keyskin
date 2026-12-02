@@ -4,17 +4,16 @@
 import { appState } from "./state"
 import { cachedIniDocument } from "./style-document"
 import { IniDocument } from "../ini.ts"
-import { textStyleValue, textStyleSections, writeTextStyleProperty, resolveStylePropertyLayers, type TextStyleRef } from "../style-properties.ts"
+import { textStyleValue, writeTextStyleProperty, type TextStyleRef } from "../style-properties.ts"
 import { candidateFirstForeground, candidateInputForegroundStyle, candidateInputSizeForeground, candidateWordsForeground } from "../candidate-style.ts"
 import { type BdaStyleRef } from "../bda.ts"
 import { element } from "../dom-element.ts"
-import { isListCell } from "../layout.ts"
-import { styleConfigPath, genConfigPath, isToolbarPath, effectiveToolbarSections, effectiveKeyValue, effectiveKeySection } from "./config-context"
+import { styleConfigPath, genConfigPath, isToolbarPath, effectiveToolbarSections } from "./config-context"
 import { commitTextChanges, isEditing } from "./edit-history"
 import { currentBdaAppearance, bdaAppearancePart } from "./bda-documents"
 import { bdaStyleValue, createBdaPanelTextStyle, updateBdaRefs } from "./key-inspector"
 import { typographyRows } from "./typography"
-import { skinFontField, styleFontChoices } from "./skin-fonts"
+import { styleFontChoices } from "./skin-fonts"
 import { selectedBdaTextRefs, canCreateBdaKeyText, createBdaKeyText } from "./bda-key-text"
 import { textStyleGroup, textStyleNote, textStyleRows, textStyleTargetSwitch, primaryCssFields } from "./dom"
 import { palmTextTargets, palmTextValues, writePalmText, type PalmText } from "./sxi-text"
@@ -51,15 +50,6 @@ const CANDIDATE_NOTE = "真机候选字使用用户字体，皮肤只能改字�
 /** 写回用的文档：每次新解析一份，改动不会串到检查器读的那份缓存。 */
 function iniDocument(path: string): IniDocument | undefined {
   return appState.archive?.isText(path) ? IniDocument.parse(appState.archive.getText(path)) : undefined
-}
-
-/** The selected keys' texts: each key's FORE_STYLE, given a new text layer on first edit when it has none. */
-function selectedKeyTextRefs(): TextStyleRef[] {
-  const layout = appState.layoutDocument
-  if (!layout) return []
-  return appState.selectedKeySections.map((section) => isListCell(section)
-    ? { foreground: layout.get("LIST", "FORE_STYLE") ?? "", owner: { path: appState.layoutPath, section: "LIST", key: "FORE_STYLE", append: true } }
-    : { foreground: effectiveKeyValue(section, "FORE_STYLE") ?? "", owner: { path: appState.layoutPath, section: effectiveKeySection(section), key: "FORE_STYLE", append: true } })
 }
 
 /** What `refs` show for `property` in the current default.css, read like the preview. */
@@ -190,7 +180,7 @@ function writable(target: TextTarget): boolean {
 }
 
 /** 按键、候选栏、样式详情使用同一套文字字段。 */
-export function baiduTypographyRows(values: (key: string) => string[], write: (key: string, value: string) => void, properties: string[], editable: boolean, name = ""): HTMLElement[] {
+export function baiduTypographyRows(values: (key: string) => string[], write: (key: string, value: string) => void, properties: string[], editable: boolean, name = "", sample?: string): HTMLElement[] {
   const mapping = { text: "CONTENT_TEXT", font: "FONT_NAME", size: "FONT_SIZE", weight: "FONT_WEIGHT", smooth: "FONT_CLEARTYPE", color: "NM_COLOR", pressed: "HL_COLOR", shadowColor: "BORDER_COLOR", shadowSize: "BORDER_SIZE" } as const
   return typographyRows({
     fields: Object.fromEntries(Object.entries(mapping).filter(([, key]) => properties.includes(key)).map(([attribute, key]) => {
@@ -198,64 +188,28 @@ export function baiduTypographyRows(values: (key: string) => string[], write: (k
       return [attribute, { key, values: list, ...(key === "FONT_CLEARTYPE" ? { checked: list[0] !== "0" } : {}), hint: HINTS[key as TextProperty] }]
     })),
     size: { min: 1 }, fonts: properties.includes("FONT_NAME") ? styleFontChoices() : [], fontPlaceholder: appState.archive?.format === "bda" ? "系统默认" : "继承皮肤字体", editable, name, write,
-    sample: appState.selectedKeySections.length === 1 ? previewKeyText() : undefined,
+    sample,
   })
 }
 
-export function renderKeyTypography(container: HTMLElement, hasSelection: boolean): boolean {
-  const format = appState.archive?.format
-  if (format !== "bdi" && format !== "bds" && format !== "bda") {
-    container.replaceChildren()
-    return false
-  }
-  const bda = appState.archive?.format === "bda"
-  const info = bda ? currentBdaAppearance() : undefined
-  const refs = bda ? selectedBdaTextRefs() : []
-  const cssRefs = !bda && hasSelection ? selectedKeyTextRefs() : []
-  const styles = cachedIniDocument(styleConfigPath())
-  const hasStyle = bda ? refs.length > 0 : cssRefs.some(ref => styles && textStyleSections(styles, ref.foreground).length > 0)
-  const available = hasSelection && (!bda || Boolean(info && (refs.length || canCreateBdaKeyText())))
-  const properties = bda ? ["CONTENT_TEXT", "FONT_NAME", "FONT_SIZE", "NM_COLOR", "HL_COLOR"]
-    : ["FONT_NAME", "FONT_SIZE", "FONT_WEIGHT", "FONT_CLEARTYPE", "NM_COLOR", "HL_COLOR", "BORDER_COLOR", "BORDER_SIZE"]
+export function renderBdaKeyTypography(container: HTMLElement, selected: boolean): boolean {
+  const info = selected ? currentBdaAppearance() : undefined
+  const refs = info ? selectedBdaTextRefs() : []
+  const properties = ["CONTENT_TEXT", "FONT_NAME", "FONT_SIZE", "NM_COLOR", "HL_COLOR"]
   if (appState.previewLayerPressed && appState.previewLayerSelection?.layer === "foreground") properties.splice(properties.indexOf("NM_COLOR"), 1)
-  const rows = available ? baiduTypographyRows(key => bda ? refs.map(ref => bdaStyleValue(info!.appearance, ref, key)) : textRefValues(cssRefs, key as TextProperty), (key, value) => {
-    if (bda) {
-      if (refs.length) updateBdaRefs(refs, key, value)
-      else createBdaKeyText(key, value)
-    } else writeTextRefs(cssRefs, key as TextProperty, value)
+  const rows = info && (refs.length || canCreateBdaKeyText()) ? baiduTypographyRows(key => refs.map(ref => bdaStyleValue(info.appearance, ref, key)), (key, value) => {
+    if (refs.length) updateBdaRefs(refs, key, value)
+    else createBdaKeyText(key, value)
   }, properties, isEditing()) : []
   for (const row of rows) {
-    if (!row.classList.contains("ui-field") || row.dataset.supported === "false") continue
-    const key = row.dataset.documentKey!
+    const key = row.dataset.documentKey
     const input = row.querySelector<HTMLInputElement>("input:not([type=range])")
-    if (input && !key.includes(" ")) input.dataset.styleField = key
-    if (key === "FONT_NAME") {
-      row.title = HINTS.FONT_NAME!
-      row.querySelector("button")!.id = "font-name-picker"
-    }
-    if (key === "FONT_WEIGHT") row.id = "typography-font-weight"
-    if (key === "FONT_CLEARTYPE") row.id = "typography-cleartype"
-    if (key === "NM_COLOR HL_COLOR") row.id = "key-text-color"
+    if (input && key && !key.includes(" ") && row.dataset.supported !== "false") input.dataset.styleField = key
   }
-  const shadows = element("div", "inspector-grid")
-  shadows.id = "key-text-shadow"
-  shadows.hidden = bda
-  shadows.append(...rows.filter(row => row.dataset.typography?.startsWith("shadow")))
-  const global = hasSelection ? skinFontField() : undefined
-  const content = bda ? rows.find(row => row.dataset.typography === "text") : undefined
-  if (content) primaryCssFields.append(content)
-  container.replaceChildren(...rows.filter(row => row !== content && !(bda && row.tagName === "H4") && !row.dataset.typography?.startsWith("shadow")), shadows, ...global ? [global] : [])
-  return hasStyle
-}
-
-function previewKeyText(): string | undefined {
-  const styles = cachedIniDocument(styleConfigPath())
-  const foreground = selectedKeyTextRefs()[0]?.foreground
-  if (styles && foreground) {
-    const text = resolveStylePropertyLayers(styles, foreground, "SHOW").map(layer => layer.value).join("")
-    if (text) return text
-  }
-  return appState.layoutDocument?.get(appState.selectedKeySections[0], "SHOW")
+  const content = rows.find(row => row.dataset.typography === "text")
+  primaryCssFields.replaceChildren(...content ? [content] : [])
+  container.replaceChildren(...rows.filter(row => row !== content && row.tagName !== "H4"))
+  return refs.length > 0
 }
 
 export function populateTextStyleGroup(): void {

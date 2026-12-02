@@ -75,7 +75,7 @@ export function styleKind(styleID: string, styles = styleConfigDocument()): Styl
   const has = (pattern: RegExp) => [...keys].some((key) => pattern.test(key))
   if (has(/^(?:NM|HL)_IMG$/)) return "image"
   if (has(/ANIM|^EVENT\d+$/)) return "anim"
-  if (has(/^(SHOW|FONT_SIZE|FONT_NAME|FONT|BOLD|ITALIC)$/)) return "text"
+  if (styles?.get(`STYLE${styleID}`, "SHOW") !== undefined || has(/^(FONT_SIZE|FONT_NAME|FONT|BOLD|ITALIC)$/)) return "text"
   if (has(/^(?:NM|HL)_COLOR$/)) return "color"
   if (keys.has("PRESS_SOUND_PATH")) return "sound"
   return keys.size ? "text" : "empty"
@@ -329,7 +329,7 @@ export function editStyleLibrarySelection(): void {
   else if (selected.imagePath) selectFile(selected.imagePath, "overview")
 }
 
-export function openStylePicker(input: HTMLInputElement, highlighted = false, initialImages = false): void {
+export function openStylePicker(input: HTMLInputElement, highlighted = false, initialImages = false, fullLibrary = false): void {
   if (input.disabled) return
   appState.styleLibraryHighlighted = highlighted
   appState.styleLibraryInitialImages = initialImages
@@ -338,7 +338,7 @@ export function openStylePicker(input: HTMLInputElement, highlighted = false, in
   appState.styleLibrarySelected = undefined
   const animation = layoutAnimationFields.has(styleReferenceKey(input)) || Boolean(input.dataset.ssfAnimationPath)
   const openLibrary = () => void showPickerWindow("styles", "全部样式", 1100, 760)
-  if (mobilePortraitQuery.matches && animation && ["bdi", "bds"].includes(appState.archive?.format ?? "")) openMobileMotionPicker(input, openLibrary)
+  if (!fullLibrary && mobilePortraitQuery.matches && animation && ["bdi", "bds"].includes(appState.archive?.format ?? "")) openMobileMotionPicker(input, openLibrary)
   else openLibrary()
 }
 

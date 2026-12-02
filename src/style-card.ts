@@ -59,17 +59,21 @@ export function styleFilterButtons(options: readonly (readonly [string, string])
   return group
 }
 
-export async function textStyleSample(canvas: HTMLCanvasElement, resolver: VisualResolver, styleID: string, highlighted: boolean): Promise<void> {
+export async function textStyleSample(canvas: HTMLCanvasElement, resolver: VisualResolver, styleID: string, highlighted: boolean, fallback = "键设 Aa"): Promise<void> {
   const text = resolver.resolveStyleText?.(styleID, highlighted)
-  const visual = text ?? resolver.resolveText(styleID, highlighted)
-  await resolver.ready?.()
+  const sample = text?.text || fallback
+  const visual = text ?? (sample ? resolver.resolveText(styleID, highlighted) : undefined)
+  if (sample) await resolver.ready?.()
   const context = canvas.getContext("2d")
   if (!context) return
   context.clearRect(0, 0, canvas.width, canvas.height)
+  if (!sample) {
+    canvas.removeAttribute("aria-label")
+    return
+  }
   context.fillStyle = visual?.color ?? getComputedStyle(canvas).getPropertyValue("--text").trim()
   // 字号随预览块高度缩放：保留样式间的大小差别，又不会在宽卡片里撑满或在窄卡片里小到看不清。
   // 放不下时等比缩小字号，不用 fillText 的 maxWidth 把字形横向压扁。
-  const sample = text?.text || "键设 Aa"
   const size = Math.min(32, Math.max(16, visual?.fontSize ?? 24)) / 32 * canvas.height * 0.3
   context.font = canvasFont(size, visual)
   const fit = Math.min(1, (canvas.width * 0.85) / Math.max(1, context.measureText(sample).width))
@@ -77,7 +81,7 @@ export async function textStyleSample(canvas: HTMLCanvasElement, resolver: Visua
   context.textAlign = "center"
   context.textBaseline = "middle"
   withTextShadow(context, visual, () => context.fillText(sample, canvas.width / 2, canvas.height / 2))
-  canvas.setAttribute("aria-label", `${highlighted ? "按下" : "正常"}文字示例：${text?.text || "键设 Aa"}`)
+  canvas.setAttribute("aria-label", `${highlighted ? "按下" : "正常"}文字示例：${sample}`)
 }
 
 // 几千个样式时缩略图进入视口才绘制，打开列表不必一次画完；尺寸按实际布局取，卡片随窗口缩放后在可见时重画。

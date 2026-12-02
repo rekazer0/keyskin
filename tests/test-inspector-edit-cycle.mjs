@@ -13,7 +13,13 @@ const browser = await chromium.launch()
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
 const errors = []
 page.on("pageerror", (error) => errors.push(error.message))
-const baidu = bdsFixture()
+const layoutPath = "light/skin/port/py_26.ini"
+const stylePath = "light/skin/res/default.css"
+const fixture = SkinArchive.open(bdsFixture())
+fixture.setText(layoutPath, fixture.getText(layoutPath).replace("KEY_NUM=2", "KEY_NUM=4") +
+  "\n[KEY3]\nFORE_STYLE=121,122\nVIEW_RECT=230,0,100,120\nCENTER=w\n[KEY4]\nFORE_STYLE=121,122\nVIEW_RECT=340,0,100,120\nCENTER=e\n")
+fixture.setText(stylePath, fixture.getText(stylePath) + "\n[STYLE121]\nSHOW=Q\nFONT_SIZE=40\n[STYLE122]\nSHOW=!\nFONT_SIZE=30\n")
+const baidu = fixture.toBytes("bds")
 async function open(format, bytes) {
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
   await page.locator(".template-card").first().waitFor({ state: "attached" })
@@ -45,30 +51,48 @@ try {
   assert.equal(await widthRow.getAttribute("data-modified"), "", "redo marks a static field as changed again")
   await page.locator(".inspector-reset").click()
   assert.equal(await width.inputValue(), originalWidth)
-  const group = page.locator(".key-typography-fields")
-  const add = group.getByRole("button", { name: "添加文字", exact: true })
-  await add.click()
-  assert.equal(await group.getByRole("spinbutton", { name: "字号", exact: true }).isVisible(), true, "section actions reveal the current rows after a redraw")
-  await selectKey("KEY1")
-  const show = page.locator("#primary-css-fields input").first()
-  const before = await show.inputValue()
-  // A second edit landed since this row was rendered. Neither changing SHOW nor resetting it may revert that edit.
-  const css = await page.evaluate(async () => {
-    const { appState } = await import("/src/app/state.ts")
-    const path = (await import("/src/app/config-context.ts")).styleConfigPath()
-    const original = appState.archive.getText(path)
-    ;(await import("/src/app/edit-history.ts")).commitText(path, original, original + "\n; keep sibling edit\n")
-    return path
+  await selectKey("KEY3")
+  const groupButton = name => page.locator("#mobile-inspector-groups").getByRole("button", { name, exact: true })
+  assert.equal(await groupButton("文字").count(), 0, "key text is now edited on the style")
+  await groupButton("样式").click()
+  const dialog = page.locator("#style-reference-editor[open]")
+  const openText = () => page.getByRole("button", { name: "编辑文字样式", exact: true }).first().click()
+  const show = dialog.getByRole("textbox", { name: "显示文字", exact: true })
+  const readCss = () => page.evaluate(async path => (await import("/src/app/state.ts")).appState.archive.getText(path), stylePath)
+  const drawn = () => page.evaluate(async () => {
+    const { preview } = await import("/src/app/canvas-interaction.ts")
+    const context = preview.canvas.getContext("2d")
+    const fillText = context.fillText
+    const labels = []
+    context.fillText = function (text, ...args) {
+      if (["Q", "w", "!"].includes(text)) labels.push(text)
+      return fillText.call(this, text, ...args)
+    }
+    try {
+      await preview.whenDrawn()
+      return labels
+    } finally {
+      context.fillText = fillText
+    }
   })
-  const readCss = () => page.evaluate(async path => (await import("/src/app/state.ts")).appState.archive.getText(path), css)
-  const expected = await readCss()
-  await show.fill("新文字")
+  assert.deepEqual(await drawn(), ["Q", "!", "Q", "!"])
+  const sharedCss = await readCss()
+  await openText()
+  assert.equal(await show.inputValue(), "Q")
+  await show.fill("w")
   await show.press("Tab")
-  assert.match(await readCss(), /SHOW=新文字/)
-  assert.ok((await readCss()).endsWith("; keep sibling edit\n"))
-  await page.locator(".inspector-reset").click()
-  assert.equal(await show.inputValue(), before)
-  assert.equal(await readCss(), expected)
+  assert.equal(await readCss(), sharedCss, "the edit remains a draft until saved")
+  await dialog.getByRole("button", { name: "另存为新样式", exact: true }).click()
+  await dialog.waitFor({ state: "hidden" })
+  assert.deepEqual(await drawn(), ["w", "!", "Q", "!"], "only the selected key's first layer changes on the canvas")
+  assert.ok((await readCss()).startsWith(sharedCss), "the original styles remain untouched")
+  await history("undo")
+  assert.deepEqual(await drawn(), ["Q", "!", "Q", "!"])
+  assert.equal(await readCss(), sharedCss, "one undo removes the private style and restores the layout reference")
+  await history("redo")
+  assert.deepEqual(await drawn(), ["w", "!", "Q", "!"])
+  await history("undo")
+  assert.deepEqual(await drawn(), ["Q", "!", "Q", "!"])
   await page.evaluate(async () => {
     const { appState } = await import("/src/app/state.ts")
     ;(await import("/src/app/navigation.ts")).selectFile("light/skin/port/cand1.cnd", "overview")

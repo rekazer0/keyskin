@@ -23,7 +23,7 @@ import { soundPathForFilename, soundResourcePaths, SOUND_ACCEPT, isSoundPath } f
 import { addStyle, availableStyleIDs, canAddStyle, duplicateStyle, removeStyleIDs, styleKind, styleConfigDocument, styleSoundFile, styleLibraryCategories } from "./style-picker"
 import { styleUsages } from "./style-references"
 import { SXI_SKIN_PATH } from "../palm/sxi-json.ts"
-import { asObject } from "../palm/sxi-ini.ts"
+import { asObject, type JsonObject } from "../palm/sxi-ini.ts"
 import { PALM_ANIMATION_EVENTS } from "../palm/sxi-animation.ts"
 import { renderSxiGroup } from "./sxi-fields"
 import { palmStyle, palmStyleImage, palmStylePointer } from "./sxi-styles"
@@ -122,10 +122,15 @@ function styleSectionTarget(styleID: string, property: "NM_IMG" | "HL_IMG"): Sty
 
 const isStyleAnimationField = (key: string) => STYLE_ANIM_FIELDS.some(field => field === key) || /^(?:HOLD_ANIM|EVENT\d+)$/.test(key)
 
-/** The same style fields are used in the style library and the animation workspace. */
-export async function renderStyleResourceDetail(embedded?: { container: HTMLElement; id: string; refresh(): void }): Promise<void> {
+/** The library, the animation workspace and the reference editor share these fields. */
+export async function renderStyleResourceDetail(embedded?: {
+  container: HTMLElement; id: string; refresh(): void
+  textIndex?: number
+  draft?: { ini?: IniDocument; palm?: JsonObject; animated: boolean }
+}): Promise<void> {
   const styleID = embedded?.id ?? appState.selectedStyleID
   const fieldsHost = embedded?.container ?? styleDetailFields
+  const draft = embedded?.draft
   const appearancePart = bdaAppearancePart(appState.selectedPath)
   const appearanceInfo = currentBdaAppearance()
   if (!embedded && appState.archive?.format === "bda" && appearancePart?.kind === "styles" && appearanceInfo && styleID) {
@@ -152,19 +157,19 @@ export async function renderStyleResourceDetail(embedded?: { container: HTMLElem
   }
   const path = styleConfigPath()
   const palm = appState.archive?.format === "sxi" ? palmStylePointer(styleID) : undefined
-  const stylesDocument = palm ? undefined : styleConfigDocument()
+  const stylesDocument = palm ? undefined : draft?.ini ?? styleConfigDocument()
   if (!styleID || !stylesDocument && !palm) return
   const section = `STYLE${styleID}`
   const existing = stylesDocument?.entries(section) ?? []
-  const model = palm ? palmStyle(styleID) : undefined
+  const model = palm ? palmStyle(styleID, draft?.palm) : undefined
   const palmEvents = asObject(model?.s_5)
   const hasOtherFields = palm
     ? Object.keys(model ?? {}).some(key => key !== "id" && key !== "f" && key !== "s_5")
     : existing.some(({ key, value }) => key !== "INFO" && !isStyleAnimationField(key) && value.trim())
   // 旧皮肤即使同时带图或颜色，也只在属性检查器中编辑动画；原字段不动。
-  const animated = Boolean(embedded) || (palm
+  const animated = draft?.animated ?? (Boolean(embedded) || (palm
     ? Boolean(palmEvents && (!hasOtherFields || Object.keys(palmEvents).length))
-    : existing.some(({ key, value }) => isStyleAnimationField(key) && (!hasOtherFields || value.trim())))
+    : existing.some(({ key, value }) => isStyleAnimationField(key) && (!hasOtherFields || value.trim()))))
   if (!embedded) {
     resourceName.textContent = section
     resourceMeta.textContent = palm ? `${SXI_SKIN_PATH} · ${palm.join(".")}` : path
@@ -185,6 +190,8 @@ export async function renderStyleResourceDetail(embedded?: { container: HTMLElem
     const target = animated ? [...palm, "s_5"] : palm
     const group = renderSxiGroup(animated ? "动画" : "样式", [{
       targets: [target],
+      draft: draft?.palm && embedded ? { skin: draft.palm, refresh: embedded.refresh } : undefined,
+      expect: draft?.animated ? PALM_ANIMATION_EVENTS.map(([key]) => key) : undefined,
       only: animated ? PALM_ANIMATION_EVENTS.map(([key]) => key) : undefined,
       omit: !animated && hasOtherFields ? ["s_5"] : undefined,
     }], { code: target.slice(1).join(".") })
@@ -193,7 +200,7 @@ export async function renderStyleResourceDetail(embedded?: { container: HTMLElem
   }
   if (!stylesDocument) return
   const archive = appState.archive!
-  fieldsHost.replaceChildren(...animated && !embedded ? styleAnimationPlayers(styleID, stylesDocument) : [])
+  fieldsHost.replaceChildren(...animated && (!embedded || draft) ? styleAnimationPlayers(styleID, stylesDocument) : [])
   const fontKeys = ["FONT_NAME", "FONT_SIZE", "FONT_WEIGHT", "FONT_CLEARTYPE"]
   const colorKeys = ["NM_COLOR", "HL_COLOR", "BORDER_COLOR", "BORDER_SIZE"]
   const common = ["SHOW", "INFO", "PRESS_SOUND_PATH"]
@@ -211,6 +218,10 @@ export async function renderStyleResourceDetail(embedded?: { container: HTMLElem
   const files = animated ? [] : currentSoundEntries().map((entry) => entry.filename)
   const textKeys = [...fontKeys, ...colorKeys]
   const write = (key: string, next: string) => {
+    if (draft?.ini && embedded) {
+      if (draft.ini.set(section, key, next)) embedded.refresh()
+      return
+    }
     if (!appState.archive?.isText(path) || !isEditing()) return
     const current = IniDocument.parse(appState.archive.getText(path))
     const before = current.toString()
@@ -224,14 +235,15 @@ export async function renderStyleResourceDetail(embedded?: { container: HTMLElem
     updateDirty()
   }
   if (!animated) {
-    for (const row of baiduTypographyRows(key => [stylesDocument.get(section, key) ?? ""], write, textKeys, isEditing())) {
+    for (const row of baiduTypographyRows(key => [stylesDocument.get(section, key) ?? ""], write, textKeys, isEditing(), "", stylesDocument.get(section, "SHOW"))) {
       const key = row.dataset.documentKey?.split(" ")[0] ?? ""
       groupRows.get(colorKeys.includes(key) ? "color" : "typography")!.push(row)
     }
   }
+  const textIndex = embedded?.textIndex ?? 1
   for (const key of keys) {
     if (textKeys.includes(key)) continue
-    const label = translatedConfigLabel(key)
+    const label = key === "SHOW" ? `显示文字${textIndex > 1 ? textIndex : ""}` : translatedConfigLabel(key)
     const value = stylesDocument.get(section, key) ?? ""
     const commit = (next: string) => write(key, next)
     const options = { key, label, commit, rowKey: [path, section, key] }
@@ -242,9 +254,10 @@ export async function renderStyleResourceDetail(embedded?: { container: HTMLElem
     } else {
       // 百度配置值的类型化控件（颜色、开关……）。
       row = configField(section, key, label, value, isEditing(), commit, options.rowKey) ?? field({ ...options, spec: { kind: "text", value } })
-      decorateStyleAnimationField(row, styleID, key, value)
+      decorateStyleAnimationField(row, styleID, key, value, !draft)
     }
-    groupRows.get(groups.find(([, , matches]) => matches?.(key))![0])!.push(row)
+    if (key === "SHOW" && embedded?.textIndex) groupRows.get("typography")!.unshift(row)
+    else groupRows.get(groups.find(([, , matches]) => matches?.(key))![0])!.push(row)
   }
   for (const [id, title] of groups) {
     const rows = groupRows.get(id)!

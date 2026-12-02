@@ -19,7 +19,7 @@ import { previewStyleAnimation } from "./animation-resource"
 import { populateKeyInspector, updateBdaAppearanceStyleRef } from "./key-inspector"
 import { styleAnimationReferenceStates } from "./legacy-animation-inspector"
 import { keySoundSample, palmStyleAnimationStates } from "./style-card-preview"
-import { styleKindIcon, styleReferenceAddButton, styleReferenceCard, type StyleReferenceState } from "../style-card"
+import { styleKindIcon, styleReferenceAddButton, styleReferenceCard, textStyleSample, type StyleReferenceState } from "../style-card"
 import { palmStyleLocation, remapPalmLayoutStyles } from "../palm/palm-style-edit.ts"
 import { palmFieldLabel } from "../palm/palm-labels.ts"
 import { asObject, type Json } from "../palm/sxi-ini.ts"
@@ -31,6 +31,7 @@ import { refreshPreview } from "./preview-render"
 import { showError } from "./file-operations"
 import { field } from "./property-rows"
 import type { SkinArchive } from "../skin.ts"
+import { editReferencedStyle } from "./style-reference-editor"
 
 export const layoutAnimationFields = new Set(["ANIM_STYLE", "BACK_ANIM_STYLE", "FORE_ANIM_STYLE", "PRESS_STYLE"])
 
@@ -94,6 +95,8 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
     const target = input.cloneNode(false) as HTMLInputElement
     target.removeAttribute("id")
     target.value = value
+    // 各卡片是同一个引用字段的视图，检查器重置只写原始输入框。
+    target.dataset.configDerived = ""
     // 手心新建图片样式时据此写回这一层或追加一层（image-pickers.ts updateSelectedImageReference）。
     target.dataset.styleReferenceIndex = String(index)
     if (index >= values().length) target.dataset.styleReferenceAppend = "true"
@@ -111,6 +114,8 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
   const mixed = input.placeholder === "混合"
   const emptySlot = (styleID: string) => !styleID || animationReference && styleID === "0"
   const bound = styleIDs.some((styleID) => !emptySlot(styleID))
+  const legacy = appState.archive?.format === "bdi" || appState.archive?.format === "bds"
+  let textLayer = 0
   const cards = (mixed && !bound ? [""] : styleIDs).flatMap((styleID, index) => {
     if (emptySlot(styleID) && !mixed) return []
     const name = slotInput(index, styleID)
@@ -119,19 +124,29 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
     const choose = () => openStylePicker(slotInput(index, styleID))
     const empty = emptySlot(styleID)
     const kind = styleKind(styleID, styles)
+    const textIndex = legacy && kind === "text" ? ++textLayer : undefined
+    const editStyle = (highlighted = false) => {
+      const target = slotInput(index, styleID)
+      void editReferencedStyle(target, () => openStylePicker(target, highlighted, false, true), highlighted, textIndex)
+    }
     const replaceLabel = key === "SOUND_STYLE" ? "更换音效样式" : animationReference ? "更换动画样式" : "更换样式"
     let states: StyleReferenceState[] = mixed && empty ? [{ label: "混合", content: "混合", onClick: pressed ? undefined : choose }] : []
     if (key === "SOUND_STYLE" && !empty) {
       const path = soundPathForStyle(styleID)
       states = [{ label: "更换音效文件", content: keySoundSample(path?.split("/").pop() ?? styleSoundFile(styleID), path), onClick: (edit) => edit ? openStyleReferenceEditor(styleID) : chooseStyleSoundFile(styleID) }]
     } else if ((animationReference || kind === "anim") && !empty) {
-      states = appState.archive?.format === "sxi" ? palmStyleAnimationStates(styleID) : styleAnimationReferenceStates(styleID, styles ?? IniDocument.parse(""))
+      const previews = appState.archive?.format === "sxi" ? palmStyleAnimationStates(styleID) : styleAnimationReferenceStates(styleID, styles ?? IniDocument.parse(""))
+      states = previews.map(state => ({ ...state, label: "编辑动画样式", onClick: edit => edit && "onClick" in state && state.onClick ? state.onClick(true) : editStyle() }))
     } else if (!empty) {
       states = (pressed ? [true] : [false, true]).map((highlighted) => ({
-        label: ["image", "empty"].includes(kind) ? `更换${highlighted ? "按下" : "正常"}图片` : highlighted ? "按下" : "正常",
-        draw: async (canvas: HTMLCanvasElement) => drawVisualPreview(canvas, [await resolver?.resolve(styleID, highlighted).catch(() => undefined)], foreground),
-        onClick: ["image", "empty"].includes(kind) ? (edit: boolean) => {
-          if (edit && !pressed) return openStyleReferenceEditor(styleID)
+        label: kind === "image" ? `编辑${highlighted ? "按下" : "正常"}图片` : kind === "text" ? "编辑文字样式" : kind === "color" ? "编辑颜色样式" : `更换${highlighted ? "按下" : "正常"}图片`,
+        draw: async (canvas: HTMLCanvasElement) => {
+          if (kind === "text" && resolver) await textStyleSample(canvas, resolver, styleID, highlighted, "")
+          else drawVisualPreview(canvas, [await resolver?.resolve(styleID, highlighted).catch(() => undefined)], foreground)
+        },
+        onClick: (modifier: boolean) => {
+          if (kind === "text" || kind === "color" || kind === "image" && !modifier) return editStyle(highlighted)
+          if (kind !== "image" && kind !== "empty") return choose()
           if (input.disabled || !isEditing()) return
           const target = styleWriteTarget(foreground ? "FORE_STYLE" : "BACK_STYLE", highlighted ? "HL_IMG" : "NM_IMG", [styleID])
           if (!target.sections?.length) return
@@ -139,14 +154,14 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
           target.applyNewStyle = value => createImageStyleReference(reference, styleID, value, highlighted)
           appState.stylePickerTarget = undefined
           openStyleImageResourceChooser(target)
-        } : undefined,
+        },
       }))
     }
     const removable = !pressed && !input.disabled && !empty
     const card = styleReferenceCard({
       name,
       kind: empty ? undefined : styleKindIcon(kind),
-      reference: pressed ? undefined : { label: replaceLabel, run: edit => edit && !empty ? openStyleReferenceEditor(styleID) : choose() },
+      reference: pressed ? undefined : { label: replaceLabel, run: edit => edit && !empty && kind !== "sound" ? editStyle() : choose() },
       states,
       remove: removable ? {
         label: "移除",
@@ -451,7 +466,7 @@ export function openStyleReferenceEditor(styleID: string): void {
   selectStyleResource(styleID)
 }
 
-export function openBdaStyleReferencePicker(paths: string[][], ref: BdaStyleRef, field: string, owner: HTMLElement, highlighted = false): void {
+export function openBdaStyleReferencePicker(paths: string[][], ref: BdaStyleRef, field: string, owner: HTMLElement, highlighted = false, edit = false): void {
   const input = document.createElement("input")
   // A reference the skin does not set yet (key -1) opens the picker with nothing chosen.
   input.value = ref.key >= 0 ? bdaStyleID(ref) : ""
@@ -462,5 +477,7 @@ export function openBdaStyleReferencePicker(paths: string[][], ref: BdaStyleRef,
     const next = bdaStyleRef(input.value)
     if (next) updateBdaAppearanceStyleRef(paths, next, owner)
   })
-  openStylePicker(input, highlighted)
+  const choose = () => openStylePicker(input, highlighted)
+  if (edit) void editReferencedStyle(input, choose, highlighted)
+  else choose()
 }

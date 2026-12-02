@@ -191,6 +191,7 @@ export const appState = {
   keyMode: "select" as "select" | "move",
   movingTiles: [] as TileSlice[],
   tileTransform: undefined as { pointerId: number; start: TilePoint; slices: TileSlice[]; corner?: number } | undefined,
+  atlasStyleEdit: undefined as { restore(): void; allStyles(): void; saveAs(): string | undefined } | undefined,
   atlasWorkspace: undefined as ReturnType<typeof createAtlasWorkspace> | undefined,
   animationWorkspace: undefined as ReturnType<typeof createAnimationWorkspace> | undefined,
   copiedTile: undefined as TileSlice | undefined,

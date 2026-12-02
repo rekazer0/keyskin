@@ -73,7 +73,7 @@ try {
 
   await choose("6")
   const imageOnly = await snapshot()
-  for (const label of ["颜色正常", "颜色按下", "阴影颜色", "阴影大小", "显示内容", "说明", "按下音效路径"]) await add(label).waitFor()
+  for (const label of ["颜色正常", "颜色按下", "阴影颜色", "阴影大小", "显示文字", "说明", "按下音效路径"]) await add(label).waitFor()
   for (const id of ["color", "content", "sound"]) {
     assert.equal(await group(id).locator("input:visible, .ui-style-ref:visible, .ui-swatch:visible").count(), 0)
   }
@@ -84,15 +84,15 @@ try {
   await sound.getByRole("button", { name: "取消", exact: true }).click()
   await sound.waitFor({ state: "hidden" })
   assert.equal(await add("按下音效路径").isVisible(), true)
-  await add("显示内容").press("Enter")
-  const text = group("content").getByRole("textbox", { name: "显示内容" })
+  await add("显示文字").press("Enter")
+  const text = group("content").getByRole("textbox", { name: "显示文字" })
   assert.equal(await text.evaluate(input => input === document.activeElement), true)
   assert.deepEqual(await snapshot(), imageOnly)
   await text.fill("测试文字")
   await text.press("Tab")
   assert.match((await snapshot()).text, /SHOW=测试文字/)
   await page.evaluate(async () => (await import("/src/app/edit-history.ts")).undo())
-  await add("显示内容").waitFor()
+  await add("显示文字").waitFor()
   assert.deepEqual(await snapshot(), imageOnly)
 
   await page.getByRole("button", { name: "交互预览", exact: true }).click()
@@ -163,17 +163,11 @@ try {
     appState.selectedKeySections = ["KEY2"]
     ;(await import("/src/app/key-inspector.ts")).populateKeyInspector()
   })
-  const keyText = page.locator(".key-typography-fields")
-  await keyText.locator("[data-config-section-add]").waitFor()
-  await keyText.locator("[data-config-section-add]").click()
-  assert.equal(await keyText.locator(".ui-typography-preview").isVisible(), true, "按键检查器复用整组展开")
-  await page.evaluate(async () => {
-    const { appState } = await import("/src/app/state.ts")
-    appState.selectedKeySections = ["KEY1", "KEY2"]
-    ;(await import("/src/app/key-inspector.ts")).populateKeyInspector()
-  })
-  assert.equal(await pending(keyText), false, "多选混合值不收起")
-  assert.equal(await keyText.locator('[data-typography="size"] input[type="number"]').getAttribute("placeholder"), "混合")
+  const categories = page.locator("#mobile-inspector-groups")
+  assert.equal(await categories.getByRole("button", { name: "文字", exact: true }).count(), 0)
+  await categories.getByRole("button", { name: "样式", exact: true }).click()
+  const foreground = page.locator('.key-appearance-fields .style-reference-field').filter({ hasText: "前景" }).first()
+  assert.equal(await foreground.getByRole("button", { name: "添加", exact: true }).isVisible(), true, "没有文字样式时可从前景添加")
   assert.deepEqual(await snapshot(), before, "切换对象与展开字体均不写配置")
   assert.deepEqual(errors, [])
   console.log("Empty inspector sections: per-field +, independent colors, sound picker cancel, collapsed groups, keyboard expansion, no view writes, editing, undo, explicit zero/false and white surfaces passed")
