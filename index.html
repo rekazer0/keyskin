@@ -211,36 +211,36 @@
         <div class="preview-toolbar">
           <div class="preview-toolbar-start">
             <button id="toggle-guides" class="ui-icon-button" data-variant="filled" type="button" aria-label="辅助线" title="辅助线" aria-pressed="false"><span class="system-symbol" data-icon="crosshair" aria-hidden="true"></span></button>
-            <label id="skin-state-control" class="ui-input ui-select" hidden>
-              <span class="skin-state-value" aria-hidden="true">默认</span>
-              <select id="skin-state" aria-label="皮肤 S 状态"><option value="">默认</option></select>
+            <label id="device-control" class="ui-input ui-select">
+              <span class="ui-input-affix device-control-icon" data-icon="smartphone" aria-hidden="true"></span>
+              <select id="device" aria-label="设备与画布背景">
+                <option value="iphone-17-pro">iPhone 17 Pro · 1206×2622</option>
+                <option value="iphone-17-pro-max">iPhone 17 Pro Max · 1320×2868</option>
+                <option value="xiaomi-17">Xiaomi 17 · 1220×2656</option>
+                <option value="pixel-10-pro">Pixel 10 Pro · 1280×2856</option>
+                <option value="galaxy-s25-ultra">Galaxy S25 Ultra · 1440×3120</option>
+                <optgroup label="画布">
+                  <option value="canvas-glass">玻璃</option>
+                  <option value="canvas-checkerboard" selected>棋盘格</option>
+                  <option value="canvas-checkerboard-soft">棋盘格（柔和）</option>
+                  <option value="canvas-checkerboard-panel">棋盘格（仅面板）</option>
+                  <option value="canvas-light-gray">浅灰</option>
+                  <option value="canvas-white">白色</option>
+                  <option value="canvas-gray">中灰</option>
+                  <option value="canvas-dark">深色</option>
+                </optgroup>
+              </select>
             </label>
           </div>
-          <label id="device-control" class="ui-input ui-select">
-            <span class="ui-input-affix device-control-icon" data-icon="smartphone" aria-hidden="true"></span>
-            <select id="device" aria-label="设备与画布背景">
-              <option value="iphone-17-pro">iPhone 17 Pro · 1206×2622</option>
-              <option value="iphone-17-pro-max">iPhone 17 Pro Max · 1320×2868</option>
-              <option value="xiaomi-17">Xiaomi 17 · 1220×2656</option>
-              <option value="pixel-10-pro">Pixel 10 Pro · 1280×2856</option>
-              <option value="galaxy-s25-ultra">Galaxy S25 Ultra · 1440×3120</option>
-              <optgroup label="画布">
-                <option value="canvas-glass">玻璃</option>
-                <option value="canvas-checkerboard" selected>棋盘格</option>
-                <option value="canvas-checkerboard-soft">棋盘格（柔和）</option>
-                <option value="canvas-checkerboard-panel">棋盘格（仅面板）</option>
-                <option value="canvas-light-gray">浅灰</option>
-                <option value="canvas-white">白色</option>
-                <option value="canvas-gray">中灰</option>
-                <option value="canvas-dark">深色</option>
-              </optgroup>
-            </select>
-          </label>
           <label id="preview-layout-control" class="ui-input ui-select" hidden>
             <span class="ui-input-affix" data-icon="keyboard" aria-hidden="true"></span>
             <select id="preview-layout" aria-label="皮肤布局"></select>
           </label>
           <div class="preview-toolbar-end">
+            <label id="skin-state-control" class="ui-input ui-select" hidden>
+              <span class="skin-state-value" aria-hidden="true">默认</span>
+              <select id="skin-state" aria-label="皮肤 S 状态"><option value="">默认</option></select>
+            </label>
             <select id="orientation" hidden><option value="port">竖屏</option><option value="land">横屏</option></select>
             <select id="theme" hidden><option value="light">浅色</option><option value="dark">深色</option></select>
             <button id="preview-layer-press" class="ui-icon-button" data-variant="filled" type="button" aria-label="按下状态" title="按下状态" aria-pressed="false" data-icon="pointer" hidden></button>

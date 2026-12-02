@@ -60,19 +60,19 @@ try {
   await page.locator("#device").selectOption("iphone-17-pro")
   for (const width of [1440, 1024]) {
     await page.setViewportSize({ width, height: 900 })
-    const { left, center, right, first } = await toolbar.evaluate(node => {
+    const { fits, left, center } = await toolbar.evaluate(node => {
+      const rect = selector => node.querySelector(selector).getBoundingClientRect()
       const toolbar = node.getBoundingClientRect()
-      const device = node.querySelector("#device-control").getBoundingClientRect()
-      const start = node.querySelector(".preview-toolbar-start").getBoundingClientRect()
-      const end = node.querySelector(".preview-toolbar-end").getBoundingClientRect()
+      const device = rect("#device-control")
+      const guides = rect("#toggle-guides")
+      const layout = rect("#preview-layout-control")
       return {
-        left: start.right <= device.left,
-        center: device.left + device.width / 2 - (toolbar.left + toolbar.width / 2),
-        right: device.right <= end.left,
-        first: node.querySelector("#toggle-guides").getBoundingClientRect().left === start.left,
+        fits: device.width > 0 && device.bottom <= toolbar.bottom,
+        left: guides.right <= device.left && device.right <= layout.left,
+        center: layout.left + layout.width / 2 - (toolbar.left + toolbar.width / 2),
       }
     })
-    assert.ok(left && right && first && Math.abs(center) < 1, `toolbar placement at ${width}px: ${JSON.stringify({ left, center, right, first })}`)
+    assert.ok(fits && left && Math.abs(center) < 1, `toolbar placement at ${width}px: ${JSON.stringify({ fits, left, center })}`)
   }
   await page.setViewportSize({ width: 1440, height: 900 })
   await toolbar.screenshot({ path: "/tmp/keyskin-preview-toggles.png" })

@@ -2138,11 +2138,13 @@ main {
 .preview-toolbar {
   --_preview-gap: var(--space-sm);
   --_skin-state-width: calc(var(--control-height-md) * 2 + var(--space-lg));
-  --_preview-side-width: calc(var(--control-height-md) * 2 + var(--space-xs));
+  --_preview-actions-width: calc(var(--control-height-md) * 2 + var(--space-xs) +
+    var(--_preview-state-space, 0px) + var(--_preview-press-space, 0px));
+  --_preview-side-width: var(--_preview-actions-width);
   display: grid;
-  grid-template-columns: minmax(max-content, 1fr)
-    minmax(0, clamp(var(--control-height-md), 100% - (var(--_preview-side-width) + var(--_preview-gap)) * 2, var(--preview-picker-width)))
-    minmax(max-content, 1fr);
+  grid-template-columns: minmax(0, 1fr)
+    minmax(0, clamp(0px, 100% - (var(--_preview-side-width) + var(--_preview-gap)) * 2, var(--preview-picker-width)))
+    minmax(0, 1fr);
   align-items: center;
   position: relative;
   height: var(--mobile-control-height);
@@ -2164,26 +2166,22 @@ main {
 }
 
 .preview-toolbar:has(#skin-state-control:not([hidden])) {
-  --_preview-side-width: calc(var(--control-height-md) + var(--space-xs) + var(--_skin-state-width));
+  --_preview-state-space: calc(var(--_skin-state-width) + var(--space-xs));
 }
-.preview-toolbar-start { grid-column: 1; justify-self: start; }
+.preview-toolbar:has(#preview-layer-press:not([hidden])) {
+  --_preview-press-space: calc(var(--control-height-md) + var(--space-xs));
+}
+.preview-toolbar-start { grid-column: 1; }
 .preview-toolbar-end { grid-column: 3; margin-left: auto; }
 
 #preview-layout-control { display: none; }
-#device-control { grid-column: 2; }
 @media (min-width: 761px) and (min-height: 601px), (min-width: 951px) {
-  body:not(.animation-workspace) #device-control {
-    position: absolute;
-    grid-column: auto;
-    inset-block-start: calc(100% + var(--space-lg));
-    inset-inline-start: var(--space-md);
-    z-index: 8;
-    width: min(var(--preview-background-width), calc(100% - var(--space-md) * 2));
-    border-color: var(--line);
-    border-radius: var(--radius-full);
-    background: var(--panel);
-    box-shadow: var(--shadow-sm);
+  .preview-toolbar {
+    --_preview-side-width: max(var(--_preview-actions-width), min(35%, var(--preview-background-width) + var(--control-height-md) + var(--space-xs)));
   }
+  #device-control { width: max-content; max-width: var(--preview-background-width); }
+  #device-control > select { width: auto; field-sizing: content; }
+  #device-control:has(> select:is(:open, :focus:not(:focus-visible))) { outline: 0; }
   body:not(.animation-workspace) #preview-layout-control:not([hidden]) { display: flex; grid-column: 2; }
 }
 .preview-toolbar .ui-select > select { text-overflow: ellipsis; }
@@ -2439,7 +2437,7 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   body:not(:has(.canvas-wrap.empty)) .preview-toolbar { overflow: visible; }
   .preview-toolbar .preview-choice { display: none; }
   .preview-toolbar #toggle-guides { display: none; }
-  .preview-toolbar-start:not(:has(#skin-state-control[data-mobile-picker-open])) { display: none; }
+  .preview-toolbar-start:not(:has(#device-control[data-mobile-picker-open])) { display: none; }
   .mobile-preview-more { display: block; }
   .preview-toolbar :is(#device-control, #skin-state-control) { display: none; }
   .preview-toolbar :is(#device-control, #skin-state-control)[data-mobile-picker-open] { display: flex; }
@@ -2928,12 +2926,16 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   .preview-toolbar {
     --_skin-state-width: calc(var(--mobile-control-height) + var(--space-xl));
     --_preview-radius: var(--radius-md);
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    display: flex;
     height: var(--control-height-md);
-    align-content: start;
+    align-items: start;
     z-index: 1;
     padding: 0 max(var(--space-md), var(--safe-area-right)) 0 max(var(--space-md), var(--safe-area-left));
   }
+  .preview-toolbar-start, .preview-toolbar-end { display: contents; }
+  .preview-toolbar #toggle-guides { order: -2; }
+  .preview-toolbar #skin-state-control { order: -1; flex: none; }
+  .preview-toolbar #device-control { flex: 1; }
   .preview-toolbar .ui-icon-button { --_height: var(--mobile-control-height); --_preview-radius: var(--radius-button); }
   .preview-toolbar .ui-select { height: var(--mobile-control-height); }
   /* The bottom of each touch target extends only into the canvas padding. */

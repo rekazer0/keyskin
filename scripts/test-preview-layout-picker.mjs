@@ -20,6 +20,22 @@ try {
   const dirty = await page.locator("#dirty").isVisible()
   const nextLayout = await layouts.locator('option[value$="/py_26.ini"]').getAttribute("value")
   assert.ok(originalLayout && nextLayout && originalLayout !== nextLayout, "menu lists actual layouts from the skin")
+  const deviceControl = toolbar.locator("#device-control")
+  const deviceWidth = () => deviceControl.evaluate(node => node.getBoundingClientRect().width)
+  const outline = () => deviceControl.evaluate(node => getComputedStyle(node).outlineStyle)
+  await device.selectOption("canvas-checkerboard")
+  const compactWidth = await deviceWidth()
+  await device.selectOption("canvas-checkerboard-panel")
+  assert.ok(await deviceWidth() > compactWidth, "the canvas picker fits the current label")
+  await device.selectOption("canvas-checkerboard")
+  await device.click()
+  assert.equal(await device.evaluate(node => node.matches(":focus")), true)
+  assert.equal(await outline(), "none", "mouse focus does not add a dark outline")
+  await page.keyboard.press("Escape")
+  await device.press("Shift+Tab")
+  await page.keyboard.press("Tab")
+  assert.equal(await device.evaluate(node => node.matches(":focus-visible")), true)
+  assert.equal(await outline(), "solid", "keyboard focus keeps the visible outline")
   await device.selectOption("canvas-dark")
   assert.equal(await page.locator(".canvas-wrap").getAttribute("data-background"), "dark")
   assert.equal(await layouts.inputValue(), originalLayout, "background does not change the layout")
@@ -44,27 +60,37 @@ try {
   await layouts.selectOption(originalLayout)
   assert.deepEqual(await selection(), { layout: originalLayout, selected: originalLayout })
   assert.equal(await page.locator("#dirty").isVisible(), dirty, "preview switches do not edit the skin")
+  const state = toolbar.getByRole("combobox", { name: "皮肤 S 状态" })
+  const stateValue = await state.locator('option:not([value=""])').first().getAttribute("value")
+  await state.selectOption(stateValue)
+  assert.equal(await toolbar.locator(".skin-state-value").textContent(), `S${stateValue}`)
+  await state.selectOption("")
+  await device.selectOption("galaxy-s25-ultra")
   for (const width of [1440, 1024, 800]) {
     await page.setViewportSize({ width, height: 900 })
-    const { overlay, center, right, first } = await toolbar.evaluate(node => {
+    const placement = await toolbar.evaluate(node => {
+      const rect = selector => node.querySelector(selector).getBoundingClientRect()
       const toolbar = node.getBoundingClientRect()
-      const device = node.querySelector("#device-control").getBoundingClientRect()
-      const canvas = node.nextElementSibling.getBoundingClientRect()
-      const layout = node.querySelector("#preview-layout-control").getBoundingClientRect()
-      const start = node.querySelector(".preview-toolbar-start").getBoundingClientRect()
-      const end = node.querySelector(".preview-toolbar-end").getBoundingClientRect()
+      const device = rect("#device-control")
+      const guides = rect("#toggle-guides")
+      const layout = rect("#preview-layout-control")
+      const state = rect("#skin-state-control")
+      const orientation = rect('[data-mobile-choice="orientation"]')
+      const theme = rect('[data-mobile-choice="theme"]')
       return {
-        overlay: device.top > canvas.top && device.bottom < canvas.bottom && device.left > canvas.left &&
-          device.right < canvas.right && device.left - canvas.left < device.width &&
+        background: guides.right <= device.left && device.right <= layout.left && device.bottom <= toolbar.bottom &&
           document.elementFromPoint(device.left + device.width / 2, device.top + device.height / 2)?.id === "device",
         center: layout.left + layout.width / 2 - (toolbar.left + toolbar.width / 2),
-        right: layout.right <= end.left,
-        first: node.querySelector("#toggle-guides").getBoundingClientRect().left === start.left,
+        actions: layout.right <= state.left && state.width > 0 && state.right <= orientation.left &&
+          orientation.right <= theme.left && theme.right <= toolbar.right,
       }
     })
-    assert.ok(overlay && right && first && Math.abs(center) < 1, `toolbar placement at ${width}px: ${JSON.stringify({ overlay, center, right, first })}`)
+    assert.ok(placement.background && placement.actions && Math.abs(placement.center) < 1, `toolbar placement at ${width}px: ${JSON.stringify(placement)}`)
   }
   await page.setViewportSize({ width: 1440, height: 900 })
+  await device.selectOption("canvas-checkerboard")
+  await layouts.evaluate(node => node.blur())
+  await toolbar.screenshot({ path: "/tmp/keyskin-preview-toolbar.png" })
   const source = page.locator('[data-workspace-page="source"]')
   const overview = page.locator('[data-workspace-page="overview"]')
   await source.click()
@@ -74,7 +100,17 @@ try {
   await layouts.selectOption(infoPath)
   await page.screenshot({ path: "/tmp/keyskin-preview-skin-info.png" })
   await layouts.selectOption(originalLayout)
-  await device.selectOption("iphone-17-pro")
+  await page.setViewportSize({ width: 740, height: 360 })
+  const more = toolbar.locator("#mobile-preview-more > summary")
+  for (const [action, selector, value] of [["device", "#device", "iphone-17-pro"], ["state", "#skin-state", stateValue]]) {
+    const picker = toolbar.locator(selector)
+    await more.tap()
+    await toolbar.locator(`#mobile-preview-${action}`).tap()
+    await picker.waitFor()
+    await picker.selectOption(value)
+    assert.equal(await picker.inputValue(), value)
+    await picker.waitFor({ state: "hidden" })
+  }
   await page.setViewportSize({ width: 390, height: 844 })
   assert.equal(await layouts.isVisible(), false, "mobile still uses the project drawer")
   await page.locator("#mobile-project-toggle").tap()
@@ -86,8 +122,11 @@ try {
   if (await mobileEdit.isVisible()) await mobileEdit.tap()
   await toolbar.waitFor()
   assert.equal(await device.isVisible(), true, "device picker remains available in the mobile toolbar")
+  const stateBox = await state.boundingBox()
+  const deviceBox = await device.boundingBox()
+  assert.ok(stateBox.x + stateBox.width <= deviceBox.x, "phone keeps the S state before the device picker")
   assert.deepEqual(errors, [])
-  console.log("PASS canvas background overlay, centered layout picker, skin information, and mobile drawer")
+  console.log("PASS preview toolbar groups, centered layout picker, skin information, and mobile drawer")
 } finally {
   await browser.close()
   await server.close()

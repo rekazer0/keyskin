@@ -66,8 +66,8 @@ body:has(.canvas-wrap.empty) :is(.animation-stage, .animation-stage-resize-handl
 .animation-workspace .canvas-wrap[data-animation-component="PANEL"] #panel-viewport,
 .animation-workspace .canvas-wrap:is([data-animation-component="SWITCH"], [data-animation-component="CAND"]) #candidate-area { outline: 2px solid var(--selection); outline-offset: -2px; }
 
-.animation-workspace .preview-toolbar { grid-template-columns: minmax(0, auto) minmax(var(--control-height-md), 1fr) auto; }
-.animation-workspace .preview-toolbar-start { min-width: 0; max-width: 100%; }
+.animation-workspace .preview-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
+.animation-workspace .preview-toolbar-end { grid-column: 2; }
 .animation-workspace .animation-layout-control { width: clamp(var(--control-height-lg), 12vw, var(--style-card-width)); }
 @media (hover: hover) {
   .animation-library [data-animation-draggable]:hover { border-color: var(--accent); }
