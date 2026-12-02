@@ -1892,6 +1892,10 @@ main {
 }
 
 @media (min-width: 761px) and (min-height: 601px), (min-width: 951px) {
+  body:not(.resource-workspace, .animation-workspace, :has(#files .raw-files:not([hidden]), #ai-design-panel:not([hidden]))) > main {
+    &:not(:has(.canvas-wrap.empty)) { grid-template-columns: minmax(0, 1fr) var(--space-xs) var(--inspector-width, 360px); }
+    & > #project-sidebar { display: none; }
+  }
   .sidebar > .pane-heading { display: none; }
   #files .nav-resource-inventory { display: none; }
   #files [data-overview-group="资源配置"]:not(:has(.nav-item:not([data-nav-mode="motion"], [data-nav-mode="particle"]))) { display: none; }
@@ -2137,7 +2141,7 @@ main {
   --_preview-side-width: calc(var(--control-height-md) * 2 + var(--space-xs));
   display: grid;
   grid-template-columns: minmax(max-content, 1fr)
-    minmax(0, clamp(var(--control-height-md), 100% - (var(--_preview-side-width) + var(--_preview-gap)) * 2, 240px))
+    minmax(0, clamp(var(--control-height-md), 100% - (var(--_preview-side-width) + var(--_preview-gap)) * 2, var(--preview-picker-width)))
     minmax(max-content, 1fr);
   align-items: center;
   position: relative;
@@ -2165,7 +2169,23 @@ main {
 .preview-toolbar-start { grid-column: 1; justify-self: start; }
 .preview-toolbar-end { grid-column: 3; margin-left: auto; }
 
+#preview-layout-control { display: none; }
 #device-control { grid-column: 2; }
+@media (min-width: 761px) and (min-height: 601px), (min-width: 951px) {
+  body:not(.animation-workspace) #device-control {
+    position: absolute;
+    grid-column: auto;
+    inset-block-start: calc(100% + var(--space-lg));
+    inset-inline-start: var(--space-md);
+    z-index: 8;
+    width: min(var(--preview-background-width), calc(100% - var(--space-md) * 2));
+    border-color: var(--line);
+    border-radius: var(--radius-full);
+    background: var(--panel);
+    box-shadow: var(--shadow-sm);
+  }
+  body:not(.animation-workspace) #preview-layout-control:not([hidden]) { display: flex; grid-column: 2; }
+}
 .preview-toolbar .ui-select > select { text-overflow: ellipsis; }
 @media (max-width: 1060px) {
   .preview-toolbar { padding-inline: var(--space-sm); --_preview-gap: var(--space-xs); }

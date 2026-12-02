@@ -16,6 +16,7 @@ import { populateKeyInspector } from "./key-inspector"
 import { isSsfBoardPath, sourceEditPath, ssfBoardDocument } from "./ssf-documents"
 import { isSxiBoardAddress, isSxiSourcePath, showSxiSource, sxiPointer } from "./sxi-documents"
 import { ensureSourcePathRendered, setRowSelected, setSidebarView, updateSourceFileActions } from "./source-files"
+import { syncPreviewLayoutSelection } from "./sidebar-layouts"
 
 export function currentNavigationMode(): string {
   if (appState.resourceConfigActive) return appState.resourceInspectorMode === "image" ? "resource" : appState.resourceInspectorMode
@@ -222,6 +223,7 @@ export function selectFile(
   setRowSelected(appState.selectedFileButton, true)
   updateSourceFileActions()
   updateSourceSearchStatus()
+  syncPreviewLayoutSelection()
   syncCandidateSelection()
 }
 

@@ -1,7 +1,7 @@
 import { appState } from "./state"
 import { isBdaVirtualTextPath, isBdaAppearancePartPath, bdaBasePath } from "./bda-documents"
 import { createIcon, symbolSpan } from "../icons"
-import { layout, files, theme, orientation, documentName, skinPreviewOpen } from "./dom"
+import { layout, files, theme, orientation, documentName, skinPreviewOpen, previewLayout, previewLayoutControl } from "./dom"
 import { selectFile, overviewGroupState, currentNavigationMode } from "./navigation"
 import { isSsfBoardPath, ssfThemeFolder, SSF_SOUNDS_PATH } from "./ssf-documents"
 import { mobilePortraitQuery, sourceThumbnail } from "./canvas-interaction"
@@ -20,7 +20,7 @@ import { isSoundPath, soundMimeType } from "../sounds.ts"
 import { commitBytes, isEditing, updateDirty } from "./edit-history"
 import { runFileOperation } from "./file-operations"
 import { askToCreateAnimationConfig, canCreateAnimationConfig } from "./animation-resource"
-import { decorateLayoutGroup } from "./sidebar-layouts"
+import { decorateLayoutGroup, previewLayoutRows, previewSkinInfoRow, syncPreviewLayoutSelection } from "./sidebar-layouts"
 import { releaseOnRemove } from "../dom-lifecycle"
 import { openResourceInventory } from "./resource-inventory"
 import { prepareResourceImage } from "./resource-inspector"
@@ -208,6 +208,7 @@ export function renderFiles(): void {
   files.replaceChildren()
   appState.selectedFileButton = undefined
   document.documentElement.dataset.archiveFormat = appState.archive?.format ?? ""
+  previewLayoutControl.hidden = true
   if (!appState.archive) return
 
   const overview = document.createElement("div")
@@ -490,6 +491,14 @@ export function renderFiles(): void {
     }
     if (layoutGroups.includes(group)) decorateLayoutGroup(body)
   }
+  const options = previewLayoutRows().map(row => new Option(row.querySelector(".nav-label")?.textContent ?? row.title, row.dataset.path))
+  const skinInfo = previewSkinInfoRow()
+  if (skinInfo) options.unshift(new Option("皮肤信息", skinInfo.dataset.path))
+  const placeholder = new Option("选择布局", "")
+  placeholder.disabled = true
+  previewLayout.replaceChildren(placeholder, ...options)
+  syncPreviewLayoutSelection()
+  previewLayoutControl.hidden = !options.length
   const sourceFiles = document.createElement("div")
   sourceFiles.className = "raw-files"
   sourceFiles.setAttribute("role", "tree")

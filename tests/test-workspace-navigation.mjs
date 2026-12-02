@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { mkdirSync } from "node:fs"
 import { chromium } from "playwright"
 import { createServer } from "vite"
+import { dismissStartupDisclaimer } from "./helpers/open-editor-template.mjs"
 import { bdsFixture } from "../tests/helpers/baidu-fixture.mjs"
 import { ssfFixture } from "../tests/helpers/ssf-fixture.mjs"
 
@@ -15,6 +16,7 @@ try {
     const errors = []
     page.on("pageerror", error => errors.push(error.message))
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+    await dismissStartupDisclaimer(page)
     const nav = page.locator("#workspace-navigation")
     const entry = name => nav.getByRole("button", { name, exact: true })
     assert.deepEqual(await nav.locator("[data-workspace-page]").evaluateAll(nodes => nodes.map(node => node.ariaLabel)), ["文件", "概览", "资源", "工具", "动画", "源代码", "AI 设计"])
@@ -45,7 +47,7 @@ try {
     assert.equal(await overviewToggle.getAttribute("aria-pressed"), "true")
     assert.equal(await overviewToggle.getAttribute("aria-label"), "返回属性")
     assert.equal(await entry("概览").getAttribute("aria-current"), "page")
-    assert.equal(await page.locator(".sidebar-overview").isVisible(), true)
+    assert.equal(await page.locator("#project-sidebar").isVisible(), false)
     await overviewToggle.press("Space")
     assert.equal(await overviewToggle.getAttribute("aria-pressed"), "false")
     assert.equal(await sourceEditor.isVisible(), false)
@@ -91,7 +93,7 @@ try {
     assert.equal(await page.locator("#file-project-chooser").isVisible(), true, "the resource workspace must not cover the files page")
     assert.equal(await page.locator("#resource-list-view").isVisible(), false)
     await entry("概览").click()
-    assert.equal(await page.locator(".sidebar-overview").isVisible(), true)
+    assert.equal(await page.locator("#project-sidebar").isVisible(), false)
     await entry("工具").click()
     assert.equal(await page.locator("#workspace-tools-dialog").isVisible(), true)
     assert.equal(await entry("工具").getAttribute("aria-expanded"), "true")
@@ -107,7 +109,7 @@ try {
     await page.waitForFunction(() => document.querySelector('[data-workspace-page="animation"]').getAttribute("aria-current") === "page")
     assert.equal(await page.locator(".animation-library").isVisible(), true)
     await entry("概览").click()
-    assert.equal(await page.locator(".sidebar-overview").isVisible(), true)
+    assert.equal(await page.locator("#project-sidebar").isVisible(), false)
     await entry("分享").click()
     await page.locator("#share-dialog").waitFor({ state: "visible" })
     assert.equal(await entry("分享").getAttribute("aria-expanded"), "true")

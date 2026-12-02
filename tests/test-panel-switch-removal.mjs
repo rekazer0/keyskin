@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { mkdirSync } from "node:fs"
 import { chromium } from "playwright"
 import { createServer } from "vite"
+import { dismissStartupDisclaimer } from "./helpers/open-editor-template.mjs"
 
 const server = await createServer({ logLevel: "error", server: { host: "127.0.0.1", port: 41912, strictPort: false, hmr: false } })
 await server.listen()
@@ -17,6 +18,7 @@ try {
       localStorage.setItem("inspector-tabs-visible", "on")
     })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+    await dismissStartupDisclaimer(page)
     await page.locator('#new-project-form [data-template="official-android-bds"]').click()
     await page.locator(".canvas-wrap:not(.empty)").waitFor()
     const close = page.locator("#file-operation-dialog[open] #file-operation-close")
@@ -33,7 +35,7 @@ try {
     assert.equal(await page.locator(".raw-files").isVisible(), true)
     assert.equal(await page.locator(".source > .pane-heading").isVisible(), false)
     await rail.getByRole("button", { name: "概览", exact: true }).click()
-    assert.equal(await page.locator(".sidebar-overview").isVisible(), true)
+    assert.equal(await page.locator("#project-sidebar").isVisible(), false)
     assert.equal(await page.locator("#quick-inspector").isVisible(), true)
     assert.deepEqual(await changes(), before, "switching views preserves skin files")
     await page.screenshot({ path: `.ui-current/removed-panel-tabs-${colorScheme}.png` })

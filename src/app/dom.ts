@@ -195,7 +195,7 @@ export const previewCanvas = $("#preview") as HTMLCanvasElement
 export const previewPanelViewport = $("#panel-viewport")
 
 
-export const sidebarPane = $("aside.sidebar")
+export const sidebarPane = $("#project-sidebar")
 
 export const inspectorPane = $("section.source")
 
@@ -458,6 +458,8 @@ export const theme = $("#theme") as HTMLSelectElement
 export const orientation = $("#orientation") as HTMLSelectElement & { value: "port" | "land" }
 
 export const layout = $("#layout") as HTMLSelectElement
+export const previewLayoutControl = $("#preview-layout-control")
+export const previewLayout = $<HTMLSelectElement>("#preview-layout")
 
 export const mode = $("#mode") as HTMLSelectElement
 

@@ -1,3 +1,4 @@
+import { syncPreviewLayoutSelection } from "./sidebar-layouts"
 import { appState } from "./state"
 import { rebuildSsfPreview } from "./ssf-preview"
 import { type TextVisual, canvasFontFamily } from "../atlas.ts"
@@ -162,6 +163,7 @@ const previewAnimations = new WeakMap<Uint8Array, ReturnType<typeof decodeBdaAni
 export function refreshPreview(): void {
   if (!appState.archive) return
   rebuildSsfPreview()
+  syncPreviewLayoutSelection()
   const currentArchive = appState.archive
   const composing = refreshSimulationState()
   if (refreshPalmPreview()) return

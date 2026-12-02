@@ -72,6 +72,8 @@
   --settings-theme-card-width: 136px;
   --workspace-navigation-button-size: 40px;
   --workspace-status-height: 30px;
+  --preview-picker-width: 240px;
+  --preview-background-width: 160px;
   --content-max-width: 1100px;  /* 欢迎页等整页内容的最大宽度 */
   --dialog-max-height: 480px;
   --style-card-width: 160px; /* 样式库与动画列表卡片的最小宽度，随容器拉伸并自动加列 */

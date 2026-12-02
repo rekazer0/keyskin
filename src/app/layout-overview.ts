@@ -1,18 +1,16 @@
 import { zoomedPan } from "../wheel-zoom.ts"
 import { appState } from "./state"
-import { canvasWrap, candidateArea, candidateInput, deviceShell, editorCrosshair, files, layoutOverview, layoutOverviewGrid, layoutOverviewToggle, mode, orientation, previewCanvas, previewZoomIn, previewZoomOut, theme } from "./dom"
+import { canvasWrap, candidateArea, candidateInput, deviceShell, editorCrosshair, layoutOverview, layoutOverviewGrid, layoutOverviewToggle, mode, orientation, previewCanvas, previewZoomIn, previewZoomOut, theme } from "./dom"
 import { currentDeviceValue, preview, toolbarPreview } from "./canvas-interaction"
 import { applyPreviewZoom, keyboardInputRowShown, keyboardSnapshot, setPreviewPan } from "./preview-render"
 import { selectChoice } from "./mobile-layout"
+import { previewLayoutRows } from "./sidebar-layouts"
 
 // 全局预览：概览里的每个布局按原分辨率截图，排成正方形网格，数量不足的格子留空。
 // 当前格子放的是真正的画布（按交互预览响应点击），其余格子是截图；空格进入当前布局。
 
 type Overview = NonNullable<typeof appState.layoutOverview>
 
-const layoutButtons = () => Array.from(files.querySelectorAll<HTMLButtonElement>(
-  `.sidebar-overview .nav-layout, .sidebar-overview [data-overview-group="数字与符号"] .nav-item`,
-))
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
 // getAnimations() 会先刷新样式，刚改的过渡也会被等到；时长为 0（减弱动效）时立即完成。
 const settle = (element: Element) => Promise.all(element.getAnimations().map((animation) => animation.finished.catch(() => undefined)))
@@ -132,7 +130,7 @@ async function goLive(state: Overview, index: number): Promise<void> {
   focusCell(state, index)
   const frame = frameOf(index)
   const path = cells()[index]?.dataset.path
-  const button = layoutButtons().find((candidate) => candidate.dataset.path === path)
+  const button = previewLayoutRows().find((candidate) => candidate.dataset.path === path)
   if (!frame || !button) return
   state.live.parentElement?.removeAttribute("data-live")
   frame.dataset.live = "pending"
@@ -192,7 +190,7 @@ export function stepLayout(dx: number, dy: number): void {
     selectLayoutCell(state.index + dx + dy * state.columns)
     return
   }
-  const buttons = layoutButtons()
+  const buttons = previewLayoutRows()
   if (!buttons.length) return
   const index = buttons.findIndex((button) => button.dataset.path === appState.layoutPath)
   buttons[(index + (dx || dy) + buttons.length) % buttons.length].click()
@@ -200,7 +198,7 @@ export function stepLayout(dx: number, dy: number): void {
 
 export async function openLayoutOverview(): Promise<void> {
   if (appState.layoutOverview || !appState.archive) return
-  const buttons = layoutButtons()
+  const buttons = previewLayoutRows()
   if (!buttons.length) return
   appState.layoutOverviewReturn = false
   const originIndex = buttons.findIndex((button) => button.dataset.path === appState.layoutPath)
@@ -312,7 +310,7 @@ function beginClose(state: Overview): string | undefined {
   const rebuild = state.capturing
   state.capturing = false
   const path = cells()[state.index]?.dataset.path
-  const button = layoutButtons().find((candidate) => candidate.dataset.path === path)
+  const button = previewLayoutRows().find((candidate) => candidate.dataset.path === path)
   if (button && (appState.layoutPath !== path || rebuild)) button.click()
   return path
 }
