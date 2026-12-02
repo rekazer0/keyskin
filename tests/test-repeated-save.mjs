@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { strFromU8, unzipSync } from 'fflate'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
+import { dismissStartupDisclaimer } from './helpers/open-editor-template.mjs'
 import { IniDocument } from '../src/ini.ts'
 
 const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 41873, strictPort: false } })
@@ -23,6 +24,7 @@ try {
     }) })
   })
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+  await dismissStartupDisclaimer(page)
   await page.locator('#browser-open').setInputFiles({ name: '连续保存.bds', mimeType: 'application/octet-stream', buffer: readFileSync(new URL('../public/sogou-template.bds', import.meta.url)) })
   await page.waitForFunction(() => !document.querySelector('#save').disabled)
   await page.waitForFunction(() => !document.querySelector('#file-operation-dialog').open)
@@ -39,16 +41,24 @@ try {
       await width.press('Enter')
       await page.locator('.ui-badge:visible', { hasText: '未保存' }).waitFor()
     }
+    const writes = await page.evaluate(() => window.savedFiles.length)
     await page.keyboard.press('ControlOrMeta+s')
-    await dialog.getByText('保存完成').first().waitFor()
+    await page.locator('#share-dialog').waitFor()
+    assert.equal(await dialog.isVisible(), false, '⌘/Ctrl+S only opens sharing')
+    assert.equal(await page.evaluate(() => window.savedFiles.length), writes)
+    if (value) assert.ok(await page.locator('.ui-badge:visible', { hasText: '未保存' }).count())
+    await page.locator('#save').click()
+    await dialog.locator('#file-operation-title').filter({ hasText: '保存完成' }).waitFor()
     await dialog.locator('#file-operation-close').click()
-    await page.waitForFunction(() => !document.querySelector('#file-operation-dialog').open)
+    await dialog.waitFor({ state: 'hidden' })
+    await page.keyboard.press('Escape')
+    await page.locator('#share-dialog').waitFor({ state: 'hidden' })
     return unzipSync(new Uint8Array(await page.evaluate(() => window.savedFiles.at(-1))))
   }
   const first = await save()
   const second = await save('301')
   const third = await save('302')
-  assert.equal(await page.locator('.ui-badge:visible', { hasText: '未保存' }).count(), 0, '⌘/Ctrl+S saves and clears the unsaved mark')
+  assert.equal(await page.locator('.ui-badge:visible', { hasText: '未保存' }).count(), 0, 'explicit save clears the unsaved mark')
 
   const dangling = (files) => {
     const missing = []

@@ -399,10 +399,6 @@ export const canvasMultiToolbar = $("#canvas-multi-toolbar") as HTMLElement
 
 export const canvasMultiCount = $("#canvas-multi-count") as HTMLElement
 
-export const keyModeButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-key-mode]"))
-
-export const keyActionButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-key-action]"))
-/** 手机「更多」菜单里的对象操作：只把点击转给同一个按钮，可用状态仍由 keyActionButtons 决定。 */
 export const keyActionMenuItems = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-key-action-ref]"))
 
 

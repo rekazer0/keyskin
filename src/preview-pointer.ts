@@ -1,6 +1,6 @@
 import type { Preview } from "./preview.ts"
 import { effectivePreviewItem, isAdditiveSelection, isFullPanelPreviewItem, isTouchLongPress, previewHitRect, visiblePreviewItems, type PreviewItem } from "./preview-items.ts"
-import { gestureDirection, snapRectDelta } from "./layout.ts"
+import { gestureDirection, isListCell, snapRectDelta } from "./layout.ts"
 import { legacyHintCandidates, legacyHintHasHold, legacyHintSelectedIndex } from "./preview-hints.ts"
 
 function nativeHold(self: Preview, key: PreviewItem) {
@@ -21,16 +21,19 @@ export function pointerDown(self: Preview, event: PointerEvent): void {
   if (self.pointerInteractionLocked || event.button !== 0) return
   const point = self.point(event)
   const key = self.hit(point)
-  if (self.mode === "edit" && self.editTool === "select" && !self.toolbarSlots && event.pointerType === "mouse") {
-    self.marquee = { pointerId: event.pointerId, start: point, clientX: event.clientX, clientY: event.clientY, key }
+  const move = key?.editable && !isListCell(key.section) && !self.animationView
+    && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && self.canMoveKeys()
+  if (self.mode === "edit" && !self.toolbarSlots && (move || event.pointerType === "mouse")) {
+    self.marquee = { pointerId: event.pointerId, start: point, clientX: event.clientX, clientY: event.clientY, key, move }
     self.canvas.setPointerCapture(event.pointerId)
+    if (move) self.updateCursor()
     if (key) {
       if (!self.animationView) self.flashPress(key)
       playPressedKey(self, key)
     }
     return
   }
-  if (self.mode === "edit" && self.editTool === "select" && event.pointerType === "touch") {
+  if (self.mode === "edit" && event.pointerType === "touch") {
     self.editTouch = {
       pointerId: event.pointerId,
       pointerType: event.pointerType,
@@ -75,23 +78,6 @@ export function pointerDown(self: Preview, event: PointerEvent): void {
     notifySelection(self)
     self.flashPress(key)
     playPressedKey(self, key)
-    if (self.editTool === "move" && !key.section.startsWith("LIST")) {
-      const selectedSections = new Set(
-        visiblePreviewItems(self.keys, self.skinState)
-          .filter((item) => self.itemSelected(item) && !item.section.startsWith("LIST"))
-          .flatMap((item) => item.sections),
-      )
-      const selectedKeys = self.keys.filter((item) => selectedSections.has(item.section))
-      self.editDrag = {
-        pointerId: event.pointerId,
-        startX: point.x,
-        startY: point.y,
-        original: new Map(selectedKeys.map((item) => [item.section, { ...item.rect }])),
-      }
-      event.stopPropagation()
-      self.canvas.setPointerCapture(event.pointerId)
-      self.canvas.style.cursor = self.crosshair ? "none" : "grabbing"
-    }
     void self.draw()
     return
   }
@@ -131,9 +117,28 @@ function updateMarquee(self: Preview, event: PointerEvent) {
 }
 
 export function pointerMove(self: Preview, event: PointerEvent): void {
-  if (self.marquee && self.marquee.pointerId === event.pointerId) {
-    if (updateMarquee(self, event)) void self.draw()
-    return
+  const marquee = self.marquee
+  if (marquee?.pointerId === event.pointerId) {
+    const { key } = marquee
+    if (!marquee.move || !key) {
+      if (updateMarquee(self, event)) void self.draw()
+      return
+    }
+    if (Math.hypot(event.clientX - marquee.clientX, event.clientY - marquee.clientY) < 3) return
+    if (!self.itemSelected(key)) {
+      self.selected = new Set([key.section])
+      self.selectionAnchor = key.section
+      notifySelection(self)
+    }
+    const sections = new Set(self.expandSections([...self.selected]).filter(section => !isListCell(section)))
+    self.marquee = undefined
+    self.editDrag = {
+      pointerId: event.pointerId,
+      startX: marquee.start.x,
+      startY: marquee.start.y,
+      original: new Map(self.keys.filter(item => sections.has(item.section)).map(item => [item.section, { ...item.rect }])),
+    }
+    self.updateCursor()
   }
   if (self.active && event.pointerId === self.active.pointerId) {
     const point = self.point(event)
@@ -185,10 +190,11 @@ export function pointerMove(self: Preview, event: PointerEvent): void {
 }
 
 export function pointerUp(self: Preview, event: PointerEvent): void {
-  if (event.pointerType === "mouse" && self.marquee && self.marquee.pointerId === event.pointerId) {
-    const { key } = self.marquee
-    const box = updateMarquee(self, event)
+  if (self.marquee?.pointerId === event.pointerId) {
+    const { key, move } = self.marquee
+    const box = !move && updateMarquee(self, event)
     self.marquee = undefined
+    if (move) self.updateCursor()
     if (box) {
       const hits = visiblePreviewItems(self.keys, self.skinState).filter(item => {
         if (!item.editable || isFullPanelPreviewItem(item, self.panelWidth, self.panelHeight)) return false
@@ -244,7 +250,13 @@ export function pointerUp(self: Preview, event: PointerEvent): void {
     if (dx || dy) {
       self.onMove([...drag.original.keys()], dx, dy)
     }
-    else void self.draw()
+    else {
+      for (const key of self.keys) {
+        const original = drag.original.get(key.section)
+        if (original) key.rect = original
+      }
+      void self.draw()
+    }
     return
   }
   if (!self.active || self.active.pointerId !== event.pointerId) return
@@ -317,9 +329,7 @@ function pickKey(self: Preview, key: PreviewItem, event: Pick<PointerEvent, "met
   } else if (self.mode === "edit" && isAdditiveSelection(event)) {
     if (self.itemSelected(key)) key.sections.forEach((section) => self.selected.delete(section))
     else self.selected.add(key.section)
-  } else if (!self.itemSelected(key) || self.mode === "preview" || self.editTool === "select") {
-    // 普通单击只选中这一个键；多选时单击收为单选。
-    // 移动工具下保留多选，便于整体拖动。
+  } else {
     self.selected = new Set([key.section])
   }
   if (self.mobileMultiSelect && !self.selected.size) self.mobileMultiSelect = false

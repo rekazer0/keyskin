@@ -10,7 +10,7 @@ import { appState } from "./state"
 import { syncCandidateSelection, setPreviewPan, paintPreviewGesture, refreshSimulationPreview, simulationLanguage } from "./preview-render"
 import { selectFile } from "./navigation"
 import { setMobilePane, revealInspectorGroup } from "./mobile-layout"
-import { moveSelectedKeys, selectParentObject } from "./key-editing"
+import { canEditKeyGeometry, moveSelectedKeys, selectParentObject } from "./key-editing"
 import { isEditing } from "./edit-history"
 import { populateKeyInspector } from "./key-inspector"
 import { updateSourceHighlight } from "./source-panel"
@@ -132,6 +132,7 @@ export const preview = new Preview(
   false,
   (sections, deltaX, deltaY) => moveSelectedKeys(deltaX, deltaY, sections),
   $("#hint-preview") as HTMLCanvasElement,
+  canEditKeyGeometry,
 )
 
 export function updatePointerCoordinates(

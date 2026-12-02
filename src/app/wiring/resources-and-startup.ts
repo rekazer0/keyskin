@@ -27,7 +27,7 @@ import { isSupportedSkinPath, loadDroppedPath, loadDroppedSourceWorkspace, loadN
 import { canvasBackgroundFromDevice } from "../../canvas-background.ts"
 import { applyCanvasBackground, applyWindowMaterialWithRetry, handleWindowMaterialError, sourceDirectoryInitialization } from "../preferences"
 import { syncAiDesignContext } from "../ai-panel"
-import { isTextEditingTarget, moveSelectedKeys, deleteSelectedKeys } from "../key-editing"
+import { isTextEditingTarget, moveSelectedKeys, deleteSelectedKeys, runKeyClipboardShortcut } from "../key-editing"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import { invoke } from "@tauri-apps/api/core"
 import { onBackButtonPress } from "@tauri-apps/api/app"
@@ -342,6 +342,13 @@ export function wireResourcesAndStartup(): void {
           return
         }
       }
+    }
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && !event.repeat && !event.isComposing
+      && !appState.resourceConfigActive && !appState.atlasEdits && !appState.layoutOverview
+      && !isTextEditingTarget(event.target) && !document.querySelector("dialog[open]")
+      && runKeyClipboardShortcut(event.key.toLowerCase())) {
+      event.preventDefault()
+      return
     }
     if (deleting && !appState.resourceConfigActive && !appState.atlasEdits && canvasEditable() && appState.selectedKeySections.length) {
       event.preventDefault()

@@ -31,6 +31,7 @@ export class Preview {
   readonly onEvent: (event: PreviewEvent) => void
   readonly onSelect: (sections: string[], background?: boolean) => void
   readonly onMove: (sections: string[], deltaX: number, deltaY: number) => void
+  readonly canMoveKeys: () => boolean
   readonly toolbarSlots: boolean
   readonly hintCanvas?: HTMLCanvasElement
   planes?: PreviewPlanes
@@ -61,7 +62,6 @@ export class Preview {
   transparent = false
   keys: PreviewItem[] = []
   mode: "edit" | "preview" = "edit"
-  editTool: "select" | "move" = "select"
   crosshair = false
   pointerInteractionLocked = false
   /** 动效设计 / 粒子设计：点按键只在画布上播放它的动画，不选中、不切换文件。 */
@@ -69,7 +69,7 @@ export class Preview {
   /** 动效设计 / 粒子设计的编辑模式里点画布改了选中的按键（和普通画布一样多选，点空白处清空）。 */
   onAnimationKeys: (sections: string[]) => void = () => {}
   private renderDeferred = false
-  marquee?: { pointerId: number; start: { x: number; y: number }; clientX: number; clientY: number; rect?: Rect; key?: PreviewItem }
+  marquee?: { pointerId: number; start: { x: number; y: number }; clientX: number; clientY: number; rect?: Rect; key?: PreviewItem; move?: boolean }
   editDrag?: {
     pointerId: number
     startX: number
@@ -170,18 +170,20 @@ export class Preview {
     toolbarSlots = false,
     onMove: (sections: string[], deltaX: number, deltaY: number) => void = () => {},
     hintCanvas?: HTMLCanvasElement,
+    canMoveKeys = () => false,
   ) {
     this.canvas = canvas
     this.onEvent = onEvent
     this.onSelect = onSelect
     this.onMove = onMove
+    this.canMoveKeys = canMoveKeys
     this.toolbarSlots = toolbarSlots
     this.hintCanvas = hintCanvas
     canvas.addEventListener("pointerdown", (event) => pointerDown(this, event))
     canvas.addEventListener("pointermove", (event) => pointerMove(this, event))
     canvas.addEventListener("pointerup", (event) => pointerUp(this, event))
     canvas.addEventListener("lostpointercapture", (event) => {
-      if (this.marquee?.pointerId === event.pointerId || this.editTouch?.pointerId === event.pointerId) this.cancelPointerInteraction()
+      if (this.marquee?.pointerId === event.pointerId || this.editTouch?.pointerId === event.pointerId || this.editDrag?.pointerId === event.pointerId) this.cancelPointerInteraction()
     })
     canvas.addEventListener("contextmenu", (event) => event.preventDefault())
     canvas.addEventListener("pointercancel", () => {
@@ -271,16 +273,6 @@ export class Preview {
       this.renderDeferred = false
       this.draw()
     }
-  }
-
-  setEditTool(tool: "select" | "move"): void {
-    if (this.editTool === tool) return
-    this.cancelDragDraw()
-    this.editTool = tool
-    this.cancelEditTouch()
-    this.cancelEditDrag()
-    this.updateCursor()
-    void this.draw()
   }
 
   /**
@@ -685,7 +677,7 @@ export class Preview {
 
   updateCursor(): void {
     // 编辑模式开着十字光标时，十字线本身就是指针，系统光标隐藏
-    this.canvas.style.cursor = this.mode === "preview" ? "pointer" : this.crosshair ? "none" : this.editTool === "move" ? "grab" : "default"
+    this.canvas.style.cursor = this.mode === "preview" ? "pointer" : this.crosshair ? "none" : this.editDrag ? "grabbing" : this.marquee?.move ? "grab" : "default"
   }
 
   setCrosshair(on: boolean): void {

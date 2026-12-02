@@ -395,7 +395,7 @@ await check('geometry, undo and selection survive navigation with the PC inspect
   await filter.press('Escape')
   await rail.getByRole('button', { name: '布局', exact: true }).tap()
   await assertPreviewToolbar(page)
-  assert.equal(await page.locator('[data-key-action="copy"]').isHidden(), true)
+  assert.equal(await page.locator('[data-key-action-ref="copy"]').isHidden(), true)
   const summaryX = Number(await position.inputValue())
   const editPosition = async (value) => {
     await position.fill(String(value))

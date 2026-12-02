@@ -17,12 +17,13 @@ test("pane header: segmented mode switch above the object header", () => {
   for (const tab of ["properties", "source", "ai"]) assert.match(pane, new RegExp(`data-inspector-tab="${tab}"`))
 })
 
-test("object-level actions and pointer modes live in the object header", () => {
+test("the object header keeps the source toggle and mobile touch actions without desktop key buttons", () => {
   const actions = pane.slice(pane.indexOf("inspector-object-actions"), pane.indexOf('<div id="quick-inspector"'))
-  for (const action of ["copy", "swap", "delete"]) assert.match(actions, new RegExp(`data-key-action="${action}"`))
-  for (const mode of ["select", "move"]) assert.match(actions, new RegExp(`data-key-mode="${mode}"`))
-  const toolbar = html.slice(html.indexOf('class="preview-toolbar-start"'), html.indexOf('class="preview-toolbar-end"'))
-  assert.doesNotMatch(toolbar, /data-key-mode=/, "选择 / 移动不再放在画布工具栏")
+  assert.doesNotMatch(actions, /data-key-action=/)
+  assert.match(actions, /id="inspector-source-toggle"/)
+  const menu = actions.slice(actions.indexOf('id="inspector-actions-more"'), actions.indexOf('</details>'))
+  for (const action of ["copy", "swap", "delete"]) assert.match(menu, new RegExp(`data-key-action-ref="${action}"`))
+  assert.doesNotMatch(html, /data-key-mode=/)
 })
 
 test("properties are flat sections of rows inside one form scope", () => {

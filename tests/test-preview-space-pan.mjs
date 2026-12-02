@@ -15,7 +15,9 @@ try {
   await page.locator("#browser-open").setInputFiles({ name: "space-pan.bds", mimeType: "application/octet-stream", buffer: Buffer.from(bdsFixture()) })
   await page.waitForFunction(() => !document.querySelector("#open").disabled && !document.querySelector("#file-operation-dialog").open)
   await page.getByRole("button", { name: "编辑模式", exact: true }).click()
-  await page.locator('.sidebar-overview button[data-path$="/py_26.ini"]').click()
+  const layouts = page.getByRole("combobox", { name: "皮肤布局" })
+  await layouts.selectOption(await layouts.locator('option[value$="/py_26.ini"]').getAttribute("value"))
+  await page.evaluate(async () => (await import("/src/app/canvas-interaction.ts")).preview.setCrosshair(false))
   const canvas = page.locator("#preview")
   const point = (index) => canvas.evaluate(async (node, index) => {
     const { preview } = await import("/src/app/canvas-interaction.ts")
@@ -36,12 +38,12 @@ try {
   assert.deepEqual(before.selected, ["KEY1"])
   assert.equal(before.locked, true, "canvas gestures are locked by default")
 
-  for (const tool of ["select", "move"]) {
-    await page.locator(`button[data-key-mode="${tool}"]:visible`).click()
+  for (const modifier of [null, "Control"]) {
     const [x, y] = await point(1)
     const initial = await canvas.boundingBox()
     await page.mouse.move(x, y)
     await page.keyboard.down("Space")
+    if (modifier) await page.keyboard.down(modifier)
     const cursor = (atX = x, atY = y) => page.evaluate(([x, y]) => getComputedStyle(document.elementFromPoint(x, y)).cursor, [atX, atY])
     assert.equal(await cursor(), "grab")
     await page.mouse.down()
@@ -50,10 +52,11 @@ try {
     await page.mouse.up()
     assert.equal(await cursor(), "grab", "holding Space allows another drag")
     await page.keyboard.up("Space")
+    if (modifier) await page.keyboard.up(modifier)
     const panned = await canvas.boundingBox()
     assert.equal(panned.x - initial.x, 48)
     assert.equal(panned.y - initial.y, 25)
-    assert.deepEqual(await state(), before, `${tool}: pan neither selects nor edits the key, nor unlocks gestures`)
+    assert.deepEqual(await state(), before, `${modifier ?? "Space"}: pan neither selects nor edits the key, nor unlocks gestures`)
   }
 
   await page.mouse.click(...await point(1))
@@ -64,7 +67,7 @@ try {
   await nameInput.press("End")
   await nameInput.press("Space")
   assert.equal(await nameInput.inputValue(), "键设 ", "text input retains a normal Space")
-  console.log("Space pans the preview in both editor tools without changing the document")
+  console.log("Space pans the preview with or without Ctrl without changing the document")
 } finally {
   await browser.close()
   await server.close()

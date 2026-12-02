@@ -188,7 +188,6 @@ export const appState = {
   tileDragStart: undefined as TilePoint | undefined,
   tileDraft: undefined as TileRect | undefined,
   tileMode: "select" as "select" | "move",
-  keyMode: "select" as "select" | "move",
   movingTiles: [] as TileSlice[],
   tileTransform: undefined as { pointerId: number; start: TilePoint; slices: TileSlice[]; corner?: number } | undefined,
   atlasStyleEdit: undefined as { restore(): void; allStyles(): void; saveAs(): string | undefined } | undefined,

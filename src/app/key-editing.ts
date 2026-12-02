@@ -8,7 +8,7 @@ import { selectFile } from "./navigation"
 import { updateSourceHighlight, updateInspectorView } from "./source-panel"
 import { refreshPreview, syncCandidateSelection } from "./preview-render"
 import { type LayoutRect, isListCell, listCellRect, applyLayoutAction as transformLayout, type LayoutAction, mergeLayoutRects, setExactGap, moveRects, translatedTouchRect } from "../layout.ts"
-import { copyPalmKeys, deletePalmKeys, mergePalmKeys, palmKeyRects, writePalmKeyRects } from "./sxi-keys"
+import { deletePalmKeys, mergePalmKeys, palmKeyRects, pastePalmKeys, snapshotPalmKeys, writePalmKeyRects } from "./sxi-keys"
 
 /** A Palm board has no layout document: its keys are edited in skin.json (sxi-keys.ts). */
 const palmBoard = () => appState.archive?.format === "sxi"
@@ -21,46 +21,77 @@ function selectPalmKeys(sections: string[]): void {
   updateSourceHighlight()
 }
 
-export function copySelectedKeys(): void {
-  if (!canvasEditable()) return
-  if (palmBoard()) return selectPalmKeys(copyPalmKeys(appState.selectedKeySections))
-  if (!appState.archive || !appState.layoutDocument || !appState.selectedKeySections.length) return
-  const before = appState.layoutDocument.toString()
-  const occupied = new Set(appState.layoutDocument.sections())
-  let number = Math.max(0, ...[...occupied].flatMap((section) => {
-    const value = section.match(/^KEY(\d+)$/)?.[1]
-    return value ? [Number(value)] : []
-  })) + 1
-  const copies: string[] = []
-  const copyBySource = new Map<string, string>()
-  for (const section of preview.expandSections(appState.selectedKeySections)) {
-    while (occupied.has(`KEY${number}`)) number += 1
-    const target = `KEY${number++}`
-    const entries = appState.layoutDocument.entries(section).map(({ key, value }) => {
-      if (key === "TOUCH_RECT") return { key, value: translatedTouchRect(value, 18, 0) ?? value }
-      if (key !== "VIEW_RECT") return { key, value }
-      const rect = value.split(",").map(Number)
-      if (rect.length === 4 && rect.every(Number.isFinite)) rect[0] += 18
-      return { key, value: rect.join(",") }
-    })
-    appState.layoutDocument.appendSection(target, entries)
-    occupied.add(target)
-    copies.push(target)
-    copyBySource.set(section, target)
+export function canEditKeyGeometry(): boolean {
+  const format = appState.archive?.format
+  return canvasEditable() && (format === "sxi" || Boolean(appState.layoutDocument) && (format === "bdi" || format === "bds"))
+}
+
+type KeyPaste = (offset: number) => void
+const duplicateKeyOffset = 18
+const keyClipboard = new WeakMap<NonNullable<typeof appState.archive>, { path: string; paste: KeyPaste; offset: number }>()
+
+function snapshotSelectedKeys(): KeyPaste | undefined {
+  const { selectedKeySections: selected, layoutDocument } = appState
+  if (!selected.length || selected.some(isListCell)) return
+  if (palmBoard()) {
+    const snapshots = snapshotPalmKeys(selected)
+    if (snapshots.length) return offset => selectPalmKeys(pastePalmKeys(snapshots, offset))
+    return
   }
-  const renamed = normalizeKeySections(appState.layoutDocument)
-  const text = appState.layoutDocument.toString()
+  if (!layoutDocument) return
+  const snapshots = [...new Set(preview.expandSections(selected))].filter(section => /^KEY\d+$/i.test(section))
+    .map(section => ({ entries: layoutDocument.entries(section), selected: selected.includes(section) }))
+  if (snapshots.length) return offset => pasteIniKeys(snapshots, offset)
+}
+
+function pasteIniKeys(snapshots: { entries: { key: string; value: string }[]; selected: boolean }[], offset: number): void {
+  const document = appState.layoutDocument!
+  const before = document.toString()
+  let number = Math.max(0, ...document.sections().map(section => Number(section.match(/^KEY(\d+)$/i)?.[1]) || 0)) + 1
+  const copies: string[] = []
+  for (const snapshot of snapshots) {
+    const target = `KEY${number++}`
+    document.appendSection(target, snapshot.entries.map(({ key, value }) => ({ key, value:
+      key === "VIEW_RECT" || key === "TOUCH_RECT" ? translatedTouchRect(value, offset, 0) ?? value : value,
+    })))
+    if (snapshot.selected) copies.push(target)
+  }
+  const renamed = normalizeKeySections(document)
+  const text = document.toString()
   commitText(appState.layoutPath, before, text)
   if (appState.selectedPath === appState.layoutPath) setSourceValue(text)
-  appState.selectedKeySections = appState.selectedKeySections.flatMap((section) => {
-    const copy = copyBySource.get(section)
-    return copy ? [renamed.get(copy) ?? copy] : []
-  })
-  preview.setDocument(appState.layoutDocument)
-  preview.setSelected(copies.map((copy) => renamed.get(copy) ?? copy))
+  appState.selectedKeySections = copies.map(copy => renamed.get(copy) ?? copy)
+  preview.setDocument(document)
+  preview.setSelected(appState.selectedKeySections)
   populateKeyInspector()
   updateSourceHighlight()
   updateDirty()
+}
+
+export function duplicateSelectedKeys(): boolean {
+  const paste = canEditKeyGeometry() && snapshotSelectedKeys()
+  if (!paste) return false
+  paste(duplicateKeyOffset)
+  return true
+}
+
+export function runKeyClipboardShortcut(key: string): boolean {
+  const { archive, layoutPath, previewLayerSelection } = appState
+  if (!archive || !canEditKeyGeometry() || previewLayerSelection) return false
+  if (key === "d") return duplicateSelectedKeys()
+  if (key === "v") {
+    const clipboard = keyClipboard.get(archive)
+    if (!clipboard || clipboard.path !== layoutPath) return false
+    clipboard.paste(clipboard.offset)
+    clipboard.offset = duplicateKeyOffset
+    return true
+  }
+  if (key !== "c" && key !== "x") return false
+  const paste = snapshotSelectedKeys()
+  if (!paste) return false
+  keyClipboard.set(archive, { path: layoutPath, paste, offset: key === "x" ? 0 : duplicateKeyOffset })
+  if (key === "x") deleteSelectedKeys()
+  return true
 }
 
 export function deleteSelectedKeys(): void {

@@ -2417,7 +2417,7 @@ main {
 .toolbar-more > summary::-webkit-details-marker { display: none; }
 .mobile-preview-more { display: none; }
 .mobile-preview-more > .ui-menu { position: absolute; top: calc(100% + var(--space-xs)); right: 0; z-index: 20; width: 220px; max-width: calc(100vw - var(--space-xl)); max-height: calc(var(--viewport-height) - var(--space-2xl)); overflow-y: auto; transform-origin: top right; }
-/* 检查器对象操作：手机上复制 / 交换 / 删除收进右上角的「更多」，桌面仍是三个图标按钮 */
+/* 检查器对象操作：手机上通过「更多」提供触控入口 */
 .inspector-actions-more { display: none; }
 .inspector-actions-more > .ui-menu { position: absolute; top: calc(100% + var(--space-xs)); right: 0; z-index: 20; width: 200px; transform-origin: top right; }
 .inspector-actions-more:not(:has([data-key-action-ref]:not([hidden]))) { display: none; }

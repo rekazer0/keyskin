@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { strToU8, strFromU8, unzipSync, zipSync } from 'fflate'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
+import { dismissStartupDisclaimer } from './helpers/open-editor-template.mjs'
 import { bdsFixture } from '../tests/helpers/baidu-fixture.mjs'
 
 const files = unzipSync(bdsFixture())
@@ -46,6 +47,7 @@ const click = async (section, touch = false) => {
 }
 try {
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+  await dismissStartupDisclaimer(page)
   await page.locator('#browser-open').setInputFiles({ name: 'trigger.bds', mimeType: 'application/octet-stream', buffer: Buffer.from(skin) })
   await page.waitForFunction(() => !document.querySelector('#open').disabled)
   const close = page.locator('#file-operation-dialog[open] #file-operation-close')
@@ -117,7 +119,6 @@ try {
   await page.waitForTimeout(100)
   assert.equal((await state()).panel, 0, '返回布局后仍不自动播放')
   await click('KEY2')
-  await page.locator('[data-key-mode="move"]').click()
   const documentBefore = await page.evaluate(async () => {
     const { preview } = await import('/src/app/canvas-interaction.ts')
     preview.cancelPointerInteraction()
@@ -139,21 +140,23 @@ try {
   const baseline = await otherKeyPixels()
   const start = await point('KEY1')
   await page.mouse.move(start.x, start.y)
+  await page.keyboard.down("Meta")
   await page.mouse.down()
-  assert.deepEqual(await otherKeyPixels(), baseline, '移动模式按下 KEY1 时，KEY2 的像素保持不变')
+  assert.deepEqual(await otherKeyPixels(), baseline, '按住 ⌘ 时按下 KEY1 时，KEY2 的像素保持不变')
   await page.mouse.up()
-  assert.deepEqual(await otherKeyPixels(), baseline, '移动模式单击后，KEY2 的像素保持不变')
+  assert.deepEqual(await otherKeyPixels(), baseline, '按住 ⌘ 时单击后，KEY2 的像素保持不变')
   assert.equal(await page.evaluate(async () => (await import('/src/app/canvas-interaction.ts')).preview.document.toString()), documentBefore, '单击选中不修改布局')
   await page.mouse.down()
   await page.mouse.move(start.x, start.y + 30, { steps: 5 })
   assert.deepEqual(await otherKeyPixels(), baseline, '拖动 KEY1 时，KEY2 的像素保持不变')
   await page.mouse.up()
+  await page.keyboard.up("Meta")
   assert.deepEqual(await otherKeyPixels(), baseline, '拖动松手后，KEY2 的像素保持不变')
   assert.notEqual(await page.evaluate(async () => (await import('/src/app/canvas-interaction.ts')).preview.document.toString()), documentBefore, '拖动仍然修改按键位置')
   await page.evaluate(async () => (await import('/src/app/edit-history.ts')).undo())
   assert.equal(await page.evaluate(async () => (await import('/src/app/canvas-interaction.ts')).preview.document.toString()), documentBefore, '拖动仍然可以撤销')
   assert.deepEqual(errors, [])
-  console.log('preview animation trigger: idle load, inherited particles, real sprites, rapid clicks, layout changes, edit clicks, touch taps and stable move-tool styles passed')
+  console.log('preview animation trigger: idle load, inherited particles, real sprites, rapid clicks, layout changes, edit clicks, touch taps and stable modifier-drag styles passed')
 } finally {
   await browser.close()
   await server.close()

@@ -62,22 +62,28 @@ export function writePalmKeyRects(rects: readonly LayoutRect[], coalesce = false
   }, coalesce)
 }
 
-/** Copies the keys beside themselves under new ids; returns the copies' sections. */
-export function copyPalmKeys(sections: readonly string[]): string[] {
+export function snapshotPalmKeys(sections: readonly string[]): JsonObject[] {
+  const skin = openPalmSkin()
+  const keys = skin && boardKeys(skin)
+  return keys ? sections.flatMap(section => {
+    const key = keyOf(keys, section)
+    return key ? [cloneJson(key)] : []
+  }) : []
+}
+
+export function pastePalmKeys(snapshots: readonly JsonObject[], offset: number): string[] {
   const copies: string[] = []
   editPalmKeys((keys) => {
     const ids = new Set(keys.map((key) => String(asObject(key)?.id ?? "")))
     let next = Math.max(0, ...[...ids].map(Number).filter(Number.isFinite)) + 1
-    for (const section of sections) {
-      const key = keyOf(keys, section)
-      if (!key) continue
+    for (const key of snapshots) {
       while (ids.has(String(next))) next += 1
       const copy = cloneJson(key)
       copy.id = typeof key.id === "number" ? next : String(next)
       ids.add(String(next))
       for (const field of ["rect", "hit_rect"]) {
         const rect = rectParts(copy[field] ?? null)
-        if (rect) copy[field] = rectValue(rect[0] + 18, rect[1], rect[2], rect[3])
+        if (offset && rect) copy[field] = rectValue(rect[0] + offset, rect[1], rect[2], rect[3])
       }
       keys.push(copy)
       copies.push(`KEY${copy.id}`)

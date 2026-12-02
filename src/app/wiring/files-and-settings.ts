@@ -7,7 +7,7 @@ import { wirePinnedToolbar } from "../pinned-toolbar"
 import { wireAdbShare } from "../adb-share"
 import { sourceEditPath } from "../ssf-documents"
 import { requestEditMode, setMobilePane } from "../mobile-layout"
-import { sourcePasteButton, sourceMoveButton, toolbarMenus, newButton, openButton, browserOpen, $, saveButton, workspaceExport, mobileShareButton, checkUpdateButton, aboutDiagnostics, exportLogsButton, exportLogsStatus, copyQqGroupButton, settingsEntryButtons, settingsWorkspace, settingsModelNav, settingsStorageSection, settingsModelSection, aiDraftApply, aiDraftCancel, sourceDirectoryEnabled, sourceDirectory, chooseSourceDirectory, resetSourceDirectory, sourceDirectoryStatus, sidebarViewButtons, defaultDevice, device, canvasBackground, hintPreviewEnabled, editorCrosshair, editorCoordinateSnap, appTheme, interfaceTheme, sourceFontSize, windowMaterial, windowMaterialOpacity, overviewMetaVisible, files, sourceCompletionEnabled, sourceValueHintsEnabled, sourceLineExplanationEnabled, undoButton, redoButton, fileOperationDialog, canvasWrap, replaceAssetButton, imageOpen, assetBackButton, sourceColorPicker } from "../dom"
+import { sourcePasteButton, sourceMoveButton, toolbarMenus, newButton, openButton, browserOpen, $, saveButton, mobileShareButton, checkUpdateButton, aboutDiagnostics, exportLogsButton, exportLogsStatus, copyQqGroupButton, settingsEntryButtons, settingsWorkspace, settingsModelNav, settingsStorageSection, settingsModelSection, aiDraftApply, aiDraftCancel, sourceDirectoryEnabled, sourceDirectory, chooseSourceDirectory, resetSourceDirectory, sourceDirectoryStatus, sidebarViewButtons, defaultDevice, device, canvasBackground, hintPreviewEnabled, editorCrosshair, editorCoordinateSnap, appTheme, interfaceTheme, sourceFontSize, windowMaterial, windowMaterialOpacity, overviewMetaVisible, files, sourceCompletionEnabled, sourceValueHintsEnabled, sourceLineExplanationEnabled, undoButton, redoButton, fileOperationDialog, canvasWrap, replaceAssetButton, imageOpen, assetBackButton, sourceColorPicker } from "../dom"
 import { appState } from "../state"
 import { isEditing, commitBatch, prepareDocumentReplacement, undo, redo, commitBytes, updateDirty, commitText } from "../edit-history"
 import { wireSourceFileSearch, sourceTargetFolder, sourceCopyPath, refreshAfterSourceMutation, setSourceTransfer, setSidebarView, revealSourceFile, setSourceDropTarget } from "../source-files"
@@ -117,20 +117,11 @@ export function wireFilesAndSettings(): void {
     source.collapseSelection()
     scheduleSelectionInspectorSync(preview)
   })
-  // ⌘/Ctrl + S 保存，加 Shift 打开分享与导出；阻止浏览器的默认保存动作。
+  // ⌘/Ctrl + S 只打开分享与导出；阻止浏览器的默认保存动作。
   document.addEventListener("keydown", (event) => {
     if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "s") return
     event.preventDefault()
-    if (document.querySelector("dialog[open]")) return
-    if (event.shiftKey) {
-      if (!event.repeat) workspaceExport.click()
-      return
-    }
-    if (!settingsWorkspace.hidden) { $("#settings-save").click(); return }
-    if (saveButton.disabled) return
-    // 正在输入的字段先提交，保存下来的才是屏幕上的值。
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-    saveButton.click()
+    if (!event.repeat && settingsWorkspace.hidden && !appState.fileOperationRunning && !document.querySelector("dialog[open]")) openShareDialog()
   })
   wireNewProjectChooser()
   newButton.addEventListener("click", () => void startNewDocument())

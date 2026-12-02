@@ -214,7 +214,8 @@ try {
   assert.deepEqual(await page.evaluate(async () => (await import('/src/app/state.ts')).appState.selectedKeySections), ['KEY1'])
   const keysOf = (skin) => skin.default.port_layout.b.full26Pinyin.keys
   const beforeCopy = await state()
-  await page.locator('[data-key-action="copy"]').click()
+  await selectKey(1)
+  await page.keyboard.press("ControlOrMeta+d")
   const copied = await state()
   const keyBefore = keysOf(beforeCopy.skin).find((item) => item.id === '1')
   const copy = keysOf(copied.skin).at(-1)
@@ -223,7 +224,7 @@ try {
   assert.deepEqual(copy.rect, [[keyBefore.rect[0][0] + 18, keyBefore.rect[0][1]], keyBefore.rect[1]])
   assert.deepEqual(await page.evaluate(async () => (await import('/src/app/state.ts')).appState.selectedKeySections), [`KEY${copy.id}`])
   assert.equal(copied.undo, beforeCopy.undo + 1)
-  await page.locator('[data-key-action="delete"]').click()
+  await page.keyboard.press("Delete")
   assert.equal(await page.locator('dialog[open][data-delete-confirmation]').count(), 0)
   assert.deepEqual(keysOf((await state()).skin), keysOf(beforeCopy.skin))
   await undoRedo('undo')

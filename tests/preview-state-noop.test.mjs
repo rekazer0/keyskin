@@ -6,17 +6,14 @@ import vm from 'node:vm'
 import { stopLegacyPanelAnimation } from '../src/preview-playback.ts'
 const ast = ts.createSourceFile('preview.ts', fs.readFileSync(new URL('../src/preview.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true)
 const preview = ast.statements.find(n => ts.isClassDeclaration(n) && n.name.text === 'Preview')
-for (const [method, property, same, changed] of [
-  ['setMode', 'mode', 'edit', 'preview'],
-  ['setEditTool', 'editTool', 'select', 'move'],
-]) test(`${method} preserves interaction and skips rendering for unchanged state`, () => {
-  const body = preview.members.find(n => n.name?.getText(ast) === method).body.getText(ast)
+test('setMode preserves interaction and skips rendering for unchanged state', () => {
+  const body = preview.members.find(n => n.name?.getText(ast) === 'setMode').body.getText(ast)
   const calls = []
-  const target = { [property]: same, cancelDragDraw: () => calls.push('cancel'), clearPress() {}, cancelEditTouch() {}, cancelEditDrag() {}, updateCursor() {}, restartLegacyPanelAnimation: () => calls.push('restart'), draw: () => calls.push('draw') }
-  const fn = vm.runInNewContext(ts.transpile(`(function(${method === 'setMode' ? 'mode' : 'tool'}) ${body})`), { stopLegacyPanelAnimation })
-  fn.call(target, same)
+  const target = { mode: 'edit', cancelDragDraw: () => calls.push('cancel'), clearPress() {}, cancelEditTouch() {}, cancelEditDrag() {}, updateCursor() {}, restartLegacyPanelAnimation: () => calls.push('restart'), draw: () => calls.push('draw') }
+  const fn = vm.runInNewContext(ts.transpile(`(function(mode) ${body})`), { stopLegacyPanelAnimation })
+  fn.call(target, 'edit')
   assert.deepEqual(calls, [])
-  fn.call(target, changed)
-  assert.equal(target[property], changed)
+  fn.call(target, 'preview')
+  assert.equal(target.mode, 'preview')
   assert(calls.includes('draw'))
 })

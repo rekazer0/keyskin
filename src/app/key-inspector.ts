@@ -15,7 +15,7 @@ import { showError, showStatus } from "./file-operations"
 import { refreshBdaStyleReferenceField } from "../bda-editor.ts"
 import { actionFieldNames, preview, keyboardFields, layoutActionButtons, actionMeaningNodes } from "./canvas-interaction"
 import { actionDescription } from "../actions.ts"
-import { keyFields, skinFieldsGroup, toolbarFieldsGroup, keyboardFieldsGroup, keyOnlyGroups, textStyleGroup, keyGestureFieldsGroup, ssfGestureNote, keyTypographyFieldsGroup, selectedKeyName, selectedKeyPreview, selectedKeyContext, animationObjectHeading, quickInspector, skinFields, toolbarFields, keyTextLayerSwitch, $, canvasMultiToolbar, canvasMultiCount, keyLayoutFieldsGroup, keyModeButtons, keyActionButtons, keyActionMenuItems, gapFields, mode, theme } from "./dom"
+import { keyFields, skinFieldsGroup, toolbarFieldsGroup, keyboardFieldsGroup, keyOnlyGroups, textStyleGroup, keyGestureFieldsGroup, ssfGestureNote, keyTypographyFieldsGroup, selectedKeyName, selectedKeyPreview, selectedKeyContext, animationObjectHeading, quickInspector, skinFields, toolbarFields, keyTextLayerSwitch, $, canvasMultiToolbar, canvasMultiCount, keyLayoutFieldsGroup, keyActionMenuItems, gapFields, mode, theme } from "./dom"
 import { deferNumberInputRefresh } from "../number-input-wheel.ts"
 import { effectivePanelSection } from "../panel-tools.ts"
 import { createIcon } from "../icons"
@@ -424,22 +424,9 @@ export function populateKeyInspector(): void {
   layoutNote.title = "此格式的按键几何由输入法定义，仅供查看"
   layoutNote.setAttribute("aria-label", layoutNote.title)
   const keyToolsAvailable = !layer && hasSelection && isEditing() && !bdaSelected && !ssfSelected && !listSelected
-  // Sogou skins carry no key geometry, so there is nothing to move, copy or delete.
-  for (const button of [...keyModeButtons, ...keyActionButtons]) button.hidden = ssfSelected
-  for (const button of keyModeButtons) button.disabled = !keyToolsAvailable
-  for (const button of keyActionButtons) {
-    button.disabled = !keyToolsAvailable || button.dataset.keyAction === "swap" && appState.selectedKeySections.length !== 2
-  }
-  // 手机「更多」菜单项跟着同一个按钮走：隐藏与禁用都取它的状态
   for (const item of keyActionMenuItems) {
-    const target = keyActionButtons.find((button) => button.dataset.keyAction === item.dataset.keyActionRef)
-    item.hidden = target?.hidden ?? true
-    item.disabled = target?.disabled ?? true
-  }
-  if (!keyToolsAvailable && appState.keyMode === "move") {
-    appState.keyMode = "select"
-    keyModeButtons.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.keyMode === appState.keyMode)))
-    preview.setEditTool(appState.keyMode)
+    item.hidden = !keyToolsAvailable
+    item.disabled = item.hidden || item.dataset.keyActionRef === "swap" && appState.selectedKeySections.length !== 2
   }
   for (const button of layoutActionButtons) {
     button.disabled = bdaSelected || ssfSelected || listSelected || (
