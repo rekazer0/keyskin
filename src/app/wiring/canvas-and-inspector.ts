@@ -368,13 +368,12 @@ export function wireCanvasAndInspector(): void {
     if (event.defaultPrevented || !hasGestureCanvas()) return
     event.preventDefault()
     if (appState.previewPanLocked || appState.previewPanStart) return
-    if (event.ctrlKey || event.metaKey || (canvasWrap.dataset.explodedPreview && event.deltaY !== 0)) {
+    if (event.ctrlKey || event.metaKey || event.deltaY !== 0) {
       if (gestureScale === undefined) schedulePreviewGesture(wheelZoomFactor(event), { x: event.clientX, y: event.clientY })
     } else {
       const mode = event.deltaMode
-      const unitX = mode === WheelEvent.DOM_DELTA_PAGE ? canvasWrap.clientWidth : mode === WheelEvent.DOM_DELTA_LINE ? 16 : 1
-      const unitY = mode === WheelEvent.DOM_DELTA_PAGE ? canvasWrap.clientHeight : unitX
-      schedulePreviewGesture(1, { x: 0, y: 0 }, { x: -event.deltaX * unitX, y: -event.deltaY * unitY })
+      const unit = mode === WheelEvent.DOM_DELTA_PAGE ? canvasWrap.clientWidth : mode === WheelEvent.DOM_DELTA_LINE ? 16 : 1
+      schedulePreviewGesture(1, { x: 0, y: 0 }, { x: -event.deltaX * unit, y: 0 })
     }
   }, { passive: false })
   // WebKit supplies a cumulative scale for trackpad pinch instead of Ctrl+wheel.

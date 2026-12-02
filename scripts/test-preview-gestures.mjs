@@ -35,11 +35,11 @@ try {
   assert.equal(await fit.getAttribute('aria-pressed'), 'false')
 
   const start = await box()
-  await wheels([{ deltaX: 12.25, deltaY: -6 }, { deltaX: 7.75, deltaY: 26 }])
+  await wheels([{ deltaX: 12.25 }, { deltaX: 7.75 }])
   await nextPaint()
   const moved = await box()
   near(moved.x, start.x - 20, 'horizontal pan accumulates both deltas')
-  near(moved.y, start.y - 20, 'vertical pan accumulates both deltas')
+  near(moved.y, start.y, 'horizontal wheel does not change Y')
   assert.equal(moved.width, start.width)
 
   for (const device of ['canvas-checkerboard', 'iphone-17-pro']) {
@@ -55,7 +55,7 @@ try {
       shell.getBoundingClientRect = () => { reads++; return originalRect.call(shell) }
       try {
         for (let i = 0; i < 12; i++) shell.dispatchEvent(new WheelEvent('wheel', {
-          bubbles: true, cancelable: true, ctrlKey: true, deltaY: -4, ...anchor,
+          bubbles: true, cancelable: true, ctrlKey: i % 2 === 0, deltaY: -4, ...anchor,
         }))
         const synchronousReads = reads
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
