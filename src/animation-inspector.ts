@@ -134,7 +134,7 @@ function actionButton(icon: string, label: string, onClick: () => void, disabled
 function listOption(view: AnimationResourceView, item: AnimationListItem, selected: boolean, existing?: HTMLElement): HTMLElement {
   const card = styleCard({
     id: item.id, label: item.title, kind: "anim", kindLabel: item.kind, kindIcon: item.icon,
-    info: item.info,
+    variant: "animation", info: item.info,
     summary: item.problem ?? item.detail,
     animation: () => {
       const player = view.thumbnail?.(item.id)
@@ -146,7 +146,7 @@ function listOption(view: AnimationResourceView, item: AnimationListItem, select
   card.dataset.animationId = item.id
   card.setAttribute("aria-selected", String(selected))
   card.tabIndex = selected ? 0 : -1
-  card.title = `${item.title} · ${item.kind} · ${item.uses ? `${item.uses} 处引用` : "未使用"}\n${item.problem ?? item.detail}`
+  card.title = `${[item.info, item.title, item.kind, item.uses ? `${item.uses} 处引用` : "未使用"].filter(Boolean).join(" · ")}\n${item.problem ?? item.detail}`
   const format = shell?.format()
   const dragID = format === "sxi" ? item.id.match(/^\d+$/)?.[0]
     : (format === "bdi" || format === "bds") ? item.id.match(/^ANIM(\d+)$/)?.[1] : undefined

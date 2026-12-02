@@ -26,6 +26,12 @@ try {
     list.dataset.size = 'fill'
     for (const grid of [library, list]) {
       for (let i = 0; i < 6; i++) {
+        if (grid === list && i < 2) {
+          grid.append(styleCard({ id: `${grid.id}-${i}`, label: `动画 ${i + 1}`, kind: 'anim', variant: 'animation',
+            info: i ? undefined : '真实 INFO：按键轻轻出现，超长说明应该单行省略而非扩张卡片', note: '1000 ms · 往返',
+            animation: () => [animationPlayer({ key: grid.id, clip: clip(), thumbnail: true })] }))
+          continue
+        }
         const card = styleCard({ id: `${grid.id}-${i}`, label: i ? `STYLE${i}` : '动画 1', kind: i ? 'color' : 'anim', kindLabel: i ? '颜色' : '透明度', kindIcon: i ? 'palette' : 'blend',
           info: i ? '样式 INFO' : '真实 INFO：按键轻轻出现，超长说明应该单行省略而非扩张卡片', summary: '1000 ms', animation: () => [animationPlayer({ key: grid.id, clip: clip(), thumbnail: true })] })
         grid.append(card)
@@ -67,6 +73,29 @@ try {
       assert.equal(visual.ellipsis, 'ellipsis')
       assert.equal(visual.icon, 14)
       assert.match(visual.checker, /conic-gradient/)
+
+      const cards = page.locator('#visual-list .ui-style-card[data-variant="animation"]')
+      const animation = await cards.first().evaluate(card => {
+        const title = card.querySelector('.ui-style-card-heading > strong')
+        const subtitle = card.querySelector('.ui-style-card-heading > .ui-style-card-info')
+        const summary = card.querySelector('.ui-list-item-meta > small')
+        const icon = card.querySelector('.ui-list-item-meta > .ui-style-card-kind')
+        const [titleBox, subtitleBox, summaryBox, iconBox, cardBox] = [title, subtitle, summary, icon, card].map(node => node.getBoundingClientRect())
+        return {
+          title: title.textContent, subtitle: subtitle.textContent, summary: summary.textContent,
+          ellipsis: getComputedStyle(title).textOverflow, titleWeight: getComputedStyle(title).fontWeight,
+          inline: titleBox.right <= subtitleBox.left && titleBox.top < subtitleBox.bottom && subtitleBox.top < titleBox.bottom,
+          bottomRight: summaryBox.right <= iconBox.left && iconBox.top > subtitleBox.bottom && iconBox.right > cardBox.x + cardBox.width / 2 && iconBox.bottom <= cardBox.bottom,
+        }
+      })
+      assert.match(animation.title, /^真实 INFO/)
+      assert.equal(animation.subtitle, '动画 1')
+      assert.equal(animation.summary, '1000 ms · 往返')
+      assert.equal(animation.ellipsis, 'ellipsis')
+      assert.equal(animation.titleWeight, '600')
+      assert.ok(animation.inline, `${theme}/${width}: animation number is inline with INFO`)
+      assert.ok(animation.bottomRight, `${theme}/${width}: animation icon is at the right of the footer`)
+      assert.equal(await cards.last().locator('.ui-style-card-heading').textContent(), '动画 2', 'animation name is the title without INFO')
     }
   }
   await page.setViewportSize({ width: 1000, height: 1200 })
@@ -89,5 +118,5 @@ try {
   await first.hover()
   assert.equal(await first.evaluate(card => getComputedStyle(card).backgroundColor), before, 'selected state survives hover')
   assert.deepEqual(errors, [])
-  console.log('animation-card visuals passed: token-based stretching cards, responsive columns, narrow fallback, both themes, INFO subtitle below heading, 14px icons, checkerboard, thumbnail-only zoom, selection state')
+  console.log('animation-card visuals passed: responsive columns, both themes, title hierarchy, footer icon, checkerboard, thumbnail-only zoom, selection state')
 } finally { await browser.close(); await server.close() }

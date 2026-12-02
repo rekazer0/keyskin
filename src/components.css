@@ -888,6 +888,9 @@ body {
 .ui-style-card-heading > strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 var(--font-size-sm) var(--font-mono); }
 .ui-style-card-info { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-xs); color: var(--secondary); }
 .ui-style-card-kind { display: inline-flex; flex: none; align-items: center; margin-left: auto; color: var(--tertiary); }
+.ui-style-card[data-variant="animation"] .ui-style-card-heading > strong { font-family: var(--font-ui); font-weight: 600; }
+.ui-style-card[data-variant="animation"] .ui-style-card-info { flex: none; max-inline-size: 50%; font-family: var(--font-mono); }
+.ui-style-card[data-variant="animation"] > .ui-list-item-meta { margin-block-start: auto; }
 .style-library-grid > .ui-style-card { grid-template-rows: auto var(--control-height-lg); padding: var(--space-sm); content-visibility: visible; }
 .style-library-grid > .ui-style-card > .ui-style-preview { grid-area: 1 / 1; }
 .style-library-grid > .ui-style-card > .ui-style-card-caption { grid-row: 2; padding-inline: var(--space-sm); }
@@ -1120,14 +1123,20 @@ body {
 .ui-image-card-caption > strong { flex: 1; min-width: 0; overflow: hidden; font-family: var(--font-mono); font-size: var(--font-size-sm); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .ui-image-card-til { display: flex; flex: none; color: var(--secondary); }
 .ui-image-card > small, .ui-listbox > .ui-style-card > :is(.ui-list-item-meta, .ui-field-note) { padding: 0 var(--space-xs); overflow: hidden; color: var(--tertiary); font-size: var(--font-size-xs); text-overflow: ellipsis; white-space: nowrap; }
-/* 资源页的缩略图与文字区共用卡片外框，不再给缩略图套内框。 */
+/* 资源和动画卡片共用外框，不再给缩略图套内框。 */
+.ui-style-card:where([data-variant="animation"]),
 :where(.resource-gallery) :is(.ui-style-card, .ui-image-card), .ui-resource-catalog-item {
   background-color: var(--content);
   box-shadow: none;
 }
+.ui-style-card[data-variant="animation"],
 :where(.resource-gallery) :is(.ui-style-card:not([data-style-kind="sound"]), .ui-image-card) { gap: 0; padding: 0; overflow: clip; }
 :where(.resource-gallery) :is(.ui-style-card > .ui-style-card-caption, .ui-image-card-caption) { padding: var(--space-sm); }
+.ui-style-card[data-variant="animation"] > .ui-style-card-caption { padding: var(--space-sm) var(--space-sm) 0; }
+.ui-style-card[data-variant="animation"] > .ui-list-item-meta { padding: 0 var(--space-sm) var(--space-sm); }
+.ui-style-card[data-variant="animation"] > .ui-style-preview,
 :where(.resource-gallery) :is(.ui-style-card > .ui-style-preview, .ui-style-card .ui-animation-stage, .ui-image-card-preview) { border-radius: 0; }
+.ui-style-card[data-variant="animation"] > .ui-style-preview,
 :where(.resource-gallery) .ui-image-card-preview { border: 0; }
 
 /* 手机底部导航复用原工作区、AI 面板与设置窗口。 */
