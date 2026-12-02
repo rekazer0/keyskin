@@ -226,6 +226,8 @@
   --floating: var(--material-panel); /* 浮层底色；玻璃材质下见下方覆盖 */
   /* 画布参考线 */
   --guide: #ff9500;            /* 十字光标、吸附线 */
+  --guide-drag: #c91b84;       /* 对齐线、间距线和数值底色 */
+  --guide-drag-label: #ffffff; /* 间距数值 */
   --guide-layout: #ef3e52;     /* 布局辅助线 */
   --guide-selected: #087ff5;   /* 选中按键的辅助线 */
   /* 图层预览用中性色，透出下方图层但不表示选中状态 */

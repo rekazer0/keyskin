@@ -53,6 +53,8 @@ src-tauri/gen/
 *.keystore
 
 # Local design work
+/design/
+/.mcp.json
 /INSPECTOR_REDESIGN_PLAN.md
 /research/*.md
 /harness.html

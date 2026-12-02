@@ -17,7 +17,7 @@ test("startup welcome screen pages desktop and mobile skins and keeps template p
 })
 
 test("recent skins reopen from their stored source workspace", () => {
-  assert.match(main, /recordRecentFile\(path, documentName\.textContent, workspace\)/)
+  assert.match(main, /recordRecentFile\(path, name, workspace\)/)
   assert.match(main, /const workspace = sourceDirectoryEnabledBySettings\(\) \? recentSourceForPath\(path\) : undefined/)
   assert.match(main, /return await loadSourceWorkspace\(workspace, path\)/)
   assert.match(main, /source: source \|\| recentSourceForPath\(path\)/)

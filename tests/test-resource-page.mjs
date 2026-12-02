@@ -102,6 +102,7 @@ try {
           await cards.first().click()
           assert.equal(await page.locator("#resource-detail").isVisible(), true)
           assert.equal(await cards.first().getAttribute("aria-selected"), "true", "BDA 类型选择保留正确的样式标识")
+
         }
       }
       await page.locator('[data-resource-page="style"]').click()

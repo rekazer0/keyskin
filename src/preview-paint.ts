@@ -1,3 +1,4 @@
+import { paintDragGuides } from "./preview-drag-guides.ts"
 import type { Preview } from "./preview.ts"
 import { legacyParticleFrames } from "./preview-animation.ts"
 import { drawSprite, withMotion, type SceneSprite } from "./native-motion.ts"
@@ -451,6 +452,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture,
     context.strokeRect(x, y, width, height)
     context.restore()
   }
+  paintDragGuides(self, context)
   drawGuides(self, visible)
   self.lastDrawnID = drawID
 }

@@ -170,28 +170,134 @@ export function snapPointToRects(
   }
 }
 
-export function snapRectDelta(
-  moving: readonly Pick<LayoutRect, "x" | "y" | "width" | "height">[],
-  fixed: readonly Pick<LayoutRect, "x" | "y" | "width" | "height">[],
-  delta: { x: number; y: number },
-  threshold: { x: number; y: number },
-): { x: number; y: number } {
-  if (!delta.x && !delta.y) return delta
-  return {
-    x: snapValue(
-      delta.x,
-      fixed.flatMap((target) => keyPoints(target.x, target.width)
-        .flatMap((targetPoint) => moving.flatMap((source) => keyPoints(source.x, source.width)
-          .map((sourcePoint) => targetPoint - sourcePoint)))),
-      threshold.x,
-    ),
-    y: snapValue(
-      delta.y,
-      fixed.flatMap((target) => keyPoints(target.y, target.height)
-        .flatMap((targetPoint) => moving.flatMap((source) => keyPoints(source.y, source.height)
-          .map((sourcePoint) => targetPoint - sourcePoint)))),
-      threshold.y,
-    ),
+type Rect = Pick<LayoutRect, "x" | "y" | "width" | "height">
+type Point = { x: number; y: number }
+type Span = { start: number; end: number; low: number; high: number }
+export type DragGuide = Span & { axis: "x" | "y"; kind: "alignment" | "distance" }
+
+function gapBetween(before: Span, after: Span): Span {
+  return { start: before.end, end: after.start, low: Math.max(before.low, after.low), high: Math.min(before.high, after.high) }
+}
+
+function neighbors(source: Span, fixed: readonly Span[], tolerance = 0): [Span | undefined, Span | undefined] {
+  let before: Span | undefined, after: Span | undefined
+  for (const target of fixed) {
+    if (target.high <= source.low || target.low >= source.high) continue
+    if (target.end <= source.start + tolerance && target.start < source.start && (!before || target.end > before.end)) before = target
+    if (target.start >= source.end - tolerance && target.end > source.end && (!after || target.start < after.start)) after = target
+  }
+  return [before, after]
+}
+
+function dragAxis(moving: readonly Rect[], fixed: readonly Rect[], axis: "x" | "y") {
+  const span = ({ x, y, width, height }: Rect): Span => axis === "x"
+    ? { start: x, end: x + width, low: y, high: y + height }
+    : { start: y, end: y + height, low: x, high: x + width }
+  const sources = moving.map(span), targets = fixed.map(span)
+  // ponytail: scan the key grid once per drag for neighboring gaps, no spatial index.
+  const samples = targets.flatMap(before => {
+    const [, after] = neighbors(before, targets)
+    if (!after) return []
+    const gap = gapBetween(before, after)
+    return gap.end > gap.start ? [{ before, after, gap }] : []
+  })
+  const points = ({ start, end }: Span) => keyPoints(start, end - start)
+  const shift = (source: Span, along: number, across: number): Span => ({
+    start: source.start + along, end: source.end + along, low: source.low + across, high: source.high + across,
+  })
+  const start = Math.min(...sources.map(source => source.start))
+  const end = Math.max(...sources.map(source => source.end))
+  return (along: number, across: number, threshold: number) => {
+    type Match = { delta: number; source: Span; target?: Span; reference?: Span; otherSource?: Span; spacing: boolean; proximity: number }
+    let best: Match | undefined
+    const consider = (delta: number, source: Span, proximity: number, match: Partial<Match>) => {
+      const distance = Math.abs(delta - along)
+      if (distance > threshold) return
+      const previous = best ? Math.abs(best.delta - along) : Infinity
+      const spacing = !!match.spacing
+      if (distance < previous || distance === previous && best && (
+        spacing && !best.spacing || spacing === best.spacing && proximity < best.proximity
+      )) best = { delta, source, spacing, proximity, ...match }
+    }
+    const leftGroup: { source: Span; gap: number; anchor: Span }[] = []
+    const rightGroup: typeof leftGroup = []
+    for (const source of sources) {
+      const shifted = shift(source, along, across)
+      const sourcePoints = points(source)
+      for (const target of targets) {
+        const proximity = Math.max(0, shifted.low - target.high, target.low - shifted.high)
+        for (const to of points(target)) for (const from of sourcePoints) {
+          consider(Math.round(to - from), source, proximity, { target })
+        }
+      }
+      const [before, after] = neighbors(shifted, targets, threshold)
+      const left = before && shifted.start - before.end
+      const right = after && after.start - shifted.end
+      if (left !== undefined && right !== undefined && left + right > 0) {
+        consider(along + Math.round((right - left) / 2), source, left + right, { spacing: true })
+      }
+      if (before && left !== undefined && source.start === start) leftGroup.push({ source, gap: left, anchor: before })
+      if (after && right !== undefined && source.end === end) rightGroup.push({ source, gap: right, anchor: after })
+      for (const [anchor, distance, direction] of [[before, left, 1], [after, right, -1]] as const) {
+        if (!anchor || distance === undefined) continue
+        // Prefer gaps beside this neighbor. Otherwise borrow the nearest row/column's gap.
+        let reference: Span | undefined, proximity = Infinity, local = false
+        for (const sample of samples) {
+          const { gap } = sample
+          if (sample.before === anchor || sample.after === anchor) {
+            local = true
+            consider(along + Math.round(direction * (gap.end - gap.start - distance)), source, 0, { reference: gap, spacing: true })
+            continue
+          }
+          const cross = Math.max(0, shifted.low - gap.high, gap.low - shifted.high)
+          const offset = cross + Math.min(Math.abs(gap.start - anchor.end), Math.abs(gap.end - anchor.start))
+          if (offset < proximity) { reference = gap; proximity = offset }
+        }
+        if (!local && reference) consider(along + Math.round(direction * (reference.end - reference.start - distance)), source, proximity, { reference, spacing: true })
+      }
+    }
+    for (const left of leftGroup) for (const right of rightGroup) {
+      const { source } = left, otherSource = right.source
+      if (source === otherSource || left.gap + right.gap <= 0) continue
+      const low = Math.max(left.anchor.low, right.anchor.low, source.low + across, otherSource.low + across)
+      const high = Math.min(left.anchor.high, right.anchor.high, source.high + across, otherSource.high + across)
+      if (high <= low) continue
+      consider(along + Math.round((right.gap - left.gap) / 2), source, left.gap + right.gap, { otherSource, spacing: true })
+    }
+    const match = best
+    const delta = match?.delta ?? along
+    return { delta, guides(finalAcross: number): DragGuide[] {
+      const result: DragGuide[] = []
+      const source = match?.source ?? sources[0]
+      if (!source) return result
+      const shifted = shift(source, delta, finalAcross)
+      if (match?.target) {
+        const candidates = [...targets, ...sources.map(source => shift(source, delta, finalAcross))]
+        for (const position of points(shifted)) if (points(match.target).includes(position)) {
+          const aligned = candidates.filter(candidate => points(candidate).includes(position))
+          const low = Math.min(...aligned.map(candidate => candidate.low)), high = Math.max(...aligned.map(candidate => candidate.high))
+          result.push({ axis, kind: "alignment", start: position, end: position, low, high })
+        }
+      }
+      const endSource = match?.otherSource ? shift(match.otherSource, delta, finalAcross) : shifted
+      const [before, after] = neighbors(shifted, targets)
+      const endNeighbor = endSource === shifted ? after : neighbors(endSource, targets)[1]
+      const gaps = [before && gapBetween(before, shifted), endNeighbor && gapBetween(endSource, endNeighbor)]
+        .filter((gap): gap is Span => !!gap && gap.end > gap.start && gap.end - gap.start <= threshold * 12)
+      const reference = match?.reference
+      if (reference && gaps.some(gap => Math.abs(gap.end - gap.start - (reference.end - reference.start)) < 1)) gaps.push(reference)
+      for (const gap of gaps) result.push({ ...gap, axis, kind: "distance" })
+      return result
+    } }
+  }
+}
+
+export function createDragSnap(moving: readonly Rect[], fixed: readonly Rect[]) {
+  const horizontal = dragAxis(moving, fixed, "x"), vertical = dragAxis(moving, fixed, "y")
+  return (delta: Point, threshold: Point): Point & { guides: DragGuide[] } => {
+    if (!delta.x && !delta.y) return { ...delta, guides: [] }
+    const x = horizontal(delta.x, delta.y, threshold.x), y = vertical(delta.y, delta.x, threshold.y)
+    return { x: x.delta, y: y.delta, guides: [...x.guides(y.delta), ...y.guides(x.delta)] }
   }
 }
 

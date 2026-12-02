@@ -141,6 +141,10 @@ export function updatePointerCoordinates(
   canvas: HTMLCanvasElement,
   geometry?: { target: DOMRect; wrap: DOMRect; wrapWidth: number; wrapHeight: number },
 ): void {
+  if (canvas === previewCanvas && preview.editDrag) {
+    previewCoordinates.hidden = true
+    return
+  }
   if (event.pointerType !== "mouse" || editorCrosshair.checked && !isEditing()) {
     if (editorCrosshair.checked) previewCoordinates.hidden = true
     return

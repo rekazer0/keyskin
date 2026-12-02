@@ -191,8 +191,17 @@ export function applyLayoutAction(action: string): void {
     return
   }
   const real = selectedRects().filter((rect) => !isListCell(rect.section))
+  if (real.length < 2) return
+  if (action === "center-group-x" || action === "center-group-y") {
+    const bounds = real.reduce(mergeLayoutRects)
+    const horizontal = action === "center-group-x"
+    const delta = Math.round(horizontal
+      ? (preview.panelWidth - bounds.width) / 2 - bounds.x
+      : (preview.panelHeight - bounds.height) / 2 - bounds.y)
+    if (delta) resizeSelectedKeys(moveRects(real, horizontal ? delta : 0, horizontal ? 0 : delta), true)
+    return
+  }
   const rects = transformLayout(real, action as LayoutAction)
-  if (rects.length < 2) return
   resizeSelectedKeys(rects, !["same-width", "same-height"].includes(action))
 }
 

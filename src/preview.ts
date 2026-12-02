@@ -1,7 +1,7 @@
 import { type StyleTextVisual, type TextVisual, type Visual, type VisualResolver } from "./atlas.ts"
 import { IniDocument } from "./ini.ts"
 import { DEFAULT_PANEL_HEIGHT, DEFAULT_PANEL_WIDTH } from "./keyboard.ts"
-import { snapPointToRects } from "./layout.ts"
+import { snapPointToRects, type createDragSnap, type DragGuide } from "./layout.ts"
 import type { BdaAnimation } from "./bda.ts"
 import { type PreviewItem, type Rect, previewItems, visiblePreviewItems, previewSurfaceHeight, effectivePreviewHitItem, previewHitItem } from "./preview-items.ts"
 import { type LegacyAnimation } from "./preview-animation.ts"
@@ -75,6 +75,8 @@ export class Preview {
     startX: number
     startY: number
     original: Map<string, Rect>
+    snap: ReturnType<typeof createDragSnap>
+    guides: DragGuide[]
   }
   editTouch?: {
     pointerId: number

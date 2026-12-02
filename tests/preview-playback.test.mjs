@@ -109,9 +109,9 @@ test('mouse edit click and touch tap both trigger animations; right click does n
   assert.deepEqual(played, ['KEY1'])
   pointerDown(preview, { ...event, button: 2 })
   assert.equal(played.length, 1)
-  pointerDown(preview, { ...event, pointerType: 'touch' })
+  pointerDown(preview, { ...event, pointerId: 2, pointerType: 'touch' })
   assert.equal(played.length, 1)
-  pointerUp(preview, { ...event, pointerType: 'touch' })
+  pointerUp(preview, { ...event, pointerId: 2, pointerType: 'touch' })
   assert.deepEqual(played, ['KEY1', 'KEY1'])
 })
 

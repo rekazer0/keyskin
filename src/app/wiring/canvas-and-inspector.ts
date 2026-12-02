@@ -349,6 +349,8 @@ export function wireCanvasAndInspector(): void {
       if (event.key !== "Escape") return
       previewModes.open = false
       previewModeTrigger.focus()
+    } else if (event.key === "Escape" && preview.editDrag) {
+      preview.cancelPointerInteraction()
     } else if (appState.layoutOverview) {
       if (typing) return
       if (event.key === " " || event.key === "Escape") void closeLayoutOverview()

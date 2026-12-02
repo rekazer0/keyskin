@@ -1,6 +1,6 @@
 import type { Preview } from "./preview.ts"
 import { effectivePreviewItem, isAdditiveSelection, isFullPanelPreviewItem, isTouchLongPress, previewHitRect, visiblePreviewItems, type PreviewItem } from "./preview-items.ts"
-import { gestureDirection, isListCell, snapRectDelta } from "./layout.ts"
+import { createDragSnap, gestureDirection, isListCell } from "./layout.ts"
 import { legacyHintCandidates, legacyHintHasHold, legacyHintSelectedIndex } from "./preview-hints.ts"
 
 function nativeHold(self: Preview, key: PreviewItem) {
@@ -131,12 +131,21 @@ export function pointerMove(self: Preview, event: PointerEvent): void {
       notifySelection(self)
     }
     const sections = new Set(self.expandSections([...self.selected]).filter(section => !isListCell(section)))
+    const original = new Map(self.keys.filter(item => sections.has(item.section)).map(item => [item.section, { ...item.rect }]))
+    const moving = [...original].filter(([section]) => section !== key.section).map(([, rect]) => rect)
+    const primary = original.get(key.section)
+    if (primary) moving.unshift(primary)
+    const fixed = visiblePreviewItems(self.keys, self.skinState)
+      .filter(item => item.editable && !isListCell(item.section) && !sections.has(item.section) && !isFullPanelPreviewItem(item, self.panelWidth, self.panelHeight))
+      .map(item => item.rect)
     self.marquee = undefined
     self.editDrag = {
       pointerId: event.pointerId,
       startX: marquee.start.x,
       startY: marquee.start.y,
-      original: new Map(self.keys.filter(item => sections.has(item.section)).map(item => [item.section, { ...item.rect }])),
+      original,
+      snap: createDragSnap(moving, fixed),
+      guides: [],
     }
     self.updateCursor()
   }
@@ -176,7 +185,8 @@ export function pointerMove(self: Preview, event: PointerEvent): void {
   }
   if (!self.editDrag || self.editDrag.pointerId !== event.pointerId) return
   const point = self.point(event)
-  const { x: dx, y: dy } = dragDelta(self, point)
+  const { x: dx, y: dy, guides } = dragDelta(self, point)
+  self.editDrag.guides = guides
   for (const key of self.keys) {
     const original = self.editDrag.original.get(key.section)
     if (original) key.rect = { ...original, x: original.x + dx, y: original.y + dy }
@@ -336,17 +346,7 @@ function pickKey(self: Preview, key: PreviewItem, event: Pick<PointerEvent, "met
   if (self.mode === "edit" && !event.shiftKey) self.selectionAnchor = key.section
 }
 
-function dragDelta(self: Preview, point: { x: number; y: number }): { x: number; y: number } {
-  if (!self.editDrag) return { x: 0, y: 0 }
-  return snapRectDelta(
-    [...self.editDrag.original.values()],
-    visiblePreviewItems(self.keys, self.skinState)
-      .filter((key) => key.editable && !self.editDrag?.original.has(key.section))
-      .map((key) => key.rect),
-    {
-      x: Math.round(point.x - self.editDrag.startX),
-      y: Math.round(point.y - self.editDrag.startY),
-    },
-    self.snapThreshold(),
-  )
+function dragDelta(self: Preview, point: { x: number; y: number }) {
+  const drag = self.editDrag!
+  return drag.snap({ x: Math.round(point.x - drag.startX), y: Math.round(point.y - drag.startY) }, self.snapThreshold())
 }

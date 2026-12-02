@@ -19,7 +19,7 @@ for (const android of [true, false]) {
       open: async (options) => {
         assert.ok(!android, 'Android must not use the read-only dialog picker')
         assert.equal(options.multiple, false)
-        assert.deepEqual(Array.from(options.filters[0].extensions), ['bdi', 'bds', 'bda', 'ssf', 'mssf', 'sxi', 'it', 'itx'])
+        assert.deepEqual(Array.from(options.filters[0].extensions), ['bdi', 'bds', 'bda', 'ssf', 'mssf', 'sxi', 'it', 'itx', 'psd'])
         return '/皮肤.ssf'
       },
       loadNativePath: async (path) => loaded.push(path),
