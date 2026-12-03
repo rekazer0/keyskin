@@ -93,7 +93,7 @@ export function replaceLayerImage(layer: PreviewLayer, pressed: boolean, name: s
       const { width, height } = image
       image.close()
       check()
-      await replaceLayoutImage({ target, bytes, width, height, config: "none", sections: [], layer: { check, foregroundSlot: foregroundSlot(layer) } })
+      await replaceLayoutImage({ target, bytes, width, height, sections: [], layer: { check, foregroundSlot: foregroundSlot(layer) } })
       return true
     } catch (error) {
       showFileOperationProgress()
@@ -102,7 +102,7 @@ export function replaceLayerImage(layer: PreviewLayer, pressed: boolean, name: s
   })
 }
 
-function flattenLayerPsd(bytes: Uint8Array): Uint8Array {
+export function flattenLayerPsd(bytes: Uint8Array): Uint8Array {
   if (!isPsdFile(bytes) || bytes.length < 26 || bytes.length > 200_000_000) throw new Error("PSD 文件无效或过大")
   const header = new DataView(bytes.buffer, bytes.byteOffset, 26)
   if (header.getUint16(4) !== 1 || header.getUint16(22) !== 8 || header.getUint16(24) !== ColorMode.RGB) {

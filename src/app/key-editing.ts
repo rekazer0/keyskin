@@ -1,4 +1,5 @@
 import { appState } from "./state"
+import { canvasWrap } from "./dom"
 import { preview, source, toolbarPreview } from "./canvas-interaction"
 import { normalizeKeySections } from "../ini.ts"
 import { canvasEditable, commitText, updateDirty } from "./edit-history"
@@ -75,9 +76,9 @@ export function duplicateSelectedKeys(): boolean {
   return true
 }
 
-export function runKeyClipboardShortcut(key: string): boolean {
+export function runKeyClipboardShortcut(key: string, wholeKeyLayer = false): boolean {
   const { archive, layoutPath, previewLayerSelection } = appState
-  if (!archive || !canEditKeyGeometry() || previewLayerSelection) return false
+  if (!archive || !canEditKeyGeometry() || previewLayerSelection && !wholeKeyLayer) return false
   if (key === "d") return duplicateSelectedKeys()
   if (key === "v") {
     const clipboard = keyClipboard.get(archive)
@@ -137,6 +138,7 @@ export function selectParentObject(): void {
   populateKeyInspector()
   updateSourceHighlight()
   scrollSelectedSource()
+  canvasWrap.dispatchEvent(new Event("canvas-layer-refresh"))
 }
 
 export function selectedRects(): LayoutRect[] {

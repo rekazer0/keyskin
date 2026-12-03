@@ -7,7 +7,7 @@ import { type PreviewItem, type Rect, previewItems, visiblePreviewItems, preview
 import { type LegacyAnimation } from "./preview-animation.ts"
 import { type LegacyHint } from "./preview-hints.ts"
 import { constrainedCanvasSize, setCanvasSize } from "./preview-draw.ts"
-import type { PreviewPlanes } from "./preview-planes.ts"
+import type { PreviewLayer, PreviewPlanes } from "./preview-planes.ts"
 import { paintPreview } from "./preview-paint.ts"
 import type { NativeScene } from "./native-scene.ts"
 import type { PreviewClip } from "./animation-preview-model.ts"
@@ -114,6 +114,8 @@ export class Preview {
   selectionAnchor?: string
   guides = false
   guidesOverlay?: SVGSVGElement
+  layerFocus?: { layer: PreviewLayer; canvas: HTMLCanvasElement; sections: Set<string> }
+  layerDraft?: { layer: PreviewLayer; section?: string; rect: Rect; image: HTMLCanvasElement }
   skinState?: number
   private persistentOnly = false
   animation?: BdaAnimation
@@ -151,6 +153,8 @@ export class Preview {
   nativeFrame = 0
   drawID = 0
   lastDrawnID = 0
+  foregroundCount = 1
+  onForegroundCountChange?: () => void
   private drawQueued = 0
   private renderPending = false
   private renderInFlight: Promise<void> = Promise.resolve()

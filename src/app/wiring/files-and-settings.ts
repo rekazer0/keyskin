@@ -1,4 +1,3 @@
-import { highlightPreviewLayer, isLayerImagePath, previewLayerTarget, replacePreviewLayer } from "../preview-layer-files"
 import { ask } from "../ask"
 import { wireSourceFileMenu } from "../source-file-menu"
 import { wireAiSessions } from "../ai-sessions"
@@ -18,7 +17,7 @@ import { runFileOperation, readBrowserSkinFile, showImage, showError, wireFileOp
 import { openNative, saveArchive, currentExportFormat, shareArchiveToMobile, writeToChosenFile, isSupportedSkinPath, loadDroppedFile, openSkinBytes, UNSUPPORTED_SKIN_MESSAGE } from "../archive-io"
 import { renderRecentFiles, wireRecentPage } from "../recent-files"
 import { dismissLayoutOverview } from "../layout-overview"
-import { refreshUpdateStatus, settingsController, showSettingsPage, nativeSettings, savedDefaultDevice, applyCanvasBackground, initialCanvasBackground, applyEditorCrosshairSetting, applyAppTheme, systemTheme, savedSourceFontSize, applySourceFontSize, saveSourceFontSize, initializeWindowMaterial, handleWindowMaterialError, applyWindowMaterialWithRetry, currentWindowMaterialOpacity, applyWindowMaterialOpacity, startWindowsWindowDrag, restoreWindowMaterialAfterDrag, applySourceEditorFeatures, setCanvasDropState } from "../preferences"
+import { refreshUpdateStatus, settingsController, showSettingsPage, nativeSettings, savedDefaultDevice, applyCanvasBackground, initialCanvasBackground, applyEditorCrosshairSetting, applyAppTheme, systemTheme, savedSourceFontSize, applySourceFontSize, saveSourceFontSize, initializeWindowMaterial, handleWindowMaterialError, applyWindowMaterialWithRetry, currentWindowMaterialOpacity, applyWindowMaterialOpacity, startWindowsWindowDrag, restoreWindowMaterialAfterDrag, applySourceEditorFeatures } from "../preferences"
 import { clientLogZip, clientLog } from "../../client-log.ts"
 import { applyAiDesignDraft, discardAiDesignDraft, toggleAiDraftComparison } from "../ai-panel"
 import { activateSourceWorkspace, chooseAndroidSourceDirectory, applySourceDirectory } from "../source-workspace"
@@ -26,7 +25,6 @@ import { invoke } from "@tauri-apps/api/core"
 import { open } from "@tauri-apps/plugin-dialog"
 import { canvasDeviceValue, type CanvasBackground } from "../../canvas-background.ts"
 import { updateDevicePreview, refreshPreview } from "../preview-render"
-import { setLayoutImageHighlight, setLayoutImageBytes, openLayoutImageDialog } from "../layout-image-replace"
 import { selectFile } from "../navigation"
 import { isBdaAppearancePartPath, commitBdaSourceEdit } from "../bda-documents"
 import { commitSxiSourceEdit, isSxiSourcePath } from "../sxi-documents"
@@ -476,74 +474,13 @@ export function wireFilesAndSettings(): void {
   // A skin package opens a document even when dropped on a resource upload target.
   document.addEventListener("drop", (event) => {
     const files = Array.from(event.dataTransfer?.files ?? [])
-    const target = previewLayerTarget(event.target as Element)
-    const picture = target && files.find(file => isLayerImagePath(file.name))
-    if (target && picture) {
-      event.preventDefault()
-      event.stopPropagation()
-      highlightPreviewLayer()
-      appState.canvasDragDepth = 0
-      setCanvasDropState(false)
-      setLayoutImageHighlight(false)
-      setSourceDropTarget()
-      replacePreviewLayer(target, picture.name, async () => new Uint8Array(await picture.arrayBuffer()))
-      return
-    }
     const file = files.find(file => isSupportedSkinPath(file.name))
     if (!file) return
     event.preventDefault()
     event.stopPropagation()
-    appState.canvasDragDepth = 0
-    setCanvasDropState(false)
-    setLayoutImageHighlight(false)
     setSourceDropTarget()
     void runFileOperation("打开", () => loadDroppedFile(file))
   }, { capture: true })
-  canvasWrap.addEventListener("dragenter", (event) => {
-    event.preventDefault()
-    appState.canvasDragDepth += 1
-    if (!previewLayerTarget(event.target as Element)) setCanvasDropState(true)
-  })
-  canvasWrap.addEventListener("dragover", (event) => {
-    event.preventDefault()
-    if (event.dataTransfer) {
-      event.dataTransfer.dropEffect = "copy"
-      const file = event.dataTransfer.files[0]
-      const target = previewLayerTarget(event.target as Element)
-      if (target && event.dataTransfer.types.includes("Files")) {
-        setCanvasDropState(false)
-        setLayoutImageHighlight(false)
-        highlightPreviewLayer(!file || isLayerImagePath(file.name) ? target : undefined)
-        return
-      }
-      highlightPreviewLayer()
-      setLayoutImageHighlight(Boolean(appState.archive && appState.archive.format !== "bda" && file && /\.png$/i.test(file.name)))
-    }
-  })
-  canvasWrap.addEventListener("dragleave", (event) => {
-    event.preventDefault()
-    appState.canvasDragDepth = Math.max(0, appState.canvasDragDepth - 1)
-    if (!appState.canvasDragDepth || !canvasWrap.contains(event.relatedTarget as Node | null)) {
-      highlightPreviewLayer()
-      setCanvasDropState(false)
-      setLayoutImageHighlight(false)
-    }
-  })
-  canvasWrap.addEventListener("drop", (event) => {
-    event.preventDefault()
-    highlightPreviewLayer()
-    appState.canvasDragDepth = 0
-    setCanvasDropState(false)
-    setLayoutImageHighlight(false)
-    const file = event.dataTransfer?.files[0]
-    if (!file || !/\.png$/i.test(file.name) || !appState.archive || appState.archive.format === "bda") return
-    const reader = new FileReader()
-    reader.onload = () => {
-      setLayoutImageBytes(new Uint8Array(reader.result as ArrayBuffer))
-      openLayoutImageDialog()
-    }
-    reader.readAsArrayBuffer(file)
-  })
   replaceAssetButton.addEventListener("click", () => imageOpen.click())
   assetBackButton.addEventListener("click", () => {
     const path = appState.assetReturnPath

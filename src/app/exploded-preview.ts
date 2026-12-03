@@ -80,6 +80,7 @@ export function wirePreviewModes(): () => void {
       } else if (source.animationView) source.onAnimationKeys(sections)
       else source.onSelect(sections)
       appState.previewLayerSelection = panel || sections.length ? { source, layer, sections } : undefined
+      if (source === preview && appState.previewLayerSelection) canvasWrap.dispatchEvent(new CustomEvent("canvas-layer-pick", { detail: layer }))
       source.setSelected(sections, source.joinedSelection)
       if (panel || !sections.length) source.draw()
       scheduleSelectionInspectorSync(source)

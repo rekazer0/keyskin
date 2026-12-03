@@ -373,6 +373,13 @@ aside:has(.raw-files:not([hidden])) #files { height: 100%; }
   display: none;
 }
 
+.canvas-wrap[data-layer-guide-drag="x"] { cursor: ew-resize; }
+.canvas-wrap[data-layer-guide-drag="y"] { cursor: ns-resize; }
+.canvas-wrap[data-layer-guide-drag] > #preview-coordinates :is(.preview-crosshair, .preview-snap-guides) { display: none; }
+@media (hover: hover) {
+  .canvas-wrap:has(.ui-canvas-layer-grip[data-guide]:hover) > #preview-coordinates :is(.preview-crosshair, .preview-snap-guides) { display: none; }
+}
+
 #preview-coordinates[data-crosshair="off"] .preview-coordinate-label {
   position: static;
   display: block;
@@ -996,13 +1003,7 @@ body:has(.canvas-wrap.empty) .workspace {
   overflow: auto;
 }
 
-.canvas-wrap.drop-target {
-  box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 24px color-mix(in srgb, var(--accent) 14%, transparent);
-}
 
-.canvas-wrap.layout-image-target {
-  box-shadow: inset 0 0 0 3px var(--accent), inset 0 0 40px color-mix(in srgb, var(--accent) 26%, transparent);
-}
 
 [data-text-style][hidden],
 #tile-preview-wrap[hidden] {
@@ -2852,7 +2853,7 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
 /* -------------------------------------------------------------------------------------------------
  * 7 · Other sheets on phones
  *     The new-skin list scrolled inside a dialog that also scrolled (its buttons were below
- *     the fold), and the layout-image form overlapped its own footer. Both become a column
+ *     the fold). The panel-scale form becomes a column
  *     with a scrolling middle and a footer that stays reachable and opaque.
  * ------------------------------------------------------------------------------------------------- */
 
@@ -2873,39 +2874,7 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   }
 }
-.layout-image-file {
-  display: grid;
-  justify-items: center;
-  gap: var(--space-xs);
-  min-height: 120px;
-  padding: var(--space-lg);
-  border: 1px dashed var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--material-content);
-  color: var(--secondary);
-  font: inherit;
-  cursor: pointer;
-}
-@media (hover: hover) { .layout-image-file:hover { border-color: var(--accent); } }
-.layout-image-file.drop-target { border-color: var(--accent); background: var(--accent-soft); }
-.layout-image-file:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
-.layout-image-file img { max-width: 100%; max-height: 160px; object-fit: contain; border-radius: var(--radius-sm); }
-.layout-image-file:has(img:not([hidden])) > :is([data-icon], #layout-image-file-label) { display: none; }
-.layout-image-file small { color: var(--tertiary); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; }
-:is(.layout-image-targets, .layout-image-config) { min-width: 0; margin: 0; padding: 0; border: 0; }
-:is(.layout-image-targets, .layout-image-config) > legend { margin-bottom: var(--space-xs); padding: 0; color: var(--secondary); font-size: var(--font-size-sm); }
-.layout-image-targets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2xs); }
-.layout-image-config:disabled { opacity: var(--disabled-opacity); }
-@media (max-width: 560px) { .layout-image-targets { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 760px) and (orientation: portrait) {
-  #layout-image-targets, #layout-image-config { display: none; }
-  .layout-image-file { align-content: center; min-height: 164px; gap: var(--space-xl); border: 0; border-radius: var(--radius-lg); background: var(--panel); }
-  .layout-image-file > .system-symbol { color: var(--accent); }
-  .layout-image-file > .system-symbol .ui-icon { width: var(--control-height-lg); height: var(--control-height-lg); }
-  .layout-image-file small:empty { display: none; }
-  #layout-image-scope { margin: 0; }
-  #layout-image-form .mobile-dialog-note { margin-top: var(--space-sm); }
-}
+
 
 
 /* 移动端.pen：复用现有画布、文件与资源视图。 */

@@ -259,6 +259,7 @@ export function scheduleSelectionInspectorSync(canvasPreview: Preview): void {
   afterNextPaint(() => void canvasPreview.rendered().then(() => {
     appState.selectionInspectorSyncPending = false
     populateKeyInspector()
+    canvasWrap.dispatchEvent(new Event("canvas-layer-refresh"))
     if (appState.selectedCandidate === "input") revealInspectorGroup(appState.archive?.format === "ssf" ? "输入码" : appState.archive?.format === "bda" ? "输入区" : "INPUT")
     updateSourceHighlight()
     scrollSelectedSource()

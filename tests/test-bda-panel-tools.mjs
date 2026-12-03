@@ -7,7 +7,8 @@ import { SkinArchive } from '../src/skin.ts'
 import { convertBdaPlatform } from '../src/bda-platform.ts'
 import { decodeBdaAppearance } from '../src/bda-decode.ts'
 import { encodePng } from '../src/ssf/ssf-png.ts'
-import { solid } from '../tests/helpers/ssf-fixture.mjs'
+import { solid } from './helpers/ssf-fixture.mjs'
+import { replaceLayerArtwork } from './helpers/replace-layer-artwork.mjs'
 
 const template = readFileSync(new URL('../public/default-template.bda', import.meta.url))
 const ios = convertBdaPlatform(SkinArchive.open(new Uint8Array(template), 'bda'), 'ios').toBytes()
@@ -35,19 +36,23 @@ const history = (action) => page.evaluate(async (action) => (await import('/src/
 const snapshot = () => evaluateState('snapshot')
 const selectedKey = () => evaluateState('key')
 async function menu(id) {
-  const menu = page.locator('.pen-file-menu')
-  if (!await menu.evaluate((node) => node.open)) await menu.locator('> summary').click()
-  await page.locator(id).click()
+  await page.locator('[data-workspace-page="tools"]').click()
+  await page.locator(`[data-workspace-tool="${id.slice(1)}"]`).click()
 }
 async function open(buffer) {
+  await page.addInitScript(() => {
+    localStorage.setItem('onboarding-tour-v1', 'done')
+    localStorage.setItem('keyskin-disclaimer-shown', '1')
+  })
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
   await page.locator('#browser-open').setInputFiles({ name: 'tools.bda', mimeType: 'application/octet-stream', buffer: Buffer.from(buffer) })
   await page.waitForFunction(() => !document.querySelector('#open').disabled)
   const close = page.locator('#file-operation-dialog[open] #file-operation-close')
   if (await close.isVisible()) await close.click()
-  for (const id of ['#replace-layout-image', '#adapt-ios26']) assert.equal(await page.locator(id).isDisabled(), true)
+  assert.equal(await page.locator('#replace-layout-image').count(), 0)
+  assert.equal(await page.locator('#adapt-ios26').isDisabled(), true)
   await page.getByRole('button', { name: '编辑模式', exact: true }).click()
-  for (const id of ['#replace-layout-image', '#adapt-ios26']) assert.equal(await page.locator(id).isDisabled(), false)
+  assert.equal(await page.locator('#adapt-ios26').isDisabled(), false)
   await page.evaluate(async () => {
     const { selectFile } = await import('/src/app/navigation.ts')
     selectFile('light/skin/port/py_26.ini')
@@ -66,18 +71,7 @@ async function selectQ() {
     return appState.selectedKeySections.join() === section && !appState.selectionInspectorSyncPending
   }, point.section)
 }
-async function replace(target, config = 'none') {
-  await menu('#replace-layout-image')
-  await page.locator('#layout-image-dialog[open]').waitFor()
-  assert.equal(await page.locator('[data-layout-image-config="layout-follows-image"]').isHidden(), true)
-  await page.locator('#layout-image-open').setInputFiles({ name: 'red.png', mimeType: 'image/png', buffer: red })
-  await page.locator(`input[name="layout-image-target"][value="${target}"]`).check()
-  if (!['panel', 'candidate'].includes(target)) await page.locator(`[data-layout-image-config="${config}"]`).click()
-  await page.waitForFunction(() => !document.querySelector('#layout-image-apply').disabled)
-  await page.locator('#layout-image-apply').click()
-  await page.waitForFunction(() => !document.querySelector('#layout-image-dialog').open || !document.querySelector('#layout-image-error').hidden)
-  if (await page.locator('#layout-image-error').isVisible()) throw new Error(await page.locator('#layout-image-error').textContent())
-}
+const replace = target => replaceLayerArtwork(page, target, red)
 async function savedArchive() {
   return SkinArchive.open(Uint8Array.from(await evaluateState('save')), 'bda')
 }
@@ -135,7 +129,7 @@ try {
     const before = await snapshot()
     const oldKey = await selectedKey()
     for (const target of ['key-normal', 'key-highlight', 'fore-normal', 'fore-highlight']) {
-      await replace(target, target === 'fore-normal' ? 'image-follows-layout' : 'none')
+      await replace(target)
       assert.equal(await depth(), 1)
       const after = await selectedKey()
       if (target.startsWith('fore')) assert.deepEqual(after.foreStyles.slice(0, -1), oldKey.foreStyles)

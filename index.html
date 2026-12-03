@@ -37,7 +37,6 @@
       <div class="ui-dialog-body" data-layout="stack">
         <div class="ui-tool-grid">
           <button class="ui-list-item" type="button" data-workspace-tool="panel-scale" aria-label="面板复制"><span data-icon="arrow-left-right" aria-hidden="true"></span><span class="ui-list-item-text"><strong>面板复制</strong><small>复制布局并适配目标尺寸</small></span></button>
-          <button class="ui-list-item" type="button" data-workspace-tool="replace-layout-image" aria-label="替换键盘样式"><span data-icon="image-down" aria-hidden="true"></span><span class="ui-list-item-text"><strong>替换键盘样式</strong><small>替换背景与按键外观</small></span></button>
           <button class="ui-list-item" type="button" data-workspace-tool="layout-conversion" aria-label="布局转换"><span data-icon="layout-template" aria-hidden="true"></span><span class="ui-list-item-text"><strong>布局转换</strong><small>在键盘布局之间转换</small></span></button>
           <button class="ui-list-item" type="button" data-workspace-tool="adapt-ios26" aria-label="适配 iOS 26"><span data-icon="smartphone" aria-hidden="true"></span><span class="ui-list-item-text"><strong>适配 iOS 26</strong><small>适配透明背景</small></span></button>
           <button class="ui-list-item" type="button" data-workspace-tool="adb-share" aria-label="分享到 ADB"><span data-icon="plug" aria-hidden="true"></span><span class="ui-list-item-text"><strong>分享到 ADB</strong><small>推送至 Android 设备</small></span></button>
@@ -127,7 +126,6 @@
 <button id="new" class="ui-list-item" type="button" aria-label="新建皮肤"><span class="system-symbol" data-icon="plus" aria-hidden="true"></span><span>新建皮肤…</span></button>
 <button id="open" class="ui-list-item" type="button" aria-label="打开皮肤"><span class="system-symbol" data-icon="folder" aria-hidden="true"></span><span>打开皮肤…</span></button>
 <button id="panel-scale" class="ui-list-item" type="button" disabled><span class="system-symbol" data-icon="arrow-left-right" aria-hidden="true"></span><span>面板复制…</span></button>
-<button id="replace-layout-image" class="ui-list-item" type="button" disabled><span class="system-symbol" data-icon="image-down" aria-hidden="true"></span><span>替换键盘样式…</span></button>
 <button id="layout-conversion" class="ui-list-item" type="button" hidden disabled><span class="system-symbol" data-icon="layout-template" aria-hidden="true"></span><span>布局转换…</span></button>
 <button id="adapt-ios26" class="ui-list-item" type="button" disabled><span class="system-symbol" data-icon="smartphone" aria-hidden="true"></span><span>适配 iOS 26 透明背景</span></button>
     </div>
@@ -340,7 +338,7 @@
                   </div>
                   <div id="toolbar-strip" hidden title="在编辑模式下点击可打开工具栏配置"><canvas id="toolbar-preview" width="1125" height="133"></canvas></div>
                 </div>
-                <div id="panel-viewport"><canvas id="preview" width="1125" height="650"></canvas></div>
+                <div id="panel-viewport"><canvas id="preview" tabindex="0" aria-label="键盘预览" aria-description="按 Tab 切换编辑图层，Shift+Tab 返回焦点导航" width="1125" height="650"></canvas></div>
                 <div class="keyboard-accessories" aria-hidden="true">
                   <img class="keyboard-accessory-icon" src="/icons/phone-globe.png" alt="" />
                   <img class="keyboard-accessory-icon" src="/icons/phone-microphone.png" alt="" />
@@ -1070,48 +1068,9 @@
       <iframe id="picker-frame" title="图片与样式选择"></iframe>
     </dialog>
 
-    <dialog id="layout-image-dialog" class="ui-dialog layout-image-dialog" aria-labelledby="layout-image-title" aria-describedby="layout-image-scope">
-      <form id="layout-image-form" method="dialog" class="ui-form">
-        <header class="ui-dialog-header"><div><h2 id="layout-image-title">替换键盘样式</h2><p id="layout-image-layout"></p></div></header>
-        <div class="ui-dialog-body">
-          <div class="mobile-dialog-intro"><h1>替换键盘样式</h1><p class="ui-field-note">先选图片，再决定替换范围</p></div>
-          <button id="layout-image-file" class="layout-image-file" type="button" autofocus>
-            <img id="layout-image-preview" class="ui-checker" alt="待切片的键盘图片预览" hidden>
-            <span class="system-symbol" data-icon="plus" data-icon-size="20" aria-hidden="true"></span>
-            <span id="layout-image-file-label">选择或拖入 PNG</span>
-            <small id="layout-image-size"></small>
-          </button>
-          <label class="ui-field ui-mobile-form-field"><span>替换位置</span><select id="mobile-layout-image-target"><option value="panel">当前面板 · 键盘背景</option><option value="key-normal">当前面板 · 按键正常背景</option><option value="key-highlight">当前面板 · 按键按下背景</option><option value="fore-normal">当前面板 · 按键前景</option><option value="fore-highlight">当前面板 · 按键按下前景</option><option value="candidate">当前主题 · 候选栏背景</option></select></label>
-          <label class="ui-field ui-mobile-form-field"><span>布局跟随</span><select id="mobile-layout-image-config"><option value="none">保持布局</option><option value="image-follows-layout">图片跟随布局</option><option value="layout-follows-image">布局跟随图片</option></select></label>
-          <fieldset id="layout-image-targets" class="layout-image-targets">
-            <legend>替换位置</legend>
-            <label class="ui-list-item"><input type="radio" name="layout-image-target" value="panel"><span>键盘背景</span></label>
-            <label class="ui-list-item"><input type="radio" name="layout-image-target" value="key-normal"><span>按键</span></label>
-            <label class="ui-list-item"><input type="radio" name="layout-image-target" value="key-highlight"><span>按下</span></label>
-            <label class="ui-list-item"><input type="radio" name="layout-image-target" value="fore-normal"><span>前景</span></label>
-            <label class="ui-list-item"><input type="radio" name="layout-image-target" value="fore-highlight"><span>按下前景</span></label>
-            <label class="ui-list-item"><input type="radio" name="layout-image-target" value="candidate"><span>候选栏</span></label>
-          </fieldset>
-          <fieldset id="layout-image-config" class="layout-image-config">
-            <legend>布局</legend>
-            <div class="ui-segmented" data-fill role="group" aria-label="布局配置">
-              <button type="button" aria-pressed="true" data-layout-image-config="none">无跟随</button>
-              <button type="button" aria-pressed="false" data-layout-image-config="image-follows-layout">图片跟随布局</button>
-              <button type="button" aria-pressed="false" data-layout-image-config="layout-follows-image">布局跟随图片</button>
-            </div>
-          </fieldset>
-          <p id="layout-image-scope" class="ui-field-note"></p>
-          <div class="mobile-dialog-note"><strong>只替换所选位置</strong><p class="ui-field-note">按下态、前景和其他未选内容保持不变。</p></div>
-          <p id="layout-image-error" class="ui-field-error" role="alert" hidden></p>
-        </div>
-        <footer class="ui-dialog-footer"><button class="ui-button" value="cancel">取消</button><button id="layout-image-apply" class="ui-button" data-variant="primary" value="apply" disabled>应用替换</button></footer>
-      </form>
-    </dialog>
-
     <input id="browser-open" type="file" accept=".bdi,.bds,.bda,.ssf,.mssf,.sxi,.psd" hidden />
     <input id="skin-preview-open" type="file" accept=".png,image/png" hidden />
     <input id="image-open" type="file" accept=".png" hidden />
-    <input id="layout-image-open" type="file" accept=".png,image/png" hidden />
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

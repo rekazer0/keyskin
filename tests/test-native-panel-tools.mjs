@@ -1,5 +1,5 @@
-// 面板复制、替换键盘样式、适配 iOS 26 on Palm (.sxi) and Sogou (.ssf) skins, driven through the
-// menus and dialogs like a user: each result is checked in the format's own files, on the canvas,
+// 面板复制、图层替换、适配 iOS 26 on Palm (.sxi) and Sogou (.ssf) skins.
+// Each result is checked in the native files, on the canvas,
 // through undo / redo, and after saving and reopening the package.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -13,6 +13,8 @@ import { encodePng } from '../src/ssf/ssf-png.ts'
 import { bdsFixture } from '../tests/helpers/baidu-fixture.mjs'
 import { solid, ssfFixture } from '../tests/helpers/ssf-fixture.mjs'
 import { acceptAskDialogs } from "../tests/helpers/ask-dialogs.mjs"
+
+import { replaceLayerArtwork } from "./helpers/replace-layer-artwork.mjs"
 
 const RED = [230, 20, 20]
 const BLUE = [20, 40, 230]
@@ -59,7 +61,8 @@ const savedFiles = () => page.evaluate(async () => [...(await import('/src/app/s
 const pixel = (point) => page.evaluate(async (point) => {
   const { preview } = await import('/src/app/canvas-interaction.ts')
   await preview.sceneForState()
-  await preview.whenDrawn()
+  // Clicking a key in edit mode briefly shows its pressed artwork. Sample the normal state.
+  do { await preview.whenDrawn() } while (preview.pressed)
   return [...preview.canvas.getContext('2d').getImageData(
     Math.round(point[0] * preview.canvas.width / preview.panelWidth),
     Math.round(point[1] * preview.canvas.height / preview.surfaceHeight), 1, 1).data]
@@ -92,11 +95,10 @@ async function clearSelection() {
     preview.setSelected([])
   })
 }
-/** The three tools live in the file menu. */
+/** Open the desktop tools workspace action. */
 async function menuItem(id) {
-  const menu = page.locator('.pen-file-menu')
-  if (!(await menu.evaluate((node) => node.open))) await menu.locator('> summary').click()
-  await page.locator(id).click()
+  await page.locator('[data-workspace-page="tools"]').click()
+  await page.locator(`[data-workspace-tool="${id.slice(1)}"]`).click()
 }
 /** Tool operations report on the status line when they end. */
 const waitIdle = async () => {
@@ -109,6 +111,7 @@ async function adaptIos26(steps = 1) {
   const depth = await undoDepth()
   // 可撤销，不再确认：点了就适配。
   await menuItem('#adapt-ios26')
+  await page.waitForFunction(() => /适配 iOS 26(?:完成|失败)/.test(document.querySelector('#event-log').textContent))
   await waitIdle()
   const close = page.locator('#file-operation-dialog[open] #file-operation-close')
   if (await close.isVisible().catch(() => false)) await close.click()
@@ -135,18 +138,7 @@ async function copyPanel(source, target, size) {
   if (await close.isVisible().catch(() => false)) await close.click()
 }
 
-async function replaceStyle(target, bytes, { config = 'none' } = {}) {
-  await menuItem('#replace-layout-image')
-  await page.locator('#layout-image-dialog[open]').waitFor()
-  await page.locator('#layout-image-open').setInputFiles({ name: 'style.png', mimeType: 'image/png', buffer: bytes })
-  await page.locator(`input[name="layout-image-target"][value="${target}"]`).check()
-  if (config !== 'none') await page.locator(`[data-layout-image-config="${config}"]`).click()
-  await page.waitForFunction(() => !document.querySelector('#layout-image-apply').disabled)
-  await page.locator('#layout-image-apply').click()
-  await page.waitForFunction(() => !document.querySelector('#layout-image-dialog').open || !document.querySelector('#layout-image-error').hidden)
-  const error = page.locator('#layout-image-error')
-  if (await error.isVisible()) throw new Error(await error.textContent())
-}
+const replaceStyle = (target, bytes) => replaceLayerArtwork(page, target, bytes)
 
 const near = (actual, expected, tolerance = 3) => expected.every((value, index) => Math.abs(actual[index] - value) <= tolerance)
 
@@ -221,7 +213,7 @@ try {
   assert.deepEqual(await skinJson(), fixtureSkin)
   assert.deepEqual(await names(), fixtureNames, 'undo removes the copied images')
 
-  // ---------- Palm: replace keyboard style ----------
+  // ---------- Palm: layer artwork ----------
   await open('fixture.sxi', palmFixture)
   await selectLayout('skin.json/default/port_layout/b/full26Pinyin')
   const board = fixtureSkin.default.port_layout.b.full26Pinyin
@@ -381,13 +373,6 @@ try {
   const bar = barSkin('CandidateView', 'BG_IMAGE')
   assert.equal(barSkin(bar, 'NORMAL'), 'replace_image4.png')
   assert.equal(barSkin('CandidateView', 'BG_STYLE'), '1')
-
-  // Layout-follows-image is not offered: Sogou places the keys.
-  await menuItem('#replace-layout-image')
-  await page.locator('#layout-image-dialog[open]').waitFor()
-  await page.locator('input[name="layout-image-target"][value="key-normal"]').check()
-  assert.equal(await page.locator('[data-layout-image-config="layout-follows-image"]').isVisible(), false)
-  await page.keyboard.press('Escape')
 
   const ssfSaved = await savedFiles()
   const pkg = SsfPackage.fromFiles(new Map(Object.entries(ssfSaved)))

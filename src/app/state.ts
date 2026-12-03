@@ -11,8 +11,6 @@ import type { AiDraft } from "./types"
 import type { ModelConfiguration } from "../model-settings.ts"
 import type { AiDesignConversation } from "../ai-design.ts"
 import type { AiChatController } from "../ai-chat.ts"
-import type { LayoutImageTarget } from "../layout-image.ts"
-import type { LayoutImageConfig } from "./types"
 import type { TextVisual, Visual } from "../atlas.ts"
 import type { InputBarMetrics } from "../candidate-style.ts"
 import { DEFAULT_PANEL_WIDTH } from "../keyboard.ts"
@@ -76,6 +74,11 @@ export const appState = {
   selectedKeySections: [] as string[],
   previewLayerSelection: undefined as { source: Preview; layer: PreviewLayer; sections: string[] } | undefined,
   previewLayerPressed: false,
+  canvasLayerFiles: undefined as {
+    over: (point: { clientX: number; clientY: number; target: EventTarget | null }, path: string, read: () => Promise<Uint8Array>) => void
+    drop: (point: { clientX: number; clientY: number; target: EventTarget | null }, name: string, read: () => Promise<Uint8Array>) => boolean
+    clear: () => void
+  } | undefined,
   selectedToolbarSections: [] as string[],
   selectedCandidate: false as CandidateSelection,
   /** Which text the 文字 group edits for the candidate bar or whole layout (候选字、首选、输入码……). */
@@ -110,14 +113,6 @@ export const appState = {
   aiDesignConversation: [] as AiDesignConversation,
   aiChatController: undefined as AiChatController | undefined,
   aiChatInitialization: undefined as Promise<AiChatController> | undefined,
-  layoutImageBytes: undefined as Uint8Array | undefined,
-  layoutImageWidth: 0,
-  layoutImageHeight: 0,
-  layoutImageTarget: undefined as LayoutImageTarget | undefined,
-  layoutImageConfig: "none" as LayoutImageConfig,
-  layoutImageObjectURL: "",
-  layoutImageHighlight: false,
-  layoutImageApplying: false,
   fileOperationRunning: false,
   firstCandidateTextVisual: undefined as TextVisual | undefined,
   candidateTextWidth: DEFAULT_PANEL_WIDTH,
@@ -308,9 +303,7 @@ export const appState = {
   windowDragPointerDown: false,
   windowDragMaterialDisabled: false,
   windowDragMaterialTransition: undefined as Promise<unknown> | undefined,
-  canvasDragDepth: 0,
   // 投放区：拖入 PNG 与点击选择等价；同时拦掉浏览器直接打开文件的默认行为。
-  layoutImageDragDepth: 0,
   // Resource image actions
   selectedResourceGalleryPath: "",
   selectedResourceGalleryPaths: [] as string[],

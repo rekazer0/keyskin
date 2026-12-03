@@ -1,4 +1,4 @@
-// 面板复制、替换键盘样式、适配 iOS 26 for Palm (.sxi) and Sogou (.ssf): the parts that rewrite each
+// 面板复制、图层素材替换、适配 iOS 26 for Palm (.sxi) and Sogou (.ssf): the parts that rewrite each
 // format's own files, checked without a browser.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -141,7 +141,7 @@ test('Sogou panel copy: scaled looks and a listed resolution', () => {
   assert.equal(listSsfResolutionInTheme('[General]\nskin_name=x\n', '720'), '[General]\nskin_name=x\n', 'an unlisted skin stays unlisted')
 })
 
-test('Palm style replacement: tiles, cloned styles, foreground layers, candidate bar and rects that follow', () => {
+test('Palm style replacement: tiles, cloned styles, foreground layers, candidate bar and stretch', () => {
   const skin = {
     default: {
       port_layout: {
@@ -190,11 +190,10 @@ test('Palm style replacement: tiles, cloned styles, foreground layers, candidate
   assert.deepEqual(cand.b.base_f, [9])
   assert.deepEqual(candidate.default.s_info.ss_1[cand.b.base_b].s_2, { normal: 'c,1', hl: 'c,1' })
 
-  const follow = JSON.parse(applySxiLayoutImage(text, pointer, keys, { name: 'k', follow: { rects: new Map([['KEY1', [5, 5, 40, 40]]]), size: [90, 45] } }))
-  const moved = follow.default.port_layout.b.full26Pinyin
-  assert.deepEqual(moved.keys[0].rect, [[5, 5], [40, 40]])
-  assert.deepEqual(moved.keys[0].hit_rect, [[5, 5], [40, 40]], 'a touch area equal to the key moves with it')
-  assert.deepEqual(moved.board, { b: { base_b: 1 }, size: [90, 45] })
+  const stretched = JSON.parse(applySxiLayoutImage(text, pointer, {
+    ...keys, slices: [{ index: 1, source: [0, 0, 50, 50], inner: [8, 9, 30, 32] }],
+  }, { name: 'stretch' }))
+  assert.deepEqual(stretched.default.s_info.info.stretch[0].rect2, [[8, 9], [30, 32]])
 })
 
 test('Sogou style replacement: per-key image sections, kept states, one foreground and the backgrounds', () => {

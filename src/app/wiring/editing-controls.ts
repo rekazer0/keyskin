@@ -5,7 +5,7 @@ import { searchField } from "../../dom-element.ts"
 import { closeDialog } from "../../motion.ts"
 import { type SourceEditorValueClick } from "../../lazy-source-editor.ts"
 import { openSourceColorPicker, openSourceStyleDefinition, openSourceStylePicker, scheduleSourceSearch, closeSourceFind, findSourceMatch, openSourceFind, syncSourceFindBarOffset, replaceSourceMatches, updateInspectorView, updateSourceHighlight, toggleInspectorSource } from "../source-panel"
-import { settingsWorkspace, sourceSearch, sourceSearchPrevious, sourceSearchNext, sourceFindToggle, sourceEditor, sourceReplaceToggle, sourceReplaceRow, sourceReplacement, sourceReplace, sourceReplaceAll, keyFields, toolbarFields, skinFields, gapFields, quickInspector, keyActionMenuItems, aiDesignPanel, aiDesignStatus, theme, orientation, mode, eventLog, modeChoiceButtons, mobileChoiceButtons, toggleGuides, mobilePreviewGuides, newTileButton, duplicateTileButton, deleteTileButton, resourceBackButton, resourceSearch, resourceCategory, bdaTileUsage, tileModeButtons, atlasCanvas, tileSourceFields, tileInnerFields, skinState, panelScaleButton, adaptIos26Button, replaceLayoutImageButton, layoutImageFile, layoutImageOpen, layoutImageDialog, layoutImageTargetInputs, layoutImageScope, layoutImageError, layoutImageConfigButtons, layoutImageConfigFieldset, layoutImageForm, panelCopySource, panelTargetWidth, panelTargetHeight, panelCopyTarget, panelScaleEnabled, panelScaleForm, panelScaleDialog, candidateArea, fontImportInput } from "../dom"
+import { settingsWorkspace, sourceSearch, sourceSearchPrevious, sourceSearchNext, sourceFindToggle, sourceEditor, sourceReplaceToggle, sourceReplaceRow, sourceReplacement, sourceReplace, sourceReplaceAll, keyFields, toolbarFields, skinFields, gapFields, quickInspector, keyActionMenuItems, aiDesignPanel, aiDesignStatus, theme, orientation, mode, eventLog, modeChoiceButtons, mobileChoiceButtons, toggleGuides, mobilePreviewGuides, newTileButton, duplicateTileButton, deleteTileButton, resourceBackButton, resourceSearch, resourceCategory, bdaTileUsage, tileModeButtons, atlasCanvas, tileSourceFields, tileInnerFields, skinState, panelScaleButton, adaptIos26Button, panelCopySource, panelTargetWidth, panelTargetHeight, panelCopyTarget, panelScaleEnabled, panelScaleForm, panelScaleDialog, candidateArea, fontImportInput } from "../dom"
 import { appState } from "../state"
 import { resourceSourceToggle } from "../dom"
 import { resizeMobileInspector } from "../mobile-inspector"
@@ -31,11 +31,8 @@ import { type BdaAppearanceStyleGroup } from "../../bda.ts"
 import { tileSliceAt, tileRectFromPoints, moveTileRect, resizeTileSlice, tileCorners, type TilePoint, type TileSlice } from "../../tiles.ts"
 import { runFileOperation, adaptArchiveForIos26, showError } from "../file-operations"
 import { openPanelCopyDialog, updatePanelCopyForm, copyPanel } from "../panel-copy"
-import { openLayoutImageDialog, acceptLayoutImageFile, syncLayoutImageConfig, updateLayoutImageForm, applyLayoutImage, layoutImageScopeText } from "../layout-image-replace"
-import { type LayoutImageTarget } from "../../layout-image.ts"
-import { type LayoutImageConfig } from "../types"
 import { inspectorSourceToggle } from "../dom"
-import { layoutConversionButton, mobileLayoutImageTarget, mobileLayoutImageConfig, mobilePanelScaleMode } from "../dom"
+import { layoutConversionButton, mobilePanelScaleMode } from "../dom"
 
 /** 源码编辑器、属性字段、主题与方向、资源与键盘图替换。只在启动时由 main.ts 按顺序调用一次。 */
 export function wireEditingControls(): void {
@@ -432,75 +429,7 @@ export function wireEditingControls(): void {
   })
   // 适配走撤销栈，不再确认（DESIGN.md §7）。
   adaptIos26Button.addEventListener("click", () => void runFileOperation("适配 iOS 26", adaptArchiveForIos26))
-  replaceLayoutImageButton.addEventListener("click", openLayoutImageDialog)
-  bindDialog(layoutImageDialog)
   bindDialog(panelScaleDialog)
-  layoutImageFile.addEventListener("click", () => layoutImageOpen.click())
-  layoutImageOpen.addEventListener("change", () => {
-    acceptLayoutImageFile(layoutImageOpen.files?.[0])
-    layoutImageOpen.value = ""
-  })
-  layoutImageFile.addEventListener("dragenter", (event) => {
-    if (!event.dataTransfer?.types.includes("Files")) return
-    event.preventDefault()
-    appState.layoutImageDragDepth += 1
-    layoutImageFile.classList.add("drop-target")
-  })
-  layoutImageFile.addEventListener("dragover", (event) => {
-    if (!event.dataTransfer?.types.includes("Files")) return
-    event.preventDefault()
-    event.dataTransfer.dropEffect = "copy"
-  })
-  layoutImageFile.addEventListener("dragleave", () => {
-    appState.layoutImageDragDepth = Math.max(0, appState.layoutImageDragDepth - 1)
-    if (!appState.layoutImageDragDepth) layoutImageFile.classList.remove("drop-target")
-  })
-  layoutImageFile.addEventListener("drop", (event) => {
-    if (!event.dataTransfer?.types.includes("Files")) return
-    event.preventDefault()
-    appState.layoutImageDragDepth = 0
-    layoutImageFile.classList.remove("drop-target")
-    acceptLayoutImageFile(event.dataTransfer.files[0])
-  })
-  layoutImageDialog.addEventListener("dragover", (event) => {
-    if (event.dataTransfer?.types.includes("Files")) event.preventDefault()
-  })
-  layoutImageDialog.addEventListener("drop", (event) => {
-    if (event.dataTransfer?.types.includes("Files")) event.preventDefault()
-  })
-  for (const input of layoutImageTargetInputs) {
-    input.addEventListener("change", () => {
-      appState.layoutImageTarget = input.value as LayoutImageTarget
-      layoutImageScope.textContent = layoutImageScopeText()
-      layoutImageError.hidden = true
-      layoutImageError.textContent = ""
-      syncLayoutImageConfig()
-      updateLayoutImageForm()
-    })
-  }
-  for (const button of layoutImageConfigButtons) {
-    button.addEventListener("click", () => {
-      if (layoutImageConfigFieldset.disabled) return
-      const value = button.dataset.layoutImageConfig as LayoutImageConfig
-      if (value === appState.layoutImageConfig) return
-      appState.layoutImageConfig = value
-      syncLayoutImageConfig()
-    })
-  }
-  mobileLayoutImageTarget.addEventListener("change", () => {
-    const input = layoutImageTargetInputs.find(input => input.value === mobileLayoutImageTarget.value)!
-    input.checked = true
-    input.dispatchEvent(new Event("change"))
-  })
-  mobileLayoutImageConfig.addEventListener("change", () => {
-    layoutImageConfigButtons.find(button => button.dataset.layoutImageConfig === mobileLayoutImageConfig.value)?.click()
-  })
-  layoutImageForm.addEventListener("submit", (event) => {
-    const submitter = event.submitter as HTMLButtonElement | null
-    if (submitter?.value !== "apply") return
-    event.preventDefault()
-    void applyLayoutImage()
-  })
   panelCopySource.addEventListener("input", () => {
     panelTargetWidth.value = ""
     panelTargetHeight.value = ""

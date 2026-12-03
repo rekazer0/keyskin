@@ -138,6 +138,10 @@
   --duration-base: 200ms;   /* 展开收起、浮层出现 */
   --duration-slow: 320ms;   /* 对话框、sheet、页面切换 */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --canvas-layer-highlight-duration: 1000ms;
+  --canvas-layer-muted-opacity: 0.25;
+  --canvas-drop-opacity: 0.65;
+
   --ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.45, 0, 0.55, 1);
 
@@ -230,7 +234,8 @@
   --guide-drag: #c91b84;       /* 对齐线、间距线和数值底色 */
   --guide-drag-label: #ffffff; /* 间距数值 */
   --guide-layout: #ef3e52;     /* 布局辅助线 */
-  --guide-selected: #087ff5;   /* 选中按键的辅助线 */
+  --canvas-resize: #087ff5;    /* 尺寸调整外框与四角拖柄 */
+  --guide-selected: var(--canvas-resize); /* 选中按键的辅助线 */
   /* 图层预览用中性色，透出下方图层但不表示选中状态 */
   --layer-preview-fill: rgb(128 128 128 / 12%);
   --layer-preview-edge: rgb(128 128 128 / 58%);
@@ -554,7 +559,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root { --duration-fast: 0ms; --duration-base: 0ms; --duration-slow: 0ms; --motion-repeat: 0; }
+  :root { --duration-fast: 0ms; --duration-base: 0ms; --duration-slow: 0ms; --canvas-layer-highlight-duration: 0ms; --motion-repeat: 0; }
 }
 
 :root {
@@ -564,7 +569,7 @@
   --accent-preset-coral: #C7674E;
   --accent-preset-slate: #263246;
 }
-:root[data-reduced-motion="true"] { --duration-fast: 0ms; --duration-base: 0ms; --duration-slow: 0ms; --motion-repeat: 0; }
+:root[data-reduced-motion="true"] { --duration-fast: 0ms; --duration-base: 0ms; --duration-slow: 0ms; --canvas-layer-highlight-duration: 0ms; --motion-repeat: 0; }
 @media (max-width: 760px) and (orientation: portrait) { :root { --guide-selected: #E88734; } }
 /* Pen 视觉主题：只替换表面与控件 token，保留所有布局尺寸。 */
 :root[data-interface-theme][data-app-theme]:not([data-interface-theme="default"]) {

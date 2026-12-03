@@ -1,4 +1,4 @@
-// 替换键盘样式 for Sogou skins. Sogou has no atlas: every slice of the chosen picture is a PNG of its
+// Layer artwork replacement for Sogou skins. Sogou has no atlas: every slice of the chosen picture is a PNG of its
 // own in the look folder, and the key classes the canvas draws a key with get their own image section
 // (as 单独设置 in the inspector does), so keys sharing a default class keep their look. The keyboard
 // background is RootView's image, the candidate bar CandidateView's.

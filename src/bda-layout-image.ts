@@ -65,8 +65,14 @@ export function applyBdaLayoutImage(
     }
     if (highlighted === true && !normal) setAtom(1, imageAtom(transparent()))
     const id = index === undefined ? transparent() : resourceID(index)
-    if (highlighted !== true) setAtom(1, imageAtom(id))
-    if (highlighted !== false) setAtom(2, imageAtom(id))
+    const slice = plan.slices.find(slice => slice.index === index)
+    const inner = slice?.inner
+    const atom = inner ? join([imageAtom(id), message(2, join([
+      message(1, join([integer(1, inner[0] - slice.source[0]), integer(2, inner[1] - slice.source[1])])),
+      message(2, join([integer(1, inner[2]), integer(2, inner[3])])),
+    ]))]) : imageAtom(id)
+    if (highlighted !== true) setAtom(1, atom)
+    if (highlighted !== false) setAtom(2, atom)
     else if (isolateNormal) setAtom(2, imageAtom(transparent()))
     const ref = { type: "image" as const, key: nextID++ }
     output = join([output, message(1, join([integer(1, ref.key), message(2, style)]))])

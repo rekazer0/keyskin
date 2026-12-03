@@ -6,7 +6,6 @@ import { IniDocument } from "../ini.ts"
 import { type TileSlice } from "../tiles.ts"
 import { type BdaStyleRef } from "../bda.ts"
 
-export type LayoutImageConfig = "none" | "image-follows-layout" | "layout-follows-image"
 
 /**
  * A finished AI run held for confirmation. Nothing reaches the archive until

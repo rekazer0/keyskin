@@ -198,7 +198,7 @@ await check("welcome: one recent section, templates, no document controls", () =
   assert.equal(await page.getByRole("button", { name: /^打开皮肤/ }).filter({ visible: true }).count(), 1, "a single open button")
   await openFileMenu(page)
   for (const id of ["#new", "#open"]) assert.equal(await page.locator(id).isEnabled(), true, `${id} enabled`)
-  for (const id of ["#save", "#panel-scale", "#replace-layout-image", "#adapt-ios26"]) assert.equal(await page.locator(id).isDisabled(), true, `${id} disabled`)
+  for (const id of ["#save", "#panel-scale", "#adapt-ios26"]) assert.equal(await page.locator(id).isDisabled(), true, `${id} disabled`)
   await page.keyboard.press("Escape")
   assert.equal(await page.locator(".pen-file-menu").evaluate((node) => node.open), false, "Escape closes the menu")
 }))
@@ -584,7 +584,7 @@ await check("source files: tree, editor, search, upload, copy/paste, delete and 
 /* ------------------------------------------------------------------------------------------------
  * 9 · Tool dialogs from the file menu: panel copy, replace keyboard style, iOS 26
  * ---------------------------------------------------------------------------------------------- */
-await check("tools: panel copy, replace keyboard style and iOS 26 adaptation", () => withPage(async (page) => {
+await check("tools: panel copy and iOS 26 adaptation", () => withPage(async (page) => {
   await openTemplate(page)
   await openFileMenu(page)
   assert.equal(await page.locator("#panel-scale").isDisabled(), true, "tools need edit mode")
@@ -606,21 +606,7 @@ await check("tools: panel copy, replace keyboard style and iOS 26 adaptation", (
   assert.match(await page.locator("#event-log").textContent(), /复制面板完成/)
   assert.ok(await page.evaluate((path) => [...document.querySelectorAll("[data-path]")].some((row) => row.dataset.path === path), target), "copied layout listed")
   await page.locator('[data-workspace-page="overview"]').click()
-  // Replace keyboard style with an uploaded PNG, then undo it.
-  await openFileMenu(page)
-  await page.locator("#replace-layout-image").click()
-  const replace = page.locator("#layout-image-dialog")
-  await replace.waitFor({ state: "visible" })
-  assert.equal(await replace.locator("header button").count(), 1, "the header has only the shared close button")
-  await page.locator("#layout-image-open").setInputFiles({ name: "style.png", mimeType: "image/png", buffer: pngBytes(120, 60) })
-  await page.waitForFunction(() => !document.querySelector("#layout-image-apply").disabled)
-  for (const target of ["key-normal", "candidate", "panel"]) {
-    await replace.locator(`label:has(input[value="${target}"])`).click()
-    assert.equal(await replace.locator(`input[value="${target}"]`).isChecked(), true)
-  }
-  await page.locator("#layout-image-apply").click()
-  await replace.waitFor({ state: "hidden" })
-  await page.locator("#desktop-undo").click()
+  assert.equal(await page.locator("#replace-layout-image").count(), 0)
   // iOS 26 adaptation.
   await openFileMenu(page)
   // 可撤销，不再确认：点了就适配。

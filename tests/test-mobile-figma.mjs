@@ -131,11 +131,7 @@ try{
   await page.evaluate(async()=>{(await import('/src/app/edit-history.ts')).redo()})
   assert.deepEqual(await page.evaluate(async target=>[...(await import('/src/app/state.ts')).appState.archive.getBytes(target)],copiedTarget),copyBefore.bytes,'redo restores the copied bytes')
   await page.evaluate(async()=>{(await import('/src/app/edit-history.ts')).undo()});await select()
-  await more('replace-layout-image')
-  await page.locator('#mobile-layout-image-target').selectOption('panel');assert.equal(await page.locator('#mobile-layout-image-config').isDisabled(),true)
-  await page.locator('#mobile-layout-image-target').selectOption('key-normal');await page.locator('#mobile-layout-image-config').selectOption('image-follows-layout')
-  assert.equal(await page.locator('[data-layout-image-config="image-follows-layout"]').getAttribute('aria-pressed'),'true')
-  await page.locator('#mobile-layout-image-config').selectOption('none');await capture('26');await closeDialog()
+  assert.equal(await page.locator('#replace-layout-image, #layout-image-dialog').count(), 0)
   await select([],'Info.txt');await capture('27')
   await select();await more('settings');await capture('28')
   for(const [kind,id] of [['appearance','29'],['canvas','30'],['source','31'],['model','32'],['about','33']]){

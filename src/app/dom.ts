@@ -546,43 +546,13 @@ export const resourceRenameButton = $("#resource-rename") as HTMLButtonElement
 
 export const resourceDeleteButton = $("#resource-delete") as HTMLButtonElement
 
+export const mobilePanelResolution = $("#mobile-panel-resolution") as HTMLOutputElement
 export const resourceUploadInput = $("#resource-upload-input") as HTMLInputElement
 
-export const replaceLayoutImageButton = $("#replace-layout-image") as HTMLButtonElement
-
-export const layoutImageDialog = $("#layout-image-dialog") as HTMLDialogElement
-
-export const layoutImageForm = $("#layout-image-form") as HTMLFormElement
-
-export const layoutImageFile = $("#layout-image-file") as HTMLButtonElement
-export const mobileLayoutImageTarget = $("#mobile-layout-image-target") as HTMLSelectElement
-export const mobileLayoutImageConfig = $("#mobile-layout-image-config") as HTMLSelectElement
 export const mobilePanelScaleMode = $("#mobile-panel-scale-mode") as HTMLSelectElement
-export const mobilePanelResolution = $("#mobile-panel-resolution") as HTMLOutputElement
+
+
 export const mobilePanelResolutionField = $("#mobile-panel-resolution-field") as HTMLLabelElement
-
-export const layoutImagePreview = $("#layout-image-preview") as HTMLImageElement
-
-export const layoutImageFileLabel = $("#layout-image-file-label") as HTMLElement
-
-export const layoutImageSize = $("#layout-image-size") as HTMLElement
-
-export const layoutImageLayout = $("#layout-image-layout") as HTMLElement
-
-export const layoutImageScope = $("#layout-image-scope") as HTMLElement
-
-export const layoutImageError = $("#layout-image-error") as HTMLElement
-
-export const layoutImageApply = $("#layout-image-apply") as HTMLButtonElement
-
-export const layoutImageTargetInputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[name="layout-image-target"]'))
-
-export const layoutImageOpen = $("#layout-image-open") as HTMLInputElement
-
-export const layoutImageConfigFieldset = $("#layout-image-config") as HTMLFieldSetElement
-
-
-export const layoutImageConfigButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-layout-image-config]"))
 
 export const inspectorResizeHandle = $("#inspector-resize-handle") as HTMLDivElement
 

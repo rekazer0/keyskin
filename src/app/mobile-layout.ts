@@ -1,4 +1,4 @@
-import { canvasWrap, modeChoiceButtons, mode, theme, orientation, mobileChoiceButtons, mobileInspectorSelection, selectedKeyName, sourceHeading, quickInspector, resourceInspector, mobileInspectorGroups, keyTypographyFieldsGroup, bdaConfigFieldsGroup, bdaConfigFields, documentFieldsGroup, documentFields, textStyleGroup, bdaSelectedStyleHeading, sidebarPane, inspectorPane, panelScaleButton, replaceLayoutImageButton, adaptIos26Button, editorCrosshair, previewCoordinates, deviceShell, replaceAssetButton, keyFields, toolbarFields, skinFields, gapFields } from "./dom"
+import { canvasWrap, modeChoiceButtons, mode, theme, orientation, mobileChoiceButtons, mobileInspectorSelection, selectedKeyName, sourceHeading, quickInspector, resourceInspector, mobileInspectorGroups, keyTypographyFieldsGroup, bdaConfigFieldsGroup, bdaConfigFields, documentFieldsGroup, documentFields, textStyleGroup, bdaSelectedStyleHeading, sidebarPane, inspectorPane, panelScaleButton, adaptIos26Button, editorCrosshair, previewCoordinates, deviceShell, replaceAssetButton, keyFields, toolbarFields, skinFields, gapFields } from "./dom"
 import { ask } from "./ask.ts"
 import { availableSkinThemes, usesSkinThemeDirectories } from "./config-context"
 import { createSkinTheme } from "./bda-documents"
@@ -312,7 +312,6 @@ export function updatePanelToolButtons(): void {
   // The tools restyle and copy files, so they work on Sogou skins too, whose key geometry is fixed.
   const editing = isEditing()
   panelScaleButton.disabled = !editing || appState.fileOperationRunning || !appState.archive
-  replaceLayoutImageButton.disabled = !editing || appState.fileOperationRunning || !appState.archive
   adaptIos26Button.disabled = !editing || appState.fileOperationRunning || !appState.archive
   layoutConversionButton.hidden = !appState.archive || !["bds", "bdi", "sxi"].includes(appState.archive.format)
   layoutConversionButton.disabled = layoutConversionButton.hidden || !editing || appState.fileOperationRunning || !appState.layoutPath

@@ -1,4 +1,4 @@
-import { highlightPreviewLayer, isLayerImagePath, previewLayerTarget, replacePreviewLayer } from "../preview-layer-files"
+import { isLayerImagePath } from "../preview-layer-files"
 import { ask, bindDialog, confirmDeletion } from "../ask"
 import { renameResourceImage } from "../image-rename"
 import { ssfPackage, ssfTheme } from "../ssf-documents"
@@ -22,7 +22,7 @@ import { autoSliceSelectedImage, drawAtlas, finishAtlasEdits, scheduleAtlasDraw,
 import { type TileRect, duplicateTileSlice } from "../../tiles.ts"
 import { type Change } from "../../history.ts"
 import { showStatus, runFileOperation, showError } from "../file-operations"
-import { resourceRootPath, setLayoutImageBytes, openLayoutImageDialog, syncLayoutImageConfig } from "../layout-image-replace"
+import { resourceRootPath } from "../layout-image-replace"
 import { isSupportedSkinPath, loadDroppedPath, loadDroppedSourceWorkspace, loadNativePath, restoreLastSourceWorkspace } from "../archive-io"
 import { canvasBackgroundFromDevice } from "../../canvas-background.ts"
 import { applyCanvasBackground, applyWindowMaterialWithRetry, handleWindowMaterialError, sourceDirectoryInitialization } from "../preferences"
@@ -426,35 +426,31 @@ export function wireResourcesAndStartup(): void {
     })
     void (async () => {
       const scaleFactor = await getCurrentWindow().scaleFactor()
-      let layerImageDragged = false
+      let layerImageDragged: string | undefined
       await getCurrentWebview().onDragDropEvent((event) => {
         const payload = event.payload
         if (payload.type === "leave") {
-          layerImageDragged = false
-          highlightPreviewLayer()
+          layerImageDragged = undefined
+          appState.canvasLayerFiles?.clear()
           setSourceDropTarget()
           return
         }
-        const target = document.elementFromPoint(
-          payload.position.x / scaleFactor,
-          payload.position.y / scaleFactor,
-        )
+        const clientX = payload.position.x / scaleFactor, clientY = payload.position.y / scaleFactor
+        const target = document.elementFromPoint(clientX, clientY)
+        const point = { clientX, clientY, target }
         const folder = sourceDropFolder(target)
-        const layer = previewLayerTarget(target)
-        if (payload.type === "enter") layerImageDragged = payload.paths.some(isLayerImagePath)
+        const read = (path: string) => async () => new Uint8Array(await invoke<ArrayBuffer>("read_file", { path }))
+        if (payload.type === "enter") layerImageDragged = payload.paths.find(isLayerImagePath)
         if (payload.type === "enter" || payload.type === "over") {
-          highlightPreviewLayer(layerImageDragged ? layer : undefined)
+          if (layerImageDragged) appState.canvasLayerFiles?.over(point, layerImageDragged, read(layerImageDragged))
           setSourceDropTarget(folder === undefined ? undefined : target)
           return
         }
-        layerImageDragged = false
-        highlightPreviewLayer()
+        layerImageDragged = undefined
         setSourceDropTarget()
-        const image = layer && payload.paths.find(isLayerImagePath)
-        if (layer && image) {
-          replacePreviewLayer(layer, image, async () => new Uint8Array(await invoke<ArrayBuffer>("read_file", { path: image })))
-          return
-        }
+        const image = payload.paths.find(isLayerImagePath)
+        if (image && appState.canvasLayerFiles?.drop(point, image, read(image))) return
+        appState.canvasLayerFiles?.clear()
         const archive = appState.archive
         const uploadResources = resourceDropTarget(target)
         void (async () => {
@@ -490,13 +486,6 @@ export function wireResourcesAndStartup(): void {
             ))
             return
           }
-          const pngPath = payload.paths.find((path) => /\.png$/i.test(path))
-          if (pngPath) {
-            if (!appState.archive || appState.archive.format === "bda") return
-            const bytes = new Uint8Array(await invoke<ArrayBuffer>("read_file", { path: pngPath }))
-            setLayoutImageBytes(bytes)
-            openLayoutImageDialog()
-          }
         })().catch((error) => showError(error, "处理拖入文件"))
       })
     })()
@@ -523,7 +512,6 @@ export function wireResourcesAndStartup(): void {
 
   mode.value = "preview"
   applyModeState()
-  syncLayoutImageConfig()
   syncDeviceControlIcon()
   updateDevicePreview()
   updateSourceHighlight()

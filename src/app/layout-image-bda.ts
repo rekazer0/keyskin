@@ -5,17 +5,16 @@ import { layoutKeyRects, planLayoutImage } from "../layout-image.ts"
 import { resolveCandidateRect } from "../candidate-style.ts"
 import { type TileRect } from "../tiles.ts"
 import { type Change } from "../history.ts"
-import { closeDialog } from "../motion.ts"
 import { preview } from "./canvas-interaction"
 import { appState } from "./state"
-import { layoutImageDialog, orientation, theme } from "./dom"
+import { orientation, theme } from "./dom"
 import { currentBdaAppearance, refreshBdaLayout, refreshSelectedBdaSource, textDocument } from "./bda-documents"
 import { effectiveKeySection, currentSkinState, genConfigPath, toolbarConfigPath } from "./config-context"
 import { commitBatch, updateDirty } from "./edit-history"
 import { composePng, fitPngTo, pngImage, showStatus } from "./file-operations"
 import { renderFiles } from "./file-tree"
 import { populateKeyInspector } from "./key-inspector"
-import { layoutImageTargetLabel, nextResourceBase, sliceLayoutImage, type LayoutImageInput } from "./layout-image-replace"
+import { layoutImageTargetLabel, nextResourceBase, setLayerStretch, sliceLayoutImage, type LayoutImageInput } from "./layout-image-replace"
 import { panelSizeFrom } from "./panel-copy"
 import { refreshPreview } from "./preview-render"
 
@@ -37,15 +36,15 @@ export async function replaceBdaLayoutImage(input: LayoutImageInput): Promise<vo
     const width = Math.round(rect.width), height = Math.round(rect.height)
     source = await fitPngTo(source, width, height)
     plan = planLayoutImage(target, [], IniDocument.parse(""), width, height)
-    plan.replaceLayer = Boolean(layer)
+    plan.replaceLayer = true
+    setLayerStretch(plan, layer.stretch)
   } else {
     // Native BDA layouts often inherit SIZE from gen.ini; use the same resolved size as the canvas.
     const size = panelSizeFrom(layout) ?? [preview.panelWidth, preview.panelHeight]
     const keys = layoutKeyRects(layout, input.sections, [size[0], size[1]])
       .map(({ section, rect }) => ({ section, rect: rect.map(Math.round) as TileRect }))
     if (target !== "panel" && !keys.length) throw new Error("当前布局没有可替换的按键。")
-    const sliced = await sliceLayoutImage(input, keys, Math.round(size[0]), Math.round(size[1]), () => undefined)
-    if (!sliced) return
+    const sliced = await sliceLayoutImage(input, keys, Math.round(size[0]), Math.round(size[1]))
     ;({ source, plan } = sliced)
   }
   const state = currentSkinState()
@@ -76,11 +75,10 @@ export async function replaceBdaLayoutImage(input: LayoutImageInput): Promise<vo
     changes.push({ kind: "bytes", path, before: archive.getBytes(path), after })
   }
   changes.push({ kind: "bytes", path: info.path, before: info.bytes, after: result.bytes })
-  layer?.check()
+  layer.check()
   commitBatch(changes)
   refreshBdaLayout(appState.layoutPath)
   refreshSelectedBdaSource()
-  closeDialog(layoutImageDialog)
   renderFiles()
   refreshPreview()
   populateKeyInspector()

@@ -282,10 +282,6 @@ export function applySourceEditorFeatures(): void {
   updateSourceHighlight()
 }
 
-export function setCanvasDropState(active: boolean): void {
-  canvasWrap.classList.toggle("drop-target", active)
-}
-
 const fileRetentionLimitInput = settingsWorkspace.querySelector<HTMLInputElement>("#recent-history-limit")!
 export const settingsController = initializeSettings(settingsWorkspace, setGuidesVisible, modelSettings, () => {
   saveFileRetentionLimit(fileRetentionLimitInput.valueAsNumber)

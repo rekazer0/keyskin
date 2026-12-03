@@ -30,6 +30,7 @@ import { previewLayoutRows, previewSkinInfoRow, syncPreviewLayoutSelection } fro
 import { mobileKeyPreview, mobileAppMore, mobileMoreActions, mobileModeLabel, mobileSkinThemeLabel, mobileFilesClose, animationObjectHeading } from "../dom"
 
 /** 启动环境、全局指针、画布预览、检查器与缩放。只在启动时由 main.ts 按顺序调用一次。 */
+import { wireCanvasLayers } from "../canvas-layers"
 import { wirePreviewModes } from "../exploded-preview"
 import { wireAnimationDrop } from "../animation-drop"
 import { selectFile } from "../navigation"
@@ -37,6 +38,7 @@ import { selectFile } from "../navigation"
 export function wireCanvasAndInspector(): void {
   wireAnimationDrop()
   const closeLayers = wirePreviewModes()
+  wireCanvasLayers()
   bindFieldServices({
     editing: isEditing,
     decorateStyle: decorateStyleReferenceInput,

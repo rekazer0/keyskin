@@ -38,9 +38,10 @@ type PreviewLayerCapture = (name: string, bounds?: Rect) => CanvasRenderingConte
 type PreviewLayerSurfaces = { pressed: boolean; layer: (layer: PreviewLayer) => CanvasRenderingContext2D }
 
 export async function paintPreview(self: Preview, capture?: PreviewLayerCapture | PreviewLayerSurfaces,
-  material?: { layer: PreviewLayer; pressed: boolean }): Promise<void> {
+  material?: { layer: PreviewLayer; pressed: boolean; section?: string; includeText?: boolean; image?: (visual: Visual, rect: Rect) => void }): Promise<void> {
   const drawID = capture ? self.drawID : ++self.drawID
-  const isDragging = !capture && Boolean(self.editDrag)
+  const draft = !capture ? self.layerDraft : undefined
+  const isDragging = !capture && Boolean(self.editDrag || draft)
 
   // A native scene (Palm, Sogou) replaces the resolver's panel, key and toolbar visuals.
   // A running animation keeps the painted scene while the next one (a press refreshes it) builds.
@@ -115,7 +116,8 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     self.panelWidth, self.panelHeight, undefined, android,
   )
   const flatSections = new Set(layered ? keys.map(({ section }) => section) : [])
-  const resolveKeys = layered ? [...keys, ...layered.filter(({ section }) => !flatSections.has(section))] : keys
+  const capturedKeys = material?.section ? keys.filter(key => key.section === material.section) : keys
+  const resolveKeys = layered ? [...keys, ...layered.filter(({ section }) => !flatSections.has(section))] : capturedKeys
   const layerPressed = material?.pressed ?? surfaces?.pressed ?? (!capture && self.planes?.pressed() === true)
 
   // 拖拽时优先使用缓存的视觉数据，避免重复异步解析
@@ -201,18 +203,37 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     }
   }
 
+  const captureImage = (visual: Visual | undefined, rect: Rect) => {
+    if (visual?.image && visual.source) material?.image?.(visual, rect)
+  }
+  const captureSceneImage = (layer: SceneLayer) => {
+    if (layer.kind === "image") captureImage(layer.visual, layer.rect)
+  }
+  const drawDraft = (context: CanvasRenderingContext2D) => {
+    if (!draft) return
+    const { x, y, width, height } = draft.rect
+    context.drawImage(draft.image, x, y, width, height)
+  }
   const paintPanel = (context: CanvasRenderingContext2D) => {
+    if (draft?.layer === "keyboard") { drawDraft(context); return }
     if (scene) {
       if (scene.panelUnderlay) drawSceneLayer(context, scene.panelUnderlay)
-      for (const layer of scene.background) drawSceneLayer(context, layer)
-    } else drawVisual(context, panel,
-      { x: 0, y: -self.panelTopInset, width: self.panelWidth, height: self.surfaceHeight + self.panelTopInset }, true)
+      if (scene.panelUnderlay) captureSceneImage(scene.panelUnderlay)
+      for (const layer of scene.background) {
+        captureSceneImage(layer)
+        drawSceneLayer(context, layer)
+      }
+    } else {
+      const rect = { x: 0, y: -self.panelTopInset, width: self.panelWidth, height: self.surfaceHeight + self.panelTopInset }
+      captureImage(panel, rect)
+      drawVisual(context, panel, rect, true)
+    }
   }
 
-  const materialSlot = foregroundSlot(material?.layer)
+  const materialSlot = material ? (foregroundSlot(material.layer) ?? -1) + 1 : undefined
+  let foregroundCount = 1
   const sprites: SceneSprite[] = []
-  const paintKey = (key: PreviewItem, flat: CanvasRenderingContext2D | undefined, layer?: KeyPlane) => {
-    const part = layer ?? (() => flat!)
+  const paintKeyArtwork = (key: PreviewItem, flat: CanvasRenderingContext2D | undefined, layer: KeyPlane | undefined, part: KeyPlane, only = materialSlot) => {
     const keyAnimation = capture || layer ? undefined : self.legacyAnimationStates.get(key.section)
     const animationElapsed = !layer && player?.motion && player.key?.section === key.section ? player.elapsed
       : keyAnimation ? Date.now() - keyAnimation.startedAt : -1
@@ -231,16 +252,19 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
           context.translate(key.rect.x, key.rect.y)
           context.scale(key.rect.width / sceneKey.rect.width, key.rect.height / sceneKey.rect.height)
           context.translate(-sceneKey.rect.x, -sceneKey.rect.y)
-          for (const layer of group) drawSceneLayer(context, layer)
+          for (const layer of group) {
+            captureSceneImage(layer)
+            drawSceneLayer(context, layer)
+          }
           context.restore()
         }
-        if (materialSlot === undefined && (!layer || layers.back.length || !layers.fore.length)) {
+        if ((only === undefined || only === 0) && (!layer || layers.back.length || !layers.fore.length)) {
           const context = part(0, undefined, !layers.back.length)
           withMotion(context, key.rect, motion?.back, () => draw(context, layers.back))
         }
         layers.fore.forEach((fore, index) => {
           const group = layers.groups?.[index] ?? 0
-          if (material && (materialSlot !== group || fore.kind === "text")) return
+          if (only !== undefined && only !== group + 1 || material && fore.kind === "text" && !material.includeText) return
           const context = part(group + 1, material && fore.kind !== "text" ? fore.rect : undefined)
           withMotion(context, key.rect, motion?.fore[group], () => draw(context, [fore]))
         })
@@ -263,21 +287,23 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     const back = visual?.back
     const hasBack = Boolean(back?.image || back?.borderColor || back?.color && !isTransparentColor(back.color))
     const fallbackText = previewFallbackText(key, hasForeground)
-    if (materialSlot === undefined && shouldDrawItemBackground(key, self.panelStyle, self.panelWidth, self.panelHeight) && (!layer || hasBack)) {
-      const context = part(0, area)
+    if ((only === undefined || only === 0) && shouldDrawItemBackground(key, self.panelStyle, self.panelWidth, self.panelHeight) && (!layer || hasBack)) {
+      captureImage(back, area)
+      const context = part(0, area, !hasBack)
       withMotion(context, area, backMotion, () => {
         drawVisual(context, back?.inner && nineSlicePixelScale !== 1 ? { ...back, nineSlicePixelScale } : back, area, true)
       })
-    } else if (!material && layer && key.editable && !hasForeground && !fallbackText) part(0, undefined, true)
-    if (material?.layer === "background") return
+    } else if (!material && layer && key.editable && !hasForeground && !fallbackText && only === undefined) part(0, undefined, true)
+    if (only === 0) return
     for (const [slot, fore] of foregrounds.entries()) {
-      if (!fore || material && materialSlot !== slot) continue
+      if (!fore || only !== undefined && only !== slot + 1) continue
       const offset = key.foreOffsets[slot] ?? offsetFromSection(
         self.offsets,
         `OFFSET${key.positionTypes[slot] ?? ""}`,
         area,
       )
       const destination = key.foreRect ?? foregroundLayerRect(area, fore?.source, offset ?? [0, 0])
+      captureImage(fore, destination)
       const clipKey = android && /^KEY\d+$/.test(key.section) && fore?.source && animationElapsed < 0 && (
         destination.x < key.rect.x || destination.y < key.rect.y || destination.x + destination.width > key.rect.x + key.rect.width ||
         destination.y + destination.height > key.rect.y + key.rect.height)
@@ -294,14 +320,14 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
         context.clip()
       }
       withMotion(context, area, foreMotion(key.foreAnimStyles[slot]), () => {
-        drawVisual(context, fore, destination, false)
+        drawVisual(context, fore, destination, Boolean(fore?.inner))
       })
       if (clipKey) context.restore()
     }
 
-    if (material) return
+    if (material && !material.includeText) return
     for (const [slot, styleText] of styleTexts.entries()) {
-      if (!styleText || foregrounds[slot]) continue
+      if (!styleText || foregrounds[slot] || only !== undefined && only !== slot + 1) continue
       const offset = key.foreOffsets[slot] ?? offsetFromSection(
         self.offsets,
         `OFFSET${key.positionTypes[slot] ?? ""}`,
@@ -315,7 +341,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     }
 
     if (flat && !layer) strokeSelection(self, flat, key, scene)
-    if (!fallbackText) return
+    if (!fallbackText || only !== undefined && only !== 1) return
     const context = part(1)
 
     const textVisual: TextVisual | undefined = visual?.text
@@ -332,6 +358,25 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
         else context.fillText(fallbackText, centerX, centerY)
       })
     })
+  }
+  const draftSlot = draft?.layer === "background" ? 0 : (foregroundSlot(draft?.layer) ?? -1) + 1
+  const scratch = draft?.section ? document.createElement("canvas").getContext("2d")! : undefined
+  const paintKey = (key: PreviewItem, flat: CanvasRenderingContext2D | undefined, layer?: KeyPlane,
+    focus?: { slot: number; part: KeyPlane }) => {
+    const part: KeyPlane = focus?.part ?? layer ?? ((slot) => {
+      foregroundCount = Math.max(foregroundCount, slot)
+      return flat!
+    })
+    if (!scratch || !draft || draft.section !== key.section) return paintKeyArtwork(key, flat, layer, part, focus?.slot)
+    let drawn = false
+    const route: KeyPlane = (slot, rect, wireframe) => {
+      const context = part(slot, rect, wireframe)
+      if (slot !== draftSlot) return context
+      if (!drawn) { drawDraft(context); drawn = true }
+      return scratch
+    }
+    paintKeyArtwork(key, flat, layer, route, focus?.slot)
+    if (!drawn && (!focus || focus.slot === draftSlot)) drawDraft(part(draftSlot))
   }
   const toolbarRect = toolbarImages.length && self.document
     ? dynamicToolbarRect(self.document, self.panelWidth, self.panelHeight)
@@ -355,7 +400,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     captureLayer("background")
     const firstForeground = captureLayer("foreground")
     const part: KeyPlane = slot => captureLayer(slot ? foregroundLayer(slot - 1) : "background")
-    for (const key of keys) {
+    for (const key of capturedKeys) {
       key.foreStyles.forEach((id, index) => { if (id && id !== "0") captureLayer(foregroundLayer(index)) })
       paintKey(key, undefined, part)
     }
@@ -364,7 +409,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   }
   if (typeof capture === "function") {
     if (!material || material.layer === "keyboard") paintPanel(capture("背景"))
-    if (material?.layer !== "keyboard") for (const key of keys) {
+    if (material?.layer !== "keyboard") for (const key of capturedKeys) {
       if (material && !key.editable) continue
       paintKey(key, undefined, (slot, rect) => capture(`${key.section} · ${slot ? `前景 ${slot}` : "背景"}`, rect))
     }
@@ -380,8 +425,25 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     context.fillStyle = surfaceColor
     context.fillRect(0, 0, self.panelWidth, self.surfaceHeight)
   }
+  const focus = self.layerFocus
+  const focusContext = focus && beginCanvas(self, focus.canvas)
+  const focusSlot = focus?.layer === "keyboard" ? undefined : (foregroundSlot(focus?.layer) ?? -1) + 1
+  focus?.sections.clear()
   paintPanel(context)
-  for (const key of keys) paintKey(key, context)
+  if (focusContext && focusSlot === undefined) paintPanel(focusContext)
+  for (const key of keys) {
+    key.foreStyles.forEach((id, index) => {
+      if (id && id !== "0") foregroundCount = Math.max(foregroundCount, index + 1)
+    })
+    paintKey(key, context)
+    if (focus && focusContext && focusSlot !== undefined) {
+      const part: KeyPlane = (slot, _rect, wireframe) => {
+        if (key.editable && !wireframe && slot === focusSlot) key.sections.forEach(section => focus.sections.add(section))
+        return focusContext
+      }
+      paintKey(key, undefined, undefined, { slot: focusSlot, part })
+    }
+  }
 
   const press = self.nativePress && { section: self.nativePress.section, elapsed: Date.now() - self.nativePress.startedAt, seed: self.nativePress.seed }
   const nativeSprites = [...scene?.effects?.panel?.(Date.now() - self.nativeShownAt, press) ?? [], ...sprites]
@@ -454,8 +516,9 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   }
 
   paintToolbar?.(context)
+  if (focusContext && focusSlot === 1) paintToolbar?.(focusContext)
   const hasPanel = scene ? scene.panelUnderlay || scene.background.length : panel?.image || panel?.borderColor || panel?.color && !isTransparentColor(panel.color)
-  if (layered) self.planes?.paint(layered, hasPanel ? paintPanel : undefined,
+  if (layered) self.planes?.paint(layered, hasPanel || draft?.layer === "keyboard" ? paintPanel : undefined,
     (key, part) => paintKey(key, context, part), paintToolbar, scene)
 
   if (self.marquee?.rect) {
@@ -471,14 +534,19 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   paintDragGuides(self, context)
   drawGuides(self, visible)
   self.lastDrawnID = drawID
+  if (self.foregroundCount !== foregroundCount) {
+    self.foregroundCount = foregroundCount
+    self.onForegroundCountChange?.()
+  }
 }
 
-function beginCanvas(self: Preview): CanvasRenderingContext2D | undefined {
-  const context = self.canvas.getContext("2d")
+function beginCanvas(self: Preview, canvas = self.canvas): CanvasRenderingContext2D | undefined {
+  if (canvas !== self.canvas) setCanvasSize(canvas, self.canvas.width, self.canvas.height)
+  const context = canvas.getContext("2d")
   if (!context) return
   context.setTransform(1, 0, 0, 1, 0, 0)
-  context.clearRect(0, 0, self.canvas.width, self.canvas.height)
-  context.setTransform(self.canvas.width / self.panelWidth, 0, 0, self.canvas.height / self.surfaceHeight, 0, 0)
+  context.clearRect(0, 0, canvas.width, canvas.height)
+  context.setTransform(canvas.width / self.panelWidth, 0, 0, canvas.height / self.surfaceHeight, 0, 0)
   context.imageSmoothingEnabled = true
   context.imageSmoothingQuality = "high"
   return context

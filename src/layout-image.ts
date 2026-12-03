@@ -1,8 +1,6 @@
 import { IniDocument } from "./ini.ts"
 import { nextTileIndex, updateTileSlice, withTileHeader, type TileRect, type TileSlice } from "./tiles.ts"
 
-export { nextTileIndex } from "./tiles.ts"
-
 export type LayoutKeyGeometry = { section: string; rect: TileRect }
 export type LayoutImageTarget = "panel" | "key-normal" | "key-highlight" | "fore-normal" | "fore-highlight" | "candidate"
 export type LayoutImagePlan = {
@@ -75,72 +73,6 @@ function layoutImageTileDocument(plan: LayoutImagePlan, alphaMode: LayoutImageAl
 
 export function layoutImageTileBytes(plan: LayoutImagePlan, alphaMode: LayoutImageAlphaMode): Uint8Array {
   return new TextEncoder().encode(`\uFEFF${layoutImageTileDocument(plan, alphaMode).toString()}`)
-}
-
-// 图片跟随布局 / 布局跟随图片：切片源改为图像里检测到的网格单元，按键按索引取对应切片
-// 布局文件里的 KEY 顺序不一定是屏幕阅读顺序（大小写锁定键常排在 Z 附近之外），
-// 先按坐标（y 优先、x 次之）排序再与阅读顺序的网格单元配对。
-function keysInReadingOrder(keys: readonly LayoutKeyGeometry[]): LayoutKeyGeometry[] {
-  return [...keys].sort((a, b) => a.rect[1] - b.rect[1] || a.rect[0] - b.rect[0])
-}
-
-export function matchLayoutKeysToCells(layout: IniDocument, keys: readonly LayoutKeyGeometry[], cells: readonly TileRect[]): LayoutKeyGeometry[] {
-  const ordered = keysInReadingOrder(keys)
-  if (cells.length < ordered.length) {
-    layout.removeSections(ordered.slice(cells.length).map((key) => key.section))
-    return ordered.slice(0, cells.length)
-  }
-  if (cells.length === ordered.length || !ordered.length) return ordered
-
-  let number = Math.max(0, ...layout.sections().flatMap((section) => {
-    const match = section.match(/^KEY(\d+)$/)
-    return match ? [Number(match[1])] : []
-  })) + 1
-  const template = ordered.at(-1)!
-  const entries = layout.entries(template.section)
-  for (const cell of cells.slice(ordered.length)) {
-    const section = `KEY${number++}`
-    layout.appendSection(section, entries.map(({ key, value }) => ({
-      key,
-      value: key === "VIEW_RECT" ? cell.map(Math.round).join(",") : value,
-    })))
-    ordered.push({ section, rect: cell })
-  }
-  return ordered
-}
-
-export function planLayoutImageSlices(target: LayoutImageTarget, keys: readonly LayoutKeyGeometry[], cells: readonly TileRect[], tileDocument: IniDocument): LayoutImagePlan {
-  const start = nextTileIndex(tileDocument)
-  const ordered = keysInReadingOrder(keys)
-  if (cells.length === 1) {
-    return {
-      target,
-      keys: ordered,
-      slices: [{ index: start, source: cells[0] }],
-      indices: new Map(ordered.map((key) => [key.section, start])),
-    }
-  }
-  const slices: TileSlice[] = []
-  const indices = new Map<string, number>()
-  let index = start
-  for (let i = 0; i < ordered.length; i += 1) {
-    const cell = cells[i] ?? ordered[i].rect
-    indices.set(ordered[i].section, index)
-    slices.push({ index, source: cell })
-    index += 1
-  }
-  return { target, keys: ordered, slices, indices }
-}
-
-// 布局跟随图片：把按键 VIEW_RECT 改写为检测到的网格单元，并把面板尺寸改为图片尺寸
-export function applyLayoutImageRects(layout: IniDocument, keys: readonly LayoutKeyGeometry[], cells: readonly TileRect[], panelWidth: number, panelHeight: number): void {
-  const ordered = keysInReadingOrder(keys)
-  for (let i = 0; i < ordered.length; i += 1) {
-    const cell = cells[i]
-    if (!cell) continue
-    layout.set(ordered[i].section, "VIEW_RECT", cell.map(Math.round).join(","))
-  }
-  layout.set("PANEL", "SIZE", `${Math.round(panelWidth)},${Math.round(panelHeight)}`)
 }
 
 function cloneStyle(styles: IniDocument, sourceID: string, nextID: number): string {

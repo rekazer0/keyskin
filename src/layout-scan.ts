@@ -1,6 +1,6 @@
 import type { TileRect } from "./tiles.ts"
 
-// 替换键盘样式用的图像分析：把 PNG 像素按 alpha 通道转成墨迹掩码，
+// 拖入素材和图片分割用的图像分析：把 PNG 像素按 alpha 通道转成墨迹掩码，
 // 再按“空白行/空白列”切出按键网格单元。纯函数，node 可直接测试。
 
 export function alphaMask(pixels: Uint8ClampedArray, width: number, height: number, threshold = 8): Uint8Array {
