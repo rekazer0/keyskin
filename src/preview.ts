@@ -113,6 +113,7 @@ export class Preview {
   mobileMultiSelect = false
   selectionAnchor?: string
   guides = false
+  showKeySpacing = false
   guidesOverlay?: SVGSVGElement
   layerFocus?: { layer: PreviewLayer; canvas: HTMLCanvasElement; sections: Set<string> }
   layerDraft?: { layer: PreviewLayer; section?: string; rect: Rect; image: HTMLCanvasElement }

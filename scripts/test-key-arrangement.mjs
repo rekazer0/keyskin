@@ -15,7 +15,7 @@ files["light/port/py_26.ini"] = strToU8([
   "[KEY5]", "VIEW_RECT=360,250,30,30", "CENTER=5",
 ].join("\n"))
 
-const server = await createServer({ logLevel: "error", server: { host: "127.0.0.1", port: 0, hmr: false } })
+const server = await createServer({ logLevel: "error", server: { host: "127.0.0.1", port: 41984, strictPort: false, hmr: false } })
 await server.listen()
 const browser = await chromium.launch()
 try {
@@ -62,6 +62,17 @@ try {
   await page.keyboard.up("Control")
   const initial = await state()
   assert.deepEqual(initial.selected, ["KEY2", "KEY3"])
+  await page.keyboard.down("Control")
+  await page.waitForFunction(hasGuidePaint)
+  await page.keyboard.up("Control")
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector("#preview")
+    const color = getComputedStyle(canvas).getPropertyValue("--guide-drag").trim()
+    const rgb = [1, 3, 5].map(start => parseInt(color.slice(start, start + 2), 16))
+    const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data
+    for (let i = 0; i < pixels.length; i += 4) if (pixels[i] === rgb[0] && pixels[i + 1] === rgb[1] && pixels[i + 2] === rgb[2] && pixels[i + 3] === 255) return false
+    return true
+  })
   const inspector = page.locator("#inspector-multi-layout")
   await inspector.waitFor()
   const group = inspector.getByRole("group", { name: "对齐与分布" })
@@ -106,7 +117,8 @@ try {
   await startDrag()
   const dragging = await state()
   assert.deepEqual(dragging.rects, initial.rects, "drag previews without writing")
-  assert.deepEqual(dragging.guides.filter(guide => guide.axis === "x" && guide.kind === "distance").map(guide => guide.end - guide.start), [30, 30])
+  assert.deepEqual(dragging.guides.filter(guide => guide.axis === "x" && guide.kind === "distance").map(guide => guide.end - guide.start).filter(gap => gap === 30), [30],
+    "a repeated gap in the same row has one guide while dragging")
   assert.ok(dragging.guides.some(guide => guide.axis === "y" && guide.kind === "alignment" && guide.low === 20 && guide.high === 300))
   assert.equal(await page.locator("#preview-coordinates").isVisible(), false, "coordinate guides do not obscure the drag guides")
   if (process.env.KEYSKIN_ARRANGEMENT_CAPTURE) await page.screenshot({ path: process.env.KEYSKIN_ARRANGEMENT_CAPTURE })

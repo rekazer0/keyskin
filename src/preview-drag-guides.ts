@@ -1,7 +1,18 @@
 import type { Preview } from "./preview.ts"
+import { keySpacingGuides } from "./layout.ts"
+import { isSpacingKey, type PreviewItem, type Rect } from "./preview-items.ts"
 
-export function paintDragGuides(self: Preview, context: CanvasRenderingContext2D): void {
-  const guides = self.editDrag?.guides
+function selectionSpacing(self: Preview, visible: readonly PreviewItem[]) {
+  if (!self.showKeySpacing || self.mode !== "edit" || self.animationView || self.planes || self.layerFocus || !self.selected.size) return
+  const selected: Rect[] = [], other: Rect[] = []
+  for (const item of visible) if (isSpacingKey(item, self)) {
+    (self.itemSelected(item) ? selected : other).push(item.rect)
+  }
+  return keySpacingGuides(selected, other)
+}
+
+export function paintDragGuides(self: Preview, context: CanvasRenderingContext2D, visible: readonly PreviewItem[]): void {
+  const guides = self.editDrag?.guides ?? selectionSpacing(self, visible)
   if (!guides?.length) return
   const { width, height } = self.canvas.getBoundingClientRect()
   if (!width || !height) return

@@ -531,7 +531,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     context.strokeRect(x, y, width, height)
     context.restore()
   }
-  paintDragGuides(self, context)
+  paintDragGuides(self, context, visible)
   drawGuides(self, visible)
   self.lastDrawnID = drawID
   if (self.foregroundCount !== foregroundCount) {

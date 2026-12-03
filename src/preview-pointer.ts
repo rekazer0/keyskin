@@ -1,5 +1,5 @@
 import type { Preview } from "./preview.ts"
-import { effectivePreviewItem, isAdditiveSelection, isFullPanelPreviewItem, isTouchLongPress, previewHitRect, visiblePreviewItems, type PreviewItem } from "./preview-items.ts"
+import { effectivePreviewItem, isAdditiveSelection, isFullPanelPreviewItem, isSpacingKey, isTouchLongPress, previewHitRect, visiblePreviewItems, type PreviewItem } from "./preview-items.ts"
 import { createDragSnap, gestureDirection, isListCell } from "./layout.ts"
 import { legacyHintCandidates, legacyHintHasHold, legacyHintSelectedIndex } from "./preview-hints.ts"
 
@@ -136,7 +136,7 @@ export function pointerMove(self: Preview, event: PointerEvent): void {
     const primary = original.get(key.section)
     if (primary) moving.unshift(primary)
     const fixed = visiblePreviewItems(self.keys, self.skinState)
-      .filter(item => item.editable && !isListCell(item.section) && !sections.has(item.section) && !isFullPanelPreviewItem(item, self.panelWidth, self.panelHeight))
+      .filter(item => !sections.has(item.section) && isSpacingKey(item, self))
       .map(item => item.rect)
     self.marquee = undefined
     self.editDrag = {

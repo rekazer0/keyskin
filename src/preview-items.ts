@@ -2,6 +2,7 @@ import { stateStyleValue, stateTipSection } from "./panel-tools.ts"
 import { IniDocument } from "./ini.ts"
 import { skinStateFallbackText } from "./actions.ts"
 import { DEFAULT_PANEL_WIDTH, DEFAULT_CANDIDATE_HEIGHT } from "./keyboard.ts"
+import { isListCell } from "./layout.ts"
 
 export type Rect = { x: number; y: number; width: number; height: number }
 
@@ -192,6 +193,10 @@ export function isFullPanelPreviewItem(
   return item.rect.x <= 0 && item.rect.y <= 0 &&
     item.rect.x + item.rect.width >= panelWidth &&
     item.rect.y + item.rect.height >= panelHeight
+}
+
+export function isSpacingKey(item: PreviewItem, { panelWidth, panelHeight }: { panelWidth: number; panelHeight: number }): boolean {
+  return item.editable && !isListCell(item.section) && !isFullPanelPreviewItem(item, panelWidth, panelHeight)
 }
 
 export function previewDrawOrder(

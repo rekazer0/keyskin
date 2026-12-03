@@ -175,6 +175,63 @@ type Point = { x: number; y: number }
 type Span = { start: number; end: number; low: number; high: number }
 export type DragGuide = Span & { axis: "x" | "y"; kind: "alignment" | "distance" }
 
+function axisSpan({ x, y, width, height }: Rect, axis: DragGuide["axis"]): Span {
+  return axis === "x" ? { start: x, end: x + width, low: y, high: y + height }
+    : { start: y, end: y + height, low: x, high: x + width }
+}
+
+function representativeGaps(gaps: DragGuide[], sources: readonly Span[], axis: DragGuide["axis"]): DragGuide[] {
+  const ranked = gaps.map(gap => ({
+    gap, value: Math.round(gap.end - gap.start),
+    distance: Math.min(...sources.map(source => Math.hypot(
+      gap.start + gap.end - source.start - source.end, gap.low + gap.high - source.low - source.high,
+    ))),
+  })).sort((a, b) => a.distance - b.distance || (b.gap.high - b.gap.low) - (a.gap.high - a.gap.low))
+  const shown: typeof ranked = []
+  for (const entry of ranked) {
+    const { gap, value } = entry
+    // Horizontal guides share a row; vertical guides share the edges of two rows.
+    if (shown.some(other => other.value === value && (axis === "x"
+      ? other.gap.low < gap.high && other.gap.high > gap.low
+      : other.gap.start === gap.start && other.gap.end === gap.end))) continue
+    shown.push(entry)
+  }
+  const kept = new Set(shown.map(({ gap }) => gap))
+  return gaps.filter(gap => kept.has(gap))
+}
+
+export function keySpacingGuides(selected: readonly Rect[], other: readonly Rect[]): DragGuide[] {
+  if (!selected.length) return []
+  return (["x", "y"] as const).flatMap(axis => {
+    const sources = selected.map(rect => axisSpan(rect, axis))
+    const spans = [...sources, ...other.map(rect => axisSpan(rect, axis))].sort((a, b) => a.start - b.start)
+    const edges = [...new Set(spans.flatMap(({ low, high }) => [low, high]))].sort((a, b) => a - b)
+    const gaps = new Map<string, DragGuide>()
+    const result: DragGuide[] = []
+    // Sweep strips through the selection, so staggered keys can have different neighbors.
+    for (let i = 1; i < edges.length; i++) {
+      const low = edges[i - 1], high = edges[i]
+      if (!sources.some(span => span.low <= low && span.high >= high)) continue
+      let end = -Infinity
+      for (const span of spans) {
+        if (span.low > low || span.high < high || span.end <= span.start) continue
+        if (end !== -Infinity && span.start > end) {
+          const id = `${end}:${span.start}`
+          const previous = gaps.get(id)
+          if (previous?.high === low) previous.high = high
+          else {
+            const gap: DragGuide = { axis, kind: "distance", start: end, end: span.start, low, high }
+            gaps.set(id, gap)
+            result.push(gap)
+          }
+        }
+        end = Math.max(end, span.end)
+      }
+    }
+    return representativeGaps(result, sources, axis)
+  })
+}
+
 function gapBetween(before: Span, after: Span): Span {
   return { start: before.end, end: after.start, low: Math.max(before.low, after.low), high: Math.min(before.high, after.high) }
 }
@@ -189,10 +246,8 @@ function neighbors(source: Span, fixed: readonly Span[], tolerance = 0): [Span |
   return [before, after]
 }
 
-function dragAxis(moving: readonly Rect[], fixed: readonly Rect[], axis: "x" | "y") {
-  const span = ({ x, y, width, height }: Rect): Span => axis === "x"
-    ? { start: x, end: x + width, low: y, high: y + height }
-    : { start: y, end: y + height, low: x, high: x + width }
+function dragAxis(moving: readonly Rect[], fixed: readonly Rect[], axis: DragGuide["axis"]) {
+  const span = (rect: Rect) => axisSpan(rect, axis)
   const sources = moving.map(span), targets = fixed.map(span)
   // ponytail: scan the key grid once per drag for neighboring gaps, no spatial index.
   const samples = targets.flatMap(before => {
@@ -208,7 +263,7 @@ function dragAxis(moving: readonly Rect[], fixed: readonly Rect[], axis: "x" | "
   const start = Math.min(...sources.map(source => source.start))
   const end = Math.max(...sources.map(source => source.end))
   return (along: number, across: number, threshold: number) => {
-    type Match = { delta: number; source: Span; target?: Span; reference?: Span; otherSource?: Span; spacing: boolean; proximity: number }
+    type Match = { delta: number; source: Span; target?: Span; spacing: boolean; proximity: number }
     let best: Match | undefined
     const consider = (delta: number, source: Span, proximity: number, match: Partial<Match>) => {
       const distance = Math.abs(delta - along)
@@ -246,14 +301,14 @@ function dragAxis(moving: readonly Rect[], fixed: readonly Rect[], axis: "x" | "
           const { gap } = sample
           if (sample.before === anchor || sample.after === anchor) {
             local = true
-            consider(along + Math.round(direction * (gap.end - gap.start - distance)), source, 0, { reference: gap, spacing: true })
+            consider(along + Math.round(direction * (gap.end - gap.start - distance)), source, 0, { spacing: true })
             continue
           }
           const cross = Math.max(0, shifted.low - gap.high, gap.low - shifted.high)
           const offset = cross + Math.min(Math.abs(gap.start - anchor.end), Math.abs(gap.end - anchor.start))
           if (offset < proximity) { reference = gap; proximity = offset }
         }
-        if (!local && reference) consider(along + Math.round(direction * (reference.end - reference.start - distance)), source, proximity, { reference, spacing: true })
+        if (!local && reference) consider(along + Math.round(direction * (reference.end - reference.start - distance)), source, proximity, { spacing: true })
       }
     }
     for (const left of leftGroup) for (const right of rightGroup) {
@@ -262,7 +317,7 @@ function dragAxis(moving: readonly Rect[], fixed: readonly Rect[], axis: "x" | "
       const low = Math.max(left.anchor.low, right.anchor.low, source.low + across, otherSource.low + across)
       const high = Math.min(left.anchor.high, right.anchor.high, source.high + across, otherSource.high + across)
       if (high <= low) continue
-      consider(along + Math.round((right.gap - left.gap) / 2), source, left.gap + right.gap, { otherSource, spacing: true })
+      consider(along + Math.round((right.gap - left.gap) / 2), source, left.gap + right.gap, { spacing: true })
     }
     const match = best
     const delta = match?.delta ?? along
@@ -279,14 +334,6 @@ function dragAxis(moving: readonly Rect[], fixed: readonly Rect[], axis: "x" | "
           result.push({ axis, kind: "alignment", start: position, end: position, low, high })
         }
       }
-      const endSource = match?.otherSource ? shift(match.otherSource, delta, finalAcross) : shifted
-      const [before, after] = neighbors(shifted, targets)
-      const endNeighbor = endSource === shifted ? after : neighbors(endSource, targets)[1]
-      const gaps = [before && gapBetween(before, shifted), endNeighbor && gapBetween(endSource, endNeighbor)]
-        .filter((gap): gap is Span => !!gap && gap.end > gap.start && gap.end - gap.start <= threshold * 12)
-      const reference = match?.reference
-      if (reference && gaps.some(gap => Math.abs(gap.end - gap.start - (reference.end - reference.start)) < 1)) gaps.push(reference)
-      for (const gap of gaps) result.push({ ...gap, axis, kind: "distance" })
       return result
     } }
   }
@@ -295,9 +342,10 @@ function dragAxis(moving: readonly Rect[], fixed: readonly Rect[], axis: "x" | "
 export function createDragSnap(moving: readonly Rect[], fixed: readonly Rect[]) {
   const horizontal = dragAxis(moving, fixed, "x"), vertical = dragAxis(moving, fixed, "y")
   return (delta: Point, threshold: Point): Point & { guides: DragGuide[] } => {
-    if (!delta.x && !delta.y) return { ...delta, guides: [] }
+    if (!delta.x && !delta.y) return { ...delta, guides: keySpacingGuides(moving, fixed) }
     const x = horizontal(delta.x, delta.y, threshold.x), y = vertical(delta.y, delta.x, threshold.y)
-    return { x: x.delta, y: y.delta, guides: [...x.guides(y.delta), ...y.guides(x.delta)] }
+    const moved = moving.map(rect => ({ ...rect, x: rect.x + x.delta, y: rect.y + y.delta }))
+    return { x: x.delta, y: y.delta, guides: [...x.guides(y.delta), ...y.guides(x.delta), ...keySpacingGuides(moved, fixed)] }
   }
 }
 

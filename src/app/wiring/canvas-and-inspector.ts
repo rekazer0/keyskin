@@ -346,7 +346,15 @@ export function wireCanvasAndInspector(): void {
   const canSpacePan = () => isEditing() && !appState.layoutOverview && !deviceShell.hidden &&
     !canvasWrap.classList.contains("empty") && canvasWrap.offsetParent !== null
   const clearSpacePan = () => canvasWrap.classList.remove("preview-space-pan")
-  window.addEventListener("keyup", (event) => { if (event.code === "Space") clearSpacePan() })
+  const showKeySpacing = (show: boolean) => {
+    if (preview.showKeySpacing === show) return
+    preview.showKeySpacing = show
+    preview.draw()
+  }
+  window.addEventListener("keyup", (event) => {
+    if (event.code === "Space") clearSpacePan()
+    if (!event.ctrlKey && !event.metaKey) showKeySpacing(false)
+  }, { capture: true })
   mode.addEventListener("change", clearSpacePan)
   // ⌘/Ctrl + 方向键切换布局；全局预览里方向键切换当前格子，空格进入该布局，进入后 Esc 回到全局预览。
   // 捕获阶段处理，不让按键移动选中的按键。
@@ -358,6 +366,7 @@ export function wireCanvasAndInspector(): void {
     if (target === previewModeTrigger && !event.ctrlKey && !event.metaKey &&
         ["ArrowDown", "ArrowUp", "Home", "End", " ", "Enter"].includes(event.key)) return
     const typing = Boolean(target?.closest("input, textarea, select, [contenteditable], .cm-editor"))
+    if ((event.key === "Control" || event.key === "Meta") && !typing && !previewModes.open && canSpacePan()) showKeySpacing(true)
     if (previewModes.open) {
       if (event.key !== "Escape") return
       previewModes.open = false
@@ -457,6 +466,7 @@ export function wireCanvasAndInspector(): void {
   canvasWrap.addEventListener("pointercancel", endTouch, { capture: true })
   window.addEventListener("blur", () => {
     clearSpacePan()
+    showKeySpacing(false)
     touches.clear()
     pinching = false
     gestureScale = undefined
