@@ -89,6 +89,20 @@ export async function loadLayerArtwork(name: string, read: () => Promise<Uint8Ar
   return pngImage(bytes)
 }
 
+export async function loadClipboardArtwork(file: File): Promise<ImageBitmap> {
+  if (file.type === "image/png" || /\.(?:png|psd)$/i.test(file.name)) {
+    return loadLayerArtwork(file.type === "image/png" ? "clipboard.png" : file.name, async () => new Uint8Array(await file.arrayBuffer()))
+  }
+  const image = await createImageBitmap(file)
+  try {
+    designPixelBudget()(image.width * image.height)
+    return image
+  } catch (error) {
+    image.close()
+    throw error
+  }
+}
+
 export async function saveLayerArtwork(target: LayerArtworkTarget, image: HTMLCanvasElement | ImageBitmap, check: () => void, stretch?: TileRect): Promise<void> {
   const slot = foregroundSlot(target.layer), pressed = appState.previewLayerPressed
   const imageTarget = target.layer === "keyboard" ? "panel" : slot !== undefined ?

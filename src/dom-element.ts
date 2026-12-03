@@ -144,10 +144,13 @@ export function bindListActionKeys(list: HTMLElement, bar: HTMLElement): void {
   })
 }
 
+export function usesAppleShortcuts(): boolean {
+  return /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "")
+}
+
 /** 快捷键按平台写 ⌘ 或 Ctrl：`shortcutLabel("Z", true)` → ⇧⌘Z / Ctrl Shift Z；非字母键之间留空格（⌘ 单击）。 */
 export function shortcutLabel(key: string, shift = false): string {
-  const mac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "")
-  if (!mac) return ["Ctrl", shift && "Shift", key].filter(Boolean).join(" ")
+  if (!usesAppleShortcuts()) return ["Ctrl", shift && "Shift", key].filter(Boolean).join(" ")
   return `${shift ? "⇧" : ""}⌘${/^[!-~]+$/.test(key) ? "" : " "}${key}`
 }
 

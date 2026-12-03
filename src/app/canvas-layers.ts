@@ -1,6 +1,7 @@
 import { alphaMask, detectGridCells } from "../layout-scan.ts"
 import { foregroundLayer, foregroundSlot, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
 import { createIcon } from "../icons.ts"
+import { usesAppleShortcuts } from "../dom-element.ts"
 import { cssTimeMs } from "../motion.ts"
 import { drawNineSliceImage } from "../preview-draw.ts"
 import type { Rect } from "../preview-items.ts"
@@ -10,9 +11,9 @@ import { preview, scheduleSelectionInspectorSync } from "./canvas-interaction"
 import { canvasWrap, deviceShell, mode, previewExploded, settingsWorkspace, workspaceNavigation } from "./dom"
 import { isEditing } from "./edit-history"
 import { showError, showStatus } from "./file-operations"
-import { isTextEditingTarget, resizeSelectedKeys, runKeyClipboardShortcut, selectedRects } from "./key-editing"
+import { isTextEditingTarget, keyEventElement, resizeSelectedKeys, runKeyClipboardShortcut, selectedRects } from "./key-editing"
 import { highlightPreviewLayer, isLayerImagePath, previewLayerTarget, replacePreviewLayer } from "./preview-layer-files"
-import { artworkCanvas, artworkFrame, artworkGuard, artworkKeys, captureArtwork, loadLayerArtwork, saveLayerArtwork, type LayerArtwork, type LayerArtworkTarget } from "./canvas-layer-artwork"
+import { artworkCanvas, artworkFrame, artworkGuard, artworkKeys, captureArtwork, loadClipboardArtwork, loadLayerArtwork, saveLayerArtwork, type LayerArtwork, type LayerArtworkTarget } from "./canvas-layer-artwork"
 import { requestEditMode } from "./mobile-layout"
 
 const baseScopes = ["overall", "keyboard", "background"] as const
@@ -87,7 +88,7 @@ export function wireCanvasLayers(): void {
   let scope: Scope = "overall"
   let busy = false
   let selection: { id: string; target?: LayerArtworkTarget; frame: Rect; bounds: Rect; artwork?: LayerArtwork; surface: HTMLElement } | undefined
-  let clipboard: { archive: typeof appState.archive; layer: PreviewLayer; artwork: LayerArtwork } | undefined
+  let clipboard: { archive: typeof appState.archive; artwork: LayerArtwork; preferred: boolean } | undefined
   let gesture: { id: number; selection: NonNullable<typeof selection>; start: ReturnType<typeof pointAt>; grip: string; bounds: Rect; stretch?: TileRect; check: () => void; changed: boolean } | undefined
   let flash: { scope: Scope; surface: HTMLElement; cue?: HTMLCanvasElement; plane?: HTMLElement } | undefined
   let drag: { identity: string | File; image?: ImageBitmap; size?: ReturnType<typeof deviceArtworkSize>; latest: PointerLocation; previewKey?: string } | undefined
@@ -235,7 +236,7 @@ export function wireCanvasLayers(): void {
     })
   }
 
-  function layerClipboard(key: string): boolean {
+  function layerClipboard(key: string, file?: File): boolean {
     const layer = actualLayer()
     if (!["c", "x", "v"].includes(key)) return false
     if (!layer) {
@@ -249,28 +250,47 @@ export function wireCanvasLayers(): void {
     const check = artworkGuard()
     const archive = appState.archive
     if (key === "v") {
-      const copied = clipboard
-      if (!copied || copied.archive !== archive || copied.layer !== layer) { showStatus(`剪贴板中没有${scopeName(layer)}素材`); return true }
+      const copied = clipboard?.archive === archive ? clipboard : undefined
+      const external = !copied?.preferred ? file : undefined
+      const artwork = external ? undefined : copied?.artwork
+      if (!external && !artwork) { showStatus("剪贴板中没有图层图片"); return true }
       doEdit(async () => {
-        const canvas = artworkCanvas(current.frame)
-        canvas.getContext("2d")!.drawImage(copied.artwork.canvas, 0, 0, canvas.width, canvas.height)
-        const stretch = copied.artwork.stretch?.map((n, i) => Math.round(n * (i % 2 ? canvas.height / copied.artwork.canvas.height : canvas.width / copied.artwork.canvas.width))) as TileRect | undefined
-        await saveLayerArtwork(target, canvas, check, stretch)
+        const bitmap = external && await loadClipboardArtwork(external)
+        try {
+          const image = bitmap ?? artwork!.canvas
+          const canvas = artworkCanvas(current.frame)
+          canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height)
+          const stretch = artwork?.stretch?.map((n, i) => Math.round(n * (i % 2 ? canvas.height / image.height : canvas.width / image.width))) as TileRect | undefined
+          await saveLayerArtwork(target, canvas, check, stretch)
+        } finally { bitmap?.close() }
       }, `已粘贴 · ${scopeName(layer)}`)
     } else doEdit(async () => {
       const artwork = await captureArtwork(target, current.frame)
       if (artwork.empty) throw new Error(`${scopeName(layer)}没有素材`)
       check()
       if (key === "x") await saveLayerArtwork(target, artworkCanvas(current.frame), check)
-      clipboard = { archive, layer, artwork }
+      clipboard = { archive, artwork, preferred: document.hasFocus() }
     }, `${key === "c" ? "已复制" : "已剪切"} · ${scopeName(layer)}`)
     return true
   }
 
+  const onLayerCanvas = (element: Element | null) => isLayerSurface(element) || element === canvasWrap
+  const isTextField = (element: Element | null) => Boolean(keyEventElement(element)?.closest("input, textarea, select, [contenteditable]"))
+  const takesClipboard = (element: Element | null) => !isTextField(element) && (onLayerCanvas(element) || !isTextEditingTarget(element))
+  // An in-app copy wins over an older system image until the user switches away.
+  window.addEventListener("blur", () => { if (clipboard) clipboard.preferred = false })
+  window.addEventListener("paste", event => {
+    const target = event.target instanceof Element ? event.target : null
+    if (event.defaultPrevented || !interactive() || !supported() || !isEditing() || !actualLayer() || !takesClipboard(target)) return
+    const file = [...event.clipboardData?.files ?? []].find(file =>
+      /^image\/(?:png|jpeg|tiff|bmp|webp|gif)$/i.test(file.type) || isLayerImagePath(file.name))
+    if (layerClipboard("v", file)) event.preventDefault()
+  }, true)
+
   window.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.isComposing || !interactive() || !supported()) return
     const target = event.target instanceof Element ? event.target : null
-    const onCanvas = isLayerSurface(target) || target === canvasWrap
+    const onCanvas = onLayerCanvas(target)
     if (!isEditing() && event.key !== "Tab") return
     if (event.key === "Escape" && gesture) { finish(); event.preventDefault(); event.stopPropagation(); return }
     if (event.key === "Tab" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && !event.repeat &&
@@ -292,8 +312,12 @@ export function wireCanvasLayers(): void {
       refresh()
       return
     }
-    if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && !event.repeat &&
-      (onCanvas || !isTextEditingTarget(target)) && layerClipboard(event.key.toLowerCase())) event.preventDefault()
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.repeat || !takesClipboard(target)) return
+    const key = event.key.toLowerCase()
+    if (key === "v" && actualLayer() && (usesAppleShortcuts() ? event.metaKey : event.ctrlKey)) {
+      // Let the native paste event carry the clipboard files, without pasting a whole key in the global handler.
+      event.stopPropagation()
+    } else if (layerClipboard(key)) event.preventDefault()
   }, true)
 
   function start(event: PointerEvent): void {

@@ -14,6 +14,7 @@ try {
     localStorage.setItem('onboarding-tour-v1', 'done')
     localStorage.setItem('keyskin-disclaimer-shown', '1')
   })
+  const pasteShortcut = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform) ? 'Meta+v' : 'Control+v')
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
   await dismissStartupDisclaimer(page)
   const png = (width, height, color) => pngWith(width, height, () => color)
@@ -23,12 +24,13 @@ try {
     return encodePng({ width, height, data })
   }
   const layoutPath = 'light/skin/port/py_26.ini'
+  const pink = [240, 20, 140, 255]
   const skin = zipSync({
     'skin/port/gen.ini': strToU8('[PANEL]\nSIZE=420,200\n'),
     'skin/port/py_26.ini': strToU8('[PANEL]\nKEY_NUM=2\n[KEY1]\nVIEW_RECT=20,20,160,160\nCENTER=q\nBACK_STYLE=1\nFORE_STYLE=2,3,3,3\nFORE_OFFSET=-50,25;-50,-20;0,-20;50,-20\n[KEY2]\nVIEW_RECT=240,20,160,160\nCENTER=w\nBACK_STYLE=1\n'),
     'skin/res/default.css': strToU8('[STYLE1]\nNM_COLOR=2277BB\nHL_COLOR=662244\n[STYLE2]\nSHOW=Q\nFONT_SIZE=20\n[STYLE3]\nNM_IMG=marker,1\n'),
     'skin/res/marker.til': strToU8('[IMG1]\nSOURCE_RECT=0,0,16,16\n'),
-    'skin/res/marker.png': png(16, 16, [240, 20, 140, 255]),
+    'skin/res/marker.png': png(16, 16, pink),
   })
   const state = () => page.evaluate(async () => {
     const { appState } = await import('/src/app/state.ts')
@@ -101,11 +103,40 @@ try {
   await page.keyboard.press('Control+c')
   await feedback.filter({ hasText: /^已复制 · 按键前景 2$/ }).waitFor({ state: 'attached' })
   await tab('按键前景 3')
+  const slots = ({ layout }, key = 'KEY1') => layout.split(`[${key}]`)[1].split('[')[0].match(/^FORE_STYLE=(.*)$/m)?.[1].split(',')
+  const beforeReplace = await state()
+  const beforeSlots = slots(beforeReplace)
   await page.keyboard.press('Control+v')
-  assert.equal(await feedback.textContent(), '剪贴板中没有按键前景 3素材')
+  await feedback.filter({ hasText: /^已粘贴 · 按键前景 3$/ }).waitFor({ state: 'attached' })
+  const replaced = await state()
+  const third = slots(replaced)[2]
+  assert.deepEqual(slots(replaced), [beforeSlots[0], beforeSlots[1], third, beforeSlots[3]], 'paste replaces only the target slot')
+  assert.notEqual(third, beforeSlots[2])
+  await waitPixel(100, 81, pink, false)
+  await page.locator('#desktop-undo').click()
+  await waitPixel(100, 81, pink)
+  assert.equal((await state()).layout, beforeReplace.layout, 'one undo restores the replaced slot')
+
+  await click(290, 90)
+  await preview.focus()
+  const beforeAdd = await state()
+  assert.equal(slots(beforeAdd, 'KEY2'), undefined)
+  await page.keyboard.press(pasteShortcut)
+  await nextChange(beforeAdd)
+  const added = await state()
+  assert.match(slots(added, 'KEY2').join(','), /^0,0,[1-9]\d*$/, 'paste fills the previously missing target slot without filling intervening slots')
+  assert.deepEqual(slots(added), beforeSlots, 'adding to the target key leaves the source key untouched')
+  await page.locator('#desktop-undo').click()
+  await page.waitForFunction(async expected => {
+    const { appState } = await import('/src/app/state.ts')
+    return appState.archive.getText(appState.layoutPath) === expected
+  }, beforeAdd.layout)
+  assert.equal((await state()).layout, beforeAdd.layout, 'one undo removes the added slot')
+
+  await click(90, 90)
+  await preview.focus()
   await tab('按键前景 4')
   const foreCut = await state()
-  const slots = ({ layout }) => layout.split('[KEY1]')[1].split('[KEY2]')[0].match(/^FORE_STYLE=(.*)$/m)[1].split(',')
   await page.keyboard.press('Control+x')
   await feedback.filter({ hasText: /^已剪切 · 按键前景 4$/ }).waitFor({ state: 'attached' })
   const originalSlots = slots(foreCut), cutSlots = slots(await state())
@@ -138,6 +169,29 @@ try {
   }
   const blue = [34, 119, 187, 255], green = [25, 140, 88, 255]
   await waitPixel(55, 40, blue)
+  const externalColor = [233, 38, 62, 255]
+  await click(90, 90)
+  await preview.focus()
+  await tab('键盘背景')
+  await tab('按键背景')
+  const beforeExternalPaste = await state()
+  await page.context().grantPermissions(['clipboard-write'])
+  await page.evaluate(async png => {
+    // Simulate switching back from the app that copied this image.
+    window.dispatchEvent(new Event('blur'))
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
+  }, [...pngWith(80, 80, (x, y) => x < 20 && y < 20 ? [0, 0, 0, 0] : externalColor)])
+  await page.keyboard.press(pasteShortcut)
+  await nextChange(beforeExternalPaste)
+  await waitPixel(75, 65, externalColor)
+  await waitPixel(28, 28, [0, 0, 0, 0])
+  assert.equal((await state()).layout.split('[KEY2]')[1], beforeExternalPaste.layout.split('[KEY2]')[1], 'external paste only changes the selected key')
+  await page.locator('#desktop-undo').click()
+  await waitPixel(55, 40, blue)
+  assert.equal((await state()).layout, beforeExternalPaste.layout, 'one undo restores the artwork replaced by external paste')
+  await preview.focus()
+  for (let index = 1; index <= 4; index++) await tab(`按键前景 ${index}`)
+  await tab('整体')
   const untouched = await dragDrop(png(120, 120, green), 90, 90, 160)
   await waitPixel(55, 40, green)
   assert.deepEqual(await pixel(250, 40), blue)
