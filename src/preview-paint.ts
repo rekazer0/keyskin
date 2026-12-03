@@ -41,7 +41,8 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   material?: { layer: PreviewLayer; pressed: boolean; section?: string; includeText?: boolean; image?: (visual: Visual, rect: Rect) => void }): Promise<void> {
   const drawID = capture ? self.drawID : ++self.drawID
   const draft = !capture ? self.layerDraft : undefined
-  const isDragging = !capture && Boolean(self.editDrag || draft)
+  const moveDraft = !capture ? self.layerMoveDraft : undefined
+  const isDragging = !capture && Boolean(self.editDrag || draft || moveDraft)
 
   // A native scene (Palm, Sogou) replaces the resolver's panel, key and toolbar visuals.
   // A running animation keeps the painted scene while the next one (a press refreshes it) builds.
@@ -238,6 +239,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     const animationElapsed = !layer && player?.motion && player.key?.section === key.section ? player.elapsed
       : keyAnimation ? Date.now() - keyAnimation.startedAt : -1
     const activeBdaElapsed = !layer && !capture && self.bdaAnimationState?.key.section === key.section ? bdaAnimationElapsed : -1
+    const move = moveDraft?.section === key.section ? moveDraft : undefined
     const sceneKey = sceneKeys.get(key.section)
     if (scene && (!scene.partial || sceneKey)) {
       const press = !layer && !capture && self.nativePress?.section === key.section ? self.nativePress : undefined
@@ -266,7 +268,13 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
           const group = layers.groups?.[index] ?? 0
           if (only !== undefined && only !== group + 1 || material && fore.kind === "text" && !material.includeText) return
           const context = part(group + 1, material && fore.kind !== "text" ? fore.rect : undefined)
-          withMotion(context, key.rect, motion?.fore[group], () => draw(context, [fore]))
+          withMotion(context, key.rect, motion?.fore[group], () => {
+            if (move?.slot !== group) return draw(context, [fore])
+            context.save()
+            context.translate(move.dx, move.dy)
+            draw(context, [fore])
+            context.restore()
+          })
         })
       } else if (layer && key.editable) part(0, undefined, true)
       if (flat && !layer) strokeSelection(self, flat, key, scene)
@@ -300,6 +308,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
       if (!fore || only !== undefined && only !== slot + 1) continue
       const offset = foregroundOffset(self.offsets, key, slot, area)
       const destination = key.foreRect ?? foregroundLayerRect(area, fore.source, offset)
+      if (move?.slot === slot && !key.foreRect) { destination.x += move.dx; destination.y += move.dy }
       captureImage(fore, destination)
       const clipKey = android && /^KEY\d+$/.test(key.section) && fore?.source && animationElapsed < 0 && (
         destination.x < key.rect.x || destination.y < key.rect.y || destination.x + destination.width > key.rect.x + key.rect.width ||
@@ -327,6 +336,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
       if (!styleText || foregrounds[slot] || only !== undefined && only !== slot + 1) continue
       const offset = foregroundOffset(self.offsets, key, slot, area)
       const point = foregroundTextPoint(key.foreRect ?? area, offset)
+      if (move?.slot === slot && !key.foreRect) { point.x += move.dx; point.y += move.dy }
       const context = part(slot + 1)
       withMotion(context, area, foreMotion(key.foreAnimStyles[slot]), () => {
         drawStyleText(context, styleText, point, self.theme)

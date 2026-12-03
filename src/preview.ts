@@ -12,9 +12,7 @@ import { paintPreview } from "./preview-paint.ts"
 import type { NativeScene } from "./native-scene.ts"
 import type { PreviewClip } from "./animation-preview-model.ts"
 import { playAnimation, restartLegacyPanelAnimation, syncLegacyPanelAnimation } from "./preview-playback.ts"
-import { pointerDown } from "./preview-pointer.ts"
-import { pointerMove } from "./preview-pointer.ts"
-import { pointerUp } from "./preview-pointer.ts"
+import { pointerDown, pointerMove, pointerUp } from "./preview-pointer.ts"
 import { defaultToolbarIcon } from "./preview-draw.ts"
 import { ANDROID_BUILTIN_TOOLBAR } from "./android-toolbar.ts"
 import { candidateWordsForeground } from "./candidate-style.ts"
@@ -118,6 +116,7 @@ export class Preview {
   guidesOverlay?: SVGSVGElement
   layerFocus?: { layer: PreviewLayer; canvas: HTMLCanvasElement; sections: Set<string> }
   layerDraft?: { layer: PreviewLayer; section?: string; rect: Rect; image: HTMLCanvasElement }
+  layerMoveDraft?: { section: string; slot: number; dx: number; dy: number }
   selectionFrame?: { section: string; follow?: (rect: Rect) => void }
   skinState?: number
   private persistentOnly = false

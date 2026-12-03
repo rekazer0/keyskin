@@ -14,6 +14,7 @@ import { composePng, showError, showStatus } from "./file-operations"
 import { isTextEditingTarget, keyEventElement, resizeSelectedKeys, runKeyClipboardShortcut, selectedRects } from "./key-editing"
 import { highlightPreviewLayer, isLayerImagePath, previewLayerTarget, replacePreviewLayer } from "./preview-layer-files"
 import { artworkCanvas, artworkFrame, artworkGuard, artworkKeys, captureArtwork, loadClipboardArtwork, loadLayerArtwork, saveLayerArtwork, type LayerArtwork, type LayerArtworkTarget } from "./canvas-layer-artwork"
+import { moveForeground } from "./canvas-foreground-offset"
 import { requestEditMode } from "./mobile-layout"
 import { replaceLayoutImage } from "./layout-image-replace"
 
@@ -322,6 +323,20 @@ export function wireCanvasLayers(): void {
       refresh()
       return
     }
+    const current = selection
+    if (onCanvas && actualLayer() && current?.target?.section && foregroundSlot(current.target.layer) !== undefined &&
+      current.artwork && !current.artwork.empty && !busy && !gesture && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const direction = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[event.key]
+      if (direction) {
+        const { target } = current
+        const step = event.shiftKey ? 10 : 1
+        const check = artworkGuard()
+        event.preventDefault()
+        event.stopPropagation()
+        doEdit(async () => moveForeground(target, direction[0] * step, direction[1] * step, check))
+        return
+      }
+    }
     if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.repeat || !takesClipboard(target)) return
     const key = event.key.toLowerCase()
     if (key === "v" && actualLayer() && (usesAppleShortcuts() ? event.metaKey : event.ctrlKey)) {
@@ -337,7 +352,7 @@ export function wireCanvasLayers(): void {
     const grip = handle?.dataset.grip
     const current = selection
     if (!current || !grip && !(current.target && (event.ctrlKey || event.metaKey) && isLayerSurface(event.target as Element))) return
-    if (current.target && !current.artwork || handle?.dataset.guide && !current.artwork?.hasImage) return
+    if (current.target && (!current.artwork || !grip && current.artwork.empty) || handle?.dataset.guide && !current.artwork?.hasImage) return
     const start = pointAt(event, current.surface)
     if (!grip && !contains(current.frame, start.x, start.y)) return
     event.preventDefault()
@@ -370,7 +385,9 @@ export function wireCanvasLayers(): void {
     const { selection: current, start, grip } = active
     const { bounds, frame, artwork } = current
     const p = pointAt(event, current.surface)
-    const dx = p.x - start.x, dy = p.y - start.y
+    const slot = grip === "move" && current.target?.section ? foregroundSlot(current.target.layer) : undefined
+    const round = slot === undefined ? (value: number) => value : Math.round
+    const dx = round(p.x - start.x), dy = round(p.y - start.y)
     if (!active.changed && Math.hypot(dx, dy) < 1) return
     active.changed = true
     if (grip === "move") active.bounds = { ...bounds, x: bounds.x + dx, y: bounds.y + dy }
@@ -379,7 +396,9 @@ export function wireCanvasLayers(): void {
       active.stretch = adjustedStretch(current, grip, dx, dy)
     }
     if (artwork && current.target) {
-      preview.layerDraft = { ...current.target, rect: frame, image: draftImage(active) }
+      if (slot !== undefined && current.target.section)
+        preview.layerMoveDraft = { section: current.target.section, slot, dx, dy }
+      else preview.layerDraft = { ...current.target, rect: frame, image: draftImage(active) }
       void preview.draw()
     }
     renderOverlay(current, active.bounds, active.stretch ?? movedStretch(active))
@@ -413,7 +432,10 @@ export function wireCanvasLayers(): void {
     gesture = undefined
     delete canvasWrap.dataset.layerGuideDrag
     if (canvasWrap.hasPointerCapture(active.id)) canvasWrap.releasePointerCapture(active.id)
-    if (preview.layerDraft) { preview.layerDraft = undefined; void preview.draw() }
+    if (preview.layerDraft || preview.layerMoveDraft) {
+      preview.layerDraft = preview.layerMoveDraft = undefined
+      void preview.draw()
+    }
     const { selection: current, bounds } = active
     renderOverlay(current)
     if (event?.type !== "pointerup" || !active.changed) return
@@ -424,6 +446,10 @@ export function wireCanvasLayers(): void {
       return
     }
     const target = current.target
+    if (active.grip === "move" && target.section && foregroundSlot(target.layer) !== undefined) {
+      doEdit(async () => moveForeground(target, Math.round(bounds.x - current.bounds.x), Math.round(bounds.y - current.bounds.y), active.check))
+      return
+    }
     doEdit(() => saveLayerArtwork(target, draftImage(active), active.check, active.stretch ?? movedStretch(active)))
   }
   for (const name of ["pointerup", "pointercancel", "lostpointercapture"] as const) canvasWrap.addEventListener(name, finish, true)
