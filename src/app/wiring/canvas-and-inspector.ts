@@ -395,10 +395,11 @@ export function wireCanvasAndInspector(): void {
     if (event.defaultPrevented || !hasGestureCanvas()) return
     event.preventDefault()
     if (appState.previewPanLocked || appState.previewPanStart) return
-    if (event.ctrlKey || event.metaKey || event.deltaY !== 0) {
-      if (gestureScale === undefined) schedulePreviewGesture(wheelZoomFactor(event), { x: event.clientX, y: event.clientY })
-    } else {
-      const mode = event.deltaMode
+    const mode = event.deltaMode
+    if (event.deltaY) {
+      if (gestureScale !== undefined && (event.ctrlKey || event.metaKey)) return
+      schedulePreviewGesture(wheelZoomFactor(event), { x: event.clientX, y: event.clientY })
+    } else if (event.deltaX) {
       const unit = mode === WheelEvent.DOM_DELTA_PAGE ? canvasWrap.clientWidth : mode === WheelEvent.DOM_DELTA_LINE ? 16 : 1
       schedulePreviewGesture(1, { x: 0, y: 0 }, { x: -event.deltaX * unit, y: 0 })
     }

@@ -1,4 +1,4 @@
-import { aiSessions, aiNewSession } from "./dom"
+import { setPreviewPanLocked } from "./preview-render"
 import { clientLog, flushClientLogs } from "../client-log.ts"
 import { showSkinLoadProgress, showFileOperationProgress, showFileOperationResult, acceptDowngrade, waitForInterfacePaint, updateFileOperationProgress, showStatus, showError, runFileOperation, readNativeSkinFile, readBrowserSkinFile, conversionProgress, percentProgress, waitForTap, logShareExport } from "./file-operations"
 import { flushSourceAutosave, activateSourceWorkspace, sourceFilesPayload, decodeBase64Archive, sourceArchiveFromFiles } from "./source-workspace"
@@ -12,7 +12,7 @@ import { exportFormatFromPath, exportName, skinFileName, summarizeWarnings, type
 import { bdaCompatibilityWarnings, bdaPlatform, type BdaPlatform, convertBdaPlatform } from "../bda-platform.ts"
 import { releaseImagePreviewURL } from "../image-preview.ts"
 import { clearImageSlicePicker } from "./image-pickers"
-import { aiDesignStatus, aiDesignPanel, theme, mode, device, canvasBackground, canvasWrap, documentName, saveButton, layout } from "./dom"
+import { aiDesignStatus, aiDesignPanel, aiSessions, aiNewSession, theme, mode, device, canvasBackground, canvasWrap, documentName, saveButton, layout } from "./dom"
 import { setAiDesignDraft, syncAiDesignContext } from "./ai-panel"
 import { applyModeState, syncSegmentedControls, setMobilePane } from "./mobile-layout"
 import { canvasDeviceValue, type CanvasBackground } from "../canvas-background.ts"
@@ -119,6 +119,7 @@ export async function loadArchive(
   const availableThemes = availableSkinThemes()
   if (!availableThemes.includes(theme.value)) theme.value = availableThemes[0] ?? "light"
   syncSegmentedControls()
+  setPreviewPanLocked(localStorage.getItem("default-canvas-locked") !== "false")
   const preferredDevice = localStorage.getItem("default-device")
   if (preferredDevice === "canvas") {
     device.value = canvasDeviceValue(canvasBackground.value as CanvasBackground)
@@ -162,7 +163,6 @@ export async function loadArchive(
     updateFileOperationProgress(82, "正在生成皮肤预览…")
     selectFile(initial)
   }
-  // The canvas edits keys only for Baidu skins, so the mode state follows the document's format.
   applyModeState()
   setMobilePane("canvas")
   updateFileOperationProgress(92, "正在连接源码工作区…")

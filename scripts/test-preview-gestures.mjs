@@ -4,16 +4,19 @@ import { createServer } from 'vite'
 import { dismissStartupDisclaimer } from '../tests/helpers/open-editor-template.mjs'
 import { bdsFixture } from '../tests/helpers/baidu-fixture.mjs'
 
-const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0, hmr: false } })
+const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false } })
 await server.listen()
 const browser = await chromium.launch()
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, hasTouch: true })
   await page.addInitScript(() => localStorage.setItem('onboarding-tour-v1', 'done'))
-  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
-  await dismissStartupDisclaimer(page)
-  await page.locator('#browser-open').setInputFiles({ name: 'gestures.bds', mimeType: 'application/octet-stream', buffer: Buffer.from(bdsFixture()) })
-  await page.waitForFunction(() => !document.querySelector('#open').disabled && !document.querySelector('#file-operation-dialog').open)
+  const openSkin = async () => {
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+    await dismissStartupDisclaimer(page)
+    await page.locator('#browser-open').setInputFiles({ name: 'gestures.bds', mimeType: 'application/octet-stream', buffer: Buffer.from(bdsFixture()) })
+    await page.waitForFunction(() => document.querySelector('.canvas-wrap:not(.empty)') && !document.querySelector('#open').disabled && !document.querySelector('#file-operation-dialog').open)
+  }
+  await openSkin()
   const fit = page.locator('#preview-zoom-fit')
   const box = () => page.locator('#device-shell').boundingBox()
   const nextPaint = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
@@ -86,11 +89,16 @@ try {
     }), { scale }))
     gesture('gesturestart', 1)
     gesture('gesturechange', 1.1)
+    const wheel = ctrlKey => shell.dispatchEvent(new WheelEvent('wheel', {
+      bubbles: true, cancelable: true, deltaY: -20, ctrlKey, ...point,
+    }))
+    wheel(true)
+    wheel(false)
     gesture('gesturechange', 1.2)
     gesture('gestureend', 1.2)
   })
   await nextPaint()
-  near((await box()).width, beforeWebKit.width * 1.2, 'WebKit gesture events use the cumulative pinch scale')
+  near((await box()).width, beforeWebKit.width * 1.2 * Math.exp(20 * 0.002), 'WebKit pinch uses cumulative scale without double counting modified wheel or dropping plain wheel')
   await fit.click()
   await nextPaint()
   const beforePinch = await box()
@@ -106,7 +114,24 @@ try {
   near(afterPinch.width, beforePinch.width * 1.25, 'touch pinch changes scale')
   near(afterPinch.x + afterPinch.width / 2, x + 20, 'touch pinch follows the moving midpoint')
   assert.deepEqual(await state(), before, 'gestures leave the document and selection alone')
-  console.log('Canvas pan, lock, wheel zoom batching, anchor and touch pinch passed')
+
+  const openCanvasSettings = async () => {
+    await page.locator('#workspace-navigation [data-settings-entry="settings"]').click()
+    await page.locator('#settings-tab-canvas').click()
+  }
+  const lockSetting = page.locator('#default-canvas-locked')
+  await openCanvasSettings()
+  assert.equal(await lockSetting.isChecked(), true, 'canvas locking is enabled by default')
+  await lockSetting.uncheck()
+  await page.locator('#settings-cancel').click()
+  await openCanvasSettings()
+  assert.equal(await lockSetting.isChecked(), true, 'cancel restores the saved default')
+  await lockSetting.uncheck()
+  await page.locator('#settings-save').click()
+  await page.locator('#settings-workspace').waitFor({ state: 'hidden' })
+  await openSkin()
+  assert.equal(await fit.getAttribute('aria-pressed'), 'false', 'opening a skin uses the saved canvas lock default')
+  console.log('Canvas pan, wheel and pinch zoom, lock preference and settings draft passed')
 } finally {
   await browser.close()
   await server.close()

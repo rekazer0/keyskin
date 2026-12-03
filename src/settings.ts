@@ -11,6 +11,7 @@ export function initializeSettings(workspace: HTMLElement, setGuides: (enabled: 
   const density = input('interface-density')
   const accent = input('interface-accent')
   const soften = input('dark-canvas-soften') as HTMLInputElement
+  const lockCanvas = input('default-canvas-locked') as HTMLInputElement
   const safe = input('safe-area-guides') as HTMLInputElement
   const guides = input('settings-layout-guides') as HTMLInputElement
   const sectionScrollbar = input('source-section-scrollbar') as HTMLInputElement
@@ -22,7 +23,7 @@ export function initializeSettings(workspace: HTMLElement, setGuides: (enabled: 
   }
   const reduceMotion = input('reduce-interface-motion') as HTMLInputElement
   reduceMotion.checked = localStorage.getItem(reduceMotion.id) === 'true'
-  const preferences = [density, accent, soften, safe, guides, sectionScrollbar, reduceMotion, groupedInspector]
+  const preferences = [density, accent, soften, lockCanvas, safe, guides, sectionScrollbar, reduceMotion, groupedInspector]
   const defaultAccent = '#3a6df0'
   density.value = localStorage.getItem(density.id) === 'compact' ? 'compact' : 'standard'
   const savedAccent = localStorage.getItem(accent.id)
@@ -30,6 +31,7 @@ export function initializeSettings(workspace: HTMLElement, setGuides: (enabled: 
   sectionScrollbar.checked = localStorage.getItem(sectionScrollbar.id) !== 'false'
   groupedInspector.checked = localStorage.getItem(groupedInspector.id) !== 'false'
   soften.checked = localStorage.getItem(soften.id) !== 'false'
+  lockCanvas.checked = localStorage.getItem(lockCanvas.id) !== 'false'
   safe.checked = localStorage.getItem(safe.id) === 'true'
   guides.checked = localStorage.getItem(guides.id) === 'true'
   const apply = () => {
