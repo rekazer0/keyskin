@@ -6,7 +6,7 @@ import { element, iconButton } from "./dom-element.ts"
 import { createIcon } from "./icons.ts"
 import { cssTimeMs } from "./motion.ts"
 import { decodeFrames, frameAt, motionAt, withMotion, type Frame, type Track } from "./native-motion.ts"
-import { legacyParticleFrames } from "./preview-animation.ts"
+import { legacyParticleFrames, legacyParticleImageScale } from "./preview-animation.ts"
 import { drawVisual } from "./preview-draw.ts"
 import type { Rect } from "./preview-items.ts"
 import { releaseOnRemove } from "./dom-lifecycle.ts"
@@ -218,9 +218,12 @@ export function animationPlayer({ clip, key, resolver, resourceParticles, readFi
   }
 
   /* —— stage —— */
-  /** A particle at its image's own size in device pixels; missing images get a small dot. */
+  const particleImageScale = legacyParticleImageScale(resolver?.androidKeyLayers)
+  /** Map the bitmap to stage units; missing images get a small dot. */
   const particleSize = (visual: Visual | undefined, scale: number): [number, number] => {
-    return [Math.max(2, (visual?.source?.[2] ?? 24) * PIXEL * scale), Math.max(2, (visual?.source?.[3] ?? 24) * PIXEL * scale)]
+    const source = visual?.source
+    const factor = PIXEL * scale * (source ? particleImageScale : 1)
+    return [Math.max(2, (source?.[2] ?? 24) * factor), Math.max(2, (source?.[3] ?? 24) * factor)]
   }
   const particleFrames = (item: PreviewClip["particles"][number], at: number) =>
     legacyParticleFrames(item.emitter, at - item.start, PREVIEW_KEY_SIZE, PREVIEW_KEY_SIZE)

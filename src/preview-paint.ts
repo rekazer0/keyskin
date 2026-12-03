@@ -1,6 +1,6 @@
 import { paintDragGuides } from "./preview-drag-guides.ts"
 import type { Preview } from "./preview.ts"
-import { legacyParticleFrames } from "./preview-animation.ts"
+import { legacyParticleFrames, legacyParticleImageScale } from "./preview-animation.ts"
 import { drawSprite, withMotion, type SceneSprite } from "./native-motion.ts"
 import { scheduleNativeFrame } from "./preview-native.ts"
 import { bdaAnimationBindingsForKey } from "./preview-animation.ts"
@@ -498,16 +498,18 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   const particleVisualByStyle = new Map(
     particleStyleIDs.map((styleID, index) => [styleID, particleVisuals[index]]),
   )
+  const particleImageScale = legacyParticleImageScale(android)
   for (const frame of allParticleFrames) {
     const visual = particleVisualByStyle.get(frame.styleID)
     if (!visual?.image || !visual.source || frame.scale <= 0 || frame.opacity <= 0) continue
     const [sx, sy, width, height] = visual.source
+    const drawWidth = width * frame.scale * particleImageScale
+    const drawHeight = height * frame.scale * particleImageScale
     context.save()
     context.globalAlpha *= frame.opacity
     context.translate(frame.x, frame.y)
     context.rotate(frame.rotation * Math.PI / 180)
-    context.scale(frame.scale, frame.scale)
-    context.drawImage(visual.image, sx, sy, width, height, -width / 2, -height / 2, width, height)
+    context.drawImage(visual.image, sx, sy, width, height, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight)
     context.restore()
   }
 

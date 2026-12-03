@@ -149,6 +149,11 @@ export function ranged(range: readonly [number, number], seed: number): number {
   return range[0] + (range[1] - range[0]) * seededUnit(seed)
 }
 
+export function legacyParticleImageScale(android: boolean | undefined): number {
+  // ponytail: BDS bitmap sizing calibrated against the 小云朵 Android preview; refine with more device samples.
+  return android ? 0.5 : 1
+}
+
 export function legacyParticleFrames(
   emitter: LegacyParticleEmitter,
   elapsed: number,

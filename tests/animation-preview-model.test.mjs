@@ -165,3 +165,10 @@ test('particle lifetime lanes use the same deterministic sample as the stage', a
   assert.equal(legacyParticleFrames(clip.particles[0].emitter, 800, 108, 108).length, 5)
   assert.match(clip.notes.join(' '), /Android 同时发射.*iOS 忽略/)
 })
+
+test('only BDS uses the calibrated legacy particle bitmap scale', async () => {
+  const { legacyParticleImageScale } = await import('../src/preview-animation.ts')
+  assert.equal(legacyParticleImageScale(true), 0.5)
+  assert.equal(legacyParticleImageScale(false), 1)
+  assert.equal(legacyParticleImageScale(undefined), 1)
+})
