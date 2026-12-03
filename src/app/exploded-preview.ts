@@ -1,5 +1,5 @@
-import { PreviewPlanes, previewLayers, type PreviewLayer } from "../preview-planes.ts"
-import { candidateBackgroundPreview, mobilePortraitQuery, preview, previewKeySound, scheduleSelectionInspectorSync, toolbarPreview } from "./canvas-interaction"
+import { PreviewPlanes, foregroundLayer, foregroundSlot, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
+import { candidateBackgroundPreview, mobilePortraitQuery, preview, scheduleSelectionInspectorSync, toolbarPreview } from "./canvas-interaction"
 import { canvasWrap, deviceShell, layoutOverviewToggle, previewExploded, previewLayerPress, previewModes, previewModeTrigger, previewCoordinates, toolbarStrip, candidateArea } from "./dom"
 import { openLayoutOverview, closeLayoutOverview } from "./layout-overview"
 import { createIcon } from "../icons.ts"
@@ -40,15 +40,14 @@ export function wirePreviewModes(): () => void {
     }
     previewModeTrigger.title = previewModeTrigger.ariaLabel = `预览模式：${item.textContent!.trim()}`
   }
-  const categories = Object.keys(previewLayers) as PreviewLayer[]
-  const controls = new Map<PreviewLayer, HTMLDivElement>()
-  previewExploded.style.setProperty("--_exploded-label-depth", String(categories.length))
-  const layers = Object.fromEntries(categories.map((category, index) => {
+  const layers = new Map<PreviewLayer, { element: HTMLDivElement; control: HTMLDivElement }>()
+  function plane(category: PreviewLayer): HTMLDivElement {
+    const existing = layers.get(category)
+    if (existing) return existing.element
     const element = document.createElement("div")
     element.className = "ui-exploded-preview-plane"
     element.id = `preview-layer-${category}`
     element.dataset.layer = category
-    element.style.setProperty("--_exploded-depth", String(index))
     // Project the label separately so nearer planes cannot cover its hit area.
     const control = document.createElement("div")
     control.className = "ui-exploded-preview-plane ui-exploded-preview-control"
@@ -58,7 +57,7 @@ export function wirePreviewModes(): () => void {
     label.dataset.size = "sm"
     label.setAttribute("aria-controls", element.id)
     label.ariaPressed = "true"
-    const { label: title, icon } = previewLayers[category]
+    const { label: title, icon } = previewLayerInfo(category)
     label.append(createIcon(icon), title)
     label.addEventListener("click", () => {
       element.inert = !element.inert
@@ -66,12 +65,12 @@ export function wirePreviewModes(): () => void {
       label.firstElementChild!.replaceWith(createIcon(element.inert ? "eye-off" : icon))
     })
     control.append(label)
-    controls.set(category, control)
-    return [category, element]
-  })) as Record<PreviewLayer, HTMLDivElement>
+    layers.set(category, { element, control })
+    return element
+  }
   const sources = [[candidateBackgroundPreview, "候选栏", "candidate"], [toolbarPreview, "工具栏", "toolbar"], [preview, "按键", "keyboard"]] as const
-  const regions = sources.map(([source, name, type]) => ({ source, planes: new PreviewPlanes(source, name, layers,
-    scheduleLayout, key => previewKeySound(key.section, key.center, source.document),
+  const regions = sources.map(([source, name, type]) => ({ source, planes: new PreviewPlanes(source, name, plane,
+    scheduleLayout,
     () => appState.previewLayerSelection?.source === source ? appState.previewLayerSelection : undefined,
     (layer, sections, panel) => {
       const previous = appState.previewLayerSelection?.source
@@ -109,27 +108,47 @@ export function wirePreviewModes(): () => void {
     if (!bounds.width || !bounds.height) return
     const regionsWithBoxes = regions.map(region => ({ ...region, box: region.source.canvas.getBoundingClientRect() }))
     const boxes = regionsWithBoxes.map(({ box }) => box).filter(box => box.width && box.height)
-    if (!boxes.length || !layers.keyboard.querySelector("canvas")) return
+    if (!boxes.length || !layers.get("keyboard")?.element.querySelector("canvas")) return
     const left = Math.min(...boxes.map(box => box.left))
     const top = Math.min(...boxes.map(box => box.top))
     const width = Math.max(...boxes.map(box => box.right)) - left
     const height = Math.max(...boxes.map(box => box.bottom)) - top
     const gap = parseFloat(getComputedStyle(canvasWrap).getPropertyValue("--space-xl"))
     for (const { planes, box } of regionsWithBoxes) planes.position(box, { left, top })
-    const anchor = { left: `${left - bounds.left}px`, top: `${top - bounds.top}px` }
-    for (const category of categories) {
-      Object.assign(controls.get(category)!.style, anchor)
-      Object.assign(layers[category].style, { ...anchor, width: `${width}px`, height: `${height}px` })
-    }
+
     return { bounds, left, top, width, height, gap }
   }
 
   function layout(): void {
     frame = 0
     if (!mode || !available()) return
+    const measuring = !geometry
     const scene = geometry ??= measureGeometry()
     if (!scene) return
     const { bounds, left, top, width, height, gap } = scene
+    const count = Math.max(...regions.map(({ planes }) => planes.foregroundCount))
+    const categories: PreviewLayer[] = ["keyboard", "background", ...Array.from({ length: count }, (_, index) => foregroundLayer(index))]
+    for (const [layer, { element, control }] of layers) {
+      if ((foregroundSlot(layer) ?? -1) < count) continue
+      element.remove()
+      control.remove()
+      layers.delete(layer)
+    }
+    const selection = appState.previewLayerSelection
+    if (selection && !categories.includes(selection.layer)) {
+      appState.previewLayerSelection = undefined
+      scheduleSelectionInspectorSync(selection.source)
+    }
+    const depth = String(categories.length)
+    if (previewExploded.style.getPropertyValue("--_exploded-label-depth") !== depth) previewExploded.style.setProperty("--_exploded-label-depth", depth)
+    if (previewExploded.childElementCount !== categories.length * 2) {
+      categories.forEach((category, index) => {
+        const element = plane(category)
+        element.style.setProperty("--_exploded-depth", String(index))
+        const { control } = layers.get(category)!
+        if (!element.isConnected) previewExploded.append(control, element)
+      })
+    }
     if (mode === "flat") {
       const columns = mobilePortraitQuery.matches ? 2 : 3
       const rows = Math.ceil(categories.length / columns)
@@ -168,14 +187,19 @@ export function wirePreviewModes(): () => void {
     }
 
     function place(category: PreviewLayer, x: number, y: number, scale: number, camera = ""): void {
-      const control = controls.get(category)!
+      const { control, element } = layers.get(category)!
       const { previewZoom: zoom, previewPanX, previewPanY } = appState
       const centerX = bounds.width / 2, centerY = bounds.height / 2
       const dx = bounds.left + centerX + (x - centerX) * zoom + previewPanX - left
       const dy = bounds.top + centerY + (y - centerY) * zoom + previewPanY - top
       const translation = `translate(${dx}px, ${dy}px)`
       control.style.setProperty("--_exploded-transform", translation)
-      layers[category].style.setProperty("--_exploded-transform", `${translation} scale(${scale * zoom}) ${camera}`)
+      element.style.setProperty("--_exploded-transform", `${translation} scale(${scale * zoom}) ${camera}`)
+      if (measuring) {
+        const anchor = { left: `${left - bounds.left}px`, top: `${top - bounds.top}px` }
+        Object.assign(control.style, anchor)
+        Object.assign(element.style, { ...anchor, width: `${width}px`, height: `${height}px` })
+      }
     }
   }
 
@@ -185,6 +209,7 @@ export function wirePreviewModes(): () => void {
     mode = next
     highlightPreviewLayer()
     previewLayerPress.hidden = !next
+    const wasPressed = appState.previewLayerPressed
     if (!next) {
       appState.previewLayerPressed = false
       previewLayerPress.ariaPressed = "false"
@@ -212,7 +237,6 @@ export function wirePreviewModes(): () => void {
         })
         previewCoordinates.hidden = true
         appState.pendingPointerCoordinates = undefined
-        previewExploded.append(...categories.flatMap(category => [controls.get(category)!, layers[category]]))
         for (const { source, planes } of regions) {
           source.planes = planes
           source.draw()
@@ -222,7 +246,10 @@ export function wirePreviewModes(): () => void {
     } else {
       restoreViewport?.()
       restoreViewport = undefined
-      for (const { source } of regions) source.planes = undefined
+      for (const { source } of regions) {
+        source.planes = undefined
+        if (wasPressed) void source.draw()
+      }
       if (appState.previewLayerSelection) {
         appState.previewLayerSelection = undefined
         scheduleSelectionInspectorSync(preview)
@@ -234,6 +261,7 @@ export function wirePreviewModes(): () => void {
         if (change !== generation) return
         previewExploded.replaceChildren()
         regions.forEach(({ planes }) => planes.clear())
+        layers.clear()
       })
     }
   }

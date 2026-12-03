@@ -1,4 +1,4 @@
-import { emptyState, element } from "../dom-element.ts"
+import { element } from "../dom-element.ts"
 import { sourceKeyLabels } from "../config-labels.ts"
 import { baiduInspectorEntries, baiduInspectorTuple } from "../baidu-inspector-fields.ts"
 import { LEGACY_ANIMATION_FIELDS } from "../legacy-animation.ts"
@@ -6,7 +6,7 @@ import { visualResolver, isBdaLayoutPath, currentBdaAppearance, bdaAppearancePar
 import { documentFields, documentFieldsGroup, skinFields, toolbarFields, bdaConfigFields, bdaConfigFieldsGroup, theme, orientation } from "./dom"
 import { appState } from "./state"
 import { preview } from "./canvas-interaction"
-import { previewLayers, type PreviewLayer } from "../preview-planes.ts"
+import { foregroundSlot, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
 import type { PreviewItem } from "../preview-items.ts"
 import { isListCell } from "../layout.ts"
 import { isToolbarPath, effectiveToolbarSections, isSkinInfoPath, setSourceValue, effectiveKeySection, currentSkinState, genConfigPath } from "./config-context"
@@ -14,7 +14,7 @@ import { IniDocument } from "../ini.ts"
 import { commitTextChanges, commitText, updateDirty, isEditing, commitBytes } from "./edit-history"
 import { inputBarInKeyboard, refreshPreview } from "./preview-render"
 import { isStyleReferenceKey, openBdaStyleReferencePicker, layoutAnimationFields } from "./style-references"
-import { bdaConfigPath, bdaPanelKeyName } from "../bda.ts"
+import { bdaPanelKeyName } from "../bda.ts"
 import { updateBdaDesignWidth, updateBdaAnimationFrame, updateBdaAnimationEffect, updateBdaKeySound, bdaSoundResourceType } from "../bda-encode.ts"
 import { renderBdaMetadataEditor, renderBdaLayoutEditor, renderBdaConfigEditor } from "../bda-editor.ts"
 import { updateBdaRefs, updateSelectedBdaPanelProperty, updateBdaAppearanceStyleRef } from "./key-inspector"
@@ -22,7 +22,7 @@ import { openImageResourceChooser, replaceBdaStyleImage } from "./resource-inspe
 import { populateSsfInspector } from "./ssf-inspector"
 import { populateSxiInspector } from "./sxi-inspector"
 import { populateLegacyAnimationInspector } from "./legacy-animation-inspector"
-import { keyAnimationItems, keyboardPlayback, openAnimation, selectAnimation, selectAnimationStyle, selectedAnimation, selectedAnimationStyle } from "./animation-resource"
+import { keyAnimationItems, keyboardPlayback, selectAnimation, selectAnimationStyle, selectedAnimation, selectedAnimationStyle } from "./animation-resource"
 import { bdaAnimationBindingsForKey, bdaBindingEffects } from "../preview-animation.ts"
 import { configField } from "./config-value-control"
 import { field, section, type FieldSpec } from "./property-rows"
@@ -331,9 +331,8 @@ export function populateDocumentInspector(layer?: PreviewLayer): void {
     !isHiddenConfigEntry(entry.section, entry.key, isToolbarPath(appState.selectedPath)) &&
     (!toolbarSections.size || toolbarSections.has(entry.section)) &&
     (!layer || (layer === "keyboard" ? /^PANEL\d*$/i.test(entry.section) && entry.key === "BACK_STYLE"
-      : layer === "foreground" ? /FORE_|POS_TYPE|FONT_STYLE/.test(entry.key) && !layoutAnimationFields.has(entry.key)
-        : layer === "background" ? /(BACK|BG)_STYLE$/.test(entry.key)
-          : layer === "sound" ? entry.key === "SOUND_STYLE" : layoutAnimationFields.has(entry.key))) &&
+      : layer === "background" ? /(BACK|BG)_STYLE$/.test(entry.key)
+        : /FORE_|POS_TYPE|FONT_STYLE/.test(entry.key) && !layoutAnimationFields.has(entry.key))) &&
     !specialized.has(`${entry.section}\u0000${entry.key}`),
   )
   // 整条候选栏展示全部工具图标；F14 的原生图片与 SWITCH 的通用样式分别编辑。
@@ -364,19 +363,28 @@ export function populateDocumentInspector(layer?: PreviewLayer): void {
     const label = translatedConfigLabel(entry.key)
     const path = panelInputBackground && entry.section === "INPUT" && entry.key === "BACK_STYLE" ? appState.layoutPath
       : inputSelected && entry.section !== "CAND" && general && !appState.selectedDocument?.get(entry.section, entry.key)?.trim() ? genConfigPath() : appState.selectedPath
-    const commit = (value: string) => update(entry.section, entry.key, value, path)
+    const slot = foregroundSlot(layer)
+    const separator = entry.key === "FORE_OFFSET" ? ";" : ["FORE_STYLE", "POS_TYPE"].includes(entry.key) ? "," : undefined
+    const parts = slot === undefined || !separator ? undefined : entry.value.split(separator)
+    const value = parts ? parts[slot!] ?? "" : entry.value
+    const commit = (value: string) => {
+      if (!parts || !separator || slot === undefined) { update(entry.section, entry.key, value, path); return }
+      while (parts.length <= slot) parts.push("")
+      parts[slot] = value
+      update(entry.section, entry.key, parts.join(separator), path)
+    }
     const rowKey = [path, entry.section, entry.key]
     const row = (spec: FieldSpec, commitValue: (value: never) => void, extra: { label?: string; key?: unknown } = {}) => field({
       key: entry.key, label: extra.label ?? label, name: extra.label && `${label}${extra.label}`, spec,
       commit: commitValue as (value: unknown) => void, rowKey: extra.key === undefined ? rowKey : [...rowKey, extra.key],
     })
-    if (isStyleReferenceKey(entry.key)) return [row({ kind: "style", value: entry.value, reference: entry.key }, commit)]
+    if (isStyleReferenceKey(entry.key)) return [row({ kind: "style", value, reference: entry.key }, commit)]
     if (/^SWITCH\d*$/i.test(entry.section) && entry.key === "PADDING" && (!entry.value.trim() || looksNumeric(entry.value))) {
       return [row({ kind: "number", value: entry.value }, commit)]
     }
     // 只改动的那几格写回，其余格保持原值。
     const count = documentPairAffixes[entry.key] ? 2 : documentRectFields.has(entry.key) || entry.key === "PADDING" ? 4 : 1
-    const values = entry.value.trim() ? entry.value.split(",").map((value) => value.trim()) : Array<string>(count).fill("")
+    const values = value.trim() ? value.split(",").map((value) => value.trim()) : Array<string>(count).fill("")
     const numeric = values.every((value) => !value || looksNumeric(value))
     const pair = documentPairAffixes[entry.key]
     if (numeric && pair && values.length === 2) {
@@ -403,10 +411,10 @@ export function populateDocumentInspector(layer?: PreviewLayer): void {
       const stepper = entry.key === "FONT_SIZE" || entry.key === "BORDER_SIZE"
       return [row({ kind: "number", value: entry.value, unit: stepper ? "px" : entry.key === "IDLE_TIME" ? "ms" : undefined, stepper, min: stepper ? 0 : undefined }, commit)]
     }
-    return [row({ kind: "text", value: entry.value }, commit)]
+    return [row({ kind: "text", value }, commit)]
   }
   if (layer) {
-    documentFields.append(section(previewLayers[layer].label, entries.flatMap(renderEntry)))
+    documentFields.append(section(previewLayerInfo(layer).label, entries.flatMap(renderEntry)))
     documentFieldsGroup.dataset.path = appState.selectedPath
     return
   }
@@ -513,30 +521,8 @@ export function populateBdaConfigInspector(): void {
     const panelName = appState.selectedPath.split("/").pop()?.replace(/\.ini$/i, "") ?? ""
     const panel = info.appearance.panels.get(panelName)
     const keyNames = selectedBdaKeyNames()
-    if (layer === "sound" || layer === "animation") {
-      const { label, icon } = previewLayers[layer]
-      const empty = () => emptyState(icon, "未设置")
-      if (layer === "sound") bdaConfigFields.append(bdaKeySoundSection(keyNames) ?? section(label, [empty()]))
-      else {
-        const { source, sections } = appState.previewLayerSelection!
-        const path = bdaConfigPath(appState.archive, theme.value, orientation.value, "animation")
-        const ids = new Map(source.keys.filter(key => sections.includes(key.section))
-          .flatMap(key => bdaAnimationBindingsForKey(source.animation, key))
-          .map(({ kind, key }) => [`${kind}:${key}`, kind === "emitter"]))
-        const rows = path ? [...ids].map(([id, particle]) => {
-          const button = element("button", "ui-button")
-          button.type = "button"
-          button.textContent = id
-          button.addEventListener("click", () => openAnimation(path, particle, id))
-          return button
-        }) : []
-        bdaConfigFields.append(section(label, rows.length ? rows : [empty()]))
-      }
-      bdaConfigFieldsGroup.hidden = false
-      return
-    }
     const selectedKeys = keyNames.flatMap((name) => {
-      const key = panel?.keys.get(name) ?? (layer === "foreground" || layer === "background" ? { foreStyles: [], foreStyleOffsets: [] } : undefined)
+      const key = panel?.keys.get(name) ?? (layer && layer !== "keyboard" ? { foreStyles: [], foreStyleOffsets: [] } : undefined)
       return key ? [{ name, key }] : []
     })
     bdaConfigFieldsGroup.hidden = false

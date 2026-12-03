@@ -1,3 +1,4 @@
+import { foregroundSlot } from "../preview-planes.ts"
 import { confirmDeletion } from "./ask"
 // Property rows for a Palm skin. Every row shows one value of a skin.json model the way skin.json keeps
 // it (rects, points, insets, style indexes, ARGB colours, gesture lists) and writes it straight back into
@@ -437,7 +438,7 @@ function blockRows(block: SxiBlock, skin: JsonObject, showPreview?: boolean): { 
   const textStyle = block.targets[0].at(-1) === "s_1" && !models.some(model => model.for_back === true)
   const textKeys = { text: "text", font: "f_n", size: "f_s", weight: "f_w", color: "c_normal", pressed: "c_hl" } as const
   const used = new Set<string>()
-  if (textStyle && appState.previewLayerPressed && appState.previewLayerSelection?.layer === "foreground") {
+  if (textStyle && appState.previewLayerPressed && foregroundSlot(appState.previewLayerSelection?.layer) !== undefined) {
     used.add("c_normal")
     if (!paths.some(path => path[0] === "c_hl")) paths.push(["c_hl"])
   }

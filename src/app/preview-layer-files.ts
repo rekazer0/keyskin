@@ -2,7 +2,7 @@ import { ColorMode, readPsd, writePsdUint8Array } from "ag-psd"
 import { iconButton } from "../dom-element.ts"
 import type { LayoutImageTarget } from "../layout-image.ts"
 import { paintPreview } from "../preview-paint.ts"
-import { previewLayers, type PreviewLayer } from "../preview-planes.ts"
+import { foregroundSlot, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
 import { designPixelBudget, layoutRaster } from "../psd-design.ts"
 import { isPsdFile } from "../psd-skin-import.ts"
 import { encodePng, isPng } from "../ssf/ssf-png.ts"
@@ -31,7 +31,6 @@ export function previewLayerTarget(target: Element | null): LayerTarget | undefi
 
 function material(target: LayerTarget) {
   const { layer, region } = target
-  if (layer === "animation" || layer === "sound") return
   if (region && region.dataset.previewSource !== preview.canvas.id) {
     if (layer === "keyboard" && region.dataset.previewSource === candidateBackgroundPreview.canvas.id) {
       return { layer, preview: candidateBackgroundPreview, label: "候选栏背景", target: "candidate" as const }
@@ -39,9 +38,9 @@ function material(target: LayerTarget) {
     return
   }
   const pressed = appState.previewLayerPressed
-  const imageTarget: LayoutImageTarget = layer === "keyboard" ? "panel" : layer === "foreground" ?
+  const imageTarget: LayoutImageTarget = layer === "keyboard" ? "panel" : foregroundSlot(layer) !== undefined ?
     (pressed ? "fore-highlight" : "fore-normal") : (pressed ? "key-highlight" : "key-normal")
-  return { layer, preview, label: previewLayers[layer].label, target: imageTarget }
+  return { layer, preview, label: previewLayerInfo(layer).label, target: imageTarget }
 }
 
 export function highlightPreviewLayer(target?: LayerTarget): void {
@@ -84,7 +83,7 @@ export function replacePreviewLayer(target: LayerTarget, name: string, read: () 
       const { width, height } = image
       image.close()
       check()
-      await replaceLayoutImage({ target: destination.target, bytes, width, height, config: "none", sections: [], layer: { check } })
+      await replaceLayoutImage({ target: destination.target, bytes, width, height, config: "none", sections: [], layer: { check, foregroundSlot: foregroundSlot(destination.layer) } })
       return true
     } catch (error) {
       showFileOperationProgress()

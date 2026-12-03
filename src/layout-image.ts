@@ -12,6 +12,7 @@ export type LayoutImagePlan = {
   indices: Map<string, number>
   panelIndex?: number
   replaceLayer?: boolean
+  foregroundSlot?: number
 }
 type LayoutImageAlphaMode = 1 | 2
 
@@ -201,21 +202,22 @@ export function applyLayoutImageStyles(target: LayoutImageTarget, layout: IniDoc
       const field = pressed ? "HL_IMG" : "NM_IMG"
       const old = layout.get(key.section, "FORE_STYLE")?.trim()
       const existing = old ? old.split(",") : []
-      if (plan.replaceLayer) for (const [slot, id] of existing.entries()) {
-        const source = `STYLE${id.trim()}`
+      const slot = plan.foregroundSlot
+      if (slot === undefined) {
+        if (index === undefined) continue
+        const cloned = `STYLE${nextID++}`
+        styles.appendSection(cloned, [{ key: field, value: `${base},${index}` }])
+        existing.push(cloned.replace("STYLE", ""))
+      } else {
+        const source = `STYLE${existing[slot]?.trim() ?? ""}`
         const normal = styles.get(source, "NM_IMG")
         const highlight = styles.get(source, "HL_IMG")
-        if (!(pressed ? highlight ?? normal : normal)) continue
-        const clone = cloneStyle(styles, source, nextID++)
-        if (!pressed && highlight === undefined && normal) styles.set(clone, "HL_IMG", normal)
-        styles.set(clone, field, "")
-        existing[slot] = clone.replace("STYLE", "")
-      }
-      if (index !== undefined) {
-        const cloned = `STYLE${nextID++}`
-        styles.appendSection(cloned, [{ key: field, value: `${base},${index}` },
-          ...(plan.replaceLayer && !pressed ? [{ key: "HL_IMG", value: "" }] : [])])
-        existing.push(cloned.replace("STYLE", ""))
+        if (index === undefined && !(pressed ? highlight ?? normal : normal)) continue
+        const cloned = cloneStyle(styles, source, nextID++)
+        if (!pressed && highlight === undefined) styles.set(cloned, "HL_IMG", normal ?? "")
+        styles.set(cloned, field, index === undefined ? "" : `${base},${index}`)
+        while (existing.length < slot) existing.push("0")
+        existing[slot] = cloned.replace("STYLE", "")
       }
       if (existing.length) layout.set(key.section, "FORE_STYLE", existing.join(","))
     }

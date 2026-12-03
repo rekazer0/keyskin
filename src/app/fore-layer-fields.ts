@@ -18,21 +18,22 @@ function write(input: HTMLInputElement, value: string): void {
  * FORE_OFFSET（每层 x,y，用 ; 分隔）与 POS_TYPE（每层引用的 OFFSETn，逗号分隔）按前景层拆开，
  * 挂在前景样式下面：每层一行 X / Y 偏移、一行位置类型，界面上不再出现分号串。
  */
-export function renderForeLayerFields(container: HTMLElement): void {
+export function renderForeLayerFields(container: HTMLElement, slot?: number): void {
   const fore = keyInput("FORE_STYLE")
   const offset = keyInput("FORE_OFFSET")
   const position = keyInput("POS_TYPE")
   const offsets = offset.value ? offset.value.split(";").map((pair) => pair.split(",").map((part) => part.trim())) : []
   const positions = position.value ? position.value.split(",").map((part) => part.trim()) : []
-  const layers = Math.max(fore.value.split(",").filter((token) => token.trim()).length, offsets.length, positions.length)
+  const layers = Math.max(fore.value ? fore.value.split(",").length : 0, offsets.length, positions.length)
   // BDA 只有偏移（foreStyleOffsets，只读），没有 OFFSETn 位置类型。
   const bda = appState.archive?.format === "bda"
   const types = bda ? [] : (appState.layoutDocument?.sections() ?? []).flatMap((section) => section.match(/^OFFSET(\d+)$/i)?.[1] ?? [])
   // 缺的层写 0：POS_TYPE 读取时会丢掉空项，空位会让后面的层错位。
   const options: Choice[] = [["0", types.includes("0") ? "偏移 0" : "默认"], ...types.filter((type) => type !== "0").map((type): Choice => [type, `偏移 ${type}`])]
-  const blocks = Array.from({ length: layers }, (_, layer) => {
+  const indices = slot === undefined ? Array.from({ length: layers }, (_, index) => index) : [slot]
+  const blocks = indices.map((layer) => {
     const block = element("div", "ui-subsection")
-    if (layers > 1) block.append(Object.assign(element("h4"), { textContent: `前景 ${layer + 1}` }))
+    if (slot === undefined && layers > 1) block.append(Object.assign(element("h4"), { textContent: `前景 ${layer + 1}` }))
     const name = layers > 1 ? `前景 ${layer + 1} ` : "前景"
     block.append(field({
       key: "FORE_OFFSET", label: "偏移", name: `${name}偏移`, rowKey: ["FORE_OFFSET", layer],

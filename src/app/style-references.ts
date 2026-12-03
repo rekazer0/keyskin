@@ -1,3 +1,4 @@
+import { foregroundSlot } from "../preview-planes.ts"
 import { appState } from "./state"
 import { legacyAnimationConfigPath, styleConfigPath } from "./config-context"
 import { IniDocument } from "../ini.ts"
@@ -78,15 +79,16 @@ export function decorateStyleReferenceInput(input: HTMLInputElement, key = style
 export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInputElement, key: string, resolver = visualResolver()): void {
   const animationReference = layoutAnimationFields.has(key)
   const layer = appState.previewLayerSelection?.layer
-  const pressed = appState.previewLayerPressed && quickInspector.contains(list) && !animationReference && key !== "SOUND_STYLE"
-    && (layer === "keyboard" || layer === "background" || layer === "foreground")
+  const inInspector = quickInspector.contains(list)
+  const slot = inInspector && input.dataset.keyField === "FORE_STYLE" ? foregroundSlot(layer) : undefined
+  const pressed = appState.previewLayerPressed && inInspector && !animationReference && key !== "SOUND_STYLE" && Boolean(layer)
   const multiple = input.dataset.keyField === "FORE_STYLE" || key === "PARTICLE_IMAGE"
   const values = () => {
     const items = input.value.split(",").map((value) => value.trim())
-    return animationReference ? items : items.filter(Boolean)
+    return animationReference || slot !== undefined ? items : items.filter(Boolean)
   }
   const write = (next: string[]) => {
-    input.value = animationReference ? next.join(",") : next.filter(Boolean).join(",")
+    input.value = animationReference ? next.join(",") : slot !== undefined ? Array.from(next, value => value || "0").join(",") : next.filter(Boolean).join(",")
     input.dispatchEvent(new Event("input", { bubbles: true }))
     input.dispatchEvent(new Event("change", { bubbles: true }))
   }
@@ -112,19 +114,21 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
   const foreground = styleReferenceForeground(key)
   const styleIDs = values()
   const mixed = input.placeholder === "混合"
-  const emptySlot = (styleID: string) => !styleID || animationReference && styleID === "0"
-  const bound = styleIDs.some((styleID) => !emptySlot(styleID))
+  const emptySlot = (styleID: string) => !styleID || (animationReference || slot !== undefined) && styleID === "0"
+  const bound = slot === undefined ? styleIDs.some((styleID) => !emptySlot(styleID)) : !emptySlot(styleIDs[slot] ?? "")
   const legacy = appState.archive?.format === "bdi" || appState.archive?.format === "bds"
   let textLayer = 0
-  const cards = (mixed && !bound ? [""] : styleIDs).flatMap((styleID, index) => {
+  if (mixed && slot !== undefined && !bound) styleIDs[slot] = ""
+  const cards = (mixed && !bound && slot === undefined ? [""] : styleIDs).flatMap((styleID, index) => {
     if (emptySlot(styleID) && !mixed) return []
+    const kind = styleKind(styleID, styles)
+    const textIndex = legacy && kind === "text" ? ++textLayer : undefined
+    if (slot !== undefined && slot !== index) return []
     const name = slotInput(index, styleID)
     name.readOnly = pressed
     name.setAttribute("aria-label", key === "FORE_ANIM_STYLE" ? `前景 ${index + 1} 动画样式编号` : `样式 ${index + 1} 编号`)
     const choose = () => openStylePicker(slotInput(index, styleID))
     const empty = emptySlot(styleID)
-    const kind = styleKind(styleID, styles)
-    const textIndex = legacy && kind === "text" ? ++textLayer : undefined
     const editStyle = (highlighted = false) => {
       const target = slotInput(index, styleID)
       void editReferencedStyle(target, () => openStylePicker(target, highlighted, false, true), highlighted, textIndex)
@@ -166,7 +170,7 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
       remove: removable ? {
         label: "移除",
         run: () => {
-          if (!animationReference) return write(values().filter((_, at) => at !== index))
+          if (!animationReference && slot === undefined) return write(values().filter((_, at) => at !== index))
           const next = values().map((value, at) => at === index ? "0" : value)
           while (next.length > 1 && (!next.at(-1) || next.at(-1) === "0")) next.pop()
           write(next)
@@ -194,8 +198,8 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
     if (meta) { meta.dataset.variant = "inline"; captionHost.append(meta) }
   }
   list.hidden = !cards.length && captionHost !== list
-  if (pressed ? !bound && !mixed : !bound || multiple || key === "FORE_ANIM_STYLE") {
-    const index = !bound ? Math.max(0, styleIDs.findIndex(emptySlot)) : styleIDs.length
+  if (pressed ? !bound && !mixed : !bound || slot === undefined && multiple || key === "FORE_ANIM_STYLE") {
+    const index = slot ?? (!bound ? Math.max(0, styleIDs.findIndex(emptySlot)) : styleIDs.length)
     captionHost.append(styleReferenceAddButton("添加", () => {
       const reference = slotInput(index, "")
       if (!pressed) return openStylePicker(reference)

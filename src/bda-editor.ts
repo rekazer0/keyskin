@@ -1,4 +1,4 @@
-import { previewLayers } from "./preview-planes.ts"
+import { foregroundSlot, previewLayerInfo, type PreviewLayer } from "./preview-planes.ts"
 import { drawVisualText, type Visual, type VisualResolver } from "./atlas.ts"
 import { bdaStyleID, type BdaAppearance, type BdaKey, type BdaStyleRef } from "./bda.ts"
 import { bdaColorHex } from "./bda-resolver.ts"
@@ -21,7 +21,7 @@ type LayoutEditorOptions = {
   panelName: string
   keys: Array<{ name: string; key: BdaKey }>
   scope?: BdaLayoutScope
-  layer?: "keyboard" | "background" | "foreground"
+  layer?: PreviewLayer
   pressed?: boolean
   resolver?: VisualResolver
   editable: boolean
@@ -404,7 +404,7 @@ export function renderBdaLayoutEditor(container: HTMLElement, options: LayoutEdi
           if (rowCaption) {
             rowCaption.replaceChildren()
             rowCaption.append(document.createTextNode(
-              itemIndex === 0 ? "前景样式 · 主" : itemIndex === 1 ? "前景样式 · 辅" : `前景样式 · 辅 ${itemIndex}`,
+              options.layer ? "前景样式" : itemIndex === 0 ? "前景样式 · 主" : itemIndex === 1 ? "前景样式 · 辅" : `前景样式 · 辅 ${itemIndex}`,
             ))
           }
           return row
@@ -438,10 +438,11 @@ export function renderBdaLayoutEditor(container: HTMLElement, options: LayoutEdi
   }
 
   for (const group of groups) {
-    const items = options.layer === "foreground" ? group.items.filter(item => /fore|text/i.test(item.field))
+    const slot = foregroundSlot(options.layer)
+    const items = slot !== undefined ? group.items.filter(item => item.field === `foreStyles[${slot}]` || slot === 0 && /fore|text/i.test(item.field) && !item.field.startsWith("foreStyles["))
       : options.layer === "background" ? group.items.filter(item => /back|^candBarStyle$/i.test(item.field)) : group.items
     if (!items.length) continue
-    const grid = section(options.layer ? previewLayers[options.layer].label : group.key === "candidate" ? "样式" : group.title, [], { className: "bda-inspector-section bda-panel-property-section" })
+    const grid = section(options.layer ? previewLayerInfo(options.layer).label : group.key === "candidate" ? "样式" : group.title, [], { className: "bda-inspector-section bda-panel-property-section" })
     // Panel switches and the swipe trail colour are proto3 values: absent means off / transparent.
     if (!options.layer && scope === "panel" && !options.keys.length && group.key === "panel") {
       grid.append(booleanField("背景模糊", panel.shouldBgBlur, !options.editable, (value) => options.onPanelPropertyChange("shouldBgBlur", value)))

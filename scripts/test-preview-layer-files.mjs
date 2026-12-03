@@ -28,10 +28,10 @@ try {
   }
   const skin = zipSync({
     'skin/port/gen.ini': strToU8('[PANEL]\nSIZE=420,200\n'),
-    'skin/port/py_26.ini': strToU8('[PANEL]\nKEY_NUM=2\n[KEY1]\nVIEW_RECT=20,20,160,160\nPADDING=8,8,8,8\nCENTER=q\nBACK_STYLE=1\nFORE_STYLE=2\n[KEY2]\nVIEW_RECT=240,20,160,160\nCENTER=w\nBACK_STYLE=1\n'),
-    'skin/res/default.css': strToU8('[STYLE1]\nNM_COLOR=2277BB\nHL_COLOR=AA2233\n[STYLE2]\nNM_IMG=icon,1\n'),
-    'skin/res/icon.png': png(20, 20, [180, 90, 40, 255]),
-    'skin/res/icon.til': strToU8('[IMG1]\nSOURCE_RECT=0,0,20,20\n'),
+    'skin/port/py_26.ini': strToU8('[PANEL]\nKEY_NUM=2\n[KEY1]\nVIEW_RECT=20,20,160,160\nPADDING=8,8,8,8\nCENTER=q\nBACK_STYLE=1\nFORE_STYLE=2,3\n[KEY2]\nVIEW_RECT=240,20,160,160\nCENTER=w\nBACK_STYLE=1\n'),
+    'skin/res/default.css': strToU8('[STYLE1]\nNM_COLOR=2277BB\nHL_COLOR=AA2233\n[STYLE2]\nNM_IMG=icon,1\n[STYLE3]\nNM_IMG=icon,2\n'),
+    'skin/res/icon.png': png(40, 20, [180, 90, 40, 255]),
+    'skin/res/icon.til': strToU8('[IMG1]\nSOURCE_RECT=0,0,20,20\n[IMG2]\nSOURCE_RECT=20,0,10,10\n'),
   })
   await page.locator('#browser-open').setInputFiles({ name: '素材.bdi', mimeType: 'application/octet-stream', buffer: Buffer.from(skin) })
   await page.waitForSelector('.canvas-wrap:not(.empty)')
@@ -106,8 +106,18 @@ try {
   await waitPixel('background', 50, 50, [22, 125, 87, 255])
   await page.locator('#desktop-undo').click()
   await waitPixel('background', 50, 50, before)
+  const second = decodePng(await download('foreground-2', 'PNG'))
+  const sample = (x, y) => [...second.data.slice((y * second.width + x) * 4, (y * second.width + x) * 4 + 4)]
+  assert.deepEqual(sample(100, 100), [180, 90, 40, 255])
+  assert.deepEqual(sample(92, 92), [0, 0, 0, 0], 'exporting the second slot excludes the larger first-slot image')
+  await drop('foreground-2', '替换前景.png', png(420, 200, [25, 81, 120, 255]))
+  await waitPixel('foreground-2', 100, 100, [25, 81, 120, 255])
+  await waitPixel('foreground', 100, 100, [180, 90, 40, 255])
+  await page.locator('#desktop-undo').click()
+  await waitPixel('foreground-2', 100, 100, [180, 90, 40, 255])
   await drop('foreground', '透明.png', png(420, 200, [0, 0, 0, 0]))
   await waitPixel('foreground', 95, 95, [0, 0, 0, 0])
+  await waitPixel('foreground-2', 100, 100, [180, 90, 40, 255])
   await page.locator('#preview-layer-press').click()
   await waitPixel('foreground', 95, 95, [180, 90, 40, 255])
   await page.locator('#preview-layer-press').click()

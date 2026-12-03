@@ -72,7 +72,8 @@ export function applyBdaLayoutImage(
     output = join([output, message(1, join([integer(1, ref.key), message(2, style)]))])
     return ref
   }
-  const target = plan.target
+  const { target, foregroundSlot: slot } = plan
+  let emptySlot: BdaStyleRef | undefined
   const part = { kind: "panel" as const, name: panelName }
   const source = JSON.parse(decodedBdaAppearancePart(bytes, part)) as PanelSource
   if (target === "panel") {
@@ -103,16 +104,15 @@ export function applyBdaLayoutImage(
         owner[field] = addImage(index, owner[field], target === "key-highlight")
       } else {
         const pressed = target === "fore-highlight"
-        if (plan.replaceLayer && owner.foreStyles) owner.foreStyles = owner.foreStyles.map(ref =>
-          ref.type === "image" || ref.type === "color" ? addImage(undefined, ref, pressed) : ref)
-        if (index === undefined) continue
-        const ref = addImage(index, undefined, pressed, Boolean(plan.replaceLayer))
-        // The new layer fills the key; prior offsets keep their layer indices.
-        owner.foreStyleOffsets ??= []
-        while (owner.foreStyleOffsets.length < (owner.foreStyles?.length ?? 0)) owner.foreStyleOffsets.push({ x: 0, y: 0 })
+        const previous = slot === undefined ? undefined : owner.foreStyles?.[slot]
+        if (index === undefined && previous?.type !== "image" && previous?.type !== "color") continue
         owner.foreStyles ??= []
-        owner.foreStyleOffsets[owner.foreStyles.length] = { x: 0, y: 0 }
-        owner.foreStyles.push(ref)
+        owner.foreStyleOffsets ??= []
+        const position = slot ?? owner.foreStyles.length
+        while (owner.foreStyles.length < position) owner.foreStyles.push(emptySlot ??= addImage(undefined))
+        while (owner.foreStyleOffsets.length <= position) owner.foreStyleOffsets.push({ x: 0, y: 0 })
+        owner.foreStyleOffsets[position] = { x: 0, y: 0 }
+        owner.foreStyles[position] = addImage(index, previous, pressed, slot !== undefined && !previous)
       }
     }
   }

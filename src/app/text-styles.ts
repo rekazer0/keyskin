@@ -1,3 +1,4 @@
+import { foregroundSlot } from "../preview-planes.ts"
 // 候选栏的「文字」分组，以及按键文字的写入。百度 BDS/BDI 写 default.css 的 STYLE 文字属性，
 // BDA 写 appearanceConfig 的文字样式，手心直接写 skin.json 样式的 s_1（sxi-text.ts）；
 // 搜狗皮肤的文字由 ssf-inspector.ts 处理。皮肤没有的文字样式在第一次修改时新建。
@@ -196,7 +197,7 @@ export function renderBdaKeyTypography(container: HTMLElement, selected: boolean
   const info = selected ? currentBdaAppearance() : undefined
   const refs = info ? selectedBdaTextRefs() : []
   const properties = ["CONTENT_TEXT", "FONT_NAME", "FONT_SIZE", "NM_COLOR", "HL_COLOR"]
-  if (appState.previewLayerPressed && appState.previewLayerSelection?.layer === "foreground") properties.splice(properties.indexOf("NM_COLOR"), 1)
+  if (appState.previewLayerPressed && foregroundSlot(appState.previewLayerSelection?.layer) !== undefined) properties.splice(properties.indexOf("NM_COLOR"), 1)
   const rows = info && (refs.length || canCreateBdaKeyText()) ? baiduTypographyRows(key => refs.map(ref => bdaStyleValue(info.appearance, ref, key)), (key, value) => {
     if (refs.length) updateBdaRefs(refs, key, value)
     else createBdaKeyText(key, value)

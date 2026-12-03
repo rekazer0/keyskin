@@ -1,4 +1,4 @@
-import { previewLayers, type PreviewLayer } from "../preview-planes.ts"
+import { foregroundSlot, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
 // The property inspector for a Sogou skin. It shows what the canvas draws in Sogou terms: a key's
 // classes (background, foreground, label colour, animation, sound), a board's shared look, or every
 // section of a Sogou file. The canvas layout is the preview overlay and is never shown or edited here.
@@ -368,7 +368,7 @@ export function populateSsfInspector(container: HTMLElement, layer?: PreviewLaye
     groups = fileGroups(path)
   }
   if (layer) {
-    const labels = layer === "foreground" ? ["前景", "文字", "候选字"] : layer === "background" ? ["背景", "候选栏"] : [previewLayers[layer].label]
+    const labels = foregroundSlot(layer) !== undefined ? ["前景", "文字", "候选字"] : layer === "background" ? ["背景", "候选栏"] : [previewLayerInfo(layer).label]
     groups = groups.filter(group => labels.includes(group.label))
   }
   container.append(...groups.flatMap(({ label, blocks, code, key }) => {

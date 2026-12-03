@@ -1,4 +1,4 @@
-import { previewLayers } from "../preview-planes.ts"
+import { foregroundSlot, previewLayerInfo } from "../preview-planes.ts"
 import { IniDocument } from "../ini.ts"
 import { appState } from "./state"
 import { cachedIniDocument } from "./style-document"
@@ -208,10 +208,11 @@ export function populateKeyInspector(): void {
   // A Palm board has no layout document; its keys are read from skin.json.
   const hasSelection = Boolean((document || appState.archive?.format === "sxi") && sections.length && appState.selectedPath === appState.layoutPath)
   const layer = appState.previewLayerSelection?.layer
-  const foregroundOnly = layer === "foreground"
+  const slot = foregroundSlot(layer)
+  const foregroundOnly = slot !== undefined
   const backgroundOnly = layer === "background"
   const appearance = $(".key-appearance-fields")
-  const appearanceLabel = foregroundOnly || backgroundOnly ? previewLayers[layer].label : "样式"
+  const appearanceLabel = layer && (foregroundOnly || backgroundOnly) ? previewLayerInfo(layer).label : "样式"
   if (appearance.dataset.inspectorGroupLabel !== appearanceLabel) {
     appearance.dataset.inspectorGroupLabel = appearance.querySelector("h3")!.textContent = appearanceLabel
   }
@@ -243,7 +244,7 @@ export function populateKeyInspector(): void {
     const availableForBda = group === keyTypographyFieldsGroup || group === keyGestureFieldsGroup || group === keyLayoutFieldsGroup
     const nativeHidden = nativeSelected && !(ssfSelected && (group === keyGestureFieldsGroup || group === keyLayoutFieldsGroup))
     const matchesLayer = !layer || (foregroundOnly || backgroundOnly) && group === appearance ||
-      foregroundOnly && group === keyTypographyFieldsGroup || group.dataset.inspectorGroupLabel === previewLayers[layer].label
+      foregroundOnly && group === keyTypographyFieldsGroup || group.dataset.inspectorGroupLabel === previewLayerInfo(layer).label
     group.hidden = group === keyTypographyFieldsGroup && !bdaSelected || !matchesLayer || skinSelected || bdaConfigSelected || !hasSelection || nativeHidden || (bdaSelected || listSelected) && !availableForBda
   }
   ssfGestureNote.hidden = !ssfSelected && !bdaSelected
@@ -397,13 +398,14 @@ export function populateKeyInspector(): void {
     if (label) label.hidden = bdaSelected || foregroundOnly && field.dataset.keyField !== "FORE_STYLE" ||
       backgroundOnly && field.dataset.keyField !== "BACK_STYLE"
   }
-  renderForeLayerFields($("#fore-layer-fields"))
+  renderForeLayerFields($("#fore-layer-fields"), slot)
   $("#fore-layer-fields").hidden = backgroundOnly
   $(".typography-content-fields").hidden = foregroundOnly
   const bdaTextCreatable = bdaSelected && hasSelection && canCreateBdaKeyText()
   if (bdaSelected && hasSelection) renderBdaTextLayerSwitch()
   else keyTextLayerSwitch.hidden = true
   const hasTextStyle = renderBdaKeyTypography($("#key-typography-controls"), bdaSelected && hasSelection)
+  if (foregroundOnly && !hasTextStyle) keyTypographyFieldsGroup.hidden = true
   const textNote = $("#key-text-note")
   textNote.title = !bdaSelected || !hasSelection || hasTextStyle ? ""
     : bdaSelected && !bdaTextCreatable ? "前景没有文字样式，只能修改显示内容" : "前景没有文字层，修改文字会新建一个"

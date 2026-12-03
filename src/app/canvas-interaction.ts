@@ -433,7 +433,7 @@ export function playSoundPath(path: string, onFinished?: (error?: string) => voi
 
 /** Each format reads its own sound table; none falls through to another's parser. */
 const bdaSounds = new WeakMap<Uint8Array, ReturnType<typeof decodeBdaSoundConfig>>()
-export function previewKeySound(section: string, code: string, layout = appState.layoutDocument): string | undefined {
+function previewKeySound(section: string, code: string, layout = appState.layoutDocument): string | undefined {
   if (appState.archive?.format === "ssf") return ssfKeySoundPath(section)
   if (appState.archive?.format === "sxi") {
     const filename = palmKeySound(section)

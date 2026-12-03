@@ -1580,9 +1580,7 @@ body {
 .ui-exploded-preview-plane[data-layer-drop]::before,
 .ui-exploded-preview-surface[data-layer-drop] { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ui-exploded-preview-plane[data-layer="background"]::before { border-width: 3px; border-style: double; }
-.ui-exploded-preview-plane[data-layer="foreground"]::before { border-width: 2px; }
-.ui-exploded-preview-plane[data-layer="sound"]::before { border-width: 2px; border-style: dashed; }
-.ui-exploded-preview-plane[data-layer="animation"]::before { border-width: 2px; border-style: dotted; }
+.ui-exploded-preview-plane[data-layer^="foreground"]::before { border-width: 2px; }
 [data-exploded-preview="flat"] .ui-exploded-preview-plane[data-layer]::before { box-shadow: var(--shadow-sm); }
 .ui-exploded-preview:is([data-instant], [data-orbiting]) .ui-exploded-preview-plane {
   transition-property: opacity;

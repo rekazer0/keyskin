@@ -1,4 +1,4 @@
-import { previewLayers, type PreviewLayer } from "../preview-planes.ts"
+import { foregroundSlot, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
 // The property inspector for a Palm skin. It shows the skin.json model behind the selection in Palm's own
 // terms (a board's parts; a key's place, styles, text and gestures; a candidate bar or bubble; the skin
 // info) and writes every edit straight into skin.json.
@@ -104,10 +104,11 @@ function modelGroups(pointer: SxiPointer, model: JsonObject, label: string, omit
 }
 
 /** The text styles (`ss_1.<id>.s_1`) the selected keys' foregrounds draw, each where the orientation looks it up. */
-function textBlocks(skin: JsonObject, models: SxiPointer[]): SxiBlock[] {
+function textBlocks(skin: JsonObject, models: SxiPointer[], slot?: number): SxiBlock[] {
   const ids = [...new Set(models.flatMap((model) => {
     const layers = sxiValue(skin, [...model, "b", "base_f"])
-    return (Array.isArray(layers) ? layers : typeof layers === "number" ? [layers] : []).map(String)
+    const values = Array.isArray(layers) ? layers : typeof layers === "number" ? [layers] : []
+    return (slot === undefined ? values : values.slice(slot, slot + 1)).map(String)
   }))]
   return ids.flatMap((id) => {
     const style = palmStylePointer(id, skin)
@@ -123,24 +124,24 @@ function textBlocks(skin: JsonObject, models: SxiPointer[]): SxiBlock[] {
 }
 
 function palmKeyGroups(skin: JsonObject, models: SxiPointer[], layer?: PreviewLayer): Array<HTMLElement | undefined> {
-  const styleGroup = () => renderSxiGroup(layer === "foreground" || layer === "background" ? previewLayers[layer].label : "样式", [{
-    targets: models, only: layer === "foreground" ? ["b.base_f", "b.base_o"] : layer === "background" ? ["b.base_b"] : STYLE_FIELDS,
-    expect: layer === "foreground" ? ["b.base_f"] : layer === "background" ? ["b.base_b"] : STYLE_FIELDS, keyForeground: layer !== "background",
+  const slot = foregroundSlot(layer)
+  const foreground = slot !== undefined
+  const styleGroup = () => renderSxiGroup(layer && (foreground || layer === "background") ? previewLayerInfo(layer).label : "样式", [{
+    targets: models, only: foreground ? ["b.base_f"] : layer === "background" ? ["b.base_b"] : STYLE_FIELDS,
+    expect: foreground ? ["b.base_f"] : layer === "background" ? ["b.base_b"] : STYLE_FIELDS, keyForeground: layer !== "background",
   }])
   const soundGroup = () => renderSxiGroup("音效", [{ targets: models, only: ["b.base_s"], expect: ["b.base_s"] }])
   const animationGroup = () => renderSxiGroup("动画", [{ targets: models, only: ANIMATION_FIELDS, expect: ["b.asi"] }])
   if (layer === "background") return [styleGroup()]
-  if (layer === "sound") return [soundGroup()]
-  if (layer === "animation") return [animationGroup()]
   if (!layer && !models.every((model) => model[model.length - 2] === "keys")) {
     return models.flatMap((model) => modelGroups(model, asObject(sxiValue(skin, model)) ?? {}, palmPartLabel(String(model[model.length - 2] === "key_fix" ? "key_fix" : model[model.length - 1]))))
   }
-  const text = textBlocks(skin, models)
+  const text = textBlocks(skin, models, slot)
   const textGroup = () => text.length
     ? renderSxiGroup("文字", text.map((block, index) => index ? block : { ...block, note: "共享：可能被多个按键共用" }))
     : renderSxiGroup("文字", [], { extra: typographyRows({
       fields: Object.fromEntries(Object.entries({ text: "text", font: "f_n", size: "f_s", weight: "f_w", color: "c_normal", pressed: "c_hl" })
-        .filter(([attribute]) => attribute !== "color" || !appState.previewLayerPressed || layer !== "foreground")
+        .filter(([attribute]) => attribute !== "color" || !appState.previewLayerPressed || !foreground)
         .map(([attribute, key]) => [attribute, { key, values: [] }])),
       editable: isEditing(), fonts: skinFontChoices(),
       write: (key, value) => {
@@ -157,7 +158,7 @@ function palmKeyGroups(skin: JsonObject, models: SxiPointer[], layer?: PreviewLa
         })
       },
     }) })
-  if (layer === "foreground") return [styleGroup(), textGroup()]
+  if (foreground) return [styleGroup(), text.length ? textGroup() : undefined]
   const note = models.length > 1 ? "作用于所有选中按键" : undefined
   const gestures = models.map((model) => sxiValue(skin, [...model, "values"]))
   const gestureBlock: SxiBlock = { targets: models, only: [] }
@@ -203,7 +204,7 @@ export function populateSxiInspector(container: HTMLElement, layer?: PreviewLaye
   const groups = selected.kind === "keys"
     ? palmKeyGroups(skin, selected.models, layer)
     : selected.kind === "board"
-      ? layer === "keyboard" ? [renderSxiGroup(previewLayers.keyboard.label, [{ targets: [[...selected.board, "board"]], only: ["b.base_b"], expect: ["b.base_b"] }])]
+      ? layer === "keyboard" ? [renderSxiGroup(previewLayerInfo("keyboard").label, [{ targets: [[...selected.board, "board"]], only: ["b.base_b"], expect: ["b.base_b"] }])]
         : modelGroups(selected.board, asObject(sxiValue(skin, selected.board)) ?? {}, "键盘", [
         "keys", "type", "more",
         ...selected.board[3] === "defaultGlobal" ? [] : [

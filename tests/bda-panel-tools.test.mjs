@@ -128,6 +128,20 @@ test('BDA foreground replacement appends a layer with zero offset and a transpar
   }
 })
 
+test('BDA preview replaces only the requested foreground slot and state', () => {
+  const input = replace('fore-normal').bytes
+  const before = decodeBdaAppearance(input)
+  const old = key(before).foreStyles
+  const result = applyBdaLayoutImage(path, input, panelName, { ...plan('fore-highlight'), foregroundSlot: old.length - 1 }, names, 'pressed')
+  const after = decodeBdaAppearance(result.bytes)
+  const refs = key(after).foreStyles
+  assert.equal(refs.length, old.length)
+  assert.deepEqual(refs.slice(0, -1), old.slice(0, -1))
+  const image = after.imageStyles.get(refs.at(-1).key)
+  assert.equal(image.normalImage.resource.resourceID, 'replacement_1')
+  assert.equal(image.highlightImage.resource.resourceID, 'pressed_1')
+})
+
 test('BDA panel background replaces both platform background slots, candidate applies across this appearance', () => {
   const before = editPanel(original, (source) => { source.wholeBackStyle = source.backStyle })
   const panel = decodeBdaAppearance(replace('panel', before).bytes).panels.get(panelName)

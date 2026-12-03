@@ -173,7 +173,7 @@ export type LayoutImageInput = {
   height: number
   config: LayoutImageConfig
   sections: readonly string[]
-  layer?: { check: () => void }
+  layer?: { check: () => void; foregroundSlot?: number }
 }
 
 type SlicedLayoutImage = { source: Uint8Array; plan: LayoutImagePlan; width: number; height: number }
@@ -204,6 +204,7 @@ export async function sliceLayoutImage(
     const plan = planLayoutImage(target, keys, IniDocument.parse(""), panelWidth, panelHeight)
     if (layer) {
       plan.replaceLayer = true
+      plan.foregroundSlot = layer.foregroundSlot
       if (target.startsWith("fore") && appState.archive?.format !== "ssf") {
         const { pixels } = await decodePngMask(source)
         plan.slices = plan.slices.filter(({ source: [x, y, width, height] }) => {

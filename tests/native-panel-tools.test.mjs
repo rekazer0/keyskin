@@ -177,6 +177,14 @@ test('Palm style replacement: tiles, cloned styles, foreground layers, candidate
   assert.deepEqual(fores.slice(0, 1), [3])
   assert.deepEqual(fore.default.s_info.ss_1[fores[1]], { f: 0, id: `STYLE${fores[1]}`, s_2: { normal: 'f,1' } })
 
+  const replaced = JSON.parse(applySxiLayoutImage(JSON.stringify(fore), pointer, {
+    ...keys, target: 'fore-normal', foregroundSlot: 1,
+  }, { name: 'second' }))
+  const updated = replaced.default.port_layout.b.full26Pinyin.keys[0].b.base_f
+  assert.deepEqual(updated.slice(0, 1), [3])
+  assert.equal(updated.length, 2)
+  assert.deepEqual(replaced.default.s_info.ss_1[updated[1]].s_2, { normal: 'second,1', hl: 'f,1' })
+
   const candidate = JSON.parse(applySxiLayoutImage(text, pointer, { target: 'candidate', keys: [], slices: [{ index: 1, source: [0, 0, 100, 10] }], indices: new Map(), panelIndex: 1 }, { name: 'c' }))
   const cand = candidate.default.port_layout.b.defaultGlobal.cand
   assert.deepEqual(cand.b.base_f, [9])

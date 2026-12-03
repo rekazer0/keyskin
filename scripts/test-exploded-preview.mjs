@@ -26,6 +26,7 @@ SOUND_STYLE=7
 VIEW_RECT=300,20,260,260
 CENTER=w
 BACK_STYLE=1
+FORE_STYLE=0,0,5
 [KEY4]
 VIEW_RECT=400,120,120,120
 CENTER=e
@@ -85,7 +86,7 @@ async function checkLayerStyles(page) {
     assert.match(fill, /^rgba\((\d+), \1, \1, 0\.\d+\)$/, 'fill is translucent gray')
     assert.match(edge, /^rgba\((\d+), \1, \1, 0\.\d+\)$/, 'edge is translucent gray')
   }
-  assert.deepEqual(styles.map(({ stroke }) => stroke), ['1px solid', '3px double', '2px solid', '2px dashed', '2px dotted'])
+  assert.deepEqual(styles.map(({ stroke }) => stroke), ['1px solid', '3px double', '2px solid', '2px solid', '2px solid'])
   assert.equal(await label(page, 'foreground').evaluate(el => {
     const neutral = document.createElement('span')
     el.append(neutral)
@@ -199,8 +200,10 @@ try {
   assert.equal(await page.locator('#preview-modes').evaluate(el => el.open), false)
   assert.equal(await page.locator('#preview-exploded select').count(), 0)
   assert.deepEqual(await page.locator('#preview-exploded .ui-exploded-preview-label .ui-icon').evaluateAll(icons =>
-    icons.map(icon => icon.getAttribute('data-pen-icon'))), ['keyboard', 'key-round', 'image', 'volume-2', 'clapperboard'])
+    icons.map(icon => icon.getAttribute('data-pen-icon'))), ['keyboard', 'key-round', 'image', 'image', 'image'])
   await checkLayerStyles(page)
+  assert.deepEqual(await page.locator('#preview-exploded .ui-exploded-preview-label').allTextContents(),
+    ['键盘背景', '按键背景', '前景 1', '前景 2', '前景 3'])
   const startPan = { x: wrap.x + wrap.width / 2, y: wrap.y + 40 }
   const beforePan = await page.locator(layer('background')).boundingBox()
   await page.mouse.move(startPan.x, startPan.y)
@@ -233,14 +236,18 @@ try {
   assert.deepEqual(await page.locator(layer('foreground')).boundingBox(), flatPlane)
   assert.deepEqual(await pixel(page, 'background', 150), [34, 34, 170, 255], 'overlapping key backgrounds composite in paint order')
   assert.deepEqual(await pixel(page, 'background', 25, 40), [0, 170, 0, 255], 'S0 retains its own background rather than activating TIP1')
-  assert.deepEqual(await pixel(page, 'foreground', 110), [250, 150, 20, 255], 'both physical foreground slots render in the foreground layer')
-  assert.deepEqual(await pixel(page, 'foreground', 190), [200, 70, 140, 255])
-  for (const [id, section] of [['background', 'KEY4'], ['sound', 'KEY1'], ['animation', 'KEY1']]) {
-    const wireframe = page.locator(`${key(id, section)}[data-wireframe]`)
-    assert.equal(await wireframe.locator('.ui-icon').count(), 0)
-    await wireframe.click()
-    assert.deepEqual((await state(page)).sections, [section])
-  }
+  assert.deepEqual(await pixel(page, 'foreground', 110), [250, 150, 20, 255], 'the first physical slot is painted in the first foreground plane')
+  assert.deepEqual(await pixel(page, 'foreground', 190), [0, 0, 0, 0])
+  assert.deepEqual(await pixel(page, 'foreground-2', 110), [0, 0, 0, 0])
+  assert.deepEqual(await pixel(page, 'foreground-2', 190), [200, 70, 140, 255])
+  assert.deepEqual(await pixel(page, 'foreground-3', 430), [200, 70, 140, 255], 'empty earlier slots do not shift a later foreground')
+  await label(page, 'foreground-2').click()
+  assert.equal(await label(page, 'foreground-2').getAttribute('aria-pressed'), 'false')
+  assert.equal(await label(page, 'foreground').getAttribute('aria-pressed'), 'true')
+  await label(page, 'foreground-2').click()
+  const wireframe = page.locator(`${key('background', 'KEY4')}[data-wireframe]`)
+  await wireframe.click()
+  assert.deepEqual((await state(page)).sections, ['KEY4'])
   const panel = page.locator(`${layer('keyboard')} [data-preview-source="preview"] button[data-panel][data-wireframe]`)
   const panelBox = await panel.boundingBox()
   await panel.click({ position: { x: panelBox.width * 0.485, y: panelBox.height * 0.1 } })
@@ -248,20 +255,24 @@ try {
   assert.deepEqual(await selectedTargets(page), [['keyboard', 'panel']])
   assert.deepEqual((await state(page)).sections, [])
   assert.deepEqual(await inspectorGroups(page), ['键盘背景'])
-  assert.equal(await page.locator(key('sound', 'KEY2')).locator('[data-pen-icon="volume-2"]').count(), 1)
-  assert.equal(await page.locator(key('animation', 'KEY4')).locator('[data-pen-icon="clapperboard"]').count(), 1)
-  for (const [id, section] of [['background', 'KEY1'], ['background', 'KEY2'], ['sound', 'KEY2'], ['animation', 'KEY4'], ['foreground', 'KEY2']]) {
+  for (const [id, section] of [['background', 'KEY1'], ['background', 'KEY2'], ['foreground-2', 'KEY2'], ['foreground', 'KEY2']]) {
     await page.locator(key(id, section)).click()
     assert.deepEqual(await state(page), { sections: [section], expanded: [section], revision: before.revision })
-    const expected = { background: ['按键背景'], sound: ['音效'], animation: ['动画'], foreground: ['前景', '文字'] }[id]
+    const expected = { background: ['按键背景'], 'foreground-2': ['前景 2'], foreground: ['前景 1'] }[id]
     await page.waitForFunction(groups => JSON.stringify([...document.querySelectorAll('#quick-inspector .ui-section')]
       .filter(el => el.getClientRects().length).map(el => el.dataset.inspectorGroupLabel ?? el.querySelector('h3')?.firstChild?.textContent).filter(Boolean)) === JSON.stringify(groups), expected)
     assert.deepEqual(await selectedTargets(page), [[id, section]])
+    if (id.startsWith('foreground')) {
+      await page.waitForFunction(value => {
+        const inputs = [...document.querySelectorAll('.key-appearance-fields .ui-style-ref input')].filter(input => input.getClientRects().length)
+        return inputs.length === 1 && inputs[0].value === value
+      }, id === 'foreground' ? '4' : '5')
+    }
   }
   await page.waitForSelector(`${key('foreground', 'KEY2')}[aria-selected="true"]`)
-  await page.waitForFunction(() => document.querySelector('.key-appearance-fields h3').textContent === '前景')
+  await page.waitForFunction(() => document.querySelector('.key-appearance-fields h3').textContent === '前景 1')
   assert.deepEqual(await selectedTargets(page), [['foreground', 'KEY2']], 'the front pick does not also select the background')
-  assert.deepEqual(await inspectorGroups(page), ['前景', '文字'])
+  assert.deepEqual(await inspectorGroups(page), ['前景 1'])
   assert.equal(await page.locator('label[title="BACK_STYLE"]').isVisible(), false)
   assert.equal(await page.locator('label[title="FORE_STYLE"]').isVisible(), true)
   assert.deepEqual(await pixel(page, 'background', 22, 80), [0, 170, 0, 255], 'no background selection stroke is painted')
@@ -270,12 +281,12 @@ try {
   const pressed = page.locator('#preview-layer-press')
   await pressed.click()
   assert.equal(await pressed.getAttribute('aria-pressed'), 'true')
-  await page.getByRole('button', { name: '更换正常图片', exact: true }).first().waitFor({ state: 'hidden' })
-  await page.getByRole('button', { name: '更换按下图片', exact: true }).first().waitFor()
+  await page.getByRole('button', { name: '编辑正常图片', exact: true }).first().waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: '编辑按下图片', exact: true }).first().waitFor()
   assert.deepEqual(await pixel(page, 'foreground', 110), [200, 70, 140, 255])
   assert.deepEqual(await pixel(page, 'background', 150), [170, 34, 51, 255])
   assert.equal((await state(page)).revision, before.revision, 'toggling only changes the view')
-  await page.getByRole('button', { name: '更换按下图片', exact: true }).first().click()
+  await page.getByRole('button', { name: '编辑按下图片', exact: true }).first().click({ modifiers: ['ControlOrMeta'] })
   const picker = page.frameLocator('#picker-frame')
   await picker.locator('.ui-image-card[data-path$="/icon.png"]').click()
   await picker.locator('#picker-slice').selectOption('1')
@@ -307,7 +318,7 @@ try {
   assert.equal(await fit.getAttribute('aria-pressed'), 'true', 'leaving layers restores the previous lock')
   await page.waitForFunction(() => document.querySelector('.key-appearance-fields h3').textContent === '样式')
   assert.ok((await inspectorGroups(page)).includes('布局'))
-  assert.equal(await page.locator('label[title="BACK_STYLE"]').isVisible(), true)
+  assert.equal(await page.locator('label[title="BACK_STYLE"]').evaluate(el => el.hidden), false)
   await page.waitForFunction(async () => (await import('/src/app/canvas-interaction.ts')).preview.mode === 'edit')
   assert.deepEqual(await page.locator('#preview').evaluate(canvas =>
     [...canvas.getContext('2d').getImageData(22 * canvas.width / 600, 80 * canvas.height / 300, 1, 1).data]), selectionStroke,
@@ -346,10 +357,10 @@ try {
   await page.emulateMedia({ colorScheme: 'dark' })
   await checkLayerStyles(page)
   await page.emulateMedia({ colorScheme: 'light' })
-  await label(page, 'animation').click()
+  await label(page, 'foreground-3').click()
   await settled(page)
-  assert.equal(await page.locator(layer('animation')).evaluate(el => el.inert && getComputedStyle(el).opacity === '0'), true)
-  await label(page, 'animation').click()
+  assert.equal(await page.locator(layer('foreground-3')).evaluate(el => el.inert && getComputedStyle(el).opacity === '0'), true)
+  await label(page, 'foreground-3').click()
   await settled(page)
   const tilt = await page.locator(layer('background')).evaluate(el => {
     const { transform, transformOrigin } = getComputedStyle(el)
@@ -392,7 +403,7 @@ try {
   assert.equal(projection[3], 0, 'no horizontal perspective skew')
   assert.equal(projection[7], 0, 'no vertical perspective skew')
   assert.equal(await page.locator(layer('background')).evaluate(el => el.getAnimations().some(a => a.transitionProperty === 'transform')), false, 'no rotation animation trails the pointer')
-  assert.equal(await label(page, 'animation').evaluate(el => getComputedStyle(el).transform), 'none')
+  assert.equal(await label(page, 'foreground-3').evaluate(el => getComputedStyle(el).transform), 'none')
   await page.locator('#preview-exploded').focus()
   await page.keyboard.press('ArrowDown')
   await page.waitForFunction(view => getComputedStyle(document.querySelector('#preview-exploded [data-layer="background"]')).transform !== view, afterDrag)
@@ -496,8 +507,10 @@ try {
     assert.equal(await page.locator('dialog[open][data-delete-confirmation]').count(), 0)
     await page.waitForFunction(async () => (await import('/src/app/state.ts')).appState.layoutDocument.get('PANEL', 'KEY_NUM') === '1')
     assert.deepEqual(await selectedTargets(page), [], 'deleting clears the layer selection before keys are renumbered')
+    await label(page, 'foreground-3').waitFor({ state: 'detached' })
     await page.keyboard.press('Control+z')
     await page.waitForFunction(async () => (await import('/src/app/state.ts')).appState.layoutDocument.get('PANEL', 'KEY_NUM') === '4')
+    await label(page, 'foreground-3').waitFor()
   }
   assert.deepEqual(errors, [])
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' })
@@ -516,19 +529,19 @@ try {
   assert.deepEqual((await state(mobile)).sections, ['KEY1'])
   await mobile.locator(key('background', 'KEY1')).tap()
   assert.deepEqual((await state(mobile)).sections, [])
-  for (const [id, section] of [['background', 'KEY1'], ['sound', 'KEY2'], ['foreground', 'KEY2']]) {
+  for (const [id, section] of [['background', 'KEY1'], ['foreground-2', 'KEY2'], ['foreground', 'KEY2']]) {
     await mobile.locator(key(id, section)).tap()
     assert.deepEqual((await state(mobile)).sections, [section])
   }
   await mobile.waitForFunction(() => [...document.querySelectorAll('#mobile-inspector-groups .inspector-group-label')]
-    .map(el => el.textContent).join(',') === '前景,文字')
+    .map(el => el.textContent).join(',') === '前景 1')
   assert.deepEqual(await selectedTargets(mobile), [['foreground', 'KEY2']])
   await choose(mobile, '3d', true)
   assert.equal(await mobile.locator('#preview-exploded > [data-layer]').count(), 5)
-  await label(mobile, 'sound').tap()
-  assert.equal(await label(mobile, 'sound').getAttribute('aria-pressed'), 'false')
-  await label(mobile, 'sound').tap()
-  assert.equal(await label(mobile, 'sound').getAttribute('aria-pressed'), 'true')
+  await label(mobile, 'foreground-2').tap()
+  assert.equal(await label(mobile, 'foreground-2').getAttribute('aria-pressed'), 'false')
+  await label(mobile, 'foreground-2').tap()
+  assert.equal(await label(mobile, 'foreground-2').getAttribute('aria-pressed'), 'true')
   const mobileView = await camera(mobile)
   const mobileNormal = await cameraNormal(mobile)
   const mobileSelection = await state(mobile)
@@ -561,15 +574,8 @@ try {
   await choose(mobile, 'default', true)
   await settled(mobile)
   assert.deepEqual(await livePanel.boundingBox(), originalPanel, 'leaving layers restores the default viewport')
-  const keyCount = async () => mobile.evaluate(async () =>
-    (await import('/src/app/state.ts')).appState.layoutDocument.get('PANEL', 'KEY_NUM'))
-  assert.equal(await keyCount(), '4')
-  await mobile.locator('#inspector-actions-more > summary').tap()
-  await mobile.locator('[data-key-action-ref="delete"]').tap()
-  assert.equal(await mobile.locator('dialog[open][data-delete-confirmation]').count(), 0)
-  assert.equal(await keyCount(), '2', 'the mobile menu deletes both keys in the stacked selection')
-  await mobile.locator('#mobile-undo').tap()
-  assert.equal(await keyCount(), '4')
+  assert.deepEqual(await state(mobile), { ...mobileSelection, expanded: ['KEY1', 'KEY2'] },
+    'leaving layers preserves the picked key and restores the default stacked selection')
   const candidatePage = await browser.newPage()
   await open(candidatePage, {
     'skin/port/gen.ini': `${files['skin/port/gen.ini']}BACK_STYLE=4\n[CAND]\nLAYOUT_NAME=cand1\nVIEW_RECT=0,0,600,65\n`,
@@ -592,7 +598,7 @@ try {
     assert.deepEqual(await candidateSurface('keyboard').evaluate(centerPixel), composited, `${mode}: CAND blends over the panel image on the keyboard background layer`)
     assert.deepEqual(await candidateSurface('background').evaluate(centerPixel), [0, 0, 0, 0], `${mode}: CAND is absent from the key background layer`)
   }
-  console.log('Preview modes: wheel and pinch zoom, hover, keyboard and touch menu, five layers, tiled and overlap layouts, visibility and monochrome layer styles, individual selection, drag-to-rotate, animation and reduced motion passed')
+  console.log('Preview modes: wheel and pinch zoom, hover, keyboard and touch menu, numbered foreground layers, tiled and overlap layouts, visibility and monochrome layer styles, individual selection, drag-to-rotate, animation and reduced motion passed')
 } finally {
   await browser.close()
   await server.close()

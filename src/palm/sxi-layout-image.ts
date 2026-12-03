@@ -98,14 +98,21 @@ export function applySxiLayoutImage(text: string, pointer: readonly string[], pl
       } else {
         const normal = plan.target === "fore-normal"
         const state = normal ? "normal" : "hl"
-        let fores = Array.isArray(base.base_f) ? base.base_f : []
-        if (plan.replaceLayer) fores = fores.map(id => {
-          const images = imagesFor(id)
-          if (!(normal ? images?.normal : images?.hl ?? images?.normal)) return id
-          return style(id, { ...(normal && images?.hl === undefined ? { hl: images?.normal ?? "" } : {}), [state]: "" })
+        const fores = Array.isArray(base.base_f) ? base.base_f.slice() : typeof base.base_f === "number" ? [base.base_f] : []
+        const slot = plan.foregroundSlot
+        const previous = slot === undefined ? undefined : fores[slot]
+        const images = imagesFor(previous)
+        if (index === undefined && !(normal ? images?.normal : images?.hl ?? images?.normal)) continue
+        const position = slot ?? fores.length
+        if (fores.length < position) {
+          const empty = style(undefined, {})
+          while (fores.length < position) fores.push(empty)
+        }
+        fores[position] = style(previous, {
+          ...(slot !== undefined && normal && images?.hl === undefined ? { hl: images?.normal ?? "" } : {}),
+          [state]: index === undefined ? "" : slice(index),
         })
-        if (index !== undefined) fores = [...fores, style(undefined, { ...(plan.replaceLayer && normal ? { hl: "" } : {}), [state]: slice(index) })]
-        if (fores.length) base.base_f = fores
+        base.base_f = fores
       }
     }
     for (const [section, cell] of image.follow?.rects ?? []) {

@@ -1,3 +1,4 @@
+import { foregroundSlot } from "../preview-planes.ts"
 // BDA 按键的「文字」字段：编辑选中按键的主文字层或其后的提示文字层；只有图片前景的按键在第一次
 // 修改时新建一个文字样式，追加到它的 foreStyles 末尾。
 import { type BdaPanel, type BdaStyleRef, bdaStyleRef } from "../bda.ts"
@@ -18,8 +19,10 @@ function selectedBdaTextLayers(): { label: BdaStyleRef[]; hint: BdaStyleRef[] } 
   const layout = appState.layoutDocument
   const layers = { label: [] as BdaStyleRef[], hint: [] as BdaStyleRef[] }
   if (appState.archive?.format !== "bda" || !layout) return layers
+  const slot = foregroundSlot(appState.previewLayerSelection?.layer)
   for (const section of appState.selectedKeySections) {
-    const texts = (layout.get(effectiveKeySection(section), "FORE_STYLE") ?? "").split(",")
+    const styles = (layout.get(effectiveKeySection(section), "FORE_STYLE") ?? "").split(",")
+    const texts = (slot === undefined ? styles : styles.slice(slot, slot + 1))
       .map(bdaStyleRef).filter((ref): ref is BdaStyleRef => ref?.type === "text")
     layers.label.push(...texts.slice(0, 1))
     layers.hint.push(...texts.slice(1))
@@ -40,7 +43,7 @@ function selectedPanel(): BdaPanel | undefined {
 /** Whether a text edit can give the selected keys a text layer they lack. */
 export function canCreateBdaKeyText(): boolean {
   const panel = selectedPanel()
-  return Boolean(isEditing() && panel && bdaAppearancePart(appState.selectedPath)?.kind === "panel"
+  return Boolean(!appState.previewLayerSelection && isEditing() && panel && bdaAppearancePart(appState.selectedPath)?.kind === "panel"
     && selectedBdaKeyNames().some((name) => panel.keys.has(name)))
 }
 

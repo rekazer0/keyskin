@@ -11,7 +11,7 @@ import { previewDrawOrder } from "./preview-items.ts"
 import { visiblePreviewItems } from "./preview-items.ts"
 import { effectivePreviewItem } from "./preview-items.ts"
 import { isTransparentColor, type Visual } from "./atlas.ts"
-import type { KeyPlane } from "./preview-planes.ts"
+import { foregroundSlot, type KeyPlane, type PreviewLayer } from "./preview-planes.ts"
 import { type TextVisual } from "./atlas.ts"
 import { previewSurfaceColor } from "./preview-items.ts"
 import { drawKeySelection, drawVisual } from "./preview-draw.ts"
@@ -37,7 +37,7 @@ import { toolbarImageRect } from "./preview-draw.ts"
 type PreviewLayerCapture = (name: string, bounds?: Rect) => CanvasRenderingContext2D
 
 export async function paintPreview(self: Preview, capture?: PreviewLayerCapture,
-  material?: { layer: "keyboard" | "background" | "foreground"; pressed: boolean }): Promise<void> {
+  material?: { layer: PreviewLayer; pressed: boolean }): Promise<void> {
   const drawID = capture ? self.drawID : ++self.drawID
   const isDragging = !capture && Boolean(self.editDrag)
 
@@ -207,16 +207,17 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture,
       { x: 0, y: -self.panelTopInset, width: self.panelWidth, height: self.surfaceHeight + self.panelTopInset }, true)
   }
 
+  const materialSlot = foregroundSlot(material?.layer)
   const sprites: SceneSprite[] = []
   const paintKey = (key: PreviewItem, flat: CanvasRenderingContext2D | undefined, layer?: KeyPlane) => {
     const part = layer ?? (() => flat!)
-    const keyAnimation = capture ? undefined : self.legacyAnimationStates.get(key.section)
-    const animationElapsed = player?.motion && player.key?.section === key.section ? player.elapsed
+    const keyAnimation = capture || layer ? undefined : self.legacyAnimationStates.get(key.section)
+    const animationElapsed = !layer && player?.motion && player.key?.section === key.section ? player.elapsed
       : keyAnimation ? Date.now() - keyAnimation.startedAt : -1
-    const activeBdaElapsed = !capture && self.bdaAnimationState?.key.section === key.section ? bdaAnimationElapsed : -1
+    const activeBdaElapsed = !layer && !capture && self.bdaAnimationState?.key.section === key.section ? bdaAnimationElapsed : -1
     const sceneKey = sceneKeys.get(key.section)
     if (scene && (!scene.partial || sceneKey)) {
-      const press = !capture && self.nativePress?.section === key.section ? self.nativePress : undefined
+      const press = !layer && !capture && self.nativePress?.section === key.section ? self.nativePress : undefined
       const pressed = layerPressed || !capture && (Boolean(press) || self.active?.key.section === key.section || self.keyPressed(key))
       const layers = sceneKey?.layers(pressed)
       if (sceneKey && layers) {
@@ -231,13 +232,13 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture,
           for (const layer of group) drawSceneLayer(context, layer)
           context.restore()
         }
-        if (material?.layer !== "foreground" && (!layer || layers.back.length || !layers.fore.length)) {
+        if (materialSlot === undefined && (!layer || layers.back.length || !layers.fore.length)) {
           const context = part(0, undefined, !layers.back.length)
           withMotion(context, key.rect, motion?.back, () => draw(context, layers.back))
         }
         layers.fore.forEach((fore, index) => {
-          if (material && (material.layer !== "foreground" || fore.kind === "text")) return
           const group = layers.groups?.[index] ?? 0
+          if (material && (materialSlot !== group || fore.kind === "text")) return
           const context = part(group + 1, material && fore.kind !== "text" ? fore.rect : undefined)
           withMotion(context, key.rect, motion?.fore[group], () => draw(context, [fore]))
         })
@@ -260,7 +261,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture,
     const back = visual?.back
     const hasBack = Boolean(back?.image || back?.borderColor || back?.color && !isTransparentColor(back.color))
     const fallbackText = previewFallbackText(key, hasForeground)
-    if (material?.layer !== "foreground" && shouldDrawItemBackground(key, self.panelStyle, self.panelWidth, self.panelHeight) && (!layer || hasBack)) {
+    if (materialSlot === undefined && shouldDrawItemBackground(key, self.panelStyle, self.panelWidth, self.panelHeight) && (!layer || hasBack)) {
       const context = part(0, area)
       withMotion(context, area, backMotion, () => {
         drawVisual(context, back?.inner && nineSlicePixelScale !== 1 ? { ...back, nineSlicePixelScale } : back, area, true)
@@ -268,7 +269,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture,
     } else if (!material && layer && key.editable && !hasForeground && !fallbackText) part(0, undefined, true)
     if (material?.layer === "background") return
     for (const [slot, fore] of foregrounds.entries()) {
-      if (!fore) continue
+      if (!fore || material && materialSlot !== slot) continue
       const offset = key.foreOffsets[slot] ?? offsetFromSection(
         self.offsets,
         `OFFSET${key.positionTypes[slot] ?? ""}`,
