@@ -181,10 +181,18 @@ export function wireCanvasLayers(): void {
     statusPath = appState.layoutPath
     if (!visible || layoutChanged || flash && (flash.scope !== scope || flash.surface !== stage(actualLayer()))) clearFlash()
     const current = visible && isEditing() ? currentSelection() : undefined
-    if (!current) { selection = undefined; overlay.remove(); return }
+    if (!current) {
+      selection = undefined
+      overlay.remove()
+      if (preview.selectionFrame) { preview.selectionFrame = undefined; preview.draw() }
+      return
+    }
     if (selection?.id === current.id && selection.surface === current.surface) return
     selection = current
     renderOverlay(current)
+    preview.selectionFrame = { section: current.target ? current.target.section ?? "" : appState.selectedKeySections[0],
+      follow: current.target ? undefined : rect => place(overlay, rect) }
+    preview.draw()
     if (current.target) void captureArtwork(current.target, current.frame).then(artwork => {
       if (selection !== current || gesture) return
       current.artwork = artwork

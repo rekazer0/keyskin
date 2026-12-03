@@ -239,6 +239,7 @@
   --guide-drag-label: #ffffff; /* 间距数值 */
   --guide-layout: #ef3e52;     /* 布局辅助线 */
   --canvas-resize: #087ff5;    /* 尺寸调整外框与四角拖柄 */
+  --canvas-selection-width: 4px; /* 单选、多选的实线选框 */
   --guide-selected: var(--canvas-resize); /* 选中按键的辅助线 */
   /* 图层预览用中性色，透出下方图层但不表示选中状态 */
   --layer-preview-fill: rgb(128 128 128 / 12%);

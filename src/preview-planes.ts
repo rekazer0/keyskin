@@ -107,9 +107,8 @@ export class PreviewPlanes {
     paintTop?.(fore.context)
     const context = selected && this.surfaces.get(selected.layer)?.context
     if (selected && context) {
-      if (selected.layer === "keyboard" && !selected.sections.length) {
-        const color = getComputedStyle(this.preview.canvas).getPropertyValue("--guide-selected").trim()
-        drawSelectionOutline(context, panelRect, color)
+      if (selected.layer === "keyboard" && !selected.sections.length && this.preview.selectionFrame?.section !== "") {
+        drawSelectionOutline(this.preview, context, panelRect, "--guide-selected")
       }
       for (const key of selectionKeys) drawKeySelection(this.preview, context, key, scene)
     }

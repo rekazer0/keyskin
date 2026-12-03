@@ -117,6 +117,7 @@ export class Preview {
   guidesOverlay?: SVGSVGElement
   layerFocus?: { layer: PreviewLayer; canvas: HTMLCanvasElement; sections: Set<string> }
   layerDraft?: { layer: PreviewLayer; section?: string; rect: Rect; image: HTMLCanvasElement }
+  selectionFrame?: { section: string; follow?: (rect: Rect) => void }
   skinState?: number
   private persistentOnly = false
   animation?: BdaAnimation
@@ -202,7 +203,10 @@ export class Preview {
       this.updateCursor()
       void this.draw()
     })
-    this.resizeObserver = new ResizeObserver(() => this.resize())
+    this.resizeObserver = new ResizeObserver(() => {
+      this.resize()
+      if (this.selected.size || this.planes) this.draw() // Keep selection strokes in CSS pixels without resizing the bitmap.
+    })
     this.resizeObserver.observe(canvas)
   }
 

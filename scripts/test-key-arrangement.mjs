@@ -57,11 +57,38 @@ try {
     return false
   }
   await page.mouse.click(...await point([122, 52]))
+  const singleFrame = page.locator(".ui-canvas-layer-edit")
+  await singleFrame.waitFor()
+  const singleWidth = await singleFrame.evaluate(frame => parseFloat(getComputedStyle(frame).outlineWidth))
+  assert.ok(singleWidth > 1, "the single selection does not use a hairline")
   await page.keyboard.down("Control")
   await page.mouse.click(...await point([192, 52]))
   await page.keyboard.up("Control")
   const initial = await state()
   assert.deepEqual(initial.selected, ["KEY2", "KEY3"])
+  await singleFrame.waitFor({ state: "detached" })
+  const waitForMatchingStroke = () => page.waitForFunction(async width => {
+    const { preview } = await import("/src/app/canvas-interaction.ts")
+    const canvas = preview.canvas
+    const style = getComputedStyle(canvas)
+    const color = style.getPropertyValue("--canvas-resize").trim()
+    const rgb = [1, 3, 5].map(start => parseInt(color.slice(start, start + 2), 16))
+    const x = Math.floor(167 * canvas.width / preview.panelWidth)
+    const y = Math.floor(50 * canvas.height / preview.surfaceHeight)
+    const ratio = canvas.width / parseFloat(style.width)
+    const pixels = canvas.getContext("2d").getImageData(x, y, Math.ceil((width + 3) * ratio), 1).data
+    let blue = 0
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (rgb.every((value, channel) => value === pixels[i + channel]) && pixels[i + 3] === 255) blue++
+    }
+    return blue > 0 && Math.abs(blue - width * ratio) < 1.5 // Allow for antialiasing at the two edges.
+  }, singleWidth)
+  const zoomTo = zoom => page.evaluate(async zoom => (await import("/src/app/preview-render.ts")).applyPreviewZoom(zoom), zoom)
+  await waitForMatchingStroke()
+  await zoomTo(0.65)
+  await waitForMatchingStroke()
+  await zoomTo(1)
+  await waitForMatchingStroke()
   await page.keyboard.down("Control")
   await page.waitForFunction(hasGuidePaint)
   await page.keyboard.up("Control")

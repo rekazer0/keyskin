@@ -389,22 +389,32 @@ export function drawStyleText(
   withTextShadow(context, visual, () => context.fillText(visual.text, point.x, point.y))
 }
 
-export function drawSelectionOutline(context: CanvasRenderingContext2D, { x, y, width, height }: Rect, color: string): void {
-  const inset = Math.min(2, width / 2, height / 2)
+export function drawSelectionOutline(self: Preview, context: CanvasRenderingContext2D,
+  { x, y, width, height }: Rect, colorToken: string, style = getComputedStyle(self.canvas)): void {
+  const cssWidth = parseFloat(style.getPropertyValue("--canvas-selection-width"))
+  const scale = (parseFloat(style.width) || self.panelWidth) / self.panelWidth
+  const lineWidth = Math.min(cssWidth / scale, width, height)
+  if (!(lineWidth > 0)) return
+  const inset = lineWidth / 2
   context.save()
-  context.strokeStyle = color
-  context.lineWidth = 4
+  context.strokeStyle = style.getPropertyValue(colorToken).trim()
+  context.lineWidth = lineWidth
   context.strokeRect(x + inset, y + inset, width - inset * 2, height - inset * 2)
   context.restore()
 }
 
 export function drawKeySelection(self: Preview, context: CanvasRenderingContext2D, key: PreviewItem, scene?: NativeScene): void {
-  const { x, y, width, height } = self.editRect(key, scene ?? null)
-  const touch = self.toolbarSlots ? undefined : key.touchRect
-  const style = getComputedStyle(self.canvas)
+  const rect = self.editRect(key, scene ?? null)
+  const { x, y, width, height } = rect
   if (width <= 0 || height <= 0) return
-  const displayColor = touch ? "--accent" : self.toolbarSlots || self.keyPressed(key) ? "--selection" : "--guide-selected"
-  drawSelectionOutline(context, { x, y, width, height }, style.getPropertyValue(displayColor).trim())
+  const touch = self.toolbarSlots ? undefined : key.touchRect
+  const frame = self.selectionFrame
+  const style = getComputedStyle(self.canvas)
+  if (frame && key.sections.includes(frame.section)) frame.follow?.(rect)
+  else {
+    const displayColor = touch ? "--accent" : self.toolbarSlots || self.keyPressed(key) ? "--selection" : "--guide-selected"
+    drawSelectionOutline(self, context, rect, displayColor, style)
+  }
   if (touch) {
     const original = self.editDrag?.original.get(key.section)
     const tx = touch.x + (original ? key.rect.x - original.x : 0)

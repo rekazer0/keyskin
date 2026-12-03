@@ -1729,7 +1729,8 @@ body {
   position: absolute;
   z-index: 4;
   pointer-events: none;
-  outline: 1px solid var(--canvas-resize);
+  outline: var(--canvas-selection-width) solid var(--canvas-resize);
+  outline-offset: calc(-1 * var(--canvas-selection-width));
 }
 .ui-canvas-layer-grip {
   position: absolute;
