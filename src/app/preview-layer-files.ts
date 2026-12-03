@@ -37,10 +37,12 @@ function material(target: LayerTarget) {
     }
     return
   }
-  const pressed = appState.previewLayerPressed
-  const imageTarget: LayoutImageTarget = layer === "keyboard" ? "panel" : foregroundSlot(layer) !== undefined ?
+  return { layer, preview, label: previewLayerInfo(layer).label, target: layerImageTarget(layer, appState.previewLayerPressed) }
+}
+
+function layerImageTarget(layer: PreviewLayer, pressed: boolean): LayoutImageTarget {
+  return layer === "keyboard" ? "panel" : foregroundSlot(layer) !== undefined ?
     (pressed ? "fore-highlight" : "fore-normal") : (pressed ? "key-highlight" : "key-normal")
-  return { layer, preview, label: previewLayerInfo(layer).label, target: imageTarget }
 }
 
 export function highlightPreviewLayer(target?: LayerTarget): void {
@@ -56,21 +58,29 @@ export function highlightPreviewLayer(target?: LayerTarget): void {
 
 export function replacePreviewLayer(target: LayerTarget, name: string, read: () => Promise<Uint8Array>): void {
   const destination = material(target)
+  if (!destination) { showStatus("此图层不支持替换图片"); return }
+  const pressed = appState.previewLayerPressed
+  replaceLayerImage(destination.layer, pressed, name, read,
+    () => appState.previewLayerPressed === pressed && target.plane.isConnected && !previewExploded.inert && !target.plane.inert,
+    destination.target)
+}
+
+export function replaceLayerImage(layer: PreviewLayer, pressed: boolean, name: string, read: () => Promise<Uint8Array>,
+  isCurrent: () => boolean, target = layerImageTarget(layer, pressed)): void {
   const archive = appState.archive
-  if (!isLayerImagePath(name) || !destination || !archive) {
+  if (!isLayerImagePath(name) || !archive) {
     showStatus("此图层不支持替换图片")
     return
   }
   if (!isEditing()) { requestEditMode(); return }
   source.commit()
   const { revision } = archive
-  const { layoutPath, previewLayerPressed } = appState
+  const { layoutPath } = appState
   const skinState = preview.skinState
   const appearance = theme.value, direction = orientation.value
   const check = () => {
     if (appState.archive !== archive || archive.revision !== revision || appState.layoutPath !== layoutPath ||
-      theme.value !== appearance || orientation.value !== direction || preview.skinState !== skinState ||
-      appState.previewLayerPressed !== previewLayerPressed || !target.plane.isConnected || previewExploded.inert || target.plane.inert || !isEditing()) {
+      theme.value !== appearance || orientation.value !== direction || preview.skinState !== skinState || !isCurrent() || !isEditing()) {
       throw new Error("当前图层已改变，请重新拖入素材")
     }
   }
@@ -83,7 +93,7 @@ export function replacePreviewLayer(target: LayerTarget, name: string, read: () 
       const { width, height } = image
       image.close()
       check()
-      await replaceLayoutImage({ target: destination.target, bytes, width, height, config: "none", sections: [], layer: { check, foregroundSlot: foregroundSlot(destination.layer) } })
+      await replaceLayoutImage({ target, bytes, width, height, config: "none", sections: [], layer: { check, foregroundSlot: foregroundSlot(layer) } })
       return true
     } catch (error) {
       showFileOperationProgress()

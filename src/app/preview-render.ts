@@ -161,6 +161,7 @@ function merged(base: TextVisual | undefined, own: TextVisual | undefined): Text
 const previewAnimations = new WeakMap<Uint8Array, ReturnType<typeof decodeBdaAnimation>>()
 
 export function refreshPreview(): void {
+  requestAnimationFrame(() => canvasWrap.dispatchEvent(new Event("canvas-layer-refresh")))
   if (!appState.archive) return
   rebuildSsfPreview()
   syncPreviewLayoutSelection()

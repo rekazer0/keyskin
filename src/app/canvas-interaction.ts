@@ -306,8 +306,10 @@ export function resizeKeyboardPreviews(): void {
 export function applySkinState(state?: number, message?: string): void {
   skinState.value = state === undefined ? "" : String(state)
   skinStateValue.textContent = state === undefined ? "默认" : `S${state}`
+  const changed = preview.skinState !== state
   preview.setSkinState(state)
   toolbarPreview.setSkinState(state)
+  if (changed) requestAnimationFrame(() => canvasWrap.dispatchEvent(new Event("canvas-layer-refresh")))
   if (message) eventLog.textContent = message
 }
 

@@ -215,7 +215,7 @@ function applyFilter(): void {
     const visibleHits = [...hits].filter((row) => !isHidden(row, section)).length
     // 对象选择器（动画列表）不是属性：筛选时留着，才能换一个对象继续筛。
     section.toggleAttribute("data-filter-miss", !sectionHit && visibleHits === 0 && !section.hasAttribute("data-filter-keep"))
-    if (!isHidden(section, root)) matches += visibleHits
+    if (!isHidden(section, root)) matches += visibleHits || Number(sectionHit && sectionRows.length === 0)
   }
   if (empty) empty.hidden = matches > 0
 }

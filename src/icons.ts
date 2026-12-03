@@ -108,7 +108,7 @@ export function groupIcon(label: string): SVGElement {
     : label === "预览" ? "play"
     : /时间|循环/.test(label) ? "timer"
     : label === "引用" ? "link"
-    : label === "组合" ? "layers"
+    : label === "组合" || label === "图层样式" ? "layers"
     : label === "变化" ? "spline"
     : label === "变换中心" ? "crosshair"
     : label === "运动" ? "move"

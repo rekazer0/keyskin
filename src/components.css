@@ -159,6 +159,9 @@ body:has(.ui-dialog[open][data-toolbar-spotlight="true"]) .ui-pinned-toolbar,
 .ui-dialog-header { display: flex; align-items: flex-start; gap: var(--space-md); }
 .ui-dialog-header > div { flex: 1; min-width: 0; }
 .ui-dialog-header h2 { margin: 0 0 var(--space-xs); font-size: var(--font-size-lg); font-weight: 600; line-height: 1.5; }
+.ui-dialog-title { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-sm); }
+.ui-dialog-title > h2 { margin: 0; }
+.ui-dialog-header:has(> .ui-dialog-title) > .ui-icon-button { margin: 0; }
 .ui-dialog-header p, .ui-dialog[data-variant="ask"] .ui-dialog-body > p { margin: 0; color: var(--secondary); font-size: var(--font-size-sm); line-height: 1.6; overflow-wrap: anywhere; white-space: pre-line; }
 .ui-dialog-header > .ui-icon-button { flex: none; margin: calc(var(--space-xs) * -1) calc(var(--space-xs) * -1) 0 0; }
 .ui-dialog-body { display: grid; gap: var(--space-md); min-height: 0; }
@@ -253,6 +256,55 @@ body:has(.ui-dialog[open][data-toolbar-spotlight="true"]) .ui-pinned-toolbar,
 .ui-checker[data-size="lg"], .ui-animation-stage { --_checker-size: var(--checker-size); }
 /* 缩略图里的动画舞台与图片预览同为 12px 档，卡片之间棋盘格一致 */
 .ui-animation-player[data-variant="thumbnail"] .ui-animation-stage { --_checker-size: var(--checker-size-sm); border-radius: var(--radius-sm); }
+
+.ui-layer-preview-grid {
+  display: grid;
+  gap: var(--space-md);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--skin-preview-size), (100% - 2 * var(--space-md)) / 3)), 1fr));
+  align-items: end;
+}
+.ui-layer-preview-grid > .ui-button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-xs);
+  min-width: 0;
+  height: auto;
+  padding: var(--space-2xs);
+  text-align: start;
+  white-space: normal;
+  color: var(--text);
+}
+.ui-layer-preview-grid > .ui-button > span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.ui-layer-preview-grid canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.ui-dialog[data-variant="layer-preview"] > form {
+  max-height: calc(var(--viewport-height) - var(--space-2xl) - var(--space-2xs));
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.ui-layer-preview-stage {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+}
+.ui-layer-preview-stage > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+.ui-layer-preview-stage[data-layer-drop] { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* —— 输入框 —— */
 /* 表单作用域（.ui-form）里的原生输入框与 .ui-input 共用同一套外观；表单那一份优先级为 0，组件规则可覆盖 */
@@ -1177,10 +1229,12 @@ body {
   .ui-skin-entry[data-variant]:active { transform: scale(.99); }
   .ui-dialog:where(:not(.picker-dialog, .ui-mobile-sheet, .ui-mobile-sidebar, .ui-image-editor, [data-variant="tools"])) { position: fixed; inset: 0; width: 100%; height: var(--viewport-height); max-width: none; max-height: none; margin: 0; padding: var(--safe-area-top) var(--mobile-page-gutter) var(--safe-area-bottom); border: 0; border-radius: 0; background: var(--window); }
   .ui-dialog:where(:not(.picker-dialog, .ui-mobile-sheet, .ui-mobile-sidebar, .ui-image-editor, [data-variant="tools"])) > form { display: flex; flex-direction: column; gap: var(--space-xl); height: 100%; max-height: none; }
+  .ui-dialog[data-variant="layer-preview"] > form { height: 100%; max-height: none; }
   .ui-dialog:where(:not(.picker-dialog, .ui-mobile-sheet, .ui-mobile-sidebar, .ui-image-editor, [data-variant="tools"])) .ui-dialog-header { flex: none; min-height: 60px; padding-block: var(--space-md); border: 0; }
   .ui-dialog:where(:not(.picker-dialog, .ui-mobile-sheet, .ui-mobile-sidebar, .ui-image-editor, [data-variant="tools"])) .ui-dialog-body { flex: 1; align-content: start; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   .ui-dialog:where(:not(.picker-dialog, .ui-mobile-sheet, .ui-mobile-sidebar, .ui-image-editor, [data-variant="tools"])) .ui-dialog-footer { margin-top: auto; border: 0; padding-block: var(--space-sm); }
   .ui-dialog:where(:not(.picker-dialog, .ui-mobile-sheet, .ui-mobile-sidebar, .ui-image-editor, [data-variant="tools"])) .ui-dialog-footer > .ui-button[data-variant="primary"] { flex: 1; min-height: var(--mobile-control-height); }
+  .ui-dialog[data-variant="layer-preview"] .ui-dialog-footer > .ui-button { min-height: var(--mobile-control-height); }
   .ui-dialog-body > h1 { margin: 0; font-size: var(--font-size-page); }
   .ui-dialog-body > h3 { margin: var(--space-lg) 0 0; font-size: var(--font-size-lg); }
   .ui-mobile-sheet { position: fixed; inset: auto 0 var(--mobile-navigation-height); width: 100%; max-width: none; margin: 0; padding: var(--space-lg) var(--mobile-page-gutter) var(--space-xl); border: 0; border-radius: var(--radius-xl) var(--radius-xl) 0 0; background: var(--panel); }

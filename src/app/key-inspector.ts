@@ -21,6 +21,7 @@ import { effectivePanelSection } from "../panel-tools.ts"
 import { createIcon } from "../icons"
 import { syncAiDesignContext } from "./ai-panel"
 import { setInspectorKind, syncInspectorRows } from "../inspector-shell.ts"
+import { syncPanelLayerStyles } from "./panel-layer-styles"
 import { syncMobileInspectorHeader, syncMobileInspectorGroups, revealSinglePageInspectorGroup, applyModeState } from "./mobile-layout"
 import { keyboardConfig, setKeyboardHeight } from "../keyboard.ts"
 import { soundStyleForKey } from "../sounds.ts"
@@ -473,6 +474,8 @@ export function populateKeyInspector(): void {
   populateDocumentInspector(layer)
   populateBdaConfigInspector()
   if (!layer) populateAnimationStyleInspector(syncSelectionRows)
+  syncPanelLayerStyles(Boolean(appState.archive && appState.layoutPath && appState.selectedPath === appState.layoutPath &&
+    !hasSelection && !layer && !appState.selectedCandidate && !skinSelected && !toolbarSelected && !bdaConfigSelected))
   syncMobileInspectorGroups()
   revealSinglePageInspectorGroup(JSON.stringify([appState.selectedPath, appState.selectedKeySections, appState.selectedCandidate, layer]))
   applyModeState()

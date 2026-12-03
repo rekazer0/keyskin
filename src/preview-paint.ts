@@ -11,7 +11,7 @@ import { previewDrawOrder } from "./preview-items.ts"
 import { visiblePreviewItems } from "./preview-items.ts"
 import { effectivePreviewItem } from "./preview-items.ts"
 import { isTransparentColor, type Visual } from "./atlas.ts"
-import { foregroundSlot, type KeyPlane, type PreviewLayer } from "./preview-planes.ts"
+import { foregroundLayer, foregroundSlot, type KeyPlane, type PreviewLayer } from "./preview-planes.ts"
 import { type TextVisual } from "./atlas.ts"
 import { previewSurfaceColor } from "./preview-items.ts"
 import { drawKeySelection, drawVisual } from "./preview-draw.ts"
@@ -35,8 +35,9 @@ import { drawSceneLayer, type SceneLayer, type NativeScene } from "./native-scen
 import { toolbarImageRect } from "./preview-draw.ts"
 
 type PreviewLayerCapture = (name: string, bounds?: Rect) => CanvasRenderingContext2D
+type PreviewLayerSurfaces = { pressed: boolean; layer: (layer: PreviewLayer) => CanvasRenderingContext2D }
 
-export async function paintPreview(self: Preview, capture?: PreviewLayerCapture,
+export async function paintPreview(self: Preview, capture?: PreviewLayerCapture | PreviewLayerSurfaces,
   material?: { layer: PreviewLayer; pressed: boolean }): Promise<void> {
   const drawID = capture ? self.drawID : ++self.drawID
   const isDragging = !capture && Boolean(self.editDrag)
@@ -98,7 +99,8 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture,
   const particleStyleIDs = [...new Set(allParticleFrames.map((frame) => frame.styleID))]
   const active = capture ? undefined : self.active
   const hint = active && legacyPreviewHint(self, active.key, active.direction)
-  const visible = visiblePreviewItems(self.keys, self.skinState)
+  const surfaces = typeof capture === "object" ? capture : undefined
+  const visible = visiblePreviewItems(self.keys, self.skinState, Boolean(surfaces))
   const stateDocument = self.stateDocument
   const android = self.resolver?.androidKeyLayers
   const nineSlicePixelScale = android && self.devicePixelWidth ? self.devicePixelWidth / self.panelWidth : 1
@@ -114,7 +116,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture,
   )
   const flatSections = new Set(layered ? keys.map(({ section }) => section) : [])
   const resolveKeys = layered ? [...keys, ...layered.filter(({ section }) => !flatSections.has(section))] : keys
-  const layerPressed = material?.pressed ?? (!capture && self.planes?.pressed() === true)
+  const layerPressed = material?.pressed ?? surfaces?.pressed ?? (!capture && self.planes?.pressed() === true)
 
   // 拖拽时优先使用缓存的视觉数据，避免重复异步解析
   let panel: Visual | undefined
@@ -347,7 +349,20 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture,
         drawVisual(context, visual, destination, true)
       })
     } : undefined
-  if (capture) {
+  if (surfaces) {
+    const captureLayer = surfaces.layer
+    paintPanel(captureLayer("keyboard"))
+    captureLayer("background")
+    const firstForeground = captureLayer("foreground")
+    const part: KeyPlane = slot => captureLayer(slot ? foregroundLayer(slot - 1) : "background")
+    for (const key of keys) {
+      key.foreStyles.forEach((id, index) => { if (id && id !== "0") captureLayer(foregroundLayer(index)) })
+      paintKey(key, undefined, part)
+    }
+    paintToolbar?.(firstForeground)
+    return
+  }
+  if (typeof capture === "function") {
     if (!material || material.layer === "keyboard") paintPanel(capture("背景"))
     if (material?.layer !== "keyboard") for (const key of keys) {
       if (material && !key.editable) continue
