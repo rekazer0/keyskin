@@ -19,12 +19,7 @@
 
 
 
-### 移动端
 
-<p align="center">
-  <img width="475" height="978" alt="image" src="https://github.com/user-attachments/assets/19b2e76f-adfb-4083-8006-55c5030d56f8" />
-  <img width="455" height="969" alt="image" src="https://github.com/user-attachments/assets/a2e943ad-26cf-414c-a711-0efab44786c7" />
-</p>
 
 ## 支持的格式
 
