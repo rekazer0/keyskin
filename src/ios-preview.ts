@@ -49,7 +49,6 @@ export async function iosToolbarImageScene(
     const icon = fixedToolbarIconRect(rect, { width: fixed.width * scale, height: fixed.height * scale }, width, height)
     const { x, y, width: w, height: h } = icon
     const normal = await Promise.all(item.foreStyles.map((id) => resolver.resolve(id, false)))
-    if (!normal.some((visual) => visual?.image && visual.source)) return
     const key = await sceneKey(item.section, rect, async (pressed) => {
       const visuals = pressed ? await Promise.all(item.foreStyles.map((id) => resolver.resolve(id, true))) : normal
       const back = await resolver.resolve(pressed ? item.highlightBackStyle ?? item.backStyle : item.backStyle, pressed)
@@ -94,16 +93,21 @@ export async function iosDefaultToolbarScene(
       width: w * scale, height: h * scale,
     } }
   }
-  return { background: [], partial: true, keys: items.filter((item) => ["F14", "F31", "F8", "F9"].includes(item.center.trim())).map((item) => {
-    const rect = item.rect
+  const keys = await Promise.all(items.filter((item) => ["F14", "F31", "F8", "F9"].includes(item.center.trim())).map(async (item) => {
+    const { rect, section } = item
     const action = item.center.trim()
-    const fore = action === "F14"
-      ? functions.map((visual, i) => layer(visual, { ...rect, x: rect.x + i * rect.width / functions.length, width: rect.width / functions.length }))
-      : action === "F31" ? [layer(logo, rect)]
-      : action === "F8" ? [layer(hide, rect)]
-      : [layer(more, rect)]
-    return { section: item.section, rect, layers: () => ({ back: [], fore }) }
-  }) }
+    if (action === "F14") {
+      const fore = functions.map((visual, i) => layer(visual, { ...rect, x: rect.x + i * rect.width / functions.length, width: rect.width / functions.length }))
+      return { section, rect, layers: () => ({ back: [], fore }) }
+    }
+    const fallback = action === "F31" ? logo : action === "F8" ? hide : more
+    return sceneKey(section, rect, async (pressed) => {
+      const visuals = (await Promise.all(item.foreStyles.map(id => resolver.resolve(id, pressed))))
+        .filter(visual => visual?.image && visual.source)
+      return { back: [], fore: (visuals.length ? visuals : [fallback]).map(visual => layer(visual!, rect)) }
+    })
+  }))
+  return { background: [], partial: true, keys }
 }
 
 /** iOS paints CAND over the keyboard-wide panel image, even for adjacent atlas slices. */

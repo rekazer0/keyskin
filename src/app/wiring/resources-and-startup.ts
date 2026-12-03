@@ -425,7 +425,8 @@ export function wireResourcesAndStartup(): void {
       void invoke("quit_app")
     })
     void (async () => {
-      const scaleFactor = await getCurrentWindow().scaleFactor()
+      // Wry sends AppKit points on macOS, but WebView2 sends physical pixels.
+      const scaleFactor = document.documentElement.classList.contains("macos") ? 1 : await getCurrentWindow().scaleFactor()
       let layerImageDragged: string | undefined
       await getCurrentWebview().onDragDropEvent((event) => {
         const payload = event.payload

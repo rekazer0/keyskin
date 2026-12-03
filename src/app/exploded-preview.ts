@@ -89,7 +89,11 @@ export function wirePreviewModes(): () => void {
   previewLayerPress.addEventListener("click", () => {
     appState.previewLayerPressed = !appState.previewLayerPressed
     previewLayerPress.ariaPressed = String(appState.previewLayerPressed)
-    for (const { source } of regions) void source.draw()
+    for (const { source } of regions) {
+      source.pressPreview = appState.previewLayerPressed
+      source.lastRenderCache = undefined
+      void source.draw()
+    }
     scheduleSelectionInspectorSync(appState.previewLayerSelection?.source ?? preview)
   })
   const opened = () => Boolean(mode)

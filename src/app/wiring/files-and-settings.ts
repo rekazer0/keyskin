@@ -1,4 +1,5 @@
 import { ask } from "../ask"
+import { isLayerImagePath } from "../preview-layer-files"
 import { wireSourceFileMenu } from "../source-file-menu"
 import { wireAiSessions } from "../ai-sessions"
 import { openShareDialog, wireMobileExport } from "../mobile-export"
@@ -474,6 +475,12 @@ export function wireFilesAndSettings(): void {
   // A skin package opens a document even when dropped on a resource upload target.
   document.addEventListener("drop", (event) => {
     const files = Array.from(event.dataTransfer?.files ?? [])
+    const image = files.find(file => isLayerImagePath(file.name))
+    if (image && appState.canvasLayerFiles?.drop(event, image.name, async () => new Uint8Array(await image.arrayBuffer()))) {
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
     const file = files.find(file => isSupportedSkinPath(file.name))
     if (!file) return
     event.preventDefault()

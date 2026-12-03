@@ -358,6 +358,10 @@ export function offsetFromSection(document: IniDocument | undefined, section: st
   return relative && [Math.trunc(rect.width * relative[0] / 100), Math.trunc(rect.height * relative[1] / 100)]
 }
 
+export function foregroundOffset(document: IniDocument | undefined, key: PreviewItem, slot: number, area: Rect): [number, number] {
+  return key.foreOffsets[slot] ?? offsetFromSection(document, `OFFSET${key.positionTypes[slot] ?? ""}`, area) ?? [0, 0]
+}
+
 function itemFromSection(document: IniDocument, section: string): PreviewItem | undefined {
   const rect = parseRect(document.get(section, "VIEW_RECT"))
   if (!rect) return

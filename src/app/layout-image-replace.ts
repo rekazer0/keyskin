@@ -61,7 +61,7 @@ export type LayoutImageInput = {
   width: number
   height: number
   sections: readonly string[]
-  layer: { check: () => void; foregroundSlot?: number; single?: boolean; stretch?: TileRect; keepEmpty?: boolean }
+  layer: { check: () => void; candidateIcon?: boolean; foregroundSlot?: number; single?: boolean; stretch?: TileRect; keepEmpty?: boolean }
 }
 
 export function setLayerStretch(plan: LayoutImagePlan, inner?: TileRect): void {
@@ -121,22 +121,31 @@ export async function replaceLayoutImage(input: LayoutImageInput): Promise<void>
   let source = input.bytes
   const panel = resolvePanelConfig(layout, gen, styles)
   const alphaMode = archive.format === "bds" ? 1 : 2
-  if (target === "candidate") {
+  if (target === "candidate" || layer.candidateIcon) {
     const candPath = toolbarConfigPath()
     const cand = candPath && archive.isText(candPath) ? IniDocument.parse(archive.getText(candPath)) : undefined
     if (!candPath || !cand) throw new Error("当前主题未找到候选栏配置文件")
-    const candidateRect = resolveCandidateRect(cand, gen)
-    if (input.width !== candidateRect.width || input.height !== candidateRect.height) {
-      source = await fitPngTo(source, candidateRect.width, candidateRect.height)
-    }
     const base = nextResourceBase()
-    const plan = planLayoutImage(target, [], IniDocument.parse(""), candidateRect.width, candidateRect.height)
-    plan.replaceLayer = true
-    setLayerStretch(plan, layer.stretch)
-    const tilesBytes = layoutImageTileBytes(plan, alphaMode)
+    const name = base.split("/").pop()!
     const stylesDoc = IniDocument.parse(styles.toString())
     const candDoc = IniDocument.parse(cand.toString())
-    applyCandidateImageStyles(stylesDoc, candDoc, plan, base.split("/").pop()!)
+    let plan: LayoutImagePlan
+    if (layer.candidateIcon) {
+      const [section] = input.sections
+      const { width, height } = input
+      const sliced = await sliceLayoutImage(input, [{ section, rect: [0, 0, width, height] }], width, height)
+      plan = sliced.plan
+      source = sliced.source
+      applyLayoutImageStyles(target, candDoc, stylesDoc, plan, name)
+    } else {
+      const { width, height } = resolveCandidateRect(cand, gen)
+      if (input.width !== width || input.height !== height) source = await fitPngTo(source, width, height)
+      plan = planLayoutImage(target, [], IniDocument.parse(""), width, height)
+      plan.replaceLayer = true
+      setLayerStretch(plan, layer.stretch)
+      applyCandidateImageStyles(stylesDoc, candDoc, plan, name)
+    }
+    const tilesBytes = layoutImageTileBytes(plan, alphaMode)
     const pngPath = `${base}.png`
     const tilPath = `${base}.til`
     const stylePath = styleConfigPath()
@@ -154,7 +163,8 @@ export async function replaceLayoutImage(input: LayoutImageInput): Promise<void>
     renderFiles()
     refreshPreview()
     updateDirty()
-    showStatus(`已应用「${layoutImageTargetLabel(target)}」替换`)
+    if (layer.candidateIcon) populateKeyInspector()
+    showStatus(`已应用「${layer.candidateIcon ? "候选栏图标" : layoutImageTargetLabel(target)}」替换`)
     return
   }
   let keys = layoutKeyRects(layout, input.sections, [panel.width, panel.height])

@@ -3,18 +3,19 @@ import { foregroundLayer, foregroundSlot, previewLayerInfo, type PreviewLayer } 
 import { createIcon } from "../icons.ts"
 import { usesAppleShortcuts } from "../dom-element.ts"
 import { cssTimeMs } from "../motion.ts"
-import { drawNineSliceImage } from "../preview-draw.ts"
-import type { Rect } from "../preview-items.ts"
+import { drawNineSliceImage, foregroundLayerRect } from "../preview-draw.ts"
+import { foregroundOffset, paddedRect, type Rect } from "../preview-items.ts"
 import type { TileRect } from "../tiles.ts"
 import { appState } from "./state"
-import { preview, scheduleSelectionInspectorSync } from "./canvas-interaction"
-import { canvasWrap, deviceShell, mode, previewExploded, settingsWorkspace, workspaceNavigation } from "./dom"
+import { preview, scheduleSelectionInspectorSync, toolbarPreview } from "./canvas-interaction"
+import { candidateArea, canvasWrap, deviceShell, mode, previewExploded, settingsWorkspace, toolbarStrip, workspaceNavigation } from "./dom"
 import { isEditing } from "./edit-history"
-import { showError, showStatus } from "./file-operations"
+import { composePng, showError, showStatus } from "./file-operations"
 import { isTextEditingTarget, keyEventElement, resizeSelectedKeys, runKeyClipboardShortcut, selectedRects } from "./key-editing"
 import { highlightPreviewLayer, isLayerImagePath, previewLayerTarget, replacePreviewLayer } from "./preview-layer-files"
 import { artworkCanvas, artworkFrame, artworkGuard, artworkKeys, captureArtwork, loadClipboardArtwork, loadLayerArtwork, saveLayerArtwork, type LayerArtwork, type LayerArtworkTarget } from "./canvas-layer-artwork"
 import { requestEditMode } from "./mobile-layout"
+import { replaceLayoutImage } from "./layout-image-replace"
 
 const baseScopes = ["overall", "keyboard", "background"] as const
 type Scope = "overall" | PreviewLayer
@@ -50,9 +51,9 @@ function pointAt(event: { clientX: number; clientY: number }, surface: HTMLEleme
   return { x: (p.x / surface.clientWidth + 0.5) * preview.panelWidth, y: (p.y / surface.clientHeight + 0.5) * preview.surfaceHeight }
 }
 
-function place(node: HTMLElement, { x, y, width, height }: Rect): void {
-  Object.assign(node.style, { left: `${x / preview.panelWidth * 100}%`, top: `${y / preview.surfaceHeight * 100}%`,
-    width: `${width / preview.panelWidth * 100}%`, height: `${height / preview.surfaceHeight * 100}%` })
+function place(node: HTMLElement, { x, y, width, height }: Rect, size = preview.logicalSize()): void {
+  Object.assign(node.style, { left: `${x / size.width * 100}%`, top: `${y / size.height * 100}%`,
+    width: `${width / size.width * 100}%`, height: `${height / size.height * 100}%` })
 }
 
 function resized(rect: Rect, grip: string, dx: number, dy: number, shift: boolean): Rect {
@@ -93,6 +94,7 @@ export function wireCanvasLayers(): void {
   let flash: { scope: Scope; surface: HTMLElement; cue?: HTMLCanvasElement; plane?: HTMLElement } | undefined
   let drag: { identity: string | File; image?: ImageBitmap; size?: ReturnType<typeof deviceArtworkSize>; latest: PointerLocation; previewKey?: string } | undefined
   type PointerLocation = { clientX: number; clientY: number; target: EventTarget | null }
+  type DropTarget = LayerArtworkTarget | { section: string; icon: Rect; native: boolean; stretch: boolean }
 
   const status = document.createElement("div")
   status.className = "ui-canvas-layer-status"
@@ -426,9 +428,32 @@ export function wireCanvasLayers(): void {
   }
   for (const name of ["pointerup", "pointercancel", "lostpointercapture"] as const) canvasWrap.addEventListener(name, finish, true)
 
-  function destination(event: PointerLocation, size?: ReturnType<typeof deviceArtworkSize>): LayerArtworkTarget | undefined {
+  function candidatePoint(event: PointerLocation) {
+    const format = appState.archive?.format
+    if ((format !== "bdi" && format !== "bds") || toolbarStrip.hidden || deviceShell.inert ||
+      !(event.target instanceof Element) || !candidateArea.contains(event.target)) return
+    const point = toolbarPreview.point(event)
+    if (point.x >= 0 && point.x < toolbarPreview.panelWidth && point.y >= 0 && point.y < toolbarPreview.panelHeight) return point
+  }
+
+  function destination(event: PointerLocation, size?: ReturnType<typeof deviceArtworkSize>): DropTarget | undefined {
     const el = event.target instanceof Element ? event.target : null
     if (!interactive() || !supported() || !el || !canvasWrap.contains(el)) return
+    const point = candidatePoint(event)
+    if (point) {
+      const key = toolbarPreview.hit(point)
+      if (!key || !/^ICON\d+$/i.test(key.section) || !["F31", "F8", "F9"].includes(key.center.trim())) return
+      const sceneKey = toolbarPreview.drawnScene?.keys.find(item => item.section === key.section)
+      const image = sceneKey?.layers(appState.previewLayerPressed).fore.find(layer => layer.kind === "image")
+      const area = paddedRect(key)
+      const original = toolbarPreview.lastRenderCache?.visuals.get(key.section)?.fore[0]?.source ?? [0, 0, area.width, area.height]
+      // Legacy iOS fits images into a square even when the visible artwork is not square.
+      const side = image && Math.max(image.rect.width, image.rect.height)
+      const icon = sceneKey?.selectionRect ?? (image && side ? foregroundLayerRect(image.rect, [0, 0, side, side], [0, 0]) : undefined) ??
+        key.foreRect ?? foregroundLayerRect(area, original, foregroundOffset(toolbarPreview.offsets, key, 0, area))
+      if (icon.width > 0 && icon.height > 0) return { section: key.section, icon, native: Boolean(sceneKey), stretch: !sceneKey && Boolean(key.foreRect) }
+      return
+    }
     const hit = previewLayerTarget(el)
     if (hit?.region && hit.region.dataset.previewSource !== "preview") return
     const layer = hit?.layer ?? actualLayer() ?? (size === "panel" ? "keyboard" : "background")
@@ -454,21 +479,28 @@ export function wireCanvasLayers(): void {
   function drawDrop(): void {
     const active = drag
     const target = active && destination(active.latest, active.size)
-    const current = target && artworkFrame(target)
-    const surface = target && stage(target.layer)
+    const icon = target && "icon" in target ? target : undefined
+    const current = target && ("icon" in target ? target.icon : artworkFrame(target))
+    const surface = target && ("icon" in target ? toolbarStrip : stage(target.layer))
     if (!active || !target || !current || !surface) { dropPreview.remove(); return }
-    const previewKey = JSON.stringify([target.layer, target.section, current, Boolean(active.image)])
+    const previewKey = JSON.stringify([target, current, Boolean(active.image)])
     if (active.previewKey === previewKey && dropPreview.parentElement === surface) return
     active.previewKey = previewKey
     dropPreview.width = Math.max(1, Math.round(current.width))
     dropPreview.height = Math.max(1, Math.round(current.height))
     const ctx = dropPreview.getContext("2d")!
-    if (active?.image) ctx.drawImage(active.image, 0, 0, dropPreview.width, dropPreview.height)
-    if (target.layer !== "keyboard" && !target.section) {
+    if (active.image) {
+      const { width, height } = dropPreview
+      const scale = Math.min(width / active.image.width, height / active.image.height)
+      const fit = icon && !icon.stretch
+      const w = fit ? active.image.width * scale : width, h = fit ? active.image.height * scale : height
+      ctx.drawImage(active.image, (width - w) / 2, (height - h) / 2, w, h)
+    }
+    if ("layer" in target && target.layer !== "keyboard" && !target.section) {
       ctx.strokeStyle = getComputedStyle(canvasWrap).getPropertyValue("--selection").trim()
       for (const { rect } of artworkKeys()) ctx.strokeRect(rect.x, rect.y, rect.width, rect.height)
     }
-    place(dropPreview, current)
+    place(dropPreview, current, icon ? toolbarPreview.logicalSize() : undefined)
     surface.append(dropPreview)
   }
 
@@ -499,7 +531,9 @@ export function wireCanvasLayers(): void {
   function drop(event: PointerLocation, name: string, read: () => Promise<Uint8Array>): boolean {
     const hit = event.target instanceof Element ? previewLayerTarget(event.target) : undefined
     clearDrop()
-    if (!available() || !destination(event)) {
+    const initial = destination(event)
+    if (!initial) {
+      if (interactive() && candidatePoint(event)) return true
       if (!hit) return false
       replacePreviewLayer(hit, name, read)
       return true
@@ -509,9 +543,17 @@ export function wireCanvasLayers(): void {
     doEdit(async () => {
       const image = await loadLayerArtwork(name, read)
       try {
-        const target = destination(event, deviceArtworkSize(image))
-        if (!target) throw new Error("请将素材拖到目标按键上")
         check()
+        if ("icon" in initial) {
+          const scale = initial.native || initial.stretch ? 1 : Math.min(initial.icon.width / image.width, initial.icon.height / image.height)
+          const width = Math.max(1, Math.round(image.width * scale)), height = Math.max(1, Math.round(image.height * scale))
+          const bytes = await composePng(width, height, [{ image, rect: [0, 0, width, height] }])
+          await replaceLayoutImage({ target: appState.previewLayerPressed ? "fore-highlight" : "fore-normal", bytes, width, height,
+            sections: [initial.section], layer: { check, candidateIcon: true, single: true, foregroundSlot: 0 } })
+          return
+        }
+        const target = destination(event, deviceArtworkSize(image))
+        if (!target || "icon" in target) throw new Error("请将素材拖到目标按键上")
         await saveLayerArtwork(target, image, check)
       } finally { image.close() }
     }, "已替换图层素材")
@@ -533,13 +575,6 @@ export function wireCanvasLayers(): void {
   })
   canvasWrap.addEventListener("dragleave", event => { if (!canvasWrap.contains(event.relatedTarget as Node | null)) clearDrop() })
   document.addEventListener("dragend", clearDrop)
-  document.addEventListener("drop", event => {
-    const file = [...event.dataTransfer?.files ?? []].find(file => isLayerImagePath(file.name))
-    if (!file || !drop(event, file.name, async () => new Uint8Array(await file.arrayBuffer()))) return
-    event.preventDefault()
-    event.stopPropagation()
-  }, true)
-
   canvasWrap.addEventListener("canvas-layer-refresh", refresh)
   preview.onForegroundCountChange = refresh
   canvasWrap.addEventListener("canvas-layer-pick", event => {

@@ -19,7 +19,7 @@ import { previewSelectionVisible } from "./preview-items.ts"
 import { bdaTransforms, legacyAnimationMotion } from "./preview-animation.ts"
 import { phoneForegroundLayers } from "./preview-draw.ts"
 import { shouldDrawItemBackground } from "./preview-items.ts"
-import { offsetFromSection } from "./preview-items.ts"
+import { foregroundOffset } from "./preview-items.ts"
 import { paddedRect } from "./preview-items.ts"
 import { foregroundLayerRect } from "./preview-draw.ts"
 import { foregroundTextPoint } from "./preview-draw.ts"
@@ -118,7 +118,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   const flatSections = new Set(layered ? keys.map(({ section }) => section) : [])
   const capturedKeys = material?.section ? keys.filter(key => key.section === material.section) : keys
   const resolveKeys = layered ? [...keys, ...layered.filter(({ section }) => !flatSections.has(section))] : capturedKeys
-  const layerPressed = material?.pressed ?? surfaces?.pressed ?? (!capture && self.planes?.pressed() === true)
+  const layerPressed = material?.pressed ?? surfaces?.pressed ?? (!capture && self.pressPreview)
 
   // 拖拽时优先使用缓存的视觉数据，避免重复异步解析
   let panel: Visual | undefined
@@ -297,12 +297,8 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     if (only === 0) return
     for (const [slot, fore] of foregrounds.entries()) {
       if (!fore || only !== undefined && only !== slot + 1) continue
-      const offset = key.foreOffsets[slot] ?? offsetFromSection(
-        self.offsets,
-        `OFFSET${key.positionTypes[slot] ?? ""}`,
-        area,
-      )
-      const destination = key.foreRect ?? foregroundLayerRect(area, fore?.source, offset ?? [0, 0])
+      const offset = foregroundOffset(self.offsets, key, slot, area)
+      const destination = key.foreRect ?? foregroundLayerRect(area, fore.source, offset)
       captureImage(fore, destination)
       const clipKey = android && /^KEY\d+$/.test(key.section) && fore?.source && animationElapsed < 0 && (
         destination.x < key.rect.x || destination.y < key.rect.y || destination.x + destination.width > key.rect.x + key.rect.width ||
@@ -328,11 +324,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     if (material && !material.includeText) return
     for (const [slot, styleText] of styleTexts.entries()) {
       if (!styleText || foregrounds[slot] || only !== undefined && only !== slot + 1) continue
-      const offset = key.foreOffsets[slot] ?? offsetFromSection(
-        self.offsets,
-        `OFFSET${key.positionTypes[slot] ?? ""}`,
-        area,
-      )
+      const offset = foregroundOffset(self.offsets, key, slot, area)
       const point = foregroundTextPoint(key.foreRect ?? area, offset)
       const context = part(slot + 1)
       withMotion(context, area, foreMotion(key.foreAnimStyles[slot]), () => {

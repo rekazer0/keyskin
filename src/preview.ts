@@ -64,6 +64,7 @@ export class Preview {
   mode: "edit" | "preview" = "edit"
   crosshair = false
   pointerInteractionLocked = false
+  pressPreview = false
   /** 动效设计 / 粒子设计：点按键只在画布上播放它的动画，不选中、不切换文件。 */
   animationView = false
   /** 动效设计 / 粒子设计的编辑模式里点画布改了选中的按键（和普通画布一样多选，点空白处清空）。 */
