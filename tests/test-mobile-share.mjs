@@ -70,8 +70,10 @@ try {
       await tap.waitFor({ state: 'visible' })
       assert.equal(await page.evaluate(() => shareCalls.length), 0, 'do not share automatically after asynchronous export')
       await tap.click()
-      // 成功仍关闭进度框，日志留在分享窗口供查看。
-      await page.locator('#file-operation-dialog').waitFor({ state: 'hidden' })
+      await page.locator('#share-dialog').waitFor({ state: 'hidden' })
+      assert.equal(await page.locator('#file-operation-dialog[open]').count(), 0)
+      assert.equal(await page.locator('#event-log').textContent(), '分享皮肤完成')
+      await openShare()
       await log.locator('summary').click()
       assert.match(await log.textContent(), /Web Share API[\s\S]*系统已接收分享请求[\s\S]*分享皮肤完成 · \d+ ms/)
       const shared = await page.evaluate(async () => ({ name: shareCalls[0].name, bytes: [...new Uint8Array(await shareCalls[0].arrayBuffer())] }))

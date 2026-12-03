@@ -121,9 +121,8 @@ try {
   assert.equal(await page.evaluate(() => window.saveWrites), 0)
   await share.locator("#save").click()
   await page.waitForFunction(() => window.saveWrites === 1)
-  await share.locator("#file-operation-close").click()
-  await page.keyboard.press("Escape")
   await share.waitFor({ state: "hidden" })
+  assert.equal(await operation.isVisible(), false)
 
   await open("shortcuts.sxi", buildSxiZip(SkinArchive.open(bdsFixture())).bytes)
   await layouts.selectOption(await layouts.locator('option[value$="/full26Pinyin"]').getAttribute("value"))

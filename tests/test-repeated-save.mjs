@@ -48,11 +48,9 @@ try {
     assert.equal(await page.evaluate(() => window.savedFiles.length), writes)
     if (value) assert.ok(await page.locator('.ui-badge:visible', { hasText: '未保存' }).count())
     await page.locator('#save').click()
-    await dialog.locator('#file-operation-title').filter({ hasText: '保存完成' }).waitFor()
-    await dialog.locator('#file-operation-close').click()
-    await dialog.waitFor({ state: 'hidden' })
-    await page.keyboard.press('Escape')
     await page.locator('#share-dialog').waitFor({ state: 'hidden' })
+    assert.equal(await dialog.isVisible(), false)
+    assert.equal(await page.locator('#event-log').textContent(), '保存完成')
     return unzipSync(new Uint8Array(await page.evaluate(() => window.savedFiles.at(-1))))
   }
   const first = await save()

@@ -540,20 +540,23 @@ await check('more opens the real save and export flows', () => withPage({width:3
   assert.equal(await page.locator('#file-operation-dialog[open]').count(), 0, 'returning does not start export')
   await page.locator('#mobile-app-more > summary').click()
   await page.locator('#mobile-app-more [data-mobile-action=mobile-export-open]').click()
-  const download = page.waitForEvent('download')
-  await page.locator('#share-export').click()
-  const result = await download
+  const downloadSkin = async selector => {
+    const pending = page.waitForEvent('download')
+    await page.locator(selector).click()
+    await page.locator('#file-operation-dialog a[download]').click()
+    return pending
+  }
+  const result = await downloadSkin('#share-export')
   assert.match(result.suggestedFilename(), /\.bds$/)
-  await page.waitForFunction(() => document.querySelector('#file-operation-dialog').dataset.outcome === 'success')
+  await page.locator('#share-dialog').waitFor({ state: 'hidden' })
   assert.equal(await page.locator('#file-operation-dialog').getAttribute('data-inline'), 'true', 'share keeps its progress inside the page')
-  assert.match(await page.locator('#file-operation-dialog').textContent(), /完成/)
-  await page.locator('#file-operation-close').click()
-  await page.locator('#file-operation-dialog').waitFor({ state: 'hidden' })
-  const saved = page.waitForEvent('download')
-  await page.locator('#share-dialog #save').tap()
-  assert.match((await saved).suggestedFilename(), /\.bds$/)
-  await page.waitForFunction(() => document.querySelector('#file-operation-dialog').dataset.outcome === 'success')
-  assert.match(await page.locator('#file-operation-title').textContent(), /保存/)
+  assert.match(await page.locator('#event-log').textContent(), /^(另存为完成|已发起下载)$/)
+  await page.locator('#mobile-app-more > summary').click()
+  await page.locator('#mobile-app-more [data-mobile-action=mobile-export-open]').click()
+  const saved = await downloadSkin('#share-dialog #save')
+  assert.match(saved.suggestedFilename(), /\.bds$/)
+  await page.locator('#share-dialog').waitFor({ state: 'hidden' })
+  assert.match(await page.locator('#event-log').textContent(), /^(保存完成|已发起下载)$/)
 }))
 
 for (const viewport of [{width:740,height:360},{width:1280,height:800}]) {

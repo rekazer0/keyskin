@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
+import { dismissStartupDisclaimer } from './helpers/open-editor-template.mjs'
 import { bdsFixture } from '../tests/helpers/baidu-fixture.mjs'
 import { SkinArchive } from '../src/skin.ts'
 import { bdaPlatform } from '../src/bda-platform.ts'
@@ -18,6 +19,7 @@ try {
     page.on('pageerror', error => errors.push(error.message))
     await page.addInitScript(() => { window.showSaveFilePicker = undefined; localStorage.setItem('onboarding-tour-v1', 'done') })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+    await dismissStartupDisclaimer(page)
     await page.waitForSelector(".template-card", { state: "attached" })
     assert.equal(await page.locator('#mobile-export-open').isDisabled(), true)
     await page.locator('#browser-open').setInputFiles({ name: '分享页面.bds', mimeType: 'application/octet-stream', buffer: Buffer.from(bdsFixture()) })
@@ -99,9 +101,9 @@ try {
       const file = await pending
       assert.equal(file.suggestedFilename(), '分享页面.bds')
       assert.equal(SkinArchive.open(readFileSync(await file.path()), 'bds').infoField('Name'), '测试皮肤')
-      assert.equal(await share.locator('#file-operation-title').textContent(), '另存为完成')
-      await share.locator('#file-operation-close').click()
-      await share.locator('#file-operation-dialog').waitFor({ state: 'hidden' })
+      await share.waitFor({ state: 'hidden' })
+      assert.equal(await page.locator('#file-operation-dialog[open]').count(), 0)
+      await open()
     }
     const selected = share.locator('input[value="bds"]')
     await selected.focus()
@@ -118,27 +120,20 @@ try {
     assert.match(file.suggestedFilename(), /\.bdi$/)
     assert.ok(SkinArchive.open(readFileSync(await file.path()), 'bdi').names().length > 0)
     await page.waitForFunction(() => !document.querySelector('#open').disabled)
-    const operation = share.locator('#file-operation-dialog')
-    assert.equal(await operation.getAttribute('data-inline'), 'true')
-    assert.equal(await page.locator('dialog:modal').count(), 1, 'export progress stays in the same modal')
-    assert.equal(await operation.locator('#file-operation-title').textContent(), '另存为完成')
-    assert.equal(await operation.locator('#file-operation-progress').getAttribute('value'), '100')
-    await page.screenshot({ path: `.ui-current/share-export-${viewport.width}-${colorScheme}.png` })
-    await operation.locator('#file-operation-close').click()
-    await operation.waitFor({ state: 'hidden' })
+    assert.equal(await page.locator('#file-operation-dialog').getAttribute('data-inline'), 'true')
+    assert.equal(await page.locator('dialog[open]').count(), 0, 'Save As returns to the editor')
+    assert.match(await page.locator('#event-log').textContent(), /^(另存为完成|已发起下载)$/)
     if (viewport.width === 1440) {
+      await open()
       const save = page.waitForEvent('download')
       await share.locator('#save').click()
       const download = page.locator('#file-operation-dialog[open] button', { hasText: /^下载$/ })
       if (await Promise.race([save.then(() => false), download.waitFor().then(() => true)])) await download.click()
       assert.match((await save).suggestedFilename(), /\.bdi$/)
       await page.waitForFunction(() => !document.querySelector('#open').disabled)
-      assert.match(await operation.locator('#file-operation-title').textContent(), /已保存/)
-      assert.equal(await page.locator('dialog:modal').count(), 1)
-      await operation.locator('#file-operation-close').click()
+      assert.equal(await page.locator('#event-log').textContent(), '保存完成')
+      assert.equal(await page.locator('dialog[open]').count(), 0, 'Save returns to the editor')
     }
-    await page.keyboard.press('Escape')
-    await share.waitFor({ state: 'hidden' })
     assert.deepEqual(errors, [])
     await page.close()
   }
@@ -156,6 +151,7 @@ try {
     })
   })
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+  await dismissStartupDisclaimer(page)
   const share = page.locator('#share-dialog')
   const operation = page.locator('#file-operation-dialog')
   const close = page.locator('#file-operation-dialog[open] #file-operation-close')
@@ -171,8 +167,8 @@ try {
   const converted = new Map()
   for (const format of ['bds', 'bdi']) {
     await open(legacy.toBytes(format), format)
-    assert.equal(await share.locator('input:checked').inputValue(), format)
     for (const platform of ['ios', 'android']) {
+      assert.equal(await share.locator('input:checked').inputValue(), format)
       await page.evaluate(() => { window.exported = undefined })
       await share.locator(`input[value="bda:${platform}"]`).check()
       await share.locator('#share-export').click()
@@ -189,11 +185,11 @@ try {
       assert.equal(bdaPlatform(archive), platform, `${format} writes the requested BDA platform`)
       const appearance = decodeBdaAppearance(archive.getBytes('light/skin/port/appearanceConfig'))
       assert.ok(appearance.panels.has('py_26'), 'export contains a real keyboard panel')
-      assert.equal(await share.locator('#file-operation-title').textContent(), '另存为完成')
-      assert.equal(await share.locator('#share-document-format').textContent(), format.toUpperCase(), 'conversion does not replace the source')
+      assert.equal(await page.locator('#event-log').textContent(), '另存为完成')
+      assert.equal(await share.isVisible(), false)
       converted.set(platform, bytes)
-      await close.click()
-      await operation.waitFor({ state: 'hidden' })
+      await page.locator('#workspace-export').click()
+      assert.equal(await share.locator('#share-document-format').textContent(), format.toUpperCase(), 'conversion does not replace the source')
     }
     await page.keyboard.press('Escape')
     await share.waitFor({ state: 'hidden' })
@@ -209,9 +205,9 @@ try {
     const saved = SkinArchive.open(Uint8Array.from(await page.evaluate(() => window.exported)), 'bda')
     assert.equal(bdaPlatform(saved), platform, 'same-format Save As preserves the BDA platform')
     await page.waitForFunction(() => !document.querySelector('#open').disabled)
-    assert.equal(await operation.locator('#file-operation-title').textContent(), '另存为完成')
-    await close.click()
-    await operation.waitFor({ state: 'hidden' })
+    assert.equal(await page.locator('#event-log').textContent(), '另存为完成')
+    assert.equal(await share.isVisible(), false)
+    await page.locator('#workspace-export').click()
     await share.locator(`input[value="bda:${platform === 'ios' ? 'android' : 'ios'}"]`).check()
     assert.equal(await share.locator('#save').isHidden(), true)
     assert.equal(await share.locator('#share-export').isVisible(), true, 'switching BDA platform is Save As despite the same extension')

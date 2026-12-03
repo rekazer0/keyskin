@@ -357,9 +357,9 @@ export async function runFileOperation(
     showStatus(`正在${appState.currentFileOperation}，请稍后再${action}`, "progress")
     return
   }
-  const exporting = ["保存", "导出", "另存为"].includes(action)
-  const sharing = ["分享皮肤", "分享到 ADB"].includes(action)
-  const logged = exporting || sharing
+  const returnToEditor = ["保存", "另存为", "分享皮肤", "分享到 ADB"].includes(action)
+  const keepResult = action === "导出"
+  const logged = keepResult || returnToEditor
   const inline = shareDialog.open && logged
   fileOperationResult.before(fileOperationLog)
   fileOperationClose.before(fileOperationLogExport)
@@ -426,7 +426,7 @@ export async function runFileOperation(
     const downloadRequested = fileOperationDialog.dataset.resultKind === "download-requested"
     const result = downloadRequested ? "已发起下载" : `${action}完成`
     showStatus(completed ? result : `${action}已取消`)
-    if (completed && exporting) {
+    if (completed && keepResult) {
       showFileOperationProgress()
       fileOperationDialog.dataset.outcome = "success"
       fileOperationClose.textContent = inline ? "完成" : "继续编辑"
@@ -437,14 +437,15 @@ export async function runFileOperation(
       updateFileOperationProgress(100, `${action}完成`)
     }
     finish(completed ? "completed" : "cancelled", completed ? result : `${action}已取消`)
-    if ((!completed || !exporting) && appState.fileOperationProgressVisible) {
+    if (!completed || !keepResult) {
       if (inline) {
-        // Sharing and cancellation leave the disclosure on the share page without the operation footer.
+        // Keep the log available without leaving the progress view open.
         fileOperationLogStatus.before(fileOperationLogExport)
         shareOperation.after(fileOperationLog)
       }
-      closeDialog(fileOperationDialog)
+      await closeDialog(fileOperationDialog)
       appState.fileOperationProgressVisible = false
+      if (completed && returnToEditor && inline) await closeDialog(shareDialog)
     }
   } catch (error) {
     finish("failed", `${action}失败`)

@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { chromium } from "playwright"
 import { createServer } from "vite"
 
-const server = await createServer({ logLevel: "error", server: { host: "127.0.0.1", port: 41868, strictPort: false } })
+const server = await createServer({ logLevel: "error", server: { host: "127.0.0.1", port: 41868, strictPort: false, hmr: false } })
 await server.listen()
 let browser
 try {
@@ -14,6 +14,7 @@ try {
   await page.waitForSelector(".template-card")
   await openEditorTemplate(page, 'official-android-bds')
   await page.waitForFunction(() => !document.querySelector("#open").disabled)
+  const share = page.locator("#share-dialog")
   const dialog = page.locator("#file-operation-dialog")
   const close = page.locator("#file-operation-close")
   const log = page.locator("#file-operation-log")
@@ -49,33 +50,28 @@ try {
       }),
     })
   })
-  await page.evaluate(async () => {
-    const { runFileOperation } = await import("/src/app/file-operations.ts")
-    const { saveArchive } = await import("/src/app/archive-io.ts")
-    window.pendingSave = runFileOperation("保存", () => saveArchive(false, "bds"))
-  })
+  await page.locator("#workspace-export").click()
+  await share.locator("#save").click()
   await page.waitForFunction(() => typeof window.finishWrite === "function")
   assert.equal(await dialog.isVisible(), true, "show progress until writable.close resolves")
   await page.waitForFunction(() => document.querySelector("#file-operation-progress").value === 90)
   assert.equal(await page.locator("#file-operation-progress").evaluate((meter) => meter.value), 90)
   assert.equal(await page.locator("#file-operation-detail").textContent(), "正在写入文件…")
   assert.ok(await page.evaluate(() => window.writtenSize > 0))
-  await page.evaluate(async () => { window.finishWrite(); await window.pendingSave })
-  await dialog.waitFor({ state: "visible" })
-  assert.equal(await page.locator("#file-operation-progress").evaluate((meter) => meter.value), 100)
-  assert.equal(await page.locator("#file-operation-title").textContent(), "保存完成")
-  assert.equal(await page.locator("#file-operation-result").textContent(), "文件：保存反馈.bds\n保存位置：浏览器中选择的文件夹")
-  assert.equal(await page.locator("#file-operation-result").isVisible(), true)
+  await page.evaluate(() => window.finishWrite())
+  await share.waitFor({ state: "hidden" })
+  assert.equal(await dialog.isVisible(), false)
   assert.equal(await page.locator("#event-log").textContent(), "保存完成")
   assert.equal(await page.locator("#document-name").textContent(), "保存反馈.bds", "use the name actually chosen in the save picker")
+  await page.locator("#workspace-export").click()
   await log.locator("summary").click()
   const savedLog = (await log.locator("[role=log] > div").allTextContents()).join("\n")
   assert.match(savedLog, /T\d{2}:\d{2}:\d{2}\.\d{3}Z \[INFO\] 开始保存/)
   assert.match(savedLog, /格式：BDS → BDS/)
   assert.match(savedLog, /最终皮肤包：\d+ bytes/)
   assert.match(savedLog, /正在提交（close）[\s\S]*浏览器已确认写入[\s\S]*保存完成 · \d+ ms/)
-  await close.click()
-  await dialog.waitFor({ state: "hidden" })
+  await page.keyboard.press("Escape")
+  await share.waitFor({ state: "hidden" })
 
   for (const outcome of ["cancel", "error"]) {
     await page.evaluate(async (outcome) => {
@@ -118,10 +114,10 @@ try {
         const { runFileOperation, showFileOperationProgress } = await import("/src/app/file-operations.ts")
         await runFileOperation(action, () => { if (progress) showFileOperationProgress(); return true })
       }, { action, progress })
-      if (action === "保存" || action === "导出") {
+      if (action === "导出") {
         assert.equal(await dialog.isVisible(), true, `${action} keeps its completion dialog`)
         assert.equal(await page.locator("#file-operation-title").textContent(), `${action}完成`)
-        assert.equal(await page.locator("#file-operation-progress").evaluate(meter => meter.value), 100)
+        await page.waitForFunction(() => document.querySelector("#file-operation-progress").value === 100)
         assert.equal(await page.locator("#file-operation-result").isVisible(), false, 'a new operation clears the previous path')
         await close.click()
       }
@@ -129,7 +125,7 @@ try {
       assert.equal(await page.locator("#event-log").textContent(), `${action}完成`, `${action} with progress=${progress}`)
     }
   }
-  console.log("PASS: save/export retain 100% progress and destination after confirmed writes; cancellation and failure remain separate")
+  console.log("PASS: save closes after confirmed writes and keeps its log; export, cancellation and failure retain their feedback")
 } finally {
   await browser?.close()
   await server.close()

@@ -52,10 +52,11 @@ try {
   await share.locator('#share-export').click()
   const operation = page.locator('#file-operation-dialog')
   const prompt = operation.getByRole('button', { name: '保存', exact: true })
-  const settled = page.waitForFunction(() => /另存为(完成|未完成)/.test(document.querySelector('#file-operation-title').textContent))
+  const settled = page.waitForFunction(() => !document.querySelector('#open').disabled)
   if (await Promise.race([settled.then(() => false), prompt.waitFor().then(() => true)])) await prompt.click()
   await settled
-  assert.equal(await operation.locator('#file-operation-title').textContent(), '另存为完成', await operation.locator('#file-operation-result').textContent())
+  assert.equal(await page.locator('#event-log').textContent(), '另存为完成')
+  assert.equal(await share.isVisible(), false)
 
   const archive = SkinArchive.open(Uint8Array.from(await page.evaluate(() => window.exported)), 'bdi')
   const read = path => IniDocument.parse(archive.getText(`light/skin/${path}`))

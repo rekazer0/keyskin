@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
+import { dismissStartupDisclaimer } from './helpers/open-editor-template.mjs'
 import { bdsFixture } from '../tests/helpers/baidu-fixture.mjs'
 import { SkinArchive } from '../src/skin.ts'
 
@@ -15,6 +16,7 @@ try {
     page.on('pageerror', error => errors.push(error.message))
     await page.addInitScript(() => { window.showSaveFilePicker = undefined; localStorage.setItem('onboarding-tour-v1', 'done') })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+    await dismissStartupDisclaimer(page)
     const input = page.locator('#browser-open')
     const nextSkin = { name: '其他皮肤.bds', mimeType: 'application/octet-stream', buffer: Buffer.from(bdsFixture()) }
     await input.setInputFiles({ ...nextSkin, name: '当前皮肤.bds' })
@@ -67,10 +69,7 @@ try {
         const file = await pending
         const exported = SkinArchive.open(readFileSync(await file.path()), 'bds')
         assert.match(exported.getText('Info.txt'), /ExportBeforeOpen=kept/, 'the export contains the current edits')
-        await idle()
-        await page.locator('#file-operation-close').click()
-      }
-      await share.getByRole('button', { name: '关闭', exact: true }).click()
+      } else await share.getByRole('button', { name: '关闭', exact: true }).click()
       await share.waitFor({ state: 'hidden' })
     }
 

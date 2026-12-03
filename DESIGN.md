@@ -158,9 +158,9 @@
 - 编辑模式下，删除选中的按键（移动端「更多」、`Backspace` 或 `Delete`）直接执行，合为一步撤销；输入控件中的文字编辑不触发删除按键。其他删除对象的操作（含按钮、右键菜单与 Delete）一律先用 `confirmDeletion()` 确认，默认聚焦取消；非删除的可撤销操作直接执行，不可撤销的用 `ask()` 询问。不使用 `window.confirm` / `alert`。
 - 对话框：点遮罩等同取消（非破坏性对话框），右上角是 `iconButton("x")`；有“取消”时焦点先落在“取消”，否则落在主按钮。
 - 从分享、保存、导出入口进入同一个「分享与导出」弹窗，⌘/Ctrl + S 只打开弹窗，不执行保存。操作在该窗口内显示进度，发现降级时在该窗口中去重列出并等待确认，确认后才选择保存位置并继续导出；进度、降级确认、结果共用同一个窗口。询问与文件操作窗口高度受 `--dialog-max-height` 与视口约束，只有正文滚动，标题、进度条和操作按钮始终可见。正文需要按内容高度堆叠时使用 `.ui-dialog-body[data-layout="stack"]`，避免播放器挤压选择列表。
-- 分享、保存与导出复用同一份「操作日志」，以等宽文本记录时间、阶段、警告和用时。失败时自动展开，并保留异常类型、原始消息、堆栈及错误原因；凭据与私密系统路径不显示。分享成功或操作取消后仍可在分享窗口展开本次日志，下次操作重新记录。展开后在操作窗口底部、主操作左侧显示「导出日志」，可将当前日志保存为 UTF-8 文本，不改变原进度和结果。分享窗口高度上限为 840px，日志显示区上限为 280px；两者均随视口缩小，优先为标题、结果和底部操作留出空间。
+- 分享、保存与导出复用同一份「操作日志」，以等宽文本记录时间、阶段、警告和用时。失败时自动展开，并保留异常类型、原始消息、堆栈及错误原因；凭据与私密系统路径不显示。保存、另存为、分享成功或操作取消后仍可在分享窗口展开本次日志，下次操作重新记录。展开后在操作窗口底部、主操作左侧显示「导出日志」，可将当前日志保存为 UTF-8 文本，不改变原进度和结果。分享窗口高度上限为 840px，日志显示区上限为 280px；两者均随视口缩小，优先为标题、结果和底部操作留出空间。
 - 分享与导出窗口的「格式检查」只读取当前项目，详情可展开查看问题位置、原因和处理状态。一键修复只写回确定的修改，合为一步撤销，复查后给出修复成功、部分修复或失败；同一处详情保留已修复项和待手动处理项。原项目检查不代替跨格式导出的兼容确认。
-- 保存、导出完成后保留弹窗内进度，进度为 100%，显示完成结果和保存位置，用户自行关闭；桌面端显示完整路径，浏览器只能获取文件名时说明保存位置由浏览器选择或下载设置决定。取消时关闭进度弹窗；其他操作成功只在状态栏写一句结果。
+- 保存、另存为、分享到 ADB 和系统分享成功后自动关闭进度与「分享与导出」弹窗，仅在状态栏反馈结果。PSD 等其他导出完成后保留 100% 进度、完成结果和保存位置，由用户关闭；桌面端显示完整路径，浏览器只能获取文件名时说明保存位置由浏览器选择或下载设置决定。取消只关闭进度，失败保留错误提示。
 - 已连接本地源码文件夹时，编辑和撤销自动写回源码。标题栏及分享窗口的保存状态以源码写入为准：等待、写入中或写入失败时保留「未保存」，写入成功后清除，无需导出皮肤包。没有源码文件夹时，仍以文档的保存结果为准；没有源码目录的内置模板在首次保存前仍为「未保存」。
 - 菜单（`<details>` + `.ui-menu`）用 `bindMenuKeys()`：方向键 / Home / End 在可用项之间移动，Esc 只收起当前菜单并把焦点还给触发点；从菜单项按 Tab 或 Shift+Tab 则从触发点继续正常移焦。只有会弹出对话框的菜单项文字加“…”。
 - 键盘：所有操作都可以用键盘完成。
@@ -197,7 +197,7 @@
 | 分组 | `.ui-section` | 标题 13/600，内容行距默认 8、属性检查器 12；`section()` 生成，派生的数量（子动画、帧、浮动物体……）是标题右侧的 `.ui-badge[data-variant="pill"]`，只读 |
 | 列表行 | `.ui-list-item` | 图标 + 标题 + 次要文字 + 尾部附件；第二行要带标签时用 `.ui-list-item-meta` 包住若干 `.ui-badge` 和摘要 `small`；`data-layout="tile"` 是图标在上、文字在下的磁贴（资源配置、检查器分类栏、手机概览分组）；选中用 `aria-selected` / `aria-current` / `aria-pressed`（左侧栏：源文件树 `role="treeitem"` 用 `aria-selected`，概览导航用 `aria-current`；设置导航是 `role="tab"` 行）；也用作菜单项；单选行是 `label.ui-list-item` 包一个 radio（radio 透明铺满整行，勾选即选中态） |
 | 角标 | `.ui-badge` | 状态、“实验”标记（`data-variant="accent"`）；`data-variant="pill"` 胶囊（计数、保存状态），`"selection"` 画布多选计数 |
-| 对话框 | `.ui-dialog` | `<dialog>` 外壳：`.ui-dialog-header`（h2 15/600、可选一句说明、右侧 `iconButton("x")`）、`.ui-dialog-body`、`.ui-dialog-footer`（左侧 `.ui-dialog-status`，右侧 `.ui-button` 组）；`data-size="sm｜lg"`（400 / 800，默认 560）；关闭走 `closeDialog()`；Esc / 点遮罩 / 关闭按钮 / 表单提交由 `bindDialog(dialog, cancel?)`（`src/app/ask.ts`）统一接管并补上头部关闭按钮。询问用 `ask()`（`data-variant="ask"`，仅正文滚动）。表单用 `.ui-form`，行用 `.ui-field`，校验错误写在框内的 `.ui-field-error`，通过前不关闭。`data-variant="operation"` 是文件操作进度窗：`.ui-dialog-icon` + `.ui-dialog-meter`，用于长进度、降级确认、保存/导出完成和失败，状态由 `data-outcome`（`progress` / `error`）表示；保存/导出完成时保留进度条并显示 100% |
+| 对话框 | `.ui-dialog` | `<dialog>` 外壳：`.ui-dialog-header`（h2 15/600、可选一句说明、右侧 `iconButton("x")`）、`.ui-dialog-body`、`.ui-dialog-footer`（左侧 `.ui-dialog-status`，右侧 `.ui-button` 组）；`data-size="sm｜lg"`（400 / 800，默认 560）；关闭走 `closeDialog()`；Esc / 点遮罩 / 关闭按钮 / 表单提交由 `bindDialog(dialog, cancel?)`（`src/app/ask.ts`）统一接管并补上头部关闭按钮。询问用 `ask()`（`data-variant="ask"`，仅正文滚动）。表单用 `.ui-form`，行用 `.ui-field`，校验错误写在框内的 `.ui-field-error`，通过前不关闭。`data-variant="operation"` 是文件操作进度窗：`.ui-dialog-icon` + `.ui-dialog-meter`，用于长进度、降级确认、需要显示的导出结果和失败，状态由 `data-outcome`（`progress` / `success` / `error`）表示；保留结果时进度条显示 100% |
 | 菜单 | `.ui-menu` / `.ui-menu-separator` | 浮层菜单外壳，菜单项用 `.ui-list-item`；键盘见 §7 `bindMenuKeys()`；`data-variant="context"` 是使用原生 popover 的右键菜单，复用操作栏的顺序、图标、动作与禁用状态 |
 | 面板头 | `.ui-pane-header` | 返回 `iconButton("arrow-left")`（名字“返回”，悬停提示写去处）+ h2 13/600 单行省略 + `.ui-badge[data-variant="pill"]` 数量（只写数字）+ 尾部操作区；`paneHeader()` 生成 |
 | 列表工具条 | `.ui-list-toolbar` | 列表的新建 `plus` / 复制 `copy` / 删除 `trash-2` 三个图标按钮；新建有多个种类时是带 `plus` 前缀的下拉；`listToolbar()` 生成 |

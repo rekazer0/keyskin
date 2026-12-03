@@ -160,7 +160,10 @@ try {
       // 导入入口留空，由 Rust 按输入法选 .ImeUpdateActivity。
       assert.equal(shared.activity, '')
       assert.ok(shared.bytes > 0)
-      await page.locator('#file-operation-dialog').waitFor({ state: 'hidden' })
+      await page.locator('#share-dialog').waitFor({ state: 'hidden' })
+      assert.equal(await page.locator('#file-operation-dialog[open]').count(), 0)
+      assert.equal(await page.locator('#event-log').textContent(), '分享到 ADB完成')
+      await page.evaluate(async () => { (await import('/src/app/mobile-export.ts')).openShareDialog() })
       const log = page.locator('#file-operation-log')
       await log.locator('summary').click()
       assert.match(await log.textContent(), /分享方式：ADB[\s\S]*等待百度输入法完成导入[\s\S]*ADB 推送及导入流程已返回/)

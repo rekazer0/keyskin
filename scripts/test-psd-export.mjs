@@ -143,8 +143,8 @@ try {
       const candidate = gen.match(/LAYOUT_NAME=(.+)/)[1]
       assert.ok(packed[`light/port/${candidate}.cnd`])
       assert.match(gen, /\[OFFSET\d+\]\s+POS=-?\d+,-?\d+/)
-      await operation.getByRole('button', { name: '完成', exact: true }).click()
-      await share.getByRole('button', { name: '关闭', exact: true }).click()
+      await share.waitFor({ state: 'hidden' })
+      assert.equal(await operation.isVisible(), false)
       await page.locator('#browser-open').setInputFiles({ name: '重新打开.bds', mimeType: 'application/octet-stream', buffer: skin })
       await page.getByRole('button', { name: '不导出', exact: true }).click()
       await page.waitForFunction(() => document.querySelector('#document-name').textContent === '重新打开.bds' && !document.querySelector('#open').disabled)
