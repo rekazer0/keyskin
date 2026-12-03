@@ -32,6 +32,7 @@ import { mobileKeyPreview, mobileAppMore, mobileMoreActions, mobileModeLabel, mo
 /** 启动环境、全局指针、画布预览、检查器与缩放。只在启动时由 main.ts 按顺序调用一次。 */
 import { wirePreviewModes } from "../exploded-preview"
 import { wireAnimationDrop } from "../animation-drop"
+import { selectFile } from "../navigation"
 
 export function wireCanvasAndInspector(): void {
   wireAnimationDrop()
@@ -63,7 +64,17 @@ export function wireCanvasAndInspector(): void {
     dismissLayoutOverview()
     const skinInfo = previewSkinInfoRow()
     const row = skinInfo?.dataset.path === path ? skinInfo : previewLayoutRows().find(row => row.dataset.path === path)
-    row?.click()
+    if (row) {
+      const animationMode = row === skinInfo ? "all" : appState.animationDesignMode
+      const animationPath = appState.selectedPath
+      const showAll = appState.animationWorkspace?.hosts?.allTypes
+      row.click()
+      if (animationMode !== "all") {
+        selectFile(animationPath, "overview", animationMode)
+        if (showAll) appState.animationWorkspace?.showAll()
+        previewLayout.focus()
+      }
+    }
     syncPreviewLayoutSelection()
   })
   const openMobilePicker = (control: HTMLElement, picker: HTMLSelectElement) => {

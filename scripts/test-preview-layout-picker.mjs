@@ -66,26 +66,28 @@ try {
   assert.equal(await toolbar.locator(".skin-state-value").textContent(), `S${stateValue}`)
   await state.selectOption("")
   await device.selectOption("galaxy-s25-ultra")
+  const toolbarPlacement = () => toolbar.evaluate(node => {
+    const rect = selector => node.querySelector(selector).getBoundingClientRect()
+    const toolbar = node.getBoundingClientRect()
+    const device = rect("#device-control")
+    const guides = rect("#toggle-guides")
+    const layout = rect("#preview-layout-control")
+    const state = rect("#skin-state-control")
+    const orientation = rect('[data-mobile-choice="orientation"]')
+    const theme = rect('[data-mobile-choice="theme"]')
+    return {
+      background: guides.right <= device.left && device.right <= layout.left && device.bottom <= toolbar.bottom &&
+        document.elementFromPoint(device.left + device.width / 2, device.top + device.height / 2)?.id === "device",
+      layout: document.elementFromPoint(layout.left + layout.width / 2, layout.top + layout.height / 2)?.id === "preview-layout",
+      center: layout.left + layout.width / 2 - (toolbar.left + toolbar.width / 2),
+      actions: layout.right <= state.left && state.width > 0 && state.right <= orientation.left &&
+        orientation.right <= theme.left && theme.right <= toolbar.right,
+    }
+  })
   for (const width of [1440, 1024, 800]) {
     await page.setViewportSize({ width, height: 900 })
-    const placement = await toolbar.evaluate(node => {
-      const rect = selector => node.querySelector(selector).getBoundingClientRect()
-      const toolbar = node.getBoundingClientRect()
-      const device = rect("#device-control")
-      const guides = rect("#toggle-guides")
-      const layout = rect("#preview-layout-control")
-      const state = rect("#skin-state-control")
-      const orientation = rect('[data-mobile-choice="orientation"]')
-      const theme = rect('[data-mobile-choice="theme"]')
-      return {
-        background: guides.right <= device.left && device.right <= layout.left && device.bottom <= toolbar.bottom &&
-          document.elementFromPoint(device.left + device.width / 2, device.top + device.height / 2)?.id === "device",
-        center: layout.left + layout.width / 2 - (toolbar.left + toolbar.width / 2),
-        actions: layout.right <= state.left && state.width > 0 && state.right <= orientation.left &&
-          orientation.right <= theme.left && theme.right <= toolbar.right,
-      }
-    })
-    assert.ok(placement.background && placement.actions && Math.abs(placement.center) < 1, `toolbar placement at ${width}px: ${JSON.stringify(placement)}`)
+    const placement = await toolbarPlacement()
+    assert.ok(placement.background && placement.layout && placement.actions && Math.abs(placement.center) < 1, `toolbar placement at ${width}px: ${JSON.stringify(placement)}`)
   }
   await page.setViewportSize({ width: 1440, height: 900 })
   await device.selectOption("canvas-checkerboard")
@@ -100,6 +102,7 @@ try {
   await layouts.selectOption(infoPath)
   await page.screenshot({ path: "/tmp/keyskin-preview-skin-info.png" })
   await layouts.selectOption(originalLayout)
+
   await page.setViewportSize({ width: 740, height: 360 })
   const more = toolbar.locator("#mobile-preview-more > summary")
   for (const [action, selector, value] of [["device", "#device", "iphone-17-pro"], ["state", "#skin-state", stateValue]]) {
@@ -125,8 +128,44 @@ try {
   const stateBox = await state.boundingBox()
   const deviceBox = await device.boundingBox()
   assert.ok(stateBox.x + stateBox.width <= deviceBox.x, "phone keeps the S state before the device picker")
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await layouts.selectOption(originalLayout)
+  const picker = await layouts.elementHandle()
+  await page.locator('[data-mode-choice="edit"]').click()
+  const animation = page.locator('[data-workspace-page="animation"]')
+  await animation.click()
+  const library = page.locator("#animation-library")
+  await library.waitFor()
+  assert.ok(await picker.evaluate(node => node === document.querySelector("#preview-layout")), "animation reuses the overview picker")
+  const animationPath = (await selection()).selected
+  const undoCount = () => page.evaluate(async () => (await import("/src/app/state.ts")).appState.undoStack.length)
+  const beforeSwitch = await undoCount()
+  const animationFilter = mode => library.locator(`[data-animation-mode="${mode}"]`)
+  await layouts.selectOption(nextLayout)
+  assert.deepEqual(await selection(), { layout: nextLayout, selected: animationPath })
+  assert.equal(await animation.getAttribute("aria-current"), "page")
+  assert.equal(await animationFilter("all").getAttribute("aria-pressed"), "true")
+  assert.equal(await picker.evaluate(node => node === document.activeElement), true)
+  await animationFilter("particle").click()
+  await layouts.selectOption(originalLayout)
+  assert.deepEqual(await selection(), { layout: originalLayout, selected: animationPath })
+  assert.equal(await animationFilter("particle").getAttribute("aria-pressed"), "true")
+  assert.equal(await undoCount(), beforeSwitch, "animation layout switches do not write to the skin")
+  await device.selectOption("galaxy-s25-ultra")
+  for (const width of [1440, 1024, 800, 761]) {
+    await page.setViewportSize({ width, height: 900 })
+    const placement = await toolbarPlacement()
+    assert.ok(placement.background && placement.layout && placement.actions, `animation toolbar placement at ${width}px: ${JSON.stringify(placement)}`)
+    if (width >= 1024) assert.ok(Math.abs(placement.center) < 1)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await layouts.selectOption(infoPath)
+  assert.deepEqual(await selection(), { layout: originalLayout, selected: infoPath })
+  assert.equal(await overview.getAttribute("aria-current"), "page")
+  await layouts.selectOption(originalLayout)
   assert.deepEqual(errors, [])
-  console.log("PASS preview toolbar groups, centered layout picker, skin information, and mobile drawer")
+  console.log("PASS shared overview and animation toolbar, skin information, and mobile drawer")
 } finally {
   await browser.close()
   await server.close()

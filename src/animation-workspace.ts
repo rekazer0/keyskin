@@ -6,7 +6,6 @@
  */
 import "./animation-workspace.css"
 import { element, emptyState, paneHeader, searchField } from "./dom-element.ts"
-import { createIcon } from "./icons.ts"
 
 const STAGE_HEIGHT_KEY = "animationStageHeightV1"
 /** 播放条高度：未设置时随内容；拖动后是固定像素值。 */
@@ -38,7 +37,7 @@ type AnimationWorkspaceHosts = {
 
 type AnimationList = "animations" | "styles"
 
-export function createAnimationWorkspace(actions: { relayout(): void; changeMode(particle: boolean): void; changeLayout(option: HTMLButtonElement): void }) {
+export function createAnimationWorkspace(actions: { relayout(): void; changeMode(particle: boolean): void }) {
   const sidebar = document.querySelector<HTMLElement>(".sidebar")!
   const workspace = document.querySelector<HTMLElement>(".workspace")!
   const library = element("section", "animation-library")
@@ -259,15 +258,6 @@ export function createAnimationWorkspace(actions: { relayout(): void; changeMode
     show,
     filter,
   }
-  const layoutControl = element("label", "ui-input ui-select animation-layout-control")
-  layoutControl.hidden = true
-  const layoutIcon = element("span", "ui-input-affix")
-  layoutIcon.append(createIcon("keyboard", 14))
-  const layoutSelect = element("select")
-  layoutSelect.setAttribute("aria-label", "动画预览布局")
-  layoutControl.append(layoutIcon, layoutSelect)
-  const toolbar = workspace.querySelector(".preview-toolbar-start")!
-  toolbar.prepend(layoutControl)
   const zoomOut = workspace.querySelector("#preview-zoom-out")!
   const zoomValue = element("output", "animation-zoom-value")
   zoomValue.setAttribute("aria-label", "画布缩放比例")
@@ -275,26 +265,6 @@ export function createAnimationWorkspace(actions: { relayout(): void; changeMode
   const panelStatus = workspace.querySelector("#panel-status")!
   const syncZoom = () => { zoomValue.value = panelStatus.textContent?.split(" · ").at(-1) ?? "" }
   const zoomObserver = new MutationObserver(syncZoom)
-  let layoutButtons = new Map<string, HTMLButtonElement>()
-  layoutSelect.addEventListener("change", () => {
-    const option = layoutButtons.get(layoutSelect.value)
-    if (!option) return
-    const previous = allTypes
-    actions.changeLayout(option)
-    if (allTypes !== previous) { allTypes = previous; actions.relayout() }
-    layoutSelect.focus()
-  })
-  function syncLayouts(path: string) {
-    layoutButtons = new Map([...sidebar.querySelectorAll<HTMLButtonElement>(".nav-layout[data-path]")].map(button => [button.dataset.path!, button]))
-    if (!layoutButtons.has(path)) { layoutControl.hidden = true; return }
-    const options = [...layoutButtons].map(([value, button]) => new Option(button.querySelector(".nav-label")?.textContent ?? value, value))
-    if (JSON.stringify([...layoutSelect.options].map(option => [option.value, option.text])) !== JSON.stringify(options.map(option => [option.value, option.text]))) {
-      layoutSelect.replaceChildren(...options)
-    }
-    layoutSelect.value = path
-    layoutControl.hidden = false
-  }
-
   const media = matchMedia("(min-width: 761px) and (min-height: 601px), (min-width: 951px)")
   let wanted = false
   let activeHosts: AnimationWorkspaceHosts | undefined
@@ -310,7 +280,6 @@ export function createAnimationWorkspace(actions: { relayout(): void; changeMode
     } else {
       zoomObserver.disconnect()
       zoomValue.remove()
-      layoutControl.hidden = true
     }
     if (!active) {
       bodies.animations.replaceChildren()
@@ -335,10 +304,9 @@ export function createAnimationWorkspace(actions: { relayout(): void; changeMode
       if (!activeHosts || allTypes) return
       filters[0].button.click()
     },
-    update(active: boolean, path?: string) {
+    update(active: boolean) {
       wanted = active
       apply()
-      if (path && activeHosts) syncLayouts(path)
     },
   }
 }

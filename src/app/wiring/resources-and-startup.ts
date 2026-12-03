@@ -130,12 +130,6 @@ export function wireResourcesAndStartup(): void {
         const workspace = createAnimationWorkspace({
           relayout: () => populateKeyInspector(),
           changeMode: particle => selectFile(appState.selectedPath, "overview", particle ? "particle" : "motion"),
-          changeLayout: option => {
-            const path = appState.selectedPath
-            const category = appState.animationWorkspaceMode
-            option.click()
-            selectFile(path, "overview", category)
-          },
         })
         appState.animationWorkspace = workspace
         if (appState.animationDesignMode !== "all") {

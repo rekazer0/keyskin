@@ -46,8 +46,6 @@ body:has(.canvas-wrap.empty) :is(.animation-stage, .animation-stage-resize-handl
 .animation-style-link > small { margin-left: auto; color: var(--tertiary); font-size: var(--font-size-xs); }
 
 .animation-library-pane > .ui-listbox:has(> [data-animation-id]) { grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--animation-card-width)), 1fr)); }
-.animation-layout-control { flex: 0 1 auto; min-width: 0; }
-.animation-layout-control[hidden] { display: none; }
 
 .animation-zoom-value { min-inline-size: 4ch; color: var(--secondary); font: var(--font-size-xs) var(--font-mono); text-align: center; white-space: nowrap; }
 
@@ -66,9 +64,6 @@ body:has(.canvas-wrap.empty) :is(.animation-stage, .animation-stage-resize-handl
 .animation-workspace .canvas-wrap[data-animation-component="PANEL"] #panel-viewport,
 .animation-workspace .canvas-wrap:is([data-animation-component="SWITCH"], [data-animation-component="CAND"]) #candidate-area { outline: 2px solid var(--selection); outline-offset: -2px; }
 
-.animation-workspace .preview-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
-.animation-workspace .preview-toolbar-end { grid-column: 2; }
-.animation-workspace .animation-layout-control { width: clamp(var(--control-height-lg), 12vw, var(--style-card-width)); }
 @media (hover: hover) {
   .animation-library [data-animation-draggable]:hover { border-color: var(--accent); }
 }

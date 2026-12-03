@@ -2143,8 +2143,8 @@ main {
   --_preview-side-width: var(--_preview-actions-width);
   display: grid;
   grid-template-columns: minmax(0, 1fr)
-    minmax(0, clamp(0px, 100% - (var(--_preview-side-width) + var(--_preview-gap)) * 2, var(--preview-picker-width)))
-    minmax(0, 1fr);
+    clamp(var(--_preview-layout-min, 0px), 100% - (var(--_preview-side-width) + var(--_preview-gap)) * 2, var(--preview-picker-width))
+    minmax(var(--_preview-right-min, 0px), 1fr);
   align-items: center;
   position: relative;
   height: var(--mobile-control-height);
@@ -2179,10 +2179,20 @@ main {
   .preview-toolbar {
     --_preview-side-width: max(var(--_preview-actions-width), min(35%, var(--preview-background-width) + var(--control-height-md) + var(--space-xs)));
   }
+  .preview-toolbar:has(#preview-layout-control:not([hidden])) {
+    --_preview-layout-min: calc(var(--control-height-md) * 2);
+    --_preview-right-min: var(--_preview-actions-width);
+  }
+  @media (max-width: 1060px) {
+    .preview-toolbar {
+      --_skin-state-width: calc(var(--control-height-md) * 2);
+      --_skin-state-end: var(--space-lg);
+    }
+  }
   #device-control { width: max-content; max-width: var(--preview-background-width); }
   #device-control > select { width: auto; field-sizing: content; }
   #device-control:has(> select:is(:open, :focus:not(:focus-visible))) { outline: 0; }
-  body:not(.animation-workspace) #preview-layout-control:not([hidden]) { display: flex; grid-column: 2; }
+  #preview-layout-control:not([hidden]) { display: flex; grid-column: 2; }
 }
 .preview-toolbar .ui-select > select { text-overflow: ellipsis; }
 @media (max-width: 1060px) {
@@ -2195,7 +2205,7 @@ main {
 #skin-state { color: transparent; }
 .skin-state-value {
   position: absolute;
-  inset-inline: var(--space-sm) var(--space-xl);
+  inset-inline: var(--space-sm) var(--_skin-state-end, var(--space-xl));
   overflow: hidden;
   white-space: nowrap;
   pointer-events: none;
