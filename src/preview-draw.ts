@@ -254,11 +254,15 @@ export function drawVisual(
     strokeBorder(context, visual, destination)
     return
   }
-  if (stretch && visual.inner) {
+  const [sx, sy, sw, sh] = visual.source
+  const solidPixel = sw === 1 && sh === 1
+  if (stretch && visual.inner && !solidPixel) {
     drawNineSlice(context, visual, destination)
   } else {
-    const [sx, sy, sw, sh] = visual.source
     if (stretch) {
+      // A single-pixel fill needs no interpolation; smoothing can sample adjacent atlas tiles.
+      const restoreSmoothing = solidPixel && context.imageSmoothingEnabled
+      if (restoreSmoothing) context.imageSmoothingEnabled = false
       context.drawImage(
         visual.image,
         sx,
@@ -270,6 +274,7 @@ export function drawVisual(
         destination.width,
         destination.height,
       )
+      if (restoreSmoothing) context.imageSmoothingEnabled = true
     } else {
       context.drawImage(
         visual.image,
