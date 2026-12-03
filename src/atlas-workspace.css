@@ -65,7 +65,12 @@
 .atlas-image-title strong, .atlas-image-title small { font: var(--font-size-xs) var(--font-mono); }
 .atlas-image-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .atlas-image-title small { color: var(--secondary); white-space: nowrap; }
-.atlas-workspace .tile-toolbar { flex: none; flex-wrap: wrap; gap: var(--space-xs); padding: var(--space-xs) var(--space-sm); margin: 0; border: 0; position: relative; border-bottom: 1px solid transparent; border-radius: 0; background: var(--panel); }
+.atlas-stage { position: relative; display: flex; flex: 1; min-height: 0; border: 1px solid var(--line-soft); border-radius: var(--radius-lg); overflow: hidden; user-select: none; }
+.atlas-workspace .tile-toolbar { position: absolute; z-index: 1; inset: var(--space-sm) auto auto var(--space-sm); max-width: calc(100% - var(--space-lg)); flex-wrap: wrap; gap: var(--space-xs); padding: var(--space-xs); margin: 0; border: 1px solid var(--line-soft); border-radius: var(--radius-md); background: var(--panel); }
+.atlas-workspace .mobile-atlas-slices:not([hidden]) { display: flex; flex: none; gap: var(--space-xs); overflow-x: auto; padding: var(--space-2xs); }
+.atlas-workspace .mobile-atlas-slices > .ui-list-item { display: grid; flex: none; width: auto; gap: var(--space-2xs); padding: var(--space-2xs); text-align: center; }
+.atlas-workspace .mobile-atlas-slices canvas { display: block; width: calc(var(--control-height-lg) * 1.5); height: auto; border-radius: var(--radius-sm); }
+.atlas-workspace .mobile-atlas-slices small { font: var(--font-size-micro) var(--font-mono); }
 .atlas-workspace #delete-tile { margin-left: 0; }
 .atlas-surface { position: relative; display: grid; place-items: center; flex: 1; min-height: 0; overflow: hidden; }
 .atlas-workspace #workspace-image-figure { width: 100%; height: 100%; max-height: none; padding: var(--space-2xl); box-sizing: border-box; overflow: visible; }
@@ -78,8 +83,10 @@
 .resource-workspace #resource-back { display: none; }
 .atlas-workspace #tile-inspector:not([hidden]) { display: grid; gap: var(--space-sm); padding: var(--space-md); margin: 0; border: 0; }
 .atlas-workspace #tile-inspector h3 { margin: 0; font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); }
-.atlas-workspace .tile-heading { display: grid; gap: var(--space-xs); }
-.atlas-workspace #tile-preview-wrap { height: calc(var(--control-height-md) * 5); aspect-ratio: auto; margin: 0 0 var(--space-xs); }
+.atlas-workspace .tile-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-xs); }
+.atlas-workspace #tile-preview-wrap { position: relative; height: var(--atlas-preview-height); aspect-ratio: auto; margin: 0 0 var(--space-xs); }
+.atlas-workspace #tile-preview-guides { position: absolute; pointer-events: none; }
+.atlas-workspace #tile-preview-guides > .ui-image-editor-guide { pointer-events: auto; }
 .atlas-workspace #tile-preview { min-height: 0; }
 .atlas-workspace #tile-inspector .geometry-fields:not([hidden]) { display: grid; gap: var(--space-sm); }
 .atlas-workspace #tile-inspector .ui-field { grid-template-columns: auto minmax(0, 1fr); gap: var(--space-sm); }
@@ -92,7 +99,4 @@
 /* 弱分隔线独立绘制，不改变面板外形或控件尺寸。 */
 .atlas-workspace .atlas-stretch::before {
   content: ""; position: absolute; top: -1px; inset-inline: var(--space-xs); height: 1px; background: var(--line-soft); border-radius: var(--radius-full); pointer-events: none;
-}
-.atlas-workspace .tile-toolbar::after {
-  content: ""; position: absolute; bottom: -1px; inset-inline: var(--space-xs); height: 1px; background: var(--line-soft); border-radius: var(--radius-full); pointer-events: none;
 }

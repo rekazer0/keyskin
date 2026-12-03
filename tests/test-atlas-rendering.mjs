@@ -4,6 +4,7 @@ import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
 import { strToU8, unzipSync, zipSync } from 'fflate'
 import { bdsFixture } from '../tests/helpers/baidu-fixture.mjs'
+import { dismissStartupDisclaimer } from './helpers/open-editor-template.mjs'
 import { decodePng, encodePng } from '../src/ssf/ssf-png.ts'
 
 const root = new URL('..', import.meta.url).pathname
@@ -34,19 +35,31 @@ try {
       const errors = []
       page.on('pageerror', error => errors.push(error.message))
       await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+      await dismissStartupDisclaimer(page)
       await page.locator('#browser-open').setInputFiles({ name: 'atlas.bds', mimeType: 'application/octet-stream', buffer: Buffer.from(fixture) })
       await page.waitForSelector('.canvas-wrap:not(.empty)')
       await page.waitForFunction(() => !document.querySelector('#open').disabled && (!document.querySelector('#file-operation-dialog').open || !document.querySelector('#file-operation-close').disabled))
       const close = page.locator('#file-operation-dialog[open] #file-operation-close')
       if (await close.isVisible()) await close.click()
       await page.getByRole('button', { name: '编辑模式', exact: true }).click()
+      const previewGuides = page.locator('#toggle-guides')
+      if (await previewGuides.getAttribute('aria-pressed') === 'false') await previewGuides.click()
       await page.locator('[data-workspace-page="resources"]').click()
       await page.locator('[data-resource-page="image"]').click()
       const card = page.locator('#resource-gallery .ui-image-card[data-path$="/btn.png"]')
       await card.dblclick()
       const dialog = page.locator('#atlas-editor-dialog')
       const surface = dialog.locator('.atlas-surface')
+      const grid = dialog.getByRole('button', { name: '显示切片网格' })
       await page.waitForFunction(width => document.querySelector('#workspace-image').naturalWidth === width && document.querySelector('#atlas-viewport').width > 1, width)
+      assert.equal(await grid.getAttribute('aria-pressed'), 'true')
+      await grid.click()
+      assert.equal(await previewGuides.getAttribute('aria-pressed'), 'true', 'turning off the grid keeps the main canvas guides on')
+      const newSlice = dialog.getByRole('button', { name: '新建切片', exact: true })
+      await newSlice.click()
+      assert.equal(await grid.getAttribute('aria-pressed'), 'true', 'drawing a slice shows the grid again')
+      await newSlice.click()
+      await page.locator('#atlas-zoom-fit').dblclick()
       const fittedPixels = await page.locator('#atlas-viewport').evaluate(canvas => canvas.width * canvas.height)
       await page.evaluate(() => {
         const box = document.querySelector('#atlas-canvas').getBoundingClientRect(), wrap = document.querySelector('.atlas-surface')
@@ -92,6 +105,9 @@ try {
       }
 
       const start = { x: Math.round(wrap.x + wrap.width / 2), y: Math.round(wrap.y + wrap.height / 2) }
+      await surface.evaluate(wrap => wrap.addEventListener('pointerdown', event => {
+        wrap.dataset.testPointer = String(event.pointerId)
+      }, { once: true, capture: true }))
       await page.mouse.move(start.x, start.y)
       await page.mouse.down({ button: 'middle' })
       const beforeBurst = await dialog.locator('#atlas-canvas').boundingBox()
@@ -106,7 +122,7 @@ try {
         preview.clearRect = (...args) => { previewClears++; previewClear(...args) }
         mutations.observe(document.querySelector('#atlas-editor-dialog .ui-dialog-header'), { subtree: true, childList: true, attributes: true })
         const wrap = document.querySelector('.atlas-surface')
-        for (let i = 1; i <= 50; i++) wrap.dispatchEvent(new PointerEvent('pointermove', { clientX: start.x + i, clientY: start.y + i }))
+        for (let i = 1; i <= 50; i++) wrap.dispatchEvent(new PointerEvent('pointermove', { pointerId: Number(wrap.dataset.testPointer), buttons: 4, clientX: start.x + i, clientY: start.y + i }))
         const immediate = clears
         await new Promise(requestAnimationFrame)
         mutations.disconnect()
@@ -120,9 +136,9 @@ try {
       assert.equal(afterBurst.x - beforeBurst.x, 50, 'frame batching keeps the latest drag position')
       assert.deepEqual(batching, { immediate: 0, clears: 1, imageDraws: 0, previewClears: 0, panelUpdates: 0 }, 'pan repaints only the guides, at most once per frame')
 
-      await page.mouse.move(wrap.x + 16, wrap.y + 16)
+      await page.mouse.move(wrap.x + 16, wrap.y + wrap.height - 48)
       await page.mouse.down()
-      await page.mouse.move(wrap.x + 40, wrap.y + 32, { steps: 4 })
+      await page.mouse.move(wrap.x + 40, wrap.y + wrap.height - 32, { steps: 4 })
       await page.mouse.up()
       const afterLeftDrag = await dialog.locator('#atlas-canvas').boundingBox()
       assert.deepEqual([afterLeftDrag.x - afterBurst.x, afterLeftDrag.y - afterBurst.y], [24, 16], 'dragging blank space with the left button also pans')

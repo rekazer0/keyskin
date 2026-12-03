@@ -2,7 +2,7 @@ import { bindListboxKeys, element, iconButton } from "./dom-element.ts"
 import { closeDialog } from "./motion.ts"
 import { bindDialog } from "./app/ask.ts"
 import { wheelZoomFactor } from "./wheel-zoom"
-import type { TileSlice } from "./tiles"
+import { tilePreviewDestination, type TileSlice } from "./tiles"
 import "./atlas-workspace.css"
 
 type AtlasState = {
@@ -17,7 +17,8 @@ type AtlasState = {
   height: number
   slices: TileSlice[]
   selected?: TileSlice
-  selectMobileSlice?(index: number): void
+  artwork?: HTMLImageElement | HTMLCanvasElement
+  selectSlice?(index: number): void
   dirty: boolean
   feedback: string
   editable: boolean
@@ -52,6 +53,7 @@ export function createAtlasWorkspace(actions: {
   const figureHome = figure.parentElement!
   const inspector = get("#tile-inspector")
   const inspectorHome = inspector.parentElement!
+  const sliceSize = get("#tile-size")
   const dialog = element("dialog", "ui-dialog ui-image-editor atlas-workspace")
   dialog.id = "atlas-editor-dialog"
   dialog.dataset.variant = "atlas"
@@ -60,25 +62,27 @@ export function createAtlasWorkspace(actions: {
   form.method = "dialog"
   form.noValidate = true
   const dialogHeader = element("header", "ui-dialog-header")
-  const dialogTitle = element("div")
+  const dialogTitle = element("div", "ui-dialog-title")
   dialogTitle.append(Object.assign(element("h2"), { textContent: "编辑切片" }))
-  const allStyles = Object.assign(element("button", "ui-button"), { type: "button", textContent: "全部样式", hidden: true })
-  allStyles.dataset.variant = "quiet"
-  allStyles.addEventListener("click", () => { void closeDialog(dialog, "styles") })
+  const allStyles = iconButton("arrow-left", "全部样式", () => { void closeDialog(dialog, "styles") })
+  allStyles.hidden = true
   dialogHeader.append(allStyles, dialogTitle)
   const body = element("div", "ui-dialog-body")
   const stage = element("div", "ui-image-editor-preview")
+  const surface = element("div", "atlas-stage")
   const controls = element("div", "ui-image-editor-controls")
-  const sliceList = element("div", "ui-resource-grid mobile-atlas-slices")
+  const sliceList = element("div", "mobile-atlas-slices")
   sliceList.setAttribute("role", "listbox")
   sliceList.setAttribute("aria-label", "图片切片")
+  sliceList.setAttribute("aria-orientation", "horizontal")
   sliceList.hidden = true
   bindListboxKeys(sliceList, row => { row.click(); row.focus() })
-  controls.append(sliceList)
   let sliceSignature = ""
+  let stripArtwork: AtlasState["artwork"]
   const wrap = element("div", "atlas-surface ui-checker")
   wrap.dataset.size = "lg"
-  stage.append(wrap)
+  surface.append(wrap)
+  stage.append(surface, sliceList)
   body.append(stage, controls)
   const footer = element("footer", "ui-dialog-footer")
   const status = element("span", "ui-dialog-status")
@@ -109,7 +113,7 @@ export function createAtlasWorkspace(actions: {
   viewport.setAttribute("aria-hidden", "true")
   canvas.after(viewport)
   const heading = element("div", "atlas-image-title")
-  const title = element("strong")
+  const title = element("strong", "ui-badge")
   const meta = element("small")
   heading.append(title, meta)
   dialogTitle.append(heading)
@@ -201,7 +205,7 @@ export function createAtlasWorkspace(actions: {
   fit.addEventListener("dblclick", () => { panLocked = !panLocked; syncPanLock() })
   syncPanLock()
   zoom.append(button("atlas-zoom-out", "缩小", "minus", () => zoomBy(1 / 1.2)), fit, button("atlas-zoom-in", "放大", "plus", () => zoomBy(1.2)))
-  stage.append(zoom)
+  surface.append(zoom)
   wrap.addEventListener("wheel", event => {
     if (!editorActive) return
     event.preventDefault()
@@ -279,25 +283,33 @@ export function createAtlasWorkspace(actions: {
     state = next
     form.dataset.readonly = String(!next.editable)
     desktopEditor = isDesktopEditor()
-    const mobileEditor = portrait.matches && Boolean(next.selectMobileSlice)
+    const mobileEditor = portrait.matches && Boolean(next.selectSlice)
     editorActive = Boolean(next.path) && (Boolean(next.reference) || (desktopEditor || mobileEditor) && next.active)
     allStyles.hidden = saveAs.hidden = !next.reference
     saveAs.disabled = !next.editable
-    if (mobileEditor && editorActive) dialog.dataset.mobileAtlas = "true"
+    if (portrait.matches && editorActive) dialog.dataset.mobileAtlas = "true"
     else delete dialog.dataset.mobileAtlas
-    sliceList.hidden = !mobileEditor || !editorActive || !next.slices.length
+    sliceList.hidden = !editorActive || !next.selectSlice || !next.slices.length
     if (!sliceList.hidden) {
-      const signature = next.slices.map(({ index, source }) => `${index}:${source[2]}:${source[3]}`).join("|")
-      if (signature !== sliceSignature) {
+      const artwork = next.artwork
+      const url = artwork instanceof HTMLImageElement ? artwork.src : next.path
+      const signature = `${url}|${next.slices.map(({ index, source }) => `${index}:${source.join(",")}`).join("|")}`
+      if (signature !== sliceSignature || artwork !== stripArtwork) {
         sliceSignature = signature
-        sliceList.replaceChildren(...next.slices.map(({ index, source }) => {
+        stripArtwork = artwork
+        sliceList.replaceChildren(...next.slices.map(({ index, source: [x, y, width, height] }) => {
           const option = Object.assign(element("button", "ui-list-item"), { type: "button" })
           option.dataset.sliceIndex = String(index)
           option.setAttribute("role", "option")
-          const text = element("span", "ui-list-item-text")
-          text.append(Object.assign(element("strong"), { textContent: `IMG${index}` }), Object.assign(element("small"), { textContent: `${source[2]} × ${source[3]}` }))
-          option.append(text)
-          option.addEventListener("click", () => state?.selectMobileSlice?.(index))
+          option.setAttribute("aria-label", `切片 #${index}，${width} × ${height}`)
+          const thumbnail = Object.assign(element("canvas", "ui-checker"), { width: 96, height: 96 })
+          thumbnail.setAttribute("aria-hidden", "true")
+          if (artwork && width > 0 && height > 0) {
+            const rect = tilePreviewDestination(width, height, thumbnail.width)
+            thumbnail.getContext("2d")?.drawImage(artwork, x, y, width, height, rect.x, rect.y, rect.width, rect.height)
+          }
+          option.append(thumbnail, Object.assign(element("small"), { textContent: `#${index}` }))
+          option.addEventListener("click", () => state?.selectSlice?.(index))
           return option
         }))
       }
@@ -328,7 +340,7 @@ export function createAtlasWorkspace(actions: {
     if (editorActive) {
       if (figure.parentElement !== wrap) wrap.append(figure)
       if (inspector.parentElement !== controls) controls.append(inspector)
-      if (toolbar.parentElement !== stage) stage.prepend(toolbar)
+      if (toolbar.parentElement !== surface) surface.append(toolbar)
       if (!dialog.open && !finishing) {
         actions.begin()
         dialog.returnValue = ""
@@ -349,6 +361,8 @@ export function createAtlasWorkspace(actions: {
       if (viewport.height !== 1) viewport.height = 1
     }
     const slice = next.selected
+    sliceSize.hidden = !editorActive || !slice
+    sliceSize.textContent = slice ? `${slice.source[2]} × ${slice.source[3]}` : ""
     title.textContent = next.path.split("/").pop() || "图片"
     title.title = next.path
     get(".source-heading .inspector-context h2").textContent = next.styleActive ? "样式编辑" : "检查器"

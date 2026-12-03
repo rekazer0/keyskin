@@ -21,7 +21,6 @@ import { resolvePanelConfig, DEFAULT_BDA_PANEL_WIDTH, DEFAULT_BDA_PANEL_HEIGHT }
 import { resolveCandidateInputTextVisual, resolveCandidateTextVisuals } from "../candidate-style.ts"
 import { availableSkinStates, canvasFitWidth, previewScalePercent } from "../panel-tools.ts"
 import { populateKeyInspector } from "./key-inspector"
-import { setDrawingTile, drawAtlas } from "./tile-editing"
 import { nativeCandidateText, refreshNativeScenes, refreshPalmPreview, refreshXunfeiPreview } from "./native-preview"
 
 export function simulationLanguage(): "zh" | "en" {
@@ -713,8 +712,6 @@ export function setGuidesVisible(enabled: boolean): void {
   }
   preview.setGuides(appState.guidesVisible)
   toolbarPreview.setGuides(appState.guidesVisible)
-  if (!enabled) setDrawingTile(false)
-  drawAtlas()
 }
 
 export function syncCandidateSelection(): void {

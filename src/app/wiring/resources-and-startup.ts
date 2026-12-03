@@ -12,13 +12,13 @@ import { emitStyleLibrary, emitStyleLibraryPreview, emitStyleLibraryImage, apply
 import { canvasEditable, isEditing, updateDirty, commitBatch, redo, undo, hasUnsavedChanges, prepareDocumentReplacement } from "../edit-history"
 import { soundPathForFilename } from "../../sounds.ts"
 import { bindPaneResize, applyModeState } from "../mobile-layout"
-import { refreshPreview, setGuidesVisible, updateDevicePreview, refreshSimulationPreview, fitCanvasPreview } from "../preview-render"
+import { refreshPreview, updateDevicePreview, refreshSimulationPreview, fitCanvasPreview } from "../preview-render"
 import { renderResourceInspector, selectResourceImage, uploadResourceImage, hideImageWorkspace, updateResourceActionButtons } from "../resource-inspector"
 import { wireResourceSelection } from "../resource-gallery"
 import { wireResourceTransfer, downloadResourceSelection, resourceDropTarget, uploadResourceFiles, deleteCatalogFont } from "../resource-transfer"
 import { selectFile } from "../navigation"
 import { populateKeyInspector } from "../key-inspector"
-import { autoSliceSelectedImage, drawAtlas, finishAtlasEdits, scheduleAtlasDraw, commitTile, moveSelectedTile, deleteSelectedTile, populateTileInspector, nextSliceIndex } from "../tile-editing"
+import { autoSliceSelectedImage, drawAtlas, finishAtlasEdits, scheduleAtlasDraw, commitTile, moveSelectedTile, deleteSelectedTile, populateTileInspector, nextSliceIndex, toggleAtlasGuides } from "../tile-editing"
 import { type TileRect, duplicateTileSlice } from "../../tiles.ts"
 import { type Change } from "../../history.ts"
 import { showStatus, runFileOperation, showError } from "../file-operations"
@@ -157,7 +157,7 @@ export function wireResourcesAndStartup(): void {
             if (action === "styles") reference?.allStyles()
           },
           autoSlice: () => { void autoSliceSelectedImage() },
-          guides: () => setGuidesVisible(!appState.guidesVisible),
+          guides: toggleAtlasGuides,
           redraw: scheduleAtlasDraw,
           stretch: enabled => {
             const slice = appState.slices.find(item => item.index === appState.selectedTileIndex)

@@ -171,6 +171,7 @@ export const appState = {
   selectedResourcePath: "",
   tilePath: "",
   tileDocument: IniDocument.parse(""),
+  atlasGuidesVisible: true,
   atlasEdits: undefined as Map<string, Exclude<Change, { kind: "batch" }>> | undefined,
   expandedAtlasImage: undefined as { bytes: Uint8Array; canvas: HTMLCanvasElement } | undefined,
   atlasFeedback: "",

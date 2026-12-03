@@ -3,10 +3,10 @@ import type { JsonObject } from "../palm/sxi-ini.ts"
 import { type BdaTileUsage } from "./types"
 import { appState } from "./state"
 import { currentBdaAppearance } from "./bda-documents"
-import { type TileSlice, type TileRect, nextTileIndex, tilePreviewDestination, tileSlices, tileCorners, type TilePoint, updateTileSlice, removeTileSlice, moveTileRect, duplicateTileSlice, withTileHeader } from "../tiles.ts"
+import { type TileSlice, type TileRect, nextTileIndex, tileSlices, tileCorners, type TilePoint, updateTileSlice, removeTileSlice, moveTileRect, duplicateTileSlice, withTileHeader } from "../tiles.ts"
 import { bdaStyleID } from "../bda.ts"
 import { updateBdaImageInnerRect } from "../bda-encode.ts"
-import { sourceName, workspaceImage, atlasCanvas, tilePreviewWrap, tilePreview, tileInspector, bdaTileUsage, tileSourceFieldsGroup, tileInnerTitle, newTileButton, duplicateTileButton, deleteTileButton, moveTileButton, tileTitle, tileSourceFields, tileInnerFields, resourceGallery } from "./dom"
+import { sourceName, workspaceImage, atlasCanvas, tilePreviewWrap, tileInspector, bdaTileUsage, tileSourceFieldsGroup, tileInnerTitle, newTileButton, duplicateTileButton, deleteTileButton, moveTileButton, tileTitle, tileSourceFields, tileInnerFields, resourceGallery } from "./dom"
 import { setSourceValue } from "./config-context"
 import { IniDocument } from "../ini.ts"
 import { isEditing, commitBytes, updateDirty, commitText, commitBatch } from "./edit-history"
@@ -22,7 +22,7 @@ import { editSxi } from "./sxi-fields"
 import { palmTileSlices, removePalmTile, setPalmTile, setPalmTiles } from "../palm/palm-style-edit.ts"
 import { openPalmSkin, refreshSxiDocument } from "./sxi-documents"
 import { renderResourceInspector } from "./resource-inspector"
-import { drawNineSliceImage } from "../preview-draw.ts"
+import { drawAtlasTilePreview, tileStretchMargins } from "./atlas-tile-preview"
 
 function bdaTileUsageKey(usage: BdaTileUsage | undefined): string {
   return usage ? `${usage.ref.key}:${usage.highlighted ? "highlight" : "normal"}` : ""
@@ -108,6 +108,7 @@ export function finishAtlasEdits(save: boolean, back: () => void): void {
   appState.tileTransform = undefined
   appState.movingTiles = []
   appState.atlasEdits = undefined
+  appState.atlasGuidesVisible = true
   appState.expandedAtlasImage = undefined
   appState.atlasFeedback = ""
   workspaceImage.style.visibility = ""
@@ -182,7 +183,7 @@ function reloadPalmSlices(selected = appState.selectedTileIndex, path = appState
   updateDirty()
 }
 
-function selectMobileAtlasSlice(index: number): void {
+function selectAtlasSlice(index: number): void {
   appState.atlasFeedback = ""
   appState.selectedTileGroup = []
   appState.tileSelectionAnchor = index
@@ -221,8 +222,9 @@ export function syncAtlasWorkspace(): void {
     path: appState.selectedResourcePath,
     width, height,
     slices: appState.slices, selected: slice, editable: isEditing(), bda: appState.archive?.format === "bda",
-    selectMobileSlice: appState.bdaSliceReturn ? undefined : selectMobileAtlasSlice,
-    guides: appState.guidesVisible, dirty: Boolean(appState.atlasEdits?.size), feedback: appState.atlasFeedback,
+    artwork: expandedAtlasCanvas() ?? (workspaceImage.complete && workspaceImage.naturalWidth ? workspaceImage : undefined),
+    selectSlice: appState.bdaSliceReturn ? undefined : selectAtlasSlice,
+    guides: appState.atlasGuidesVisible, dirty: Boolean(appState.atlasEdits?.size), feedback: appState.atlasFeedback,
   })
 }
 
@@ -231,7 +233,7 @@ export function scheduleAtlasDraw(): void {
   appState.atlasDrawFrame = requestAnimationFrame(() => {
     appState.atlasDrawFrame = 0
     // 只有切片本身变化才需要刷新检查器；平移和缩放只更新画面。
-    if (appState.tileTransform) drawAtlas()
+    if (appState.tileTransform || appState.movingTiles.length) drawAtlas()
     else paintAtlas()
   })
 }
@@ -240,7 +242,8 @@ export function drawAtlas(): void {
   if (appState.atlasDrawFrame) cancelAnimationFrame(appState.atlasDrawFrame)
   appState.atlasDrawFrame = 0
   syncAtlasWorkspace()
-  drawTilePreview()
+  const image = expandedAtlasCanvas() ?? (workspaceImage.complete && workspaceImage.naturalWidth ? workspaceImage : undefined)
+  drawAtlasTilePreview(appState.selectedTileGroup.length ? undefined : primaryTile(), image, slicesEditable())
   paintAtlas()
 }
 
@@ -291,7 +294,7 @@ function paintAtlas(): void {
     context.imageSmoothingEnabled = imageBounds.width <= naturalWidth
     context.drawImage(expanded ?? workspaceImage, 0, 0)
   }
-  if (!appState.resourceConfigActive || !appState.guidesVisible) return
+  if (!appState.atlasGuidesVisible || (!viewport && !appState.resourceConfigActive)) return
 
   const moved = new Map(appState.movingTiles.map(slice => [slice.index, slice]))
   const allVisible = appState.tileDraft
@@ -377,33 +380,6 @@ function primaryTile(): TileSlice | undefined {
     ?? appState.slices.find(slice => slice.index === appState.selectedTileIndex)
 }
 
-function drawTilePreview(): void {
-  const slice = appState.selectedTileGroup.length ? undefined : primaryTile()
-  tilePreviewWrap.hidden = !slice
-  const context = tilePreview.getContext("2d")
-  if (!context) return
-  context.clearRect(0, 0, tilePreview.width, tilePreview.height)
-  const expanded = expandedAtlasCanvas()
-  if (!slice || !expanded && (!workspaceImage.complete || !workspaceImage.naturalWidth)) return
-  const [x, y, width, height] = slice.source
-  if (width <= 0 || height <= 0) return
-  const image = expanded ?? workspaceImage
-  context.imageSmoothingEnabled = false
-  const [ix, iy, iw, ih] = slice.inner ?? [0, 0, 0, 0]
-  const left = ix - x, top = iy - y
-  if (iw > 0 && ih > 0 && left >= 0 && top >= 0 && left + iw <= width && top + ih <= height) {
-    const stretchedWidth = width * 1.75
-    const destination = tilePreviewDestination(stretchedWidth, height * 1.25, tilePreview.width)
-    drawNineSliceImage(context, { image, source: slice.source, inner: [left, top, iw, ih] }, destination, undefined, destination.width / stretchedWidth)
-    return
-  }
-  const destination = tilePreviewDestination(width, height, tilePreview.width)
-  context.drawImage(image, x, y, width, height, destination.x, destination.y, destination.width, destination.height)
-  context.lineWidth = 2
-  context.strokeStyle = getComputedStyle(atlasCanvas).getPropertyValue("--accent").trim()
-  context.strokeRect(destination.x + 1, destination.y + 1, destination.width - 2, destination.height - 2)
-}
-
 export function populateTileInspector(): void {
   const count = appState.selectedTileGroup.length
   const slice = count ? undefined : primaryTile()
@@ -440,9 +416,9 @@ export function populateTileInspector(): void {
     field.value = slice ? String(slice.source[index]) : ""
     field.disabled = !slice || !isEditing() || bdaSelected
   }
+  const margins = slice?.inner && tileStretchMargins(slice.source, slice.inner)
   for (const field of tileInnerFields) {
     const index = Number(field.dataset.tileInner)
-    const margins = slice?.inner && [slice.inner[0] - slice.source[0], slice.inner[1] - slice.source[1], slice.source[0] + slice.source[2] - slice.inner[0] - slice.inner[2], slice.source[1] + slice.source[3] - slice.inner[1] - slice.inner[3]]
     field.value = slice?.inner ? String(bdaSelected ? slice.inner[index] : margins![index]) : ""
     const label = (bdaSelected ? ["X", "Y", "W", "H"] : ["左", "上", "右", "下"])[index]
     field.parentElement!.querySelector(".ui-input-affix")!.textContent = label
@@ -694,8 +670,13 @@ function renderResourceInspectorMetadata(): void {
   }
 }
 
+export function toggleAtlasGuides(): void {
+  appState.atlasGuidesVisible = !appState.atlasGuidesVisible
+  if (appState.atlasGuidesVisible) drawAtlas()
+  else setDrawingTile(false)
+}
 export function setDrawingTile(active: boolean): void {
-  if (active) appState.atlasFeedback = ""
+  if (active) { appState.atlasFeedback = ""; appState.atlasGuidesVisible = true }
   appState.drawingTile = active
   appState.tileDragStart = undefined
   appState.tileDraft = undefined

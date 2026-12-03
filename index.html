@@ -682,9 +682,13 @@
           <div id="tile-inspector" class="ui-section">
             <div class="tile-heading">
               <h3 id="tile-title">切片</h3>
+              <small id="tile-size" class="ui-field-note" hidden></small>
               <select id="bda-tile-usage" aria-label="BDA 图片样式引用" hidden></select>
             </div>
-            <div id="tile-preview-wrap" class="ui-checker" hidden><canvas id="tile-preview" width="240" height="240" aria-label="选中切片放大预览"></canvas></div>
+            <div id="tile-preview-wrap" class="ui-checker" hidden>
+              <canvas id="tile-preview" width="240" height="240" aria-label="选中切片放大预览"></canvas>
+              <div id="tile-preview-guides" hidden></div>
+            </div>
             <div id="tile-source-fields" class="inspector-grid geometry-fields">
               <div class="ui-field" title="切片区域（SOURCE）"><span>位置</span><div class="ui-field-pair">
                 <label class="ui-input"><span class="ui-input-affix">X</span><input data-tile-source="0" type="number" aria-label="切片 X" /></label>

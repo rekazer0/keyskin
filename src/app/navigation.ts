@@ -1,6 +1,6 @@
 import { appState } from "./state"
 import { source, preview } from "./canvas-interaction"
-import { candidateComposition, canvasWrap, toggleGuides, mobilePreviewGuides, newTileButton, atlasCanvas, resourceListView, resourceDetail, sourceName, quickInspector, files } from "./dom"
+import { candidateComposition, canvasWrap, newTileButton, atlasCanvas, resourceListView, resourceDetail, sourceName, quickInspector, files } from "./dom"
 import { setGuidesVisible, refreshPreview, syncCandidateSelection } from "./preview-render"
 import { bdaAppearancePart, currentBdaAppearance, bdaBasePath, refreshBdaLayout, isBdaVirtualTextPath, isBdaLayoutPath, isBdaAppearancePartPath } from "./bda-documents"
 import { clearResourceWindow } from "./resource-grid-window"
@@ -62,13 +62,7 @@ export function selectFile(
   preview.animationView = appState.animationDesignMode !== "all"
   appState.resourceConfigActive = resourceMode === "image" || resourceMode === "style" || resourceMode === "sound"
   appState.resourceInspectorMode = resourceMode === "style" ? "style" : resourceMode === "sound" ? "sound" : "image"
-  const guideLabel = appState.resourceInspectorMode === "image" && appState.resourceConfigActive ? "切片网格" : "辅助线"
-  for (const button of [toggleGuides, mobilePreviewGuides]) {
-    button.title = guideLabel
-    button.setAttribute("aria-label", guideLabel)
-  }
-  if (appState.resourceConfigActive) setGuidesVisible(appState.resourceInspectorMode === "image")
-  else if (resourceMode === "motion" || resourceMode === "particle") setGuidesVisible(false)
+  if (resourceMode === "motion" || resourceMode === "particle") setGuidesVisible(false)
   appState.selectedResourceGalleryPaths = []
   appState.resourceSelectionAnchor = ""
   if (!appState.resourceConfigActive) {

@@ -575,11 +575,12 @@ input.ui-input, select.ui-input { padding: 0 var(--space-sm); }
 :is(.ui-image-editor-preview, .ui-image-editor-result) > canvas { display: block; width: 100%; height: 100%; }
 .ui-image-editor .ui-field { align-self: start; }
 .ui-image-editor:where(:not([data-variant="atlas"])) .ui-field-pair { grid-template-columns: minmax(0, 1fr); }
-.ui-image-editor[data-variant="atlas"] > form { gap: var(--space-md); padding: var(--space-lg); }
-.ui-image-editor[data-variant="atlas"] .ui-dialog-header { align-items: flex-start; }
+.ui-image-editor[data-variant="atlas"] { --_width: var(--editor-dialog-width); }
+.ui-image-editor[data-variant="atlas"] > form { height: min(var(--editor-dialog-height), calc(var(--viewport-height) - var(--space-2xl) - var(--space-2xs))); gap: var(--space-lg); padding: var(--space-xl); }
+.ui-image-editor[data-variant="atlas"] .ui-dialog-header { align-items: center; }
 .ui-image-editor[data-variant="atlas"] .ui-dialog-header > .ui-icon-button { margin: 0; }
-.ui-image-editor[data-variant="atlas"] .ui-dialog-body { grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--control-height-md) * 9)); gap: var(--space-md); overflow: hidden; }
-.ui-image-editor[data-variant="atlas"] .ui-image-editor-preview { display: flex; flex-direction: column; border: 1px solid var(--line-soft); }
+.ui-image-editor[data-variant="atlas"] .ui-dialog-body { grid-template-columns: minmax(0, 1fr) minmax(0, min(var(--atlas-inspector-width), 40%)); gap: var(--space-lg); overflow: hidden; }
+.ui-image-editor[data-variant="atlas"] .ui-image-editor-preview { display: flex; flex-direction: column; gap: var(--space-sm); }
 .ui-image-editor[data-variant="atlas"] .ui-image-editor-controls { display: block; overflow-y: auto; overscroll-behavior: contain; background: var(--panel); border: 1px solid var(--line-soft); border-radius: var(--radius-lg); }
 .ui-image-editor[data-variant="atlas"] .ui-dialog-footer { padding-top: var(--space-sm); }
 .ui-resource-slices .ui-resource-grid { display: grid; gap: var(--space-sm); grid-template-columns: repeat(2, minmax(0, 1fr)); }

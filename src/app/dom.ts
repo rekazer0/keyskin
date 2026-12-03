@@ -569,6 +569,7 @@ export const tileSourceFieldsGroup = $("#tile-source-fields")
 export const tilePreviewWrap = $("#tile-preview-wrap")
 
 export const tilePreview = $("#tile-preview") as HTMLCanvasElement
+export const tilePreviewGuides = $("#tile-preview-guides")
 
 export const newTileButton = $("#new-tile") as HTMLButtonElement
 

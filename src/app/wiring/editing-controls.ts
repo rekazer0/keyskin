@@ -33,6 +33,7 @@ import { runFileOperation, adaptArchiveForIos26, showError } from "../file-opera
 import { openPanelCopyDialog, updatePanelCopyForm, copyPanel } from "../panel-copy"
 import { inspectorSourceToggle } from "../dom"
 import { layoutConversionButton, mobilePanelScaleMode } from "../dom"
+import { bindAtlasStretchGuides } from "../atlas-tile-preview"
 
 /** 源码编辑器、属性字段、主题与方向、资源与键盘图替换。只在启动时由 main.ts 按顺序调用一次。 */
 export function wireEditingControls(): void {
@@ -230,7 +231,6 @@ export function wireEditingControls(): void {
   }
   newTileButton.addEventListener("click", () => {
     if (!appState.selectedResourcePath || !isEditing()) return
-    if (!appState.guidesVisible) setGuidesVisible(true)
     setDrawingTile(!appState.drawingTile)
   })
   duplicateTileButton.addEventListener("click", duplicateSelectedTile)
@@ -328,7 +328,7 @@ export function wireEditingControls(): void {
   atlasCanvas.tabIndex = 0
   const atlasFigure = atlasCanvas.parentElement!
   atlasFigure.addEventListener("pointerdown", (event) => {
-    if (!appState.resourceConfigActive || event.button !== 0 || !event.isPrimary || atlasCanvas.hidden) return
+    if ((!appState.resourceConfigActive && !appState.atlasStyleEdit) || event.button !== 0 || !event.isPrimary || atlasCanvas.hidden) return
     const onCanvas = event.target === atlasCanvas
     const point = atlasPoint(event)
     if (appState.drawingTile && onCanvas && canTransformTiles()) {
@@ -340,7 +340,7 @@ export function wireEditingControls(): void {
     }
     const modified = event.ctrlKey || event.metaKey || event.shiftKey
     const selected = appState.slices.find(slice => slice.index === appState.selectedTileIndex)
-    if (!modified && selected && canTransformTiles() && appState.guidesVisible && !appState.drawingTile) {
+    if (!modified && selected && canTransformTiles() && appState.atlasGuidesVisible && !appState.drawingTile) {
       const scale = atlasImageSize()[0] / atlasCanvas.getBoundingClientRect().width
       const [, , width, height] = selected.source
       const radius = event.pointerType === "touch" ? 22 : 6
@@ -416,6 +416,7 @@ export function wireEditingControls(): void {
   for (const field of [...tileSourceFields, ...tileInnerFields]) {
     field.addEventListener("change", updateSelectedTile)
   }
+  bindAtlasStretchGuides({ schedule: scheduleAtlasDraw, draw: drawAtlas, commit: commitTile })
   skinState.addEventListener("change", () => {
     const state = skinState.value ? Number(skinState.value) : undefined
     activateSkinState(state)

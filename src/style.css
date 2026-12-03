@@ -3019,7 +3019,6 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   #atlas-editor-dialog[data-mobile-atlas] #workspace-image:not([hidden]) { display: block; grid-area: 1 / 1; max-width: none; max-height: none; pointer-events: none; }
   #atlas-editor-dialog[data-mobile-atlas] #workspace-image-figure { padding: var(--space-sm); }
   #atlas-editor-dialog[data-mobile-atlas] .atlas-surface { touch-action: none; }
-  #atlas-editor-dialog[data-mobile-atlas] .mobile-atlas-slices:not([hidden]) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-xs); padding: var(--space-sm); }
   #atlas-editor-dialog[data-mobile-atlas] :is(.ui-button, .ui-icon-button, .ui-list-item) { min-height: var(--mobile-control-height); }
   #atlas-editor-dialog[data-mobile-atlas] .ui-dialog-footer > .ui-button { flex: 1; justify-content: center; }
   #atlas-editor-dialog[data-mobile-atlas] .ui-dialog-status:empty { display: none; }
