@@ -38,10 +38,9 @@ async function renderStyles(pressed: boolean, maxWidth?: number, maxHeight?: num
   return layers
 }
 
-function openLayerPreview(layer: PreviewLayer, pressed: boolean, group: HTMLElement): void {
+function openLayerPreview(layer: PreviewLayer, pressed: boolean, trigger: HTMLButtonElement): void {
   const { archive, layoutPath } = appState
-  const label = previewLayerInfo(layer).label
-  const title = layer === "keyboard" ? label : `${label} · ${pressed ? "按下" : "正常"}`
+  const title = trigger.ariaLabel!
   const dialog = element("dialog", "ui-dialog")
   dialog.dataset.size = "lg"
   dialog.dataset.variant = "layer-preview"
@@ -129,7 +128,7 @@ function openLayerPreview(layer: PreviewLayer, pressed: boolean, group: HTMLElem
   dialog.addEventListener("close", () => {
     canvasWrap.removeEventListener("canvas-layer-refresh", draw)
     dialog.remove()
-    group.querySelector<HTMLButtonElement>(`[data-layer="${layer}"]`)?.focus({ preventScroll: true })
+    document.getElementById(trigger.id)?.focus({ preventScroll: true })
   }, { once: true })
   document.body.append(dialog)
   dialog.showModal()
@@ -139,67 +138,55 @@ function openLayerPreview(layer: PreviewLayer, pressed: boolean, group: HTMLElem
 
 function createGroup(): HTMLElement {
   const grid = element("div", "ui-layer-preview-grid")
-  const states = element("span", "ui-segmented")
-  states.dataset.size = "sm"
-  states.setAttribute("role", "group")
-  states.ariaLabel = "图层状态"
-  const group = section("图层样式", [grid], { actions: [states] })
+  const group = section("图层样式", [grid])
   group.id = "panel-layer-styles"
   let visible = false
   let { archive, layoutPath } = appState
-  let pressed = false
   let revision = 0
   let rendered = -1
 
   async function draw(): Promise<void> {
     if (!visible || group.hidden || rendered === revision) return
     const frame = rendered = revision
-    const state = pressed
     try {
-      const layers = await renderStyles(state, 640, 480)
+      const [normal, pressed] = await Promise.all([renderStyles(false, 640, 480), renderStyles(true, 640, 480)])
       if (frame !== revision) return
-      const buttons = [...layers].sort(([a], [b]) => (foregroundSlot(a) ?? -1) - (foregroundSlot(b) ?? -1))
-        .map(([name, { canvas }]) => {
+      const layers = [...new Set([...normal.keys(), ...pressed.keys()])]
+        .sort((a, b) => (foregroundSlot(a) ?? -1) - (foregroundSlot(b) ?? -1))
+      const rows = layers.map(layer => {
+        const row = element("div", "ui-layer-preview-row")
+        const { label, icon } = previewLayerInfo(layer)
+        const caption = element("span")
+        caption.append(createIcon(icon, 14), label)
+        row.append(caption)
+        const size = (normal.get(layer) ?? pressed.get(layer))!.canvas
+        for (const [highlighted, state, surfaces] of [[false, "正常", normal], [true, "按下", pressed]] as const) {
+          if (highlighted && layer === "keyboard") break
           const button = element("button", "ui-button")
           button.type = "button"
-          button.dataset.layer = name
+          button.id = `panel-layer-preview-${layer}-${highlighted ? "pressed" : "normal"}`
           button.dataset.variant = "quiet"
+          button.ariaLabel = layer === "keyboard" ? label : `${label} · ${state}`
           button.setAttribute("aria-haspopup", "dialog")
-          const caption = element("span")
-          const { label, icon } = previewLayerInfo(name)
-          caption.append(createIcon(icon, 14), label)
-          button.append(caption, canvas)
-          button.addEventListener("click", () => openLayerPreview(name, state, group))
-          return button
-        })
-      const focused = grid.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.layer : undefined
-      grid.replaceChildren(...buttons)
-      if (focused) buttons.find(button => button.dataset.layer === focused)?.focus({ preventScroll: true })
+          if (layer !== "keyboard") button.append(state)
+          button.append(surfaces.get(layer)?.canvas ?? size.cloneNode())
+          button.addEventListener("click", () => openLayerPreview(layer, highlighted, button))
+          row.append(button)
+        }
+        return row
+      })
+      const focused = grid.contains(document.activeElement) ? document.activeElement?.id : undefined
+      grid.replaceChildren(...rows)
+      if (focused) document.getElementById(focused)?.focus({ preventScroll: true })
     } catch {
       if (frame === revision) grid.replaceChildren(emptyState("image-off", "无法预览图层"))
     }
   }
 
-  const stateButtons = ["正常", "按下"].map((label, index) => {
-    const button = Object.assign(element("button"), { type: "button", textContent: label, ariaPressed: String(!index) })
-    button.addEventListener("click", () => {
-      if (!setPressed(Boolean(index))) return
-      refresh()
-    })
-    return button
-  })
-  states.append(...stateButtons)
-  function setPressed(next: boolean): boolean {
-    if (pressed === next) return false
-    pressed = next
-    stateButtons.forEach((button, index) => { button.ariaPressed = String(Boolean(index) === next) })
-    grid.replaceChildren()
-    return true
-  }
   function refresh(): void {
     if (archive !== appState.archive || layoutPath !== appState.layoutPath) {
       ({ archive, layoutPath } = appState)
-      setPressed(false)
+      grid.replaceChildren()
     }
     revision++
     void draw()

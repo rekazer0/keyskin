@@ -257,29 +257,29 @@ body:has(.ui-dialog[open][data-toolbar-spotlight="true"]) .ui-pinned-toolbar,
 /* 缩略图里的动画舞台与图片预览同为 12px 档，卡片之间棋盘格一致 */
 .ui-animation-player[data-variant="thumbnail"] .ui-animation-stage { --_checker-size: var(--checker-size-sm); border-radius: var(--radius-sm); }
 
-.ui-layer-preview-grid {
+.ui-layer-preview-grid { display: grid; gap: var(--space-md); }
+.ui-layer-preview-row {
   display: grid;
-  gap: var(--space-md);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--skin-preview-size), (100% - 2 * var(--space-md)) / 3)), 1fr));
-  align-items: end;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-xs) var(--space-sm);
 }
-.ui-layer-preview-grid > .ui-button {
+.ui-layer-preview-row > span {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-weight: var(--font-weight-medium);
+}
+.ui-layer-preview-row > .ui-button {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-xs);
   min-width: 0;
   height: auto;
+  min-height: var(--mobile-control-height);
   padding: var(--space-2xs);
-  text-align: start;
-  white-space: normal;
-  color: var(--text);
 }
-.ui-layer-preview-grid > .ui-button > span {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-}
-.ui-layer-preview-grid canvas {
+.ui-layer-preview-row canvas {
   display: block;
   width: 100%;
   height: auto;
