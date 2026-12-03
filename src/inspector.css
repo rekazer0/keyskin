@@ -9,7 +9,6 @@
   --_gutter: var(--space-lg);
   --_label: calc(var(--space-lg) * 6);
   --_field-gap: var(--space-md);
-  --_rail: 56px;
   min-width: 0;
   border-color: var(--line);
   border-radius: 0;
@@ -44,7 +43,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding-right: var(--_rail);
+  padding-right: var(--inspector-rail-width);
   overscroll-behavior: contain;
   scrollbar-width: none;
 }
@@ -65,9 +64,9 @@
   flex-direction: column;
   align-items: center;
   gap: var(--space-xs);
-  width: var(--_rail);
+  width: var(--inspector-rail-width);
   height: 100%;
-  margin-right: calc(-1 * var(--_rail));
+  margin-right: calc(-1 * var(--inspector-rail-width));
   padding: var(--space-sm) var(--space-xs);
   border-left: 1px solid transparent;
   border-radius: 0;
