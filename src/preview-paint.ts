@@ -284,14 +284,15 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     const styleTexts = visual?.styleTexts ?? []
     const foregrounds = phoneForegroundLayers(visual?.fore ?? [])
     const hasForeground = foregrounds.some(Boolean) || styleTexts.some(Boolean)
-    const back = visual?.back
+    const back = visual?.back?.image && nineSlicePixelScale !== 1
+      ? { ...visual.back, nineSlicePixelScale } : visual?.back
     const hasBack = Boolean(back?.image || back?.borderColor || back?.color && !isTransparentColor(back.color))
     const fallbackText = previewFallbackText(key, hasForeground)
     if ((only === undefined || only === 0) && shouldDrawItemBackground(key, self.panelStyle, self.panelWidth, self.panelHeight) && (!layer || hasBack)) {
       captureImage(back, area)
       const context = part(0, area, !hasBack)
       withMotion(context, area, backMotion, () => {
-        drawVisual(context, back?.inner && nineSlicePixelScale !== 1 ? { ...back, nineSlicePixelScale } : back, area, true)
+        drawVisual(context, back, area, true)
       })
     } else if (!material && layer && key.editable && !hasForeground && !fallbackText && only === undefined) part(0, undefined, true)
     if (only === 0) return

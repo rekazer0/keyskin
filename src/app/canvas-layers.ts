@@ -140,7 +140,7 @@ export function wireCanvasLayers(): void {
     const frame = target ? artworkFrame(target) : selectedRects()[0]
     const surface = stage(layer)
     if (!frame || !surface || frame.width <= 0 || frame.height <= 0) return
-    const id = JSON.stringify([appState.layoutPath, appState.archive?.revision, preview.skinState, appState.previewLayerPressed, layer, sections, frame])
+    const id = JSON.stringify([appState.layoutPath, appState.archive?.revision, preview.skinState, appState.previewLayerPressed, layer, sections, frame, preview.devicePixelWidth])
     return { id, target, frame, bounds: frame, surface }
   }
 

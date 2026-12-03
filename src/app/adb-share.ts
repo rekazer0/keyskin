@@ -4,6 +4,7 @@ import { documentName } from "./dom"
 import { exportName, skinFileName } from "../export"
 import { isTauri } from "./canvas-interaction"
 import { appState } from "./state"
+import { setAdbPreviewScreen } from "./preview-render"
 import { exportArchive } from "./archive-io"
 import { runFileOperation, showFileOperationProgress, updateFileOperationProgress, logShareExport } from "./file-operations"
 import { prepareSogouShare, prepareShouXinShare } from "../adb-package.ts"
@@ -55,6 +56,7 @@ export function wireAdbShare(): void {
     control.value = localStorage.getItem(control.id) ?? defaults[index]
     control.addEventListener("change", () => localStorage.setItem(control.id, control.value.trim()))
     control.addEventListener("input", () => {
+      if ([adbExecutable, adbSerial, adbHost, adbPort].includes(control)) setAdbPreviewScreen()
       adbTestStatus.textContent = "参数已更改，请重新测试连接"
       adbPairStatus.textContent = "参数已更改；已配对设备无需重复配对，可直接测试连接"
     })
@@ -132,7 +134,11 @@ export function wireAdbShare(): void {
       progress.onmessage = (detail) => updateFileOperationProgress(94, detail)
       updateFileOperationProgress(92, "正在通过 ADB 推送皮肤…")
       logShareExport(`推送文件：${name} · ${bytes.byteLength} bytes`)
-      await invokeBinary<string>("share_skin_adb", bytes, { settings: config, name, format, progress })
+      const screen = await invokeBinary<[number, number] | null>("share_skin_adb", bytes, { settings: config, name, format, progress })
+      if (format === "bds" && !cancelRequested) {
+        setAdbPreviewScreen(screen ?? undefined)
+        if (screen) logShareExport(`目标屏幕：${screen.join(" × ")}`)
+      }
       logShareExport("ADB 推送及导入流程已返回")
       return true
     }, async () => {

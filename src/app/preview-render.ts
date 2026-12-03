@@ -160,6 +160,7 @@ function merged(base: TextVisual | undefined, own: TextVisual | undefined): Text
 const previewAnimations = new WeakMap<Uint8Array, ReturnType<typeof decodeBdaAnimation>>()
 
 export function refreshPreview(): void {
+  syncPreviewPixelWidth()
   requestAnimationFrame(() => canvasWrap.dispatchEvent(new Event("canvas-layer-refresh")))
   if (!appState.archive) return
   rebuildSsfPreview()
@@ -646,6 +647,24 @@ export function updatePanelTools(
   return surfaceHeight
 }
 
+let adbPreviewScreen: readonly [number, number] | undefined
+
+function syncPreviewPixelWidth(): void {
+  const simulatedWidth = previewDevicePixelWidth()
+  toolbarPreview.devicePixelWidth = simulatedWidth
+  const targetWidth = appState.archive?.format === "bds" && adbPreviewScreen?.[orientation.value === "land" ? 1 : 0]
+  preview.devicePixelWidth = simulatedWidth ?? (targetWidth || undefined)
+}
+
+export function setAdbPreviewScreen(size?: readonly [number, number]): void {
+  adbPreviewScreen = size
+  const previousWidth = preview.devicePixelWidth
+  syncPreviewPixelWidth()
+  if (preview.devicePixelWidth === previousWidth) return
+  preview.draw()
+  canvasWrap.dispatchEvent(new Event("canvas-layer-refresh"))
+}
+
 export function updateDevicePreview(): void {
   setPreviewPan(0, 0)
   const deviceValue = currentDeviceValue()
@@ -654,7 +673,7 @@ export function updateDevicePreview(): void {
   deviceShell.dataset.theme = theme.value
   deviceShell.classList.toggle("canvas-only", deviceValue === "canvas")
   const spec = deviceSpec(deviceValue)
-  preview.devicePixelWidth = toolbarPreview.devicePixelWidth = previewDevicePixelWidth()
+  syncPreviewPixelWidth()
   toolbarPreview.setDevicePointWidth(toolbarDevicePointWidth())
   const referenceFrame = spec?.family === "iphone" && orientation.value === "port"
   deviceShell.dataset.referenceFrame = String(referenceFrame)

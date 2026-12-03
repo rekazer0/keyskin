@@ -1,6 +1,7 @@
 import { designPixelBudget } from "../psd-design.ts"
 import { isPng } from "../ssf/ssf-png.ts"
 import { paintPreview } from "../preview-paint.ts"
+import { nineSliceRegion } from "../preview-draw.ts"
 import { foregroundSlot, type PreviewLayer } from "../preview-planes.ts"
 import { effectivePreviewItem, paddedRect, visiblePreviewItems, type Rect } from "../preview-items.ts"
 import type { TileRect } from "../tiles.ts"
@@ -45,9 +46,15 @@ export async function captureArtwork(target: LayerArtworkTarget, frame: Rect, an
   let stretch: TileRect | undefined
   let hasImage = false
   await paintPreview(preview, () => ctx, { ...target, pressed: appState.previewLayerPressed, includeText: true,
-    image: analyze ? ({ inner, source }, rect) => {
+    image: analyze ? (visual, rect) => {
       hasImage = true
+      const { inner, source } = visual
       if (!inner || !source) return
+      if (target.layer === "background" && preview.resolver?.androidKeyLayers) {
+        const [x, y, width, height] = nineSliceRegion(visual, rect)
+        stretch = [rect.x - frame.x + x, rect.y - frame.y + y, width, height]
+        return
+      }
       const width = rect.width / source[2], height = rect.height / source[3]
       stretch = [(rect.x - frame.x) + inner[0] * width, (rect.y - frame.y) + inner[1] * height,
         inner[2] * width, inner[3] * height].map(Math.round) as TileRect

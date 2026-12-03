@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { constrainedCanvasSize, drawNineSliceImage, drawVisual } from "../src/preview-draw.ts"
+import { constrainedCanvasSize, drawNineSliceImage, drawVisual, nineSliceRegion } from "../src/preview-draw.ts"
 
 // Model the shared scratch canvas: resizing or clearing wipes it and drawing replaces pixels.
 function setup() {
@@ -66,6 +66,12 @@ test('device pixels stretch a narrow band even when source and layout sizes matc
   assert.deepEqual(centre(frames[0]), [62, 84, 2, 17, 52, 64, 2, 17])
   assert.deepEqual(centre(frames[1]), [62, 84, 2, 17, 52, 64, 108, 168])
   assert.deepEqual(frames[1].args, [0, 0, 212, 302, 13, 12, 106, 151])
+})
+
+test('the editing guides use the same fixed borders as the rendered slices', () => {
+  const visual = { source: [10, 20, 106, 151], inner: [52, 64, 2, 17], nineSlicePixelScale: 2 }
+  assert.deepEqual(nineSliceRegion(visual, { x: 13, y: 12, width: 106, height: 151 }), [26, 32, 54, 84])
+  assert.deepEqual(nineSliceRegion(visual, { x: 13, y: 12, width: 10, height: 10 }), [5, 5, 0, 0])
 })
 
 test('reuses a raster at different positions but not after its pixels change', (t) => {

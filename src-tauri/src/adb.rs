@@ -154,11 +154,18 @@ fn network_endpoint(host: &str, port: &str) -> Result<String, String> {
     Ok(std::net::SocketAddr::new(ip, port).to_string())
 }
 
+const ADB_TIMEOUT: Duration = Duration::from_secs(60);
+
 fn run_adb(executable: &str, args: &[&str]) -> Result<String, String> {
-    run_adb_input(executable, args, None)
+    run_adb_input(executable, args, None, ADB_TIMEOUT)
 }
 
-fn run_adb_input(executable: &str, args: &[&str], input: Option<&str>) -> Result<String, String> {
+fn run_adb_input(
+    executable: &str,
+    args: &[&str],
+    input: Option<&str>,
+    timeout: Duration,
+) -> Result<String, String> {
     let mut command = Command::new(executable);
     command
         .args(args)
@@ -197,7 +204,7 @@ fn run_adb_input(executable: &str, args: &[&str], input: Option<&str>) -> Result
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Ok(status),
-            Ok(None) if started.elapsed() < Duration::from_secs(60) => {
+            Ok(None) if started.elapsed() < timeout => {
                 std::thread::sleep(interval);
                 interval = (interval * 2).min(Duration::from_millis(50));
             }
@@ -328,6 +335,7 @@ fn pair(settings: &AdbSettings, port: &str, code: &str) -> Result<(), String> {
         &settings.executable,
         &["pair", &target],
         Some(&format!("{code}\n")),
+        ADB_TIMEOUT,
     )
     .map_err(|error| error.replace(code, "[已隐藏]"))?;
     if !output.contains("Successfully paired to ") {
@@ -741,11 +749,22 @@ fn share(
     result
 }
 
+fn adb_screen_size(output: &str) -> Option<[u32; 2]> {
+    ["Override size:", "Physical size:"]
+        .iter()
+        .find_map(|prefix| {
+            let size = output.lines().find_map(|line| line.strip_prefix(prefix))?;
+            let (width, height) = size.trim().split_once('x')?;
+            let (width, height) = (width.parse().ok()?, height.parse().ok()?);
+            (width > 0 && height > 0).then_some([width, height])
+        })
+}
+
 #[tauri::command]
 pub async fn share_skin_adb(
     webview: tauri::Webview,
     request: tauri::ipc::Request<'_>,
-) -> Result<String, String> {
+) -> Result<Option<[u32; 2]>, String> {
     if !cfg!(any(target_os = "windows", target_os = "macos")) {
         return Err("ADB 分享仅支持 Windows 和 macOS 客户端".into());
     }
@@ -768,7 +787,8 @@ pub async fn share_skin_adb(
         *active = Some(cancel.clone());
     }
     let result = tauri::async_runtime::spawn_blocking(move || {
-        share(
+        let executable = (args.format == "bds").then(|| args.settings.executable.clone());
+        let serial = share(
             args.settings,
             args.format,
             args.name,
@@ -777,7 +797,17 @@ pub async fn share_skin_adb(
             |detail| {
                 let _ = progress.send(detail.to_owned());
             },
-        )
+        )?;
+        Ok(executable.and_then(|path| {
+            let output = run_adb_input(
+                &path,
+                &["-s", &serial, "shell", "wm", "size"],
+                None,
+                Duration::from_secs(3),
+            )
+            .ok()?;
+            adb_screen_size(&output)
+        }))
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -790,6 +820,19 @@ pub async fn share_skin_adb(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn screen_size_prefers_the_effective_resolution() {
+        assert_eq!(
+            adb_screen_size("Physical size: 2160x3840\r\n"),
+            Some([2160, 3840])
+        );
+        assert_eq!(
+            adb_screen_size("Physical size: 2160x3840\nOverride size: 1080x1920\n"),
+            Some([1080, 1920])
+        );
+        assert_eq!(adb_screen_size("Override size: 0x3840\n"), None);
+    }
 
     fn settings() -> AdbSettings {
         AdbSettings {

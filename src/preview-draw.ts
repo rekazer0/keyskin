@@ -3,6 +3,7 @@ import type { Preview } from "./preview.ts"
 import { type StyleTextVisual, type Visual, canvasFont, isTransparentColor, withTextShadow } from "./atlas.ts"
 import type { PreviewItem, Rect } from "./preview-items.ts"
 import { iconMarkup } from "./icons.ts"
+import type { TileRect } from "./tiles.ts"
 
 /** 默认图标只用于预览，不写入皮肤图片或配置。 */
 export async function defaultToolbarIcon(name: string, size: number, color: string): Promise<Visual> {
@@ -69,6 +70,25 @@ function nineSliceAxis(size: number, leading: number, trailing: number): [number
   return [0, first, second, size]
 }
 
+function nineSliceGrid(visual: Pick<Visual, "source" | "inner" | "nineSlicePixelScale">, destination: Rect, borderScale = 1) {
+  const [,, sw, sh] = visual.source!
+  const [ix, iy, iw, ih] = visual.inner!
+  const scale = visual.nineSlicePixelScale ?? 1
+  const width = Math.max(1, Math.round(destination.width * scale))
+  const height = Math.max(1, Math.round(destination.height * scale))
+  return {
+    width, height,
+    dx: nineSliceAxis(width, ix * borderScale, (sw - ix - iw) * borderScale),
+    dy: nineSliceAxis(height, iy * borderScale, (sh - iy - ih) * borderScale),
+  }
+}
+
+export function nineSliceRegion(visual: Pick<Visual, "source" | "inner" | "nineSlicePixelScale">, destination: Rect): TileRect {
+  const { dx, dy, width, height } = nineSliceGrid(visual, destination)
+  const sx = destination.width / width, sy = destination.height / height
+  return [dx[1] * sx, dy[1] * sy, (dx[2] - dx[1]) * sx, (dy[2] - dy[1]) * sy]
+}
+
 export function drawNineSliceImage(
   context: Pick<CanvasRenderingContext2D, "drawImage">,
   visual: Pick<Visual, "source" | "inner" | "nineSlicePixelScale"> & { image?: CanvasImageSource },
@@ -79,9 +99,7 @@ export function drawNineSliceImage(
   if (!visual.image || !visual.source || !visual.inner) return
   const [sx, sy, sw, sh] = visual.source
   const [ix, iy, iw, ih] = visual.inner
-  const pixelScale = visual.nineSlicePixelScale ?? 1
-  const width = Math.max(1, Math.round(destination.width * pixelScale))
-  const height = Math.max(1, Math.round(destination.height * pixelScale))
+  const { width, height, dx, dy } = nineSliceGrid(visual, destination, borderScale)
   // 此画布会被下一次绘制覆盖，不能作为不同样式或尺寸的缓存结果。
   // 只增不减：WebKit 每次改画布尺寸都重新分配 GPU 缓冲，逐键重设会让每次重绘分配几十次。
   const buffer = createCanvas()
@@ -97,8 +115,6 @@ export function drawNineSliceImage(
 
   const xs = [0, ix, ix + iw, sw]
   const ys = [0, iy, iy + ih, sh]
-  const dx = nineSliceAxis(width, ix * borderScale, (sw - ix - iw) * borderScale)
-  const dy = nineSliceAxis(height, iy * borderScale, (sh - iy - ih) * borderScale)
   for (let row = 0; row < 3; row++) {
     for (let column = 0; column < 3; column++) {
       const sourceWidth = xs[column + 1] - xs[column]
