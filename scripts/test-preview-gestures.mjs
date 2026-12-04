@@ -214,11 +214,12 @@ try {
     const singleTouch = (type, point) => touch.send('Input.dispatchTouchEvent', {
       type, touchPoints: point ? [{ id: 1, ...point }] : [],
     })
+    const canvasCenter = async () => {
+      const { x, y, width, height } = await page.locator('#preview').boundingBox()
+      return { x: x + width / 2, y: y + height / 2 }
+    }
     const swipe = async (dx, dy, start) => {
-      if (!start) {
-        const { x, y, width, height } = await page.locator('#preview').boundingBox()
-        start = { x: x + width / 2, y: y + height / 2 }
-      }
+      start ??= await canvasCenter()
       await singleTouch('touchStart', start)
       await singleTouch('touchMove', { x: start.x + dx, y: start.y + dy })
       await singleTouch('touchEnd')
@@ -233,6 +234,15 @@ try {
     await swipe(-10, 0)
     await swipe(8, 55)
     assert.equal(await layerName.textContent(), '按键前景 1', 'short and vertical gestures keep the current layer')
+    const start = await canvasCenter()
+    const fingers = (first, second) => [{ id: 1, x: start.x + first, y: start.y }, { id: 2, x: start.x + second, y: start.y }]
+    const beforePinch = (await page.locator('#preview').boundingBox()).width
+    await singleTouch('touchStart', start)
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: fingers(0, -50) })
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: fingers(60, -60) })
+    await singleTouch('touchEnd')
+    await page.waitForFunction(before => document.querySelector('#preview').getBoundingClientRect().width > before, beforePinch)
+    assert.equal(await layerName.textContent(), '按键前景 1', 'pinching does not switch layers')
     await page.locator('#mode').selectOption('preview', { force: true })
     await swipe(-60, 0)
     assert.equal(await layerName.textContent(), '按键前景 1', 'interactive preview keeps its native key gestures')
@@ -240,7 +250,7 @@ try {
     const choosePreview = async mode => {
       await page.locator('#preview-mode-trigger').tap()
       await page.locator(`#preview-modes [data-preview-mode="${mode}"]`).tap()
-      await page.waitForFunction(mode => document.querySelector('.canvas-wrap').dataset.explodedPreview === mode, mode)
+      await page.waitForFunction(mode => (document.querySelector('.canvas-wrap').dataset.explodedPreview ?? 'default') === mode, mode)
     }
     await choosePreview('flat')
     const flatKey = page.locator('#preview-layer-background button[data-section="KEY1"]')
@@ -253,16 +263,27 @@ try {
 
     await choosePreview('3d')
     const { x: orbitX, y: orbitY, height: orbitHeight } = await page.locator('#preview-exploded').boundingBox()
-    const orbitStart = { x: orbitX + 90, y: orbitY + orbitHeight / 2 }
+    const orbitStart = { x: orbitX + 40, y: orbitY + orbitHeight * 0.8 }
     const camera = () => page.locator('#preview-layer-background').evaluate(layer => getComputedStyle(layer).transform)
     const facing = await camera()
     await swipe(60, 0, orbitStart)
     await waitForLayer('键盘背景')
     assert.equal(await camera(), facing, 'a horizontal swipe switches the 3D layer without rotating')
-    await swipe(20, 42, orbitStart)
+    await singleTouch('touchStart', orbitStart)
+    await singleTouch('touchMove', { x: orbitStart.x + 20, y: orbitStart.y + 42 })
     await page.waitForFunction(facing => getComputedStyle(document.querySelector('#preview-layer-background')).transform !== facing, facing)
-    assert.notEqual(await camera(), facing, 'a diagonal gesture still rotates the 3D preview')
+    await singleTouch('touchEnd')
     assert.equal(await layerName.textContent(), '键盘背景')
+
+    await choosePreview('default')
+    await page.setViewportSize({ width: 844, height: 390 })
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    const landscapeStart = await page.locator('.canvas-wrap').evaluate(wrap => {
+      const { left, width, top, bottom } = wrap.getBoundingClientRect()
+      return { x: left + width / 2, y: (top + Math.min(bottom, innerHeight)) / 2 }
+    })
+    await swipe(-60, 0, landscapeStart)
+    await waitForLayer('按键背景')
     assert.equal((await state())[0], revision, 'layer swipes leave the document revision unchanged')
     await page.close()
   }
