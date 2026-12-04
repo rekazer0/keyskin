@@ -11,7 +11,7 @@ import { showError, showStatus } from "./file-operations"
 import { refreshPreview, updateDevicePreview } from "./preview-render"
 import { renderFiles } from "./file-tree"
 import { selectFile } from "./navigation"
-import { syncSegmentedControls } from "./mobile-layout"
+import { showMissingThemeLayout, syncSegmentedControls } from "./mobile-layout"
 import { renderResourceInspector, renderStyleResourceDetail } from "./resource-inspector"
 import { boardTypeFromIniFileName } from "../palm/palm-board-types.ts"
 import { populateKeyInspector } from "./key-inspector"
@@ -84,18 +84,20 @@ export function preferredPalmBoard(type = boardTypeFromIniFileName(layout.value)
  * Switching theme or orientation shows the same board there; a look the skin lacks is not created
  * (skin.json would gain a theme the skin never had), the pickers go back instead.
  */
-export function switchPalmLayout(): void {
+export function switchPalmLayout(keepBoard = false): void {
   const shown = sxiPointer(appState.layoutPath)
-  const board = preferredPalmBoard(shown?.[3])
+  const board = keepBoard && shown && !palmBoardTypes().includes(shown[3]) ? undefined : preferredPalmBoard(shown?.[3])
   if (board) {
     renderFiles()
     selectFile(board)
   } else {
+    const target = theme.value
     if (shown) {
       theme.value = shown[0] === "night" ? "dark" : "light"
       orientation.value = shown[1] === "land_layout" ? "land" : "port"
     }
-    showStatus("这套手心皮肤没有这种外观")
+    if (keepBoard) showMissingThemeLayout(target)
+    else showStatus("这套手心皮肤没有这种外观")
   }
   updateDevicePreview()
   syncSegmentedControls()

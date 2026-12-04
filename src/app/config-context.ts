@@ -92,6 +92,12 @@ export function sxiSourceRanges(text: string): Array<readonly [number, number]> 
   return range ? [range] : []
 }
 
+export function sourceImageRange(text: string): readonly [number, number] | undefined {
+  const target = appState.sourceImageTarget
+  if (!target || target.path !== appState.selectedPath || appState.resourceConfigActive) return
+  return typeof target.fragment === "string" ? iniSectionRanges(text, [target.fragment])[0] : sxiFragmentRange(text, target.fragment)
+}
+
 export function scrollSelectedSource(): void {
   if (sourceEditor.hidden) return
   const sections = selectedSourceSections()
@@ -99,7 +105,7 @@ export function scrollSelectedSource(): void {
   const sxiRange = sxiSourceRanges(source.value)[0]
   const bdaRange = selectedBdaSourceRange(source.value) ?? jsonPropertyRanges(source.value, bdaKeys)[0]
   const iniRange = iniSectionRanges(source.value, sections)[0]
-  const range = sxiRange ?? bdaRange ?? iniRange ?? appState.sourceHistoryHighlight
+  const range = sourceImageRange(source.value) ?? sxiRange ?? bdaRange ?? iniRange ?? appState.sourceHistoryHighlight
   if (range) source.revealRange(range[0], range[1])
 }
 
@@ -370,7 +376,7 @@ export function refreshToolbarPreview(
     ? IniDocument.parse(`[INPUT]\nFORE_STYLE=${bdaStyleID(bdaPanel.input.textStyle)}\n`)
     : gen
   const backgroundStyle = appState.archive.format === "bda"
-    ? bdaStyleID(bdaPanel?.backStyle)
+    ? bdaStyleID(bdaPanel?.cand?.candBarStyle ?? bdaPanel?.backStyle)
     : candidateBarBackgroundStyle(gen, document)
   // An authored CAND image spans the iOS input row unless SCAND supplies its own background.
   const image = ios && !candidateInlineBackgroundStyle(gen, document) && resolver.sourceSize?.(backgroundStyle, false)

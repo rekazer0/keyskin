@@ -157,13 +157,16 @@ test('Palm style replacement: tiles, cloned styles, foreground layers, candidate
   }
   const text = encodeSkinJson(skin)
   const pointer = ['default', 'port_layout', 'b', 'full26Pinyin']
-  const panel = JSON.parse(applySxiLayoutImage(text, pointer, { target: 'panel', keys: [], slices: [{ index: 1, source: [0, 0, 100, 50] }], indices: new Map(), panelIndex: 1 }, { name: 'replace_image', resource: 'light/res/replace_image.png' }))
+  const plannedPanel = { target: 'panel', keys: [], slices: [{ index: 1, source: [0, 0, 100, 50] }], indices: new Map(), panelIndex: 1 }
+  const panel = JSON.parse(applySxiLayoutImage(text, pointer, plannedPanel, { name: 'replace_image', resource: 'light/res/replace_image.png' }))
   const board = panel.default.port_layout.b.full26Pinyin.board
   assert.deepEqual(board, { b: { base_b: 4 } })
   assert.deepEqual(panel.default.s_info.ss_1[4], { f: 0, id: 'STYLE4', s_2: { normal: 'replace_image,1', hl: 'replace_image,1' } })
   assert.deepEqual(panel.default.s_info.info.replace_image, [{ alpha: 1, id: 'IMG1', rect1: [[0, 0], [100, 50]], scales: [] }])
   assert.deepEqual(panel.default.r_info, ['light/res/bg.png', 'light/res/replace_image.png'])
   assert.deepEqual(panel.default.port_layout.b.defaultGlobal, skin.default.port_layout.b.defaultGlobal, 'other boards keep the shared background')
+  const pressedPanel = JSON.parse(applySxiLayoutImage(text, pointer, { ...plannedPanel, layerPressed: true }, { name: 'pressed' }))
+  assert.deepEqual(pressedPanel.default.s_info.ss_1[4].s_2, { normal: 'bg,1', hl: 'pressed,1' })
 
   const keys = { target: 'key-highlight', keys: [{ section: 'KEY1', rect: [0, 0, 50, 50] }], slices: [{ index: 1, source: [0, 0, 50, 50] }], indices: new Map([['KEY1', 1]]) }
   const key = JSON.parse(applySxiLayoutImage(text, pointer, keys, { name: 'k' }))

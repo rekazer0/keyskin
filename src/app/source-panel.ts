@@ -3,10 +3,10 @@ import { shortcutLabel } from "../dom-element"
 import { sxiFragmentRange, sxiSectionRanges } from "../palm/sxi-edit.ts"
 import { isSsfBoardPath, sourceEditPath } from "./ssf-documents"
 import { syncAtlasWorkspace } from "./tile-editing"
-import { files, sourceName, quickInspector, asset, resourceInspector, resourceDetail, styleResourceDetail, resourceSourceToggle, inspectorSourceToggle, inspectorPane, sourceEditor, aiDesignPanel, sourceToolbar, sourceFindToggle, sourceSearch, sourceValueHintsEnabled, sourceCompletionEnabled, sourceLineExplanationEnabled, sourceSearchCount, sourceSearchPrevious, sourceSearchNext, sourceReplacement, sourceReplace, sourceReplaceAll, sourceColorPicker, sourceStyleProxy } from "./dom"
+import { files, sourceContext, previewLayout, sourceName, quickInspector, asset, resourceInspector, resourceDetail, styleResourceDetail, resourceSourceToggle, inspectorSourceToggle, inspectorPane, sourceEditor, aiDesignPanel, sourceToolbar, sourceFindToggle, sourceSearch, sourceValueHintsEnabled, sourceCompletionEnabled, sourceLineExplanationEnabled, sourceSearchCount, sourceSearchPrevious, sourceSearchNext, sourceReplacement, sourceReplace, sourceReplaceAll, sourceColorPicker, sourceStyleProxy } from "./dom"
 import { appState } from "./state"
-import { showsLayoutProperties, isSkinInfoPath, selectedSourceSections, selectedBdaSourceRange, scrollSelectedSource, styleConfigPath, sxiSourceRanges } from "./config-context"
-import { isBdaLayoutPath, bdaAppearancePart, isBdaVirtualTextPath, isBdaAppearancePartPath, commitBdaSourceEdit, visualResolver, bdaAppearanceStylePath } from "./bda-documents"
+import { showsLayoutProperties, isSkinInfoPath, selectedSourceSections, selectedBdaSourceRange, scrollSelectedSource, styleConfigPath, sxiSourceRanges, sourceImageRange } from "./config-context"
+import { isBdaLayoutPath, bdaAppearancePart, currentBdaAppearance, isBdaVirtualTextPath, isBdaAppearancePartPath, commitBdaSourceEdit, visualResolver, bdaAppearanceStylePath } from "./bda-documents"
 import { inspectorTabButtons, source, mobilePortraitQuery, preview } from "./canvas-interaction"
 import { loadVisibleSourceEditor } from "./resource-inspector"
 import { refreshPreview, syncCandidateSelection } from "./preview-render"
@@ -18,6 +18,7 @@ import { type SourceEditorValueRange, type SourceEditorValueClick } from "../laz
 import { retinaThumbnail, drawVisualPreview } from "../atlas.ts"
 import { bdaStyleRef } from "../bda.ts"
 import { selectFile } from "./navigation"
+import { openSourceFile, revealSourceFile } from "./source-files"
 import { setMobilePane } from "./mobile-layout"
 import { isEditing } from "./edit-history"
 import { openStylePicker } from "./style-picker"
@@ -170,7 +171,36 @@ export function scheduleSourceSearch(): void {
   }, 80)
 }
 
+export function openImageParameters(path: string, fragment: string | string[]): void {
+  if (!openSourceFile(path)) return
+  appState.sourceImageTarget = { path, fragment }
+  appState.inspectorTab = "source"
+  updateInspectorView()
+  revealSourceFile(path)
+  updateSourceHighlight()
+  scrollSelectedSource()
+  void source.load().then(() => {
+    if (!sourceEditor.hidden && appState.selectedPath === path) source.focus()
+  })
+}
+
+function updateSourceContext(): void {
+  const { selectedPath, layoutPath, resourceConfigActive, resourceInspectorMode, tilePath } = appState
+  const image = appState.sourceImageTarget?.path === selectedPath && !resourceConfigActive
+  const fragment = image ? appState.sourceImageTarget?.fragment : undefined
+  const palm = Array.isArray(fragment) && isSxiSourcePath(selectedPath) ? fragment : sxiPointer(selectedPath)
+  const path = bdaAppearancePart(selectedPath) || isBdaVirtualTextPath(selectedPath) ? currentBdaAppearance()?.path
+    : resourceConfigActive && resourceInspectorMode === "image" ? tilePath : selectedPath
+  const variant = palm ? palm[0] === "night" ? "dark" : palm[0] === "default" ? "light" : undefined
+    : /^(light|dark)\//.exec(path ?? "")?.[1]
+  const themeLabel = variant === "dark" ? "深色" : variant === "light" ? "浅色" : ""
+  const detail = image ? "图片参数" : selectedPath === layoutPath
+    ? [...previewLayout.options].find(option => option.value === selectedPath)?.textContent ?? "" : ""
+  sourceContext.textContent = [themeLabel, detail].filter(Boolean).join(" · ")
+}
+
 export function updateSourceHighlight(): void {
+  updateSourceContext()
   if (appState.sourceSearchTimer !== undefined) window.clearTimeout(appState.sourceSearchTimer)
   appState.sourceSearchTimer = undefined
   if (appState.sourceInputHighlightTimer !== undefined) window.clearTimeout(appState.sourceInputHighlightTimer)
@@ -191,7 +221,8 @@ export function updateSourceHighlight(): void {
   const matches = sourceSearchMatches()
   updateSourceSearchStatus(matches)
   const bdaRange = selectedBdaSourceRange(source.value)
-  const selectedRanges = sxiSource
+  const imageRange = sourceImageRange(source.value)
+  const selectedRanges = imageRange ? [imageRange] : sxiSource
     ? sxiSourceRanges(source.value)
     : bdaSource
     ? bdaRange ? [bdaRange] : jsonPropertyRanges(source.value, selectedBdaSourceKeys())

@@ -35,7 +35,7 @@
 .source:has(#quick-inspector[hidden], .animation-object-header:not(:empty)) .key-inspector-title,
 .source:has(#quick-inspector[hidden]) .animation-object-header { display: none; }
 .source .inspector-object-actions { display: flex; flex: none; align-items: center; gap: var(--space-2xs); }
-.source .inspector-object-actions:not(:has(> :enabled)) { display: none; }
+.source .inspector-object-actions:not(:has(:enabled:not([hidden]))) { display: none; }
 
 /* ================================ 属性视图 ================================ */
 .source #quick-inspector {

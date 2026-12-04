@@ -57,12 +57,13 @@ test('native functions centre in the bar and keep their point size despite a sho
 })
 
 test('iOS candidate and panel share one picture, with the candidate style above it', async () => {
-  const visuals = { panel: { image: {}, source: [0, 0, 1080, 713] }, candidate: { color: '#654321' } }
-  const scene = await iosCandidateBackground({ resolve: async id => visuals[id] }, 'panel', 'candidate', 360, 258, 50, 24)
+  const visuals = { panel: { image: {}, source: [0, 0, 1080, 713] }, candidate: { color: '#654321' }, pressed: { color: '#123456' } }
+  const scene = await iosCandidateBackground({ resolve: async (id, down) => id === 'candidate' && down ? visuals.pressed : visuals[id] }, 'panel', 'candidate', 360, 258, 50, 24)
   assert.deepEqual(scene.panelUnderlay, { kind: 'image', visual: visuals.panel, rect: { x: 0, y: -24, width: 360, height: 332 } })
   assert.deepEqual(scene.background, [
     { kind: 'image', visual: visuals.candidate, rect: { x: 0, y: 0, width: 360, height: 50 } },
   ])
+  assert.deepEqual(scene.pressedBackground, [{ ...scene.background[0], visual: visuals.pressed }])
   assert.deepEqual(scene.keys, [])
 })
 

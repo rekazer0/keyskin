@@ -73,6 +73,10 @@ export function replaceLayerImage(layer: PreviewLayer, pressed: boolean, name: s
     return
   }
   if (!isEditing()) { requestEditMode(); return }
+  if (archive.format === "ssf" && pressed && layer === "keyboard") {
+    showStatus("搜狗皮肤不支持单独替换按下状态的键盘或候选栏背景")
+    return
+  }
   source.commit()
   const { revision } = archive
   const { layoutPath } = appState
@@ -93,7 +97,7 @@ export function replaceLayerImage(layer: PreviewLayer, pressed: boolean, name: s
       const { width, height } = image
       image.close()
       check()
-      await replaceLayoutImage({ target, bytes, width, height, sections: [], layer: { check, foregroundSlot: foregroundSlot(layer) } })
+      await replaceLayoutImage({ target, bytes, width, height, sections: [], layer: { check, pressed, foregroundSlot: foregroundSlot(layer) } })
       return true
     } catch (error) {
       showFileOperationProgress()

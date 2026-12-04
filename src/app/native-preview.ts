@@ -30,7 +30,7 @@ import { ssfSkeleton } from "./ssf-documents"
 import { isSxiBoardAddress, palmSkin, sxiPointer } from "./sxi-documents"
 import { appState } from "./state"
 
-type CandidateScene = { bar: SceneLayer[]; icons: NativeScene }
+type CandidateScene = { bar: SceneLayer[]; pressedBar?: SceneLayer[]; icons: NativeScene }
 type CandidateText = { words?: TextVisual; first?: TextVisual; input?: TextVisual }
 
 /** The toolbar canvas follows the keyboard state; the bar's backdrop does not change with it. */
@@ -42,7 +42,7 @@ function setCandidateScenes(build: (state: number | undefined) => Promise<Candid
     return built
   }
   toolbarPreview.setScene((state) => scene(state).then(({ icons }) => icons))
-  candidateBackgroundPreview.setScene(() => scene(undefined).then(({ bar }) => ({ background: bar, keys: [] })))
+  candidateBackgroundPreview.setScene(() => scene(undefined).then(({ bar, pressedBar }) => ({ background: bar, pressedBackground: pressedBar, keys: [] })))
 }
 
 /** The Palm board the open document shows, read from its skin.json as it is now. */
@@ -228,7 +228,8 @@ export function refreshNativeScenes(draft?: SsfPackage): void {
         } })
         if (highlight?.image) background.push({ kind: "image", rect, visual: { ...highlight, color: undefined } })
       } else if (highlight) background.push({ kind: "image", rect, visual: highlight })
-      return { background, keys: [] }
+      const layers = (visual: typeof normal): SceneLayer[] => visual ? [{ kind: "image", rect, visual }] : []
+      return { background, layerBackground: layers(normal), pressedBackground: layers(highlight), keys: [] }
     })
     return
   }

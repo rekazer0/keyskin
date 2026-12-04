@@ -49,6 +49,9 @@ export type NativeScene = {
   /** Shared keyboard artwork underneath the candidate bar. */
   panelUnderlay?: SceneLayer
   background: SceneLayer[]
+  /** Normal-state artwork when the layer editor differs from the live input method. */
+  layerBackground?: SceneLayer[]
+  pressedBackground?: SceneLayer[]
   keys: SceneKey[]
   /** Native controls can replace just part of a legacy toolbar. */
   partial?: boolean

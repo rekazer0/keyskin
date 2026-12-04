@@ -1,4 +1,5 @@
 import { IniDocument } from "./ini.ts"
+import { effectivePanelSection, privatePanelStateSection } from "./panel-tools.ts"
 import { nextTileIndex, updateTileSlice, withTileHeader, type TileRect, type TileSlice } from "./tiles.ts"
 
 export type LayoutKeyGeometry = { section: string; rect: TileRect }
@@ -10,6 +11,7 @@ export type LayoutImagePlan = {
   indices: Map<string, number>
   panelIndex?: number
   replaceLayer?: boolean
+  layerPressed?: boolean
   foregroundSlot?: number
 }
 type LayoutImageAlphaMode = 1 | 2
@@ -91,48 +93,59 @@ function updateStyleCounter(styles: IniDocument): void {
   styles.set("GLOBAL", "STYLE_NUM", String(Math.max(...ids)))
 }
 
-function cloneBackground(styles: IniDocument, config: IniDocument, section: string, plan: LayoutImagePlan, base: string): void {
+function replaceStyleImage(styles: IniDocument, section: string, pressed: boolean, image: string): void {
+  if (!pressed) for (const attribute of ["IMG", "COLOR"]) {
+    if (styles.get(section, `HL_${attribute}`) === undefined) styles.set(section, `HL_${attribute}`, styles.get(section, `NM_${attribute}`) ?? "")
+  }
+  styles.set(section, pressed ? "HL_COLOR" : "NM_COLOR", "")
+  styles.set(section, pressed ? "HL_IMG" : "NM_IMG", image)
+}
+
+function cloneBackground(styles: IniDocument, config: IniDocument, section: string, plan: LayoutImagePlan, base: string, effectiveStyle?: string): void {
   const nextID = nextStyleID(styles)
-  const source = `STYLE${config.get(section, "BACK_STYLE") ?? "0"}`
+  const source = `STYLE${(plan.layerPressed === undefined ? undefined : effectiveStyle) ?? config.get(section, "BACK_STYLE")?.split(",")[0].trim() ?? "0"}`
   const cloned = cloneStyle(styles, source, nextID)
-  if (plan.replaceLayer) for (const field of ["NM_COLOR", "HL_COLOR", "BORDER_COLOR"]) styles.remove(cloned, field)
-  styles.set(cloned, "NM_IMG", `${base},${plan.panelIndex}`)
-  styles.set(cloned, "HL_IMG", `${base},${plan.panelIndex}`)
+  const image = `${base},${plan.panelIndex}`
+  if (plan.layerPressed !== undefined) replaceStyleImage(styles, cloned, plan.layerPressed, image)
+  else {
+    styles.set(cloned, "NM_IMG", image)
+    styles.set(cloned, "HL_IMG", image)
+  }
   config.set(section, "BACK_STYLE", cloned.replace("STYLE", ""))
   updateStyleCounter(styles)
 }
 
-export function applyCandidateImageStyles(styles: IniDocument, cand: IniDocument, plan: LayoutImagePlan, base: string): void {
-  cloneBackground(styles, cand, "CAND", plan, base)
+export function applyCandidateImageStyles(styles: IniDocument, cand: IniDocument, plan: LayoutImagePlan, base: string, effectiveStyle?: string): void {
+  cloneBackground(styles, cand, "CAND", plan, base, effectiveStyle)
 }
 
-export function applyLayoutImageStyles(target: LayoutImageTarget, layout: IniDocument, styles: IniDocument, plan: LayoutImagePlan, base: string): void {
+export function applyLayoutImageStyles(target: LayoutImageTarget, layout: IniDocument, styles: IniDocument, plan: LayoutImagePlan, base: string,
+  { skinState, panelStyle }: { skinState?: number; panelStyle?: string } = {}): void {
+  const replacingLayer = plan.layerPressed !== undefined
   let nextID = nextStyleID(styles)
   if (target === "panel") {
-    cloneBackground(styles, layout, "PANEL", plan, base)
+    cloneBackground(styles, layout, "PANEL", plan, base, panelStyle)
     return
   }
   for (const key of plan.keys) {
     const index = plan.indices.get(key.section)
+    const effective = replacingLayer ? effectivePanelSection(layout, key.section, skinState) : key.section
+    const read = (field: string) => layout.get(effective, field) ?? layout.get(key.section, field)
+    const writable = () => effective === key.section ? key.section : privatePanelStateSection(layout, key.section, skinState)
     if (target === "key-normal" || target === "key-highlight") {
       if (index === undefined) continue
       const highlight = target === "key-highlight"
-      const field = plan.replaceLayer && highlight && layout.get(key.section, "HL_BACK_STYLE") ? "HL_BACK_STYLE" : "BACK_STYLE"
-      const sourceID = `STYLE${layout.get(key.section, field)?.split(",")[0] ?? "0"}`
+      const field = replacingLayer && highlight && read("HL_BACK_STYLE") ? "HL_BACK_STYLE" : "BACK_STYLE"
+      const sourceID = `STYLE${read(field)?.split(",")[0].trim() ?? "0"}`
       const cloned = cloneStyle(styles, sourceID, nextID++)
-      if (plan.replaceLayer) {
-        if (!highlight) for (const attribute of ["IMG", "COLOR"]) {
-          const normal = styles.get(cloned, `NM_${attribute}`)
-          if (styles.get(cloned, `HL_${attribute}`) === undefined) styles.set(cloned, `HL_${attribute}`, normal ?? "")
-        }
-        styles.set(cloned, highlight ? "HL_COLOR" : "NM_COLOR", "")
-      }
-      styles.set(cloned, highlight ? "HL_IMG" : "NM_IMG", `${base},${index}`)
-      layout.set(key.section, field, cloned.replace("STYLE", ""))
+      const image = `${base},${index}`
+      if (replacingLayer) replaceStyleImage(styles, cloned, highlight, image)
+      else styles.set(cloned, highlight ? "HL_IMG" : "NM_IMG", image)
+      layout.set(writable(), field, cloned.replace("STYLE", ""))
     } else {
       const pressed = target === "fore-highlight"
       const field = pressed ? "HL_IMG" : "NM_IMG"
-      const old = layout.get(key.section, "FORE_STYLE")?.trim()
+      const old = read("FORE_STYLE")?.trim()
       const existing = old ? old.split(",") : []
       const slot = plan.foregroundSlot
       if (slot === undefined) {
@@ -151,7 +164,8 @@ export function applyLayoutImageStyles(target: LayoutImageTarget, layout: IniDoc
         while (existing.length < slot) existing.push("0")
         existing[slot] = cloned.replace("STYLE", "")
       }
-      if (existing.length) layout.set(key.section, "FORE_STYLE", existing.join(","))
+      const refs = existing.join(",")
+      if (refs && refs !== old) layout.set(writable(), "FORE_STYLE", refs)
     }
   }
   updateStyleCounter(styles)

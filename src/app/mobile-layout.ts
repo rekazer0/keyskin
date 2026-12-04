@@ -354,6 +354,14 @@ export function requestEditMode(): void {
   })
 }
 
+export function showMissingThemeLayout(target: string): void {
+  void ask({
+    title: `${target === "dark" ? "深色" : "浅色"}外观没有当前布局`,
+    detail: "已保留当前外观和布局。",
+    actions: [{ value: "close", label: "知道了", variant: "primary" }],
+  })
+}
+
 export async function selectChoice(select: HTMLSelectElement, value: string): Promise<void> {
   if (select.value === value) return
   if (select === theme && usesSkinThemeDirectories() && !availableSkinThemes().includes(value)) {
@@ -368,6 +376,7 @@ export async function selectChoice(select: HTMLSelectElement, value: string): Pr
     if (choice !== "create" || appState.archive !== archive || theme.value !== current) return
     if (!availableSkinThemes().includes(value) && !createSkinTheme(value)) return
   }
+  if (select === theme) source.commit()
   select.value = value
   syncAiDesignContext()
   select.dispatchEvent(new Event("change"))

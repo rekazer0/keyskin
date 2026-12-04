@@ -121,12 +121,14 @@ export async function iosCandidateBackground(
   inputHeight: number,
   sharedInput = false,
 ): Promise<NativeScene> {
-  const [panel, candidate] = await Promise.all([resolver.resolve(panelStyle, false), resolver.resolve(candidateStyle, false)])
+  const [panel, candidate, pressed] = await Promise.all([
+    resolver.resolve(panelStyle, false), resolver.resolve(candidateStyle, false), resolver.resolve(candidateStyle, true),
+  ])
   const panelUnderlay: SceneLayer | undefined = panel?.image ? {
     kind: "image", visual: panel, rect: { x: 0, y: sharedInput ? 0 : -inputHeight, width, height: inputHeight + candidateHeight + panelHeight },
   } : undefined
-  const background: SceneLayer[] = candidate ? [{
-    kind: "image", visual: candidate, rect: { x: 0, y: 0, width, height: candidateHeight + (sharedInput ? inputHeight : 0) },
+  const background = (visual: Visual | undefined): SceneLayer[] => visual ? [{
+    kind: "image", visual, rect: { x: 0, y: 0, width, height: candidateHeight + (sharedInput ? inputHeight : 0) },
   }] : []
-  return { panelUnderlay, background, keys: [] }
+  return { panelUnderlay, background: background(candidate), pressedBackground: background(pressed), keys: [] }
 }

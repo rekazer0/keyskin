@@ -45,7 +45,7 @@ export function applyBdaLayoutImage(
       resources.set(id, encodePng({ width: 1, height: 1, data: Uint8Array.of(color >>> 16 & 255, color >>> 8 & 255, color & 255, color >>> 24) }))
       return imageAtom(id)
     }
-    const normal = style?.normalColor ?? style?.highlightColor ?? 0
+    const normal = style?.normalColor ?? 0
     return highlighted ? message(1, atom(normal)) : message(2, atom(style?.highlightColor ?? normal))
   }
   const transparent = () => {
@@ -57,7 +57,6 @@ export function applyBdaLayoutImage(
     let style = originalStyle(from, highlighted)
     // Keep an implicit pressed fallback before replacing the normal image.
     const normal = rawFields(style).find((field) => field.number === 1)?.bytes
-    if (highlighted === false && normal && !rawFields(style).some((field) => field.number === 2)) style = replaceField(style, 2, 2, normal)
     const setAtom = (field: number, atom: Uint8Array) => {
       const old = rawFields(style).find((item) => item.number === field)?.bytes ?? new Uint8Array()
       // Old stretch, inset, opacity and tint must not distort the new slice; unknown fields survive.
@@ -73,23 +72,28 @@ export function applyBdaLayoutImage(
     ]))]) : imageAtom(id)
     if (highlighted !== true) setAtom(1, atom)
     if (highlighted !== false) setAtom(2, atom)
-    else if (isolateNormal) setAtom(2, imageAtom(transparent()))
+    else if (!rawFields(style).some((field) => field.number === 2)) {
+      if (normal) style = replaceField(style, 2, 2, normal)
+      else if (isolateNormal) setAtom(2, imageAtom(transparent()))
+    }
     const ref = { type: "image" as const, key: nextID++ }
     output = join([output, message(1, join([integer(1, ref.key), message(2, style)]))])
     return ref
   }
   const { target, foregroundSlot: slot } = plan
+  const replacingLayer = plan.replaceLayer || plan.layerPressed !== undefined
   let emptySlot: BdaStyleRef | undefined
   const part = { kind: "panel" as const, name: panelName }
   const source = JSON.parse(decodedBdaAppearancePart(bytes, part)) as PanelSource
   if (target === "panel") {
-    const ref = addImage(plan.panelIndex!)
-    source.backStyle = ref
-    if (source.wholeBackStyle) source.wholeBackStyle = ref
+    const owner = source.wholeBackStyle ? "wholeBackStyle" : "backStyle"
+    const ref = addImage(plan.panelIndex!, replacingLayer ? source[owner] : undefined, plan.layerPressed, replacingLayer)
+    source[owner] = ref
+    if (!replacingLayer) source.backStyle = ref
   } else if (target === "candidate") {
     // A legacy candidate file is shared by every layout of this appearance; keep that scope in BDA.
-    const ref = addImage(plan.panelIndex!)
-    for (const name of plan.replaceLayer ? [panelName] : appearance.panels.keys()) {
+    const ref = addImage(plan.panelIndex!, replacingLayer ? source.cand?.candBarStyle ?? source.backStyle : undefined, plan.layerPressed, replacingLayer)
+    for (const name of replacingLayer ? [panelName] : appearance.panels.keys()) {
       const candidatePart = { kind: "panel" as const, name }
       const panel = JSON.parse(decodedBdaAppearancePart(output, candidatePart)) as PanelSource
       panel.cand = { ...panel.cand, candBarStyle: ref }
@@ -101,13 +105,13 @@ export function applyBdaLayoutImage(
       const name = keyNames.get(key.section)
       const index = plan.indices.get(key.section)
       if (!name) {
-        if (plan.replaceLayer) continue
+        if (replacingLayer) continue
         throw new Error(`无法找到 ${key.section} 对应的 BDA 按键。`)
       }
       const owner = source.keys[name] ?? (source.keys[name] = {})
       if (target.startsWith("key")) {
         const field = target === "key-highlight" && owner.backStyleState ? "backStyleState" : "backStyle"
-        owner[field] = addImage(index, owner[field], target === "key-highlight")
+        owner[field] = addImage(index, owner[field], target === "key-highlight", replacingLayer)
       } else {
         const pressed = target === "fore-highlight"
         const previous = slot === undefined ? undefined : owner.foreStyles?.[slot]

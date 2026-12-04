@@ -97,6 +97,7 @@ export async function loadArchive(
   appState.assetURL = releaseImagePreviewURL(appState.assetURL)
   clearImageSlicePicker()
   if (appState.archive && appState.archive !== nextArchive) releaseEmbeddedFonts(appState.archive)
+  appState.sourceImageTarget = undefined
   appState.archive = nextArchive
   appState.resourceStyleType = "all"
   appState.resourceUsageFilter = "all"
@@ -504,7 +505,6 @@ async function exportArchiveBytes(format: ExportFormat, targetBdaPlatform?: Excl
   reportExportWarnings(soundWarnings)
   return { bytes, converted: true, warnings: [...result.warnings, ...soundWarnings] }
 }
-
 
 function reportExportWarnings(sounds: string[], adjustments: string[] = []): void {
   if (!sounds.length && !adjustments.length) return

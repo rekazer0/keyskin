@@ -204,6 +204,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     }
   }
 
+  const sceneBackground = (layerPressed ? scene?.pressedBackground : layered || material ? scene?.layerBackground : undefined) ?? scene?.background ?? []
   const captureImage = (visual: Visual | undefined, rect: Rect) => {
     if (visual?.image && visual.source) material?.image?.(visual, rect)
   }
@@ -220,7 +221,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     if (scene) {
       if (scene.panelUnderlay) drawSceneLayer(context, scene.panelUnderlay)
       if (scene.panelUnderlay) captureSceneImage(scene.panelUnderlay)
-      for (const layer of scene.background) {
+      for (const layer of sceneBackground) {
         captureSceneImage(layer)
         drawSceneLayer(context, layer)
       }
@@ -522,7 +523,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
 
   paintToolbar?.(context)
   if (focusContext && focusSlot === 1) paintToolbar?.(focusContext)
-  const hasPanel = scene ? scene.panelUnderlay || scene.background.length : panel?.image || panel?.borderColor || panel?.color && !isTransparentColor(panel.color)
+  const hasPanel = scene ? scene.panelUnderlay || sceneBackground.length : panel?.image || panel?.borderColor || panel?.color && !isTransparentColor(panel.color)
   if (layered) self.planes?.paint(layered, hasPanel || draft?.layer === "keyboard" ? paintPanel : undefined,
     (key, part) => paintKey(key, context, part), paintToolbar, scene)
 

@@ -47,7 +47,7 @@ const skinFiles = {
   'skin/res/icon.png': encodePng({ width: 120, height: 60, data }),
   'skin/res/tap.wav': Buffer.from('524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000', 'hex'),
 }
-const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0 } })
+const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false } })
 await server.listen()
 const browser = await chromium.launch()
 const base = `http://127.0.0.1:${server.httpServer.address().port}/`
@@ -224,12 +224,17 @@ try {
   assert.equal(await page.locator(`${layer('background')} button[data-panel]`).count(), 0)
   const flatLabel = await label(page, 'foreground').boundingBox()
   const flatPlane = await page.locator(layer('foreground')).boundingBox()
+  await page.locator(key('foreground', 'KEY2')).click()
   await label(page, 'foreground').click()
   await settled(page)
   assert.equal(await label(page, 'foreground').getAttribute('aria-pressed'), 'false')
   assert.equal(await page.locator(layer('foreground')).evaluate(el => el.inert && getComputedStyle(el).opacity === '0'), true)
   assert.equal(await label(page, 'foreground').locator('[data-pen-icon="eye-off"]').count(), 1)
   assert.deepEqual(await label(page, 'foreground').boundingBox(), flatLabel)
+  assert.deepEqual((await state(page)).sections, [], 'hiding the selected layer clears its key selection')
+  await label(page, 'foreground').evaluate(button => button.blur())
+  await page.keyboard.press('Delete')
+  assert.equal((await state(page)).revision, before.revision, 'Delete cannot act on hidden keys')
   await label(page, 'foreground').press('Space')
   await settled(page)
   assert.equal(await label(page, 'foreground').getAttribute('aria-pressed'), 'true')
@@ -313,9 +318,16 @@ try {
   await page.waitForFunction(async () => (await import('/src/app/state.ts')).appState.archive.getText('light/skin/res/default.css').includes('HL_COLOR=AA2233'))
   const afterStyleUndo = await state(page)
   await page.locator(key('foreground', 'KEY2')).click()
+  await pressed.click()
+  const waitDefaultColor = expected => page.waitForFunction(color => {
+    const canvas = document.querySelector('#preview')
+    return canvas.getContext('2d').getImageData(canvas.width / 4, canvas.height / 5, 1, 1).data.every((n, i) => n === color[i])
+  }, expected)
+  await waitDefaultColor([170, 34, 51, 255])
   await choose(page, 'default')
   assert.equal(await pressed.isVisible(), false)
   assert.equal(await fit.getAttribute('aria-pressed'), 'true', 'leaving layers restores the previous lock')
+  await waitDefaultColor([34, 34, 170, 255])
   await page.waitForFunction(() => document.querySelector('.key-appearance-fields h3').textContent === '样式')
   assert.ok((await inspectorGroups(page)).includes('布局'))
   assert.equal(await page.locator('label[title="BACK_STYLE"]').evaluate(el => el.hidden), false)
@@ -519,10 +531,13 @@ try {
   assert.deepEqual(await pixel(mobile, 'keyboard', 150), [85, 85, 85, 255], 'an inherited panel background renders on the keyboard plane')
   assert.deepEqual(await pixel(mobile, 'background', 290), [0, 0, 0, 0], 'the inherited panel does not leak into the key background plane')
   const touch = await mobile.context().newCDPSession(mobile)
-  const firstKey = await mobile.locator(key('background', 'KEY1')).boundingBox()
-  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: firstKey.x + firstKey.width / 2, y: firstKey.y + firstKey.height / 2 }] })
-  await new Promise(resolve => setTimeout(resolve, 500))
-  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  const holdFirstKey = async () => {
+    const firstKey = await mobile.locator(key('background', 'KEY1')).boundingBox()
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: firstKey.x + firstKey.width / 2, y: firstKey.y + firstKey.height / 2 }] })
+    await new Promise(resolve => setTimeout(resolve, 500))
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+  await holdFirstKey()
   await mobile.locator(key('background', 'KEY2')).tap()
   assert.deepEqual((await state(mobile)).sections, ['KEY1', 'KEY2'])
   await mobile.locator(key('background', 'KEY2')).tap()
@@ -597,6 +612,18 @@ try {
     const candidateSurface = id => candidatePage.locator(`${layer(id)} [data-preview-source="candidate-background"] canvas`)
     assert.deepEqual(await candidateSurface('keyboard').evaluate(centerPixel), composited, `${mode}: CAND blends over the panel image on the keyboard background layer`)
     assert.deepEqual(await candidateSurface('background').evaluate(centerPixel), [0, 0, 0, 0], `${mode}: CAND is absent from the key background layer`)
+    await settled(candidatePage)
+    const point = await candidateSurface('keyboard').evaluate(canvas => {
+      const surface = canvas.parentElement
+      const { left, top, right, bottom } = surface.getBoundingClientRect()
+      for (let y = top + 2; y < bottom - 2; y += 4) for (let x = left + 2; x < right - 2; x += 4) {
+        if (surface.contains(document.elementFromPoint(x, y))) return { x, y }
+      }
+    })
+    assert.ok(point, `${mode}: the visible candidate bar has an interactive hit area`)
+    await candidatePage.mouse.click(point.x, point.y, { button: 'right' })
+    await candidatePage.getByRole('menu', { name: '候选栏背景操作' }).waitFor()
+    await candidatePage.keyboard.press('Escape')
   }
   console.log('Preview modes: wheel and pinch zoom, hover, keyboard and touch menu, numbered foreground layers, tiled and overlap layouts, visibility and monochrome layer styles, individual selection, drag-to-rotate, animation and reduced motion passed')
 } finally {

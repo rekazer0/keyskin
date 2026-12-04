@@ -50,6 +50,7 @@ export function selectFile(
   const previousInspectorTab = appState.inspectorTab
   const preserveCurrentInspectorView = preserveInspectorView || path === appState.selectedPath
   if (path !== appState.selectedPath) appState.sourceHistoryHighlight = undefined
+  if (path !== appState.sourceImageTarget?.path) appState.sourceImageTarget = undefined
   appState.styleReturnPath = ""
   appState.styleReturnCandidate = false
   // A document refresh (undo, source sync, tree rebuild) keeps the selected animation view and its picked key.

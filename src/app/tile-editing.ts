@@ -42,7 +42,7 @@ function pngPixelSize(bytes: Uint8Array | undefined): readonly [number, number] 
   return [view.getUint32(16), view.getUint32(20)]
 }
 
-function bdaImageTiles(path: string): { slices: TileSlice[]; usages: BdaTileUsage[] } {
+export function bdaImageTiles(path: string): { slices: TileSlice[]; usages: BdaTileUsage[] } {
   const info = currentBdaAppearance()
   const size = pngPixelSize(appState.archive?.getBytes(path))
   if (!info || !size) return { slices: [], usages: [] }

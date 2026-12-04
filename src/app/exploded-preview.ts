@@ -63,6 +63,7 @@ export function wirePreviewModes(): () => void {
       element.inert = !element.inert
       label.ariaPressed = String(!element.inert)
       label.firstElementChild!.replaceWith(createIcon(element.inert ? "eye-off" : icon))
+      if (element.inert && appState.previewLayerSelection?.layer === category) selectParentObject()
     })
     control.append(label)
     layers.set(category, { element, control })

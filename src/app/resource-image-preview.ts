@@ -3,10 +3,27 @@ import { releaseOnRemove } from "../dom-lifecycle"
 import { retinaThumbnail } from "../atlas"
 import { tilePreviewDestination, type TileRect } from "../tiles"
 import { appState } from "./state"
+import type { BdaTileUsage } from "./types"
 import { imageResourceDetail, imageResourcePreview, imageResourcePreviewFrame, imageResourcePreviewNote, resourceDetail, resourceMeta, resourceName, soundResourceDetail, styleResourceDetail } from "./dom"
 import { selectResourceImage } from "./resource-inspector"
-import { drawAtlas, populateTileInspector, resourceImageSlices } from "./tile-editing"
+import { bdaImageTiles, drawAtlas, populateTileInspector, resourceImageSlices } from "./tile-editing"
 import { section } from "./property-rows"
+import { currentBdaAppearance } from "./bda-documents"
+import { openImageParameters } from "./source-panel"
+import { palmTilePointer } from "../palm/palm-style-edit.ts"
+import { SXI_SKIN_PATH } from "../palm/sxi-json.ts"
+
+export function openResourceImageParameters(path: string, index: number, usage?: BdaTileUsage): void {
+  if (appState.archive?.format === "bda") {
+    const appearancePath = currentBdaAppearance()?.path
+    if (usage && appearancePath) openImageParameters(appearancePath, ["imageStyles", String(usage.ref.key), usage.highlighted ? "highlightImage" : "normalImage"])
+  } else if (appState.archive?.format === "sxi") {
+    const pointer = palmTilePointer(path)
+    if (pointer) openImageParameters(SXI_SKIN_PATH, pointer)
+  } else {
+    openImageParameters(path.replace(/\.png$/i, ".til"), `IMG${index}`)
+  }
+}
 
 /** 单击只读预览；双击或 Enter 复用图集编辑器。 */
 export function showImageBrowser(path: string): void {
@@ -22,7 +39,8 @@ export function showImageBrowser(path: string): void {
   resourceName.textContent = count > 1 ? `已选 ${count}` : path.split("/").pop() ?? path
   resourceMeta.textContent = count > 1 ? "" : path
   const bytes = appState.archive?.getBytes(path)
-  const slices = resourceImageSlices(path)
+  const bda = appState.archive?.format === "bda" ? bdaImageTiles(path) : undefined
+  const slices = bda?.slices ?? resourceImageSlices(path)
   const host = imageResourcePreview.querySelector<HTMLElement>("#image-resource-slices")!
   host.replaceChildren()
   imageResourcePreviewFrame.replaceChildren()
@@ -35,10 +53,17 @@ export function showImageBrowser(path: string): void {
     if (!current()) return
     imageResourcePreviewNote.textContent = `${image.naturalWidth} × ${image.naturalHeight} · ${slices.length ? `${slices.length} 个切片` : "整张图片"}`
     if (!slices.length) return
+    const parameters = Object.assign(element("button", "ui-button"), { type: "button", textContent: "编辑图片参数" })
+    parameters.dataset.size = "sm"
+    const canOpenParameters = count <= 1
+    let selected = slices[0].index
+    const usages = new Map(bda?.usages.map(usage => [usage.index, usage]))
+    parameters.addEventListener("click", () => openResourceImageParameters(path, selected, usages.get(selected)))
     const list = element("div", "ui-resource-grid")
     list.setAttribute("role", "listbox")
     list.setAttribute("aria-label", "图片切片")
     const choose = (card: HTMLElement) => {
+      selected = Number(card.dataset.sliceIndex)
       for (const option of list.querySelectorAll<HTMLElement>('[role="option"]')) {
         option.setAttribute("aria-selected", String(option === card))
         option.tabIndex = option === card ? 0 : -1
@@ -65,7 +90,7 @@ export function showImageBrowser(path: string): void {
     for (const slice of slices) {
       const card = element("div", "ui-image-card")
       card.setAttribute("role", "option")
-      card.setAttribute("aria-selected", "false")
+      card.setAttribute("aria-selected", String(canOpenParameters && slice.index === selected))
       card.tabIndex = list.childElementCount ? -1 : 0
       card.dataset.sliceIndex = String(slice.index)
       const preview = element("span", "ui-image-card-preview ui-checker")
@@ -75,7 +100,7 @@ export function showImageBrowser(path: string): void {
       visibility.observe(canvas)
       preview.append(canvas, Object.assign(element("span", "ui-image-card-size"), { textContent: `${slice.source[2]} × ${slice.source[3]}` }))
       const caption = element("span", "ui-image-card-caption")
-      caption.append(Object.assign(element("strong"), { textContent: `IMG${slice.index}` }))
+      caption.append(Object.assign(element("strong"), { textContent: usages.get(slice.index)?.label ?? `IMG${slice.index}` }))
       card.title = `${slice.source.join(", ")}`
       card.append(preview, caption)
       const open = () => {
@@ -93,7 +118,7 @@ export function showImageBrowser(path: string): void {
       list.append(card)
     }
     bindListboxKeys(list, choose)
-    host.append(section("切片", [list], { count: String(slices.length) }))
+    host.append(section("切片", [list], { count: String(slices.length), actions: canOpenParameters ? [parameters] : undefined }))
     releaseOnRemove(list, () => {
       visibility.disconnect()
       for (const canvas of sources.keys()) if (canvas.width) canvas.width = canvas.height = 0

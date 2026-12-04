@@ -6,7 +6,7 @@ import { appState } from "./state"
 import { currentConfigPath, styleConfigPath, genConfigPath, toolbarConfigPath, setSourceValue, layoutSource } from "./config-context"
 import { type LayoutImageTarget, type LayoutKeyGeometry, planLayoutImage, layoutImageTileBytes, applyCandidateImageStyles, layoutKeyRects, type LayoutImagePlan, validateKeyRects, applyLayoutImageStyles } from "../layout-image.ts"
 import { resolvePanelConfig } from "../keyboard.ts"
-import { resolveCandidateRect } from "../candidate-style.ts"
+import { candidateBarBackgroundStyle, resolveCandidateRect } from "../candidate-style.ts"
 import { fitPngTo, showStatus, decodePngMask } from "./file-operations"
 import { commitBatch, updateDirty } from "./edit-history"
 import { renderFiles } from "./file-tree"
@@ -61,7 +61,7 @@ export type LayoutImageInput = {
   width: number
   height: number
   sections: readonly string[]
-  layer: { check: () => void; candidateIcon?: boolean; foregroundSlot?: number; single?: boolean; stretch?: TileRect; keepEmpty?: boolean }
+  layer: { check: () => void; candidateIcon?: boolean; pressed?: boolean; foregroundSlot?: number; single?: boolean; stretch?: TileRect; keepEmpty?: boolean }
 }
 
 export function setLayerStretch(plan: LayoutImagePlan, inner?: TileRect): void {
@@ -90,6 +90,7 @@ export async function sliceLayoutImage(input: LayoutImageInput, keys: LayoutKeyG
   const plan = planLayoutImage(target, single ? keys.map(({ section }) => ({ section, rect: [0, 0, width, height] })) : keys, tiles, width, height)
   plan.replaceLayer = true
   plan.foregroundSlot = layer.foregroundSlot
+  plan.layerPressed = layer.pressed ?? target.endsWith("-highlight")
   setLayerStretch(plan, layer.stretch)
   if (!single && !layer.keepEmpty && target.startsWith("fore") && appState.archive?.format !== "ssf") {
     const { pixels } = await decodePngMask(source)
@@ -143,7 +144,8 @@ export async function replaceLayoutImage(input: LayoutImageInput): Promise<void>
       plan = planLayoutImage(target, [], IniDocument.parse(""), width, height)
       plan.replaceLayer = true
       setLayerStretch(plan, layer.stretch)
-      applyCandidateImageStyles(stylesDoc, candDoc, plan, name)
+      plan.layerPressed = layer.pressed ?? false
+      applyCandidateImageStyles(stylesDoc, candDoc, plan, name, candidateBarBackgroundStyle(gen, cand))
     }
     const tilesBytes = layoutImageTileBytes(plan, alphaMode)
     const pngPath = `${base}.png`
@@ -186,7 +188,7 @@ export async function replaceLayoutImage(input: LayoutImageInput): Promise<void>
   const base = nextResourceBase()
   const tilesBytes = layoutImageTileBytes(plan, alphaMode)
   const stylesDoc = IniDocument.parse(styles.toString())
-  applyLayoutImageStyles(target, layoutDoc, stylesDoc, plan, base.split("/").pop()!)
+  applyLayoutImageStyles(target, layoutDoc, stylesDoc, plan, base.split("/").pop()!, { skinState: preview.skinState, panelStyle: panel.styleID })
   const pngPath = `${base}.png`
   const tilPath = `${base}.til`
   const targetPath = appState.layoutPath

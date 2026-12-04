@@ -6,7 +6,7 @@ import { appState } from "./state"
 
 export function previewLayoutRows(): HTMLButtonElement[] {
   return Array.from(files.querySelectorAll<HTMLButtonElement>(
-    '.sidebar-overview :is(.nav-layout, [data-overview-group="数字与符号"] .nav-item)[data-path]',
+    '.sidebar-overview :is(.nav-layout, [data-overview-group="数字与符号"] .nav-item, [data-path$="/hw_grid.ini"], [data-path$="/hw_full.ini"])[data-path]',
   ))
 }
 

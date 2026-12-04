@@ -1,3 +1,4 @@
+import { openResourceImageParameters } from "../resource-image-preview"
 import { isLayerImagePath } from "../preview-layer-files"
 import { ask, bindDialog, confirmDeletion } from "../ask"
 import { renameResourceImage } from "../image-rename"
@@ -149,9 +150,12 @@ export function wireResourcesAndStartup(): void {
           begin: () => { appState.atlasEdits = new Map() },
           finish: action => {
             const reference = appState.atlasStyleEdit
+            const { selectedResourcePath, selectedTileIndex, bdaTileUsages } = appState
             appState.atlasStyleEdit = undefined
             finishAtlasEdits(action === "save", () => {
-              if (reference) reference.restore()
+              if (action === "source" && selectedTileIndex !== undefined) {
+                openResourceImageParameters(selectedResourcePath, selectedTileIndex, bdaTileUsages.find(usage => usage.index === selectedTileIndex))
+              } else if (reference) reference.restore()
               else if (appState.selectedResourcePath) resourceBackButton.click()
             })
             if (action === "styles") reference?.allStyles()

@@ -71,12 +71,19 @@ export function applySxiLayoutImage(text: string, pointer: readonly string[], pl
     return id
   }
   const slice = (index: number | undefined) => `${image.name},${index}`
+  const replacingLayer = plan.layerPressed !== undefined
+  const backgroundImages = (from: Json | undefined, index: number | undefined, pressed: boolean): JsonObject => {
+    const images = imagesFor(from)
+    return { ...(replacingLayer && !pressed && images?.hl === undefined ? { hl: images?.normal ?? "" } : {}),
+      [pressed ? "hl" : "normal"]: slice(index) }
+  }
 
   if (plan.target === "panel" || plan.target === "candidate") {
     const owner = plan.target === "panel" ? ownBoard(board, global) : candidateOwner(layout, board, global)
     if (!owner) throw new Error("这个手心键盘布局没有候选栏")
     const base = object(owner, "b")
-    base.base_b = style(base.base_b, { normal: slice(plan.panelIndex), hl: slice(plan.panelIndex) })
+    base.base_b = style(base.base_b, plan.layerPressed === undefined ? { normal: slice(plan.panelIndex), hl: slice(plan.panelIndex) } :
+      backgroundImages(base.base_b, plan.panelIndex, plan.layerPressed))
   } else {
     const keys = new Map((Array.isArray(board.keys) ? board.keys : []).flatMap((item) => {
       const key = asObject(item)
@@ -89,10 +96,7 @@ export function applySxiLayoutImage(text: string, pointer: readonly string[], pl
       const base = object(key, "b")
       if (plan.target === "key-normal" || plan.target === "key-highlight") {
         if (index === undefined) continue
-        const normal = plan.target === "key-normal"
-        const images = imagesFor(base.base_b)
-        base.base_b = style(base.base_b, { ...(plan.replaceLayer && normal && images?.hl === undefined ? { hl: images?.normal ?? "" } : {}),
-          [normal ? "normal" : "hl"]: slice(index) })
+        base.base_b = style(base.base_b, backgroundImages(base.base_b, index, plan.target === "key-highlight"))
       } else {
         const normal = plan.target === "fore-normal"
         const state = normal ? "normal" : "hl"

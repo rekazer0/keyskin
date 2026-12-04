@@ -152,6 +152,35 @@ test('BDA panel background replaces both platform background slots, candidate ap
   assert.deepEqual(after.imageStyles.get(refs[0].key).normalImage.resource.resourceID, 'replacement_1')
 })
 
+test('BDA pressed layer replaces only the visible keyboard backdrop and keeps its normal image', () => {
+  const ref = key(appearance).backStyle
+  const before = editPanel(original, (source) => { source.wholeBackStyle = ref })
+  const result = applyBdaLayoutImage(path, before, panelName, { ...plan('panel'), layerPressed: true }, names, 'replacement')
+  const after = decodeBdaAppearance(result.bytes)
+  const panel = after.panels.get(panelName)
+  assert.deepEqual(panel.backStyle, appearance.panels.get(panelName).backStyle)
+  const image = after.imageStyles.get(panel.wholeBackStyle.key)
+  assert.deepEqual(image.normalImage, appearance.imageStyles.get(ref.key).normalImage)
+  assert.equal(image.highlightImage.resource.resourceID, 'replacement_1')
+})
+
+test('BDA normal layer replacement leaves an absent pressed background transparent', () => {
+  const before = editPanel(original, (source) => {
+    delete source.backStyle
+    delete source.wholeBackStyle
+    delete source.cand.candBarStyle
+  })
+  for (const target of ['panel', 'candidate']) {
+    const result = applyBdaLayoutImage(path, before, panelName, { ...plan(target), layerPressed: false }, names, 'replacement')
+    const after = decodeBdaAppearance(result.bytes)
+    const panel = after.panels.get(panelName)
+    const ref = target === 'panel' ? panel.backStyle : panel.cand.candBarStyle
+    const image = after.imageStyles.get(ref.key)
+    assert.equal(image.normalImage.resource.resourceID, 'replacement_1')
+    assert.equal(decodePng(result.resources.get(image.highlightImage.resource.resourceID)).data[3], 0)
+  }
+})
+
 test('BDA replacement creates a missing native key and targets an explicit state key only', () => {
   const sparse = editPanel(original, (source) => { source.keys.KEY_Q.backStyle = undefined })
   const added = decodeBdaAppearance(replace('key-normal', sparse, new Map([['KEY1', 'KEY_NEW']])).bytes)

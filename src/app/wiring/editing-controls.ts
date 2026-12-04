@@ -14,7 +14,7 @@ import { scrollSelectedSource } from "../config-context"
 import { applyExactGap, applyLayoutAction, duplicateSelectedKeys, deleteSelectedKeys } from "../key-editing"
 import { shouldClearMixedInput } from "../../mixed-input.ts"
 import { syncCandidateSelection, updateDevicePreview, refreshPreview, setGuidesVisible } from "../preview-render"
-import { setMobilePane, syncSegmentedControls, applyModeState, selectChoice, setMobileInspectorGroup, requestEditMode } from "../mobile-layout"
+import { setMobilePane, syncSegmentedControls, applyModeState, selectChoice, setMobileInspectorGroup, requestEditMode, showMissingThemeLayout } from "../mobile-layout"
 import { ensureAiChat, aiDesignErrorMessage } from "../ai-panel"
 import { switchSsfPreviewLayout } from "../ssf-preview"
 import { preferredPalmBoard, switchPalmLayout } from "../sxi-documents"
@@ -139,6 +139,7 @@ export function wireEditingControls(): void {
       }
       updateInspectorView()
       if (!quickInspector.hidden) populateKeyInspector()
+      if (appState.inspectorTab === "source") scrollSelectedSource()
       if (!aiDesignPanel.hidden) {
         void ensureAiChat()
           .catch((error) => { aiDesignStatus.textContent = aiDesignErrorMessage(error) })
@@ -157,7 +158,7 @@ export function wireEditingControls(): void {
       }
       if (archive?.format === "sxi") {
         if (browsing && !preferredPalmBoard()) orientation.value = otherOrientation
-        return switchPalmLayout()
+        return switchPalmLayout(control === theme && !browsing)
       }
       if (control === theme && archive) {
         // 外观目录已就绪；在目标外观中选择可用布局，不补复制单个布局。
@@ -166,14 +167,24 @@ export function wireEditingControls(): void {
           const prefix = `${theme.value}/skin/${orientation.value}/`
           return archive.names().filter(name => name.startsWith(prefix) && /^(?!gen\.ini$)[^/]+\.ini$/i.test(name.slice(prefix.length)))
         }
+        const shown = /^(light|dark)\/skin\/(port|land)\/([^/]+\.ini)$/i.exec(appState.layoutPath)
+        const counterpart = shown && `${theme.value}/skin/${orientation.value}/${shown[3]}`
         let paths = layouts()
+        if (counterpart && shown[1] !== theme.value && !paths.includes(counterpart) && !browsing) {
+          const target = theme.value
+          theme.value = shown[1]
+          updateDevicePreview()
+          syncSegmentedControls()
+          showMissingThemeLayout(target)
+          return
+        }
         if (!paths.length) {
           const previous = orientation.value
           orientation.value = otherOrientation
           paths = layouts()
           if (!paths.length) orientation.value = previous
         }
-        path = paths.includes(preferredPath()) ? preferredPath() : paths[0] ?? path
+        path = counterpart && paths.includes(counterpart) ? counterpart : paths.includes(preferredPath()) ? preferredPath() : paths[0] ?? path
         if (!paths.length) renderFiles()
       } else if (!createMissingVariant(path)) return
       let selected = false

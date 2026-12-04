@@ -1163,9 +1163,14 @@ body:has(.canvas-wrap.empty) .workspace {
   min-height: 0;
   position: relative;
   display: grid;
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
   background: var(--window);
+}
+
+#source-context {
+  grid-row: 1;
+  padding: var(--space-xs) var(--space-sm);
 }
 
 .source-toolbar {
@@ -1238,6 +1243,7 @@ body:has(.canvas-wrap.empty) .workspace {
 }
 
 .source-code {
+  grid-row: 2;
   min-height: 0;
   position: relative;
   overflow: hidden;
@@ -2181,7 +2187,7 @@ main {
     --_preview-side-width: max(var(--_preview-actions-width), min(35%, var(--preview-background-width) + var(--control-height-md) + var(--space-xs)));
   }
   .preview-toolbar:has(#preview-layout-control:not([hidden])) {
-    --_preview-layout-min: calc(var(--control-height-md) * 2);
+    --_preview-layout-min: var(--icon-size-md);
     --_preview-right-min: var(--_preview-actions-width);
   }
   @media (max-width: 1060px) {

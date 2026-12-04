@@ -94,6 +94,7 @@ export const appState = {
   sourceInputHighlightTimer: undefined as number | undefined,
   sourceInputRefreshPending: false,
   sourceSearchTimer: undefined as number | undefined,
+  sourceImageTarget: undefined as { path: string; fragment: string | string[] } | undefined,
   sourceHistoryHighlight: undefined as readonly [number, number] | undefined,
   undoStack: [] as Change[],
   redoStack: [] as Change[],

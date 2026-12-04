@@ -52,6 +52,32 @@ try {
   await layouts.press("Shift+Tab")
   await page.keyboard.press("Tab")
   assert.equal(await layouts.evaluate(node => document.activeElement === node), true, "the native picker is reachable by keyboard")
+  const previewChanges = () => page.evaluate(async () => {
+    const { appState } = await import("/src/app/state.ts")
+    return { revision: appState.archive.revision, undo: appState.undoStack.length }
+  })
+  const beforeHandwriting = await previewChanges()
+  const handwriting = [["hw_grid", "手写面板", 300], ["hw_full", "全屏手写", 152]]
+  for (const [name, label, height] of handwriting) {
+    const option = layouts.locator(`option[value$="/${name}.ini"]`)
+    assert.equal(await option.count(), 1, `${label} appears once in the picker`)
+    assert.equal(await option.textContent(), label)
+    const [path] = await layouts.selectOption({ label })
+    assert.ok(path.endsWith(`/${name}.ini`))
+    assert.equal(await layouts.inputValue(), path)
+    assert.deepEqual(await selection(), { layout: path, selected: path })
+    assert.equal(await page.locator("#selected-key").textContent(), label)
+    assert.equal(await page.locator("#document-fields").isVisible(), true)
+    const panelHeight = await page.evaluate(async () => {
+      const { preview } = await import("/src/app/canvas-interaction.ts")
+      await preview.whenDrawn()
+      return preview.panelHeight
+    })
+    assert.equal(panelHeight, height)
+  }
+  assert.equal(await layouts.locator('option[value$="/sel_ch.ini"], option[value$="/sel_en.ini"], option[value$="/help.ini"]').count(), 0)
+  assert.deepEqual(await previewChanges(), beforeHandwriting, "handwriting switches do not edit the skin or undo history")
+  await layouts.selectOption(nextLayout)
   const [infoPath] = await layouts.selectOption({ label: "皮肤信息" })
   assert.equal(await layouts.inputValue(), infoPath)
   assert.deepEqual(await selection(), { layout: nextLayout, selected: infoPath })

@@ -27,9 +27,10 @@ try {
     return encodePng({ width, height, data })
   }
   const skin = zipSync({
-    'skin/port/gen.ini': strToU8('[PANEL]\nSIZE=420,200\n'),
-    'skin/port/py_26.ini': strToU8('[PANEL]\nKEY_NUM=2\n[KEY1]\nVIEW_RECT=20,20,160,160\nPADDING=8,8,8,8\nCENTER=q\nBACK_STYLE=1\nFORE_STYLE=2,3\n[KEY2]\nVIEW_RECT=240,20,160,160\nCENTER=w\nBACK_STYLE=1\n'),
-    'skin/res/default.css': strToU8('[STYLE1]\nNM_COLOR=2277BB\nHL_COLOR=AA2233\n[STYLE2]\nNM_IMG=icon,1\n[STYLE3]\nNM_IMG=icon,2\n'),
+    'skin/port/gen.ini': strToU8('[PANEL]\nSIZE=420,200\nBACK_STYLE=3\n[CAND]\nLAYOUT_NAME=cand1\nVIEW_RECT=0,0,420,40\n'),
+    'skin/port/cand1.cnd': strToU8('[CAND]\nBACK_STYLE=3\n'),
+    'skin/port/py_26.ini': strToU8('[PANEL]\nKEY_NUM=2\n[KEY1]\nVIEW_RECT=20,20,160,160\nPADDING=8,8,8,8\nCENTER=q\nBACK_STYLE=1\nFORE_STYLE=2,4\nSTAT_STYLE=S27_1|S1_1\n[KEY2]\nVIEW_RECT=240,20,160,160\nCENTER=w\nBACK_STYLE=1\n[TIP1]\nBACK_STYLE=3\n'),
+    'skin/res/default.css': strToU8('[STYLE1]\nNM_COLOR=2277BB\nHL_COLOR=AA2233\n[STYLE2]\nNM_IMG=icon,1\n[STYLE3]\nNM_COLOR=555555\n[STYLE4]\nNM_IMG=icon,2\n'),
     'skin/res/icon.png': png(40, 20, [180, 90, 40, 255]),
     'skin/res/icon.til': strToU8('[IMG1]\nSOURCE_RECT=0,0,20,20\n[IMG2]\nSOURCE_RECT=20,0,10,10\n'),
   })
@@ -75,12 +76,15 @@ try {
       transfer.items.add(new File([new Uint8Array(bytes)], name))
       return transfer
     }, { name, bytes: [...bytes] })
-    await hit.dispatchEvent('dragover', { dataTransfer: transfer })
-    assert.equal(await plane(layer).getAttribute('data-layer-drop'), '')
-    await hit.dispatchEvent('drop', { dataTransfer: transfer })
+    const box = await hit.boundingBox()
+    const drag = { dataTransfer: transfer, clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 }
+    await hit.dispatchEvent('dragover', drag)
+    const marked = await hit.getAttribute('data-preview-source') === 'candidate-background' ? hit : plane(layer)
+    assert.ok(await marked.getAttribute('data-layer-drop') === '' || await page.locator('.canvas-wrap').getAttribute('data-layer-dragging') === '')
+    await hit.dispatchEvent('drop', drag)
     await transfer.dispose()
     await page.waitForFunction(async () => !(await import('/src/app/state.ts')).appState.fileOperationRunning)
-    assert.equal(await plane(layer).getAttribute('data-layer-drop'), null)
+    assert.equal(await marked.getAttribute('data-layer-drop'), null)
   }
   await key('background').click()
   const before = await pixel('background', 50, 50)
@@ -121,14 +125,85 @@ try {
   await page.locator('#preview-layer-press').click()
   await waitPixel('foreground', 95, 95, [180, 90, 40, 255])
   await page.locator('#preview-layer-press').click()
-  await drop('keyboard', '底图.png', png(420, 200, [92, 44, 25, 255]), plane('keyboard').locator('[data-panel]'))
-  await waitPixel('keyboard', 50, 50, [92, 44, 25, 255])
+  const pressed = page.locator('#preview-layer-press')
+  const panel = plane('keyboard').locator('[data-panel]')
+  const normalPanel = [85, 85, 85, 255], pressedPanel = [92, 44, 25, 255]
+  await waitPixel('keyboard', 50, 50, normalPanel)
+  await pressed.click()
+  await drop('keyboard', '按下底图.png', png(420, 200, pressedPanel), panel)
+  await waitPixel('keyboard', 50, 50, pressedPanel)
+  await pressed.click()
+  await waitPixel('keyboard', 50, 50, normalPanel)
+  const replacement = [12, 65, 42, 255]
+  await drop('keyboard', '正常底图.png', png(420, 200, replacement), panel)
+  await waitPixel('keyboard', 50, 50, replacement)
+  await pressed.click()
+  await waitPixel('keyboard', 50, 50, pressedPanel)
+  await pressed.click()
   await waitPixel('background', 50, 50, before)
+  const skinState = page.locator('#skin-state')
+  await skinState.selectOption('27', { force: true })
+  await waitPixel('background', 50, 50, normalPanel)
+  await drop('background', 'S27.png', png(420, 200, replacement))
+  await waitPixel('background', 50, 50, replacement)
+  await skinState.selectOption('1', { force: true })
+  await waitPixel('background', 50, 50, normalPanel)
+  await skinState.selectOption('0', { force: true })
+  await waitPixel('background', 50, 50, before)
+  await skinState.selectOption('27', { force: true })
+  await waitPixel('background', 50, 50, replacement)
+  await page.locator('#desktop-undo').click()
+  await waitPixel('background', 50, 50, normalPanel)
   const revision = () => page.evaluate(async () => (await import('/src/app/state.ts')).appState.archive.revision)
   const unchanged = await revision()
   await drop('background', '坏图.psd', new Uint8Array([0]))
-  await operation.getByText('PSD 文件无效或过大', { exact: true }).waitFor()
+  const invalidPsd = operation.getByText('PSD 文件无效或过大', { exact: true })
+  await invalidPsd.or(page.locator('#event-log').filter({ hasText: 'PSD 文件无效或过大' })).first().waitFor()
   assert.equal(await revision(), unchanged, 'a bad PSD neither mutates nor opens the skin')
+  if (await operation.isVisible()) await operation.locator('#file-operation-close').click()
+  const candidate = plane('keyboard').locator('[data-preview-source="candidate-background"]')
+  const waitCandidate = (color, timeout = 5000) => candidate.locator('canvas').evaluate(async (canvas, { color, timeout }) => {
+    const until = performance.now() + timeout
+    let pixel
+    do {
+      pixel = [...canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data]
+      if (color.every((value, index) => value === pixel[index])) return pixel
+      await new Promise(requestAnimationFrame)
+    } while (performance.now() < until)
+    return pixel
+  }, { color, timeout }).then(pixel => assert.deepEqual(pixel, color, 'candidate background pixel'))
+  await pressed.click()
+  await drop('keyboard', '候选栏按下.png', png(420, 40, pressedPanel), candidate)
+  await waitCandidate(pressedPanel)
+  await pressed.click()
+  await waitCandidate(normalPanel)
+  await page.locator('#desktop-undo').click()
+  await pressed.click()
+  await waitCandidate(normalPanel)
+
+  const bda = await readFile(new URL('../public/default-template.bda', import.meta.url))
+  await page.locator('#browser-open').setInputFiles({ name: '素材.bda', mimeType: 'application/octet-stream', buffer: bda })
+  await page.getByRole('dialog', { name: '是否导出当前皮肤？' }).getByRole('button', { name: '不导出', exact: true }).click()
+  await page.waitForFunction(async () => (await import('/src/app/state.ts')).appState.archive?.format === 'bda' && !document.querySelector('#open').disabled)
+  if (await close.isVisible()) await close.click()
+  await page.locator('#mode').selectOption('edit', { force: true })
+  await page.evaluate(async () => (await import('/src/app/navigation.ts')).selectFile('light/skin/port/py_26.ini'))
+  if (!await candidate.isVisible()) {
+    await page.locator('#preview-mode-trigger').hover()
+    await page.locator('[data-preview-mode="flat"]').click()
+  }
+  await candidate.waitFor()
+  if (await pressed.getAttribute('aria-pressed') === 'true') await pressed.click()
+  await drop('keyboard', 'BDA 候选栏正常.png', png(420, 40, replacement), candidate)
+  await waitCandidate(replacement)
+  await pressed.click()
+  await drop('keyboard', 'BDA 候选栏按下.png', png(420, 40, pressedPanel), candidate)
+  await waitCandidate(pressedPanel)
+  await pressed.click()
+  await waitCandidate(replacement)
+  await page.locator('#desktop-undo').click()
+  await pressed.click()
+  await waitCandidate(replacement)
   console.log('Layer PNG / layered PSD export, drop, state isolation and undo passed')
 } finally {
   await browser.close()

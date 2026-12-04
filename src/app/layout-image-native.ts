@@ -71,6 +71,7 @@ export async function replaceSxiLayoutImage(input: LayoutImageInput): Promise<vo
     source = await composePng(width, height, [{ image, rect: [0, 0, width, height] }])
     image.close()
     plan = planLayoutImage(target, [], IniDocument.parse(""), width, height)
+    plan.layerPressed = input.layer.pressed ?? false
     setLayerStretch(plan, input.layer.stretch)
   } else {
     ;({ plan, source } = await sliceLayoutImage(input, palmKeyRects(board, input.sections), board.width, board.height))

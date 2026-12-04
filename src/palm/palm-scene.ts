@@ -51,11 +51,11 @@ export async function palmBoardScene(board: PalmBoard, styles: PalmStyles, state
   // Keys below the panel (a navigation-bar row) grow the surface; the backdrop covers it too.
   const surface = { x: 0, y: 0, width: board.width, height: Math.ceil(Math.max(board.height, ...keys.filter((key) => /^KEY/.test(key.section)).map((key) => key.rect.y + key.rect.height))) }
   const effects = motion?.effects(board.keys(state))
+  const backdrop: SceneLayer = { kind: "fill", rect: surface, color: BACKDROP[board.theme] }
+  const back = board.panelBack
   return {
-    background: [
-      { kind: "fill", rect: surface, color: BACKDROP[board.theme] },
-      ...board.panelBack === undefined ? [] : await styles.back(board.panelBack, false, surface),
-    ],
+    background: [backdrop, ...back === undefined ? [] : await styles.back(back, false, surface)],
+    pressedBackground: back === undefined ? undefined : [backdrop, ...await styles.back(back, true, surface)],
     keys,
     ...effects ? { effects } : {},
   }
@@ -111,7 +111,7 @@ export function palmHint(model: JsonObject): LegacyHint | undefined {
  * functions at their bitmap size, shrunk by slot width. Android ignores F14's height; Baidu exports
  * therefore resize the menu bitmaps to the authored height before packaging them.
  */
-export async function palmCandidateScene(board: PalmBoard, styles: PalmStyles, state: number | undefined): Promise<{ bar: SceneLayer[]; icons: NativeScene }> {
+export async function palmCandidateScene(board: PalmBoard, styles: PalmStyles, state: number | undefined): Promise<{ bar: SceneLayer[]; pressedBar?: SceneLayer[]; icons: NativeScene }> {
   const size = board.candidateSize
   if (!size) return { bar: [], icons: { background: [], keys: [] } }
   // Every icon is painted; the canvas lists only those its composition shows.
@@ -156,6 +156,7 @@ export async function palmCandidateScene(board: PalmBoard, styles: PalmStyles, s
   const back = board.candidateBack
   return {
     bar: back === undefined ? [] : await styles.back(back, false, { x: 0, y: 0, ...size }),
+    pressedBar: back === undefined ? undefined : await styles.back(back, true, { x: 0, y: 0, ...size }),
     icons: { background: [], keys },
   }
 }

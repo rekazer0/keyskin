@@ -64,9 +64,11 @@ export function createAtlasWorkspace(actions: {
   const dialogHeader = element("header", "ui-dialog-header")
   const dialogTitle = element("div", "ui-dialog-title")
   dialogTitle.append(Object.assign(element("h2"), { textContent: "编辑切片" }))
+  const imageParameters = Object.assign(element("button", "ui-button"), { type: "button", textContent: "编辑图片参数", hidden: true })
+  imageParameters.addEventListener("click", () => { void closeDialog(dialog, "source") })
   const allStyles = iconButton("arrow-left", "全部样式", () => { void closeDialog(dialog, "styles") })
   allStyles.hidden = true
-  dialogHeader.append(allStyles, dialogTitle)
+  dialogHeader.append(allStyles, dialogTitle, imageParameters)
   const body = element("div", "ui-dialog-body")
   const stage = element("div", "ui-image-editor-preview")
   const surface = element("div", "atlas-stage")
@@ -320,6 +322,7 @@ export function createAtlasWorkspace(actions: {
       }
     }
     extras.hidden = !desktopEditor || !next.active || !next.preview
+    imageParameters.hidden = !next.selected || Boolean(next.reference) || next.dirty
     save.disabled = !next.editable
     const message = next.feedback || (next.dirty ? "有未保存的切片修改" : "")
     status.classList.toggle("ui-field-error", Boolean(next.feedback))

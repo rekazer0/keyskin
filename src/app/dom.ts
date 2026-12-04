@@ -165,6 +165,7 @@ export const mobileExportFormats = Array.from(shareDialog.querySelectorAll<HTMLI
 export const sourceColorPicker = $("#source-color-picker") as HTMLInputElement
 
 export const sourceEditor = $("#source-editor")
+export const sourceContext = $("#source-context")
 
 export const sourceToolbar = $(".source-toolbar")
 

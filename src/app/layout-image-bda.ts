@@ -37,6 +37,7 @@ export async function replaceBdaLayoutImage(input: LayoutImageInput): Promise<vo
     source = await fitPngTo(source, width, height)
     plan = planLayoutImage(target, [], IniDocument.parse(""), width, height)
     plan.replaceLayer = true
+    plan.layerPressed = layer.pressed ?? false
     setLayerStretch(plan, layer.stretch)
   } else {
     // Native BDA layouts often inherit SIZE from gen.ini; use the same resolved size as the canvas.
