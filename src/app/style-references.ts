@@ -1,4 +1,4 @@
-import { foregroundSlot } from "../preview-planes.ts"
+import { foregroundLayer, foregroundSlot } from "../preview-planes.ts"
 import { appState } from "./state"
 import { legacyAnimationConfigPath, styleConfigPath } from "./config-context"
 import { IniDocument } from "../ini.ts"
@@ -117,6 +117,9 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
   const emptySlot = (styleID: string) => !styleID || (animationReference || slot !== undefined) && styleID === "0"
   const bound = slot === undefined ? styleIDs.some((styleID) => !emptySlot(styleID)) : !emptySlot(styleIDs[slot] ?? "")
   const legacy = appState.archive?.format === "bdi" || appState.archive?.format === "bds"
+  const [keySection] = appState.selectedKeySections
+  const keyLayer = legacy && appState.selectedKeySections.length === 1 && /^KEY\d+$/.test(keySection) &&
+    (input.dataset.keyField === "BACK_STYLE" || input.dataset.keyField === "FORE_STYLE")
   let textLayer = 0
   if (mixed && slot !== undefined && !bound) styleIDs[slot] = ""
   const cards = (mixed && !bound && slot === undefined ? [""] : styleIDs).flatMap((styleID, index) => {
@@ -178,6 +181,13 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
       } : undefined,
       disabled: input.disabled,
     })
+    if (keyLayer && !empty && !mixed && ["image", "text", "color", "empty"].includes(kind)) {
+      card.querySelectorAll<HTMLElement>(".ui-style-state").forEach((state, at) => {
+        state.dataset.keyLayerDrop = foreground ? foregroundLayer(index) : "background"
+        state.dataset.keyLayerSection = keySection
+        state.toggleAttribute("data-key-layer-pressed", pressed || at === 1)
+      })
+    }
     if (pressed && kind === "color" && styles) {
       const section = `STYLE${styleID}`
       return [card, field({ key: "HL_COLOR", label: "按下颜色", editable: !input.disabled,

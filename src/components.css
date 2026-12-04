@@ -304,7 +304,8 @@ body:has(.ui-dialog[open][data-toolbar-spotlight="true"]) .ui-pinned-toolbar,
   min-height: 0;
   object-fit: contain;
 }
-.ui-layer-preview-stage[data-layer-drop] { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ui-layer-preview-stage[data-layer-drop],
+.ui-style-ref .ui-style-state[data-layer-drop] { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* —— 输入框 —— */
 /* 表单作用域（.ui-form）里的原生输入框与 .ui-input 共用同一套外观；表单那一份优先级为 0，组件规则可覆盖 */

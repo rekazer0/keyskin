@@ -1,9 +1,11 @@
 import { alphaMask, detectGridCells } from "../layout-scan.ts"
+import { createDragSnap, type DragGuide } from "../layout.ts"
 import { foregroundLayer, foregroundSlot, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
 import { createIcon } from "../icons.ts"
 import { usesAppleShortcuts } from "../dom-element.ts"
 import { cssTimeMs } from "../motion.ts"
-import { drawNineSliceImage, foregroundLayerRect } from "../preview-draw.ts"
+import { drawNineSliceImage, foregroundLayerRect, setCanvasSize } from "../preview-draw.ts"
+import { paintGuides } from "../preview-drag-guides.ts"
 import { foregroundOffset, paddedRect, type Rect } from "../preview-items.ts"
 import type { TileRect } from "../tiles.ts"
 import { appState } from "./state"
@@ -12,7 +14,7 @@ import { candidateArea, canvasWrap, deviceShell, mode, previewExploded, settings
 import { isEditing } from "./edit-history"
 import { composePng, showError, showStatus } from "./file-operations"
 import { isTextEditingTarget, keyEventElement, resizeSelectedKeys, runKeyClipboardShortcut, selectedRects } from "./key-editing"
-import { highlightPreviewLayer, isLayerImagePath, previewLayerTarget, replacePreviewLayer } from "./preview-layer-files"
+import { highlightPreviewLayer, isLayerImagePath, previewLayerTarget, replaceLayerImage, replacePreviewLayer } from "./preview-layer-files"
 import { artworkCanvas, artworkFrame, artworkGuard, artworkKeys, captureArtwork, loadClipboardArtwork, loadLayerArtwork, saveLayerArtwork, type LayerArtwork, type LayerArtworkTarget } from "./canvas-layer-artwork"
 import { moveForeground } from "./canvas-foreground-offset"
 import { requestEditMode } from "./mobile-layout"
@@ -45,11 +47,14 @@ function stage(layer?: PreviewLayer): HTMLElement | null {
 function pointAt(event: { clientX: number; clientY: number }, surface: HTMLElement) {
   const box = surface.getBoundingClientRect()
   const plane = surface.closest(".ui-exploded-preview-plane")
-  if (!plane) return { x: (event.clientX - box.left) / box.width * preview.panelWidth, y: (event.clientY - box.top) / box.height * preview.surfaceHeight }
+  if (!plane) return { x: (event.clientX - box.left) / box.width * preview.panelWidth,
+    y: (event.clientY - box.top) / box.height * preview.surfaceHeight, displaySize: box }
   const a = new DOMMatrix(getComputedStyle(plane).transform)
   const inverse = new DOMMatrix([a.a, a.b, a.c, a.d, 0, 0]).invertSelf()
   const p = new DOMPoint(event.clientX - box.left - box.width / 2, event.clientY - box.top - box.height / 2).matrixTransform(inverse)
-  return { x: (p.x / surface.clientWidth + 0.5) * preview.panelWidth, y: (p.y / surface.clientHeight + 0.5) * preview.surfaceHeight }
+  const width = surface.clientWidth, height = surface.clientHeight
+  return { x: (p.x / width + 0.5) * preview.panelWidth, y: (p.y / height + 0.5) * preview.surfaceHeight,
+    displaySize: { width: width * Math.hypot(a.a, a.b), height: height * Math.hypot(a.c, a.d) } }
 }
 
 function place(node: HTMLElement, { x, y, width, height }: Rect, size = preview.logicalSize()): void {
@@ -91,9 +96,11 @@ export function wireCanvasLayers(): void {
   let busy = false
   let selection: { id: string; target?: LayerArtworkTarget; frame: Rect; bounds: Rect; artwork?: LayerArtwork; surface: HTMLElement } | undefined
   let clipboard: { archive: typeof appState.archive; artwork: LayerArtwork; preferred: boolean } | undefined
-  let gesture: { id: number; selection: NonNullable<typeof selection>; start: ReturnType<typeof pointAt>; grip: string; bounds: Rect; stretch?: TileRect; check: () => void; changed: boolean } | undefined
+  let gesture: { id: number; selection: NonNullable<typeof selection>; start: ReturnType<typeof pointAt>; grip: string; bounds: Rect;
+    snap?: ReturnType<typeof createDragSnap>; stretch?: TileRect; check: () => void; changed: boolean } | undefined
   let flash: { scope: Scope; surface: HTMLElement; cue?: HTMLCanvasElement; plane?: HTMLElement } | undefined
   let drag: { identity: string | File; image?: ImageBitmap; size?: ReturnType<typeof deviceArtworkSize>; latest: PointerLocation; previewKey?: string } | undefined
+  let cardDrop: HTMLElement | undefined
   type PointerLocation = { clientX: number; clientY: number; target: EventTarget | null }
   type DropTarget = LayerArtworkTarget | { section: string; icon: Rect; native: boolean; stretch: boolean }
 
@@ -127,6 +134,10 @@ export function wireCanvasLayers(): void {
   dropPreview.className = "ui-canvas-layer-overlay"
   dropPreview.dataset.drop = ""
   dropPreview.setAttribute("aria-hidden", "true")
+  const alignment = document.createElement("canvas")
+  alignment.className = "ui-canvas-layer-overlay"
+  alignment.dataset.alignment = ""
+  alignment.setAttribute("aria-hidden", "true")
 
   const actualLayer = () => scope === "overall" ? undefined : scope
   const scopes = (): Scope[] => [...baseScopes, ...Array.from({ length: preview.planes?.foregroundCount ?? preview.foregroundCount },
@@ -170,6 +181,19 @@ export function wireCanvasLayers(): void {
     overlay.style.setProperty("--_guide-bottom", coord(frame.y + y + height, bounds.y, bounds.height))
     overlay.toggleAttribute("data-fixed", !current.target && ["bda", "ssf"].includes(appState.archive?.format ?? ""))
     for (const button of overlay.querySelectorAll("button")) button.hidden = button.hasAttribute("data-guide") ? !current.artwork?.hasImage : overlay.hasAttribute("data-fixed")
+  }
+
+  function renderAlignment(surface: HTMLElement, guides: readonly DragGuide[], displaySize: { width: number; height: number }): void {
+    if (!guides.length) { alignment.remove(); return }
+    if (alignment.parentElement !== surface) surface.append(alignment)
+    const scale = globalThis.devicePixelRatio || 1
+    setCanvasSize(alignment, Math.max(1, Math.round(displaySize.width * scale)), Math.max(1, Math.round(displaySize.height * scale)))
+    const context = alignment.getContext("2d")!
+    const size = preview.logicalSize()
+    context.resetTransform()
+    context.clearRect(0, 0, alignment.width, alignment.height)
+    context.scale(alignment.width / size.width, alignment.height / size.height)
+    paintGuides(context, guides, size, displaySize)
   }
 
   function refresh(): void {
@@ -358,8 +382,10 @@ export function wireCanvasLayers(): void {
     event.preventDefault()
     event.stopPropagation()
     if (handle?.dataset.guide) canvasWrap.dataset.layerGuideDrag = handle.dataset.guide
+    if (!grip) canvasWrap.dataset.layerGuideDrag = "move"
     canvasWrap.setPointerCapture(event.pointerId)
-    gesture = { id: event.pointerId, selection: current, grip: grip ?? "move", start, bounds: current.bounds, check: artworkGuard(), changed: false }
+    gesture = { id: event.pointerId, selection: current, grip: grip ?? "move", start, bounds: current.bounds,
+      snap: grip ? undefined : createDragSnap([current.bounds], [current.frame]), check: artworkGuard(), changed: false }
   }
 
   overlay.addEventListener("keydown", event => {
@@ -385,11 +411,13 @@ export function wireCanvasLayers(): void {
     const { selection: current, start, grip } = active
     const { bounds, frame, artwork } = current
     const p = pointAt(event, current.surface)
-    const slot = grip === "move" && current.target?.section ? foregroundSlot(current.target.layer) : undefined
-    const round = slot === undefined ? (value: number) => value : Math.round
-    const dx = round(p.x - start.x), dy = round(p.y - start.y)
-    if (!active.changed && Math.hypot(dx, dy) < 1) return
+    const delta = { x: p.x - start.x, y: p.y - start.y }
+    const slot = active.snap && current.target?.section ? foregroundSlot(current.target.layer) : undefined
+    if (!active.changed && Math.hypot(delta.x, delta.y) < 1) return
+    const snapped = active.snap?.({ x: Math.round(delta.x), y: Math.round(delta.y) }, preview.snapThreshold(p.displaySize))
+    const { x: dx, y: dy } = snapped ?? delta
     active.changed = true
+    if (snapped) renderAlignment(current.surface, snapped.guides, p.displaySize)
     if (grip === "move") active.bounds = { ...bounds, x: bounds.x + dx, y: bounds.y + dy }
     else if (grip.length === 2) active.bounds = resized(bounds, grip, dx, dy, event.shiftKey)
     else {
@@ -431,6 +459,7 @@ export function wireCanvasLayers(): void {
     if (!active || event && active.id !== event.pointerId) return
     gesture = undefined
     delete canvasWrap.dataset.layerGuideDrag
+    alignment.remove()
     if (canvasWrap.hasPointerCapture(active.id)) canvasWrap.releasePointerCapture(active.id)
     if (preview.layerDraft || preview.layerMoveDraft) {
       preview.layerDraft = preview.layerMoveDraft = undefined
@@ -438,7 +467,7 @@ export function wireCanvasLayers(): void {
     }
     const { selection: current, bounds } = active
     renderOverlay(current)
-    if (event?.type !== "pointerup" || !active.changed) return
+    if (event?.type !== "pointerup" || !active.changed || (active.snap && bounds.x === current.bounds.x && bounds.y === current.bounds.y)) return
     if (!current.target) {
       const rect = selectedRects()[0]
       if (rect) resizeSelectedKeys([{ ...bounds, section: rect.section }])
@@ -496,6 +525,8 @@ export function wireCanvasLayers(): void {
 
   function clearDrop(): void {
     highlightPreviewLayer()
+    cardDrop?.removeAttribute("data-layer-drop")
+    cardDrop = undefined
     drag?.image?.close()
     drag = undefined
     dropPreview.remove()
@@ -530,7 +561,21 @@ export function wireCanvasLayers(): void {
     surface.append(dropPreview)
   }
 
+  function cardDestination(target: EventTarget | null): HTMLElement | undefined {
+    if (!interactive() || !(target instanceof Element)) return
+    return target.closest<HTMLElement>(".ui-style-state[data-key-layer-drop]") ?? undefined
+  }
+
   function over(event: PointerLocation, identity?: string | File, read?: () => Promise<Uint8Array>): void {
+    const card = cardDestination(event.target)
+    if (card && isEditing()) {
+      if (cardDrop !== card) {
+        clearDrop()
+        cardDrop = card
+        card.setAttribute("data-layer-drop", "")
+      }
+      return
+    }
     if (!destination(event) || !isEditing()) {
       clearDrop()
       highlightPreviewLayer(event.target instanceof Element ? previewLayerTarget(event.target) : undefined)
@@ -557,6 +602,15 @@ export function wireCanvasLayers(): void {
   function drop(event: PointerLocation, name: string, read: () => Promise<Uint8Array>): boolean {
     const hit = event.target instanceof Element ? previewLayerTarget(event.target) : undefined
     clearDrop()
+    const card = cardDestination(event.target)
+    const section = card?.dataset.keyLayerSection
+    if (card && section) {
+      const layer = card.dataset.keyLayerDrop as PreviewLayer
+      replaceLayerImage(layer, card.hasAttribute("data-key-layer-pressed"), name, read,
+        () => appState.selectedPath === appState.layoutPath && appState.selectedKeySections.length === 1 &&
+          appState.selectedKeySections[0] === section, { section })
+      return true
+    }
     const initial = destination(event)
     if (!initial) {
       if (interactive() && candidatePoint(event)) return true
@@ -587,19 +641,23 @@ export function wireCanvasLayers(): void {
   }
 
   appState.canvasLayerFiles = { over, drop, clear: clearDrop }
-  canvasWrap.addEventListener("dragover", event => {
+  document.addEventListener("dragover", event => {
     const data = event.dataTransfer
     if (!data?.types.includes("Files")) return
-    if (!destination(event) && !previewLayerTarget(event.target as Element)) { clearDrop(); return }
+    const target = event.target instanceof Element ? event.target : null
+    if (!cardDestination(target) && !destination(event) && !previewLayerTarget(target)) { clearDrop(); return }
     const file = data.files[0]
-    if (file && !isLayerImagePath(file.name)) return
+    if (file && !isLayerImagePath(file.name)) { clearDrop(); return }
     const type = data.items[0]?.type
-    if (!file && type && !/png|photoshop|octet-stream/.test(type)) return
+    if (!file && type && !/png|psd|photoshop|octet-stream/.test(type)) { clearDrop(); return }
     event.preventDefault()
     data.dropEffect = "copy"
     over(event, file, file && (async () => new Uint8Array(await file.arrayBuffer())))
   })
   canvasWrap.addEventListener("dragleave", event => { if (!canvasWrap.contains(event.relatedTarget as Node | null)) clearDrop() })
+  document.addEventListener("dragleave", event => {
+    if (cardDrop && (!(event.relatedTarget instanceof Node) || !cardDrop.contains(event.relatedTarget))) clearDrop()
+  })
   document.addEventListener("dragend", clearDrop)
   canvasWrap.addEventListener("canvas-layer-refresh", refresh)
   preview.onForegroundCountChange = refresh

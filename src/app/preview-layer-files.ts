@@ -62,11 +62,11 @@ export function replacePreviewLayer(target: LayerTarget, name: string, read: () 
   const pressed = appState.previewLayerPressed
   replaceLayerImage(destination.layer, pressed, name, read,
     () => appState.previewLayerPressed === pressed && target.plane.isConnected && !previewExploded.inert && !target.plane.inert,
-    destination.target)
+    { target: destination.target })
 }
 
 export function replaceLayerImage(layer: PreviewLayer, pressed: boolean, name: string, read: () => Promise<Uint8Array>,
-  isCurrent: () => boolean, target = layerImageTarget(layer, pressed)): void {
+  isCurrent: () => boolean, { target = layerImageTarget(layer, pressed), section }: { target?: LayoutImageTarget; section?: string } = {}): void {
   const archive = appState.archive
   if (!isLayerImagePath(name) || !archive) {
     showStatus("此图层不支持替换图片")
@@ -97,7 +97,8 @@ export function replaceLayerImage(layer: PreviewLayer, pressed: boolean, name: s
       const { width, height } = image
       image.close()
       check()
-      await replaceLayoutImage({ target, bytes, width, height, sections: [], layer: { check, pressed, foregroundSlot: foregroundSlot(layer) } })
+      await replaceLayoutImage({ target, bytes, width, height, sections: section ? [section] : [],
+        layer: { check, pressed, foregroundSlot: foregroundSlot(layer), single: Boolean(section), keepEmpty: Boolean(section) } })
       return true
     } catch (error) {
       showFileOperationProgress()

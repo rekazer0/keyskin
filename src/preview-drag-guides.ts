@@ -1,9 +1,10 @@
 import type { Preview } from "./preview.ts"
-import { keySpacingGuides } from "./layout.ts"
+import { keySpacingGuides, type DragGuide } from "./layout.ts"
 import { isSpacingKey, type PreviewItem, type Rect } from "./preview-items.ts"
 
 function selectionSpacing(self: Preview, visible: readonly PreviewItem[]) {
-  if (!self.showKeySpacing || self.mode !== "edit" || self.animationView || self.planes || self.layerFocus || !self.selected.size) return
+  if (!self.showKeySpacing || self.mode !== "edit" || self.animationView || self.planes || self.layerFocus ||
+    self.layerDraft || self.layerMoveDraft || !self.selected.size) return
   const selected: Rect[] = [], other: Rect[] = []
   for (const item of visible) if (isSpacingKey(item, self)) {
     (self.itemSelected(item) ? selected : other).push(item.rect)
@@ -13,11 +14,14 @@ function selectionSpacing(self: Preview, visible: readonly PreviewItem[]) {
 
 export function paintDragGuides(self: Preview, context: CanvasRenderingContext2D, visible: readonly PreviewItem[]): void {
   const guides = self.editDrag?.guides ?? selectionSpacing(self, visible)
-  if (!guides?.length) return
-  const { width, height } = self.canvas.getBoundingClientRect()
+  if (guides?.length) paintGuides(context, guides, self.logicalSize(), self.canvas.getBoundingClientRect())
+}
+
+export function paintGuides(context: CanvasRenderingContext2D, guides: readonly DragGuide[],
+  size: { width: number; height: number }, { width, height }: { width: number; height: number }): void {
   if (!width || !height) return
-  const sx = width / self.panelWidth, sy = height / self.surfaceHeight
-  const style = getComputedStyle(self.canvas)
+  const sx = width / size.width, sy = height / size.height
+  const style = getComputedStyle(context.canvas)
   const token = (name: string) => style.getPropertyValue(name).trim()
   const fontSize = parseFloat(token("--font-size-xs"))
   const padding = parseFloat(token("--space-xs"))

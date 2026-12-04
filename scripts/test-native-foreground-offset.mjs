@@ -54,7 +54,8 @@ try {
     const scaleX = canvasBox.width / size.width, scaleY = canvasBox.height / size.height
     const x = canvasBox.x + (rect.x + rect.width / 2) * scaleX
     const y = canvasBox.y + (rect.y + rect.height / 2) * scaleY
-    const dx = 10, dy = 6
+    const dragX = 10, dragY = 6
+    const [dx, dy] = format === 'ssf' ? [10, -1] : [16, 0]
     await page.mouse.click(x, y)
     await canvas.focus()
     for (const label of ['键盘背景', '按键背景', '按键前景 1']) {
@@ -67,8 +68,10 @@ try {
     await page.keyboard.down('Control')
     await page.mouse.move(x, y)
     await page.mouse.down()
-    await page.mouse.move(x + dx * scaleX, y + dy * scaleY)
+    await page.mouse.move(x + dragX * scaleX, y + dragY * scaleY)
     await page.waitForFunction(async () => Boolean((await import('/src/app/canvas-interaction.ts')).preview.layerMoveDraft))
+    const draft = await page.evaluate(async () => (await import('/src/app/canvas-interaction.ts')).preview.layerMoveDraft)
+    assert.deepEqual([draft.dx, draft.dy], [dx, dy], 'the native offset uses the snapped preview position')
     assert.equal(await history(), depth, 'moving only drafts the offset')
     await page.mouse.up()
     await page.keyboard.up('Control')

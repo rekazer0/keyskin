@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
+import { writePsdUint8Array } from 'ag-psd'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { encodePng } from '../src/ssf/ssf-png.ts'
+import { IniDocument } from '../src/ini.ts'
 import { bdsFixture } from '../tests/helpers/baidu-fixture.mjs'
 import { dismissStartupDisclaimer, expandMobileInspector } from '../tests/helpers/open-editor-template.mjs'
 
@@ -225,6 +227,61 @@ try {
     await undo()
     assert.deepEqual(await state(), start)
   }
+
+  await selectKey()
+  const dropPixels = new Uint8ClampedArray(8 * 8 * 4)
+  for (let i = 0; i < dropPixels.length; i += 4) dropPixels.set([240, 30, 100, 255], i)
+  const image = { width: 8, height: 8, data: dropPixels }
+  const normalBackground = card('编辑正常图片')
+  await normalBackground.evaluate((target, bytes) => {
+    const dataTransfer = new DataTransfer()
+    dataTransfer.items.add(new File([new Uint8Array(bytes)], 'background.PNG', { type: 'image/png' }))
+    const send = (type, relatedTarget) => target.querySelector('canvas').dispatchEvent(new DragEvent(type,
+      { dataTransfer, bubbles: true, cancelable: true, relatedTarget }))
+    send('dragover')
+    if (getComputedStyle(target).outlineStyle !== 'solid') throw new Error('The normal preview must show the drop outline')
+    send('dragleave', document.body)
+    if (target.hasAttribute('data-layer-drop')) throw new Error('Leaving must clear the drop outline')
+    send('drop')
+  }, [...encodePng(image)])
+  const waitForDrop = () => page.locator('#event-log').getByText('替换图层素材完成', { exact: true }).waitFor()
+  await waitForDrop()
+  const dropped = await state()
+  const droppedLayout = IniDocument.parse(dropped.layout)
+  const background = `STYLE${droppedLayout.get('KEY1', 'BACK_STYLE')}`
+  assert.equal(dropped.undo, start.undo + 1)
+  assert.match(IniDocument.parse(dropped.styles).get(background, 'NM_IMG'), /^replace_image,\d+$/)
+  assert.equal(IniDocument.parse(dropped.styles).get(background, 'HL_IMG'), 'btn,1')
+  assert.equal(droppedLayout.get('KEY2', 'BACK_STYLE'), '2', 'the other key keeps its shared background')
+  assert.deepEqual(dropped.keys, start.keys)
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('#quick-inspector [data-key-layer-drop="background"][data-state="normal"] canvas')
+    if (!canvas?.width || !canvas.height) return false
+    const [red, green, blue, alpha] = canvas.getContext('2d').getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data
+    return red === 240 && green === 30 && blue === 100 && alpha === 255
+  })
+  await undo()
+  assert.deepEqual(await state(), start)
+
+  const pressedForeground = textCard(7).locator('[data-state="pressed"]')
+  await pressedForeground.evaluate(async (target, bytes) => {
+    const { appState } = await import('/src/app/state.ts')
+    const point = { clientX: 0, clientY: 0, target: target.querySelector('canvas') }
+    const read = async () => new Uint8Array(bytes)
+    appState.canvasLayerFiles.over(point, '/design/foreground.psd', read)
+    if (!target.hasAttribute('data-layer-drop')) throw new Error('The desktop drag must highlight the pressed preview')
+    if (!appState.canvasLayerFiles.drop(point, '/design/foreground.psd', read)) throw new Error('The desktop drop must be handled')
+  }, [...writePsdUint8Array({ width: 8, height: 8, imageData: image })])
+  await waitForDrop()
+  const foregroundDrop = await state()
+  assert.equal(foregroundDrop.undo, start.undo + 1)
+  const foregroundIDs = IniDocument.parse(foregroundDrop.layout).get('KEY1', 'FORE_STYLE').split(',')
+  assert.deepEqual(foregroundIDs.slice(0, 2), ['3', '4'])
+  assert.match(IniDocument.parse(foregroundDrop.styles).get(`STYLE${foregroundIDs[2]}`, 'HL_IMG'), /^replace_image,\d+$/)
+  assert.equal(IniDocument.parse(foregroundDrop.styles).get(`STYLE${foregroundIDs[2]}`, 'NM_IMG'), undefined)
+  await undo()
+  assert.deepEqual(await state(), start)
+
   await page.setViewportSize({width: 390, height: 844})
   await selectKey()
   await textCard(7).scrollIntoViewIfNeeded()
@@ -245,7 +302,7 @@ try {
   await button(editor, '全部样式').click()
   await page.frameLocator('#picker-frame').locator('[data-style-id="5"][aria-selected="true"]').waitFor()
   assert.deepEqual(await state(), start)
-  console.log('PASS desktop and mobile reference editors: all four preview actions, save, save-as, undo, and return to all styles')
+  console.log('PASS reference editors: preview actions, PNG and PSD drops, save, save-as, undo, and return to all styles')
 } finally {
   await browser.close()
   await server.close()
