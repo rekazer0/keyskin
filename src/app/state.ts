@@ -230,6 +230,7 @@ export const appState = {
   canvasWrapInnerSize: undefined as { width: number; height: number } | undefined,
   fitCanvasDebounce: undefined as ReturnType<typeof setTimeout> | undefined,
   canvasFitFrozen: false,
+  previewFit: false,
   previewZoom: 1,
   /** 全局预览：网格的缩放与平移、当前格子（放着真正的画布）、打开前的模式与画布位置。 */
   layoutOverview: undefined as {

@@ -1,7 +1,7 @@
 import { appState } from "./state"
 import { isBdaVirtualTextPath, isBdaAppearancePartPath, bdaBasePath } from "./bda-documents"
 import { createIcon, symbolSpan } from "../icons"
-import { layout, files, theme, orientation, documentName, skinPreviewOpen, previewLayout, previewLayoutControl } from "./dom"
+import { files, theme, orientation, documentName, skinPreviewOpen, previewLayout, previewLayoutControl } from "./dom"
 import { selectFile, overviewGroupState, currentNavigationMode } from "./navigation"
 import { isSsfBoardPath, ssfThemeFolder, SSF_SOUNDS_PATH } from "./ssf-documents"
 import { mobilePortraitQuery, sourceThumbnail } from "./canvas-interaction"
@@ -20,7 +20,7 @@ import { isSoundPath, soundMimeType } from "../sounds.ts"
 import { commitBytes, isEditing, updateDirty } from "./edit-history"
 import { runFileOperation } from "./file-operations"
 import { askToCreateAnimationConfig, canCreateAnimationConfig } from "./animation-resource"
-import { decorateLayoutGroup, previewLayoutRows, previewSkinInfoRow, syncPreviewLayoutSelection } from "./sidebar-layouts"
+import { decorateLayoutGroup, previewLayoutRows, previewSkinInfoRow, selectLayoutFile, syncPreviewLayoutSelection } from "./sidebar-layouts"
 import { releaseOnRemove } from "../dom-lifecycle"
 import { openResourceInventory } from "./resource-inventory"
 import { prepareResourceImage } from "./resource-inspector"
@@ -33,7 +33,7 @@ function addNavButton(
   path: string,
   className: string,
   icon?: string,
-  navMode = className === "nav-resource" ? "resource" : "document",
+  navMode: NonNullable<NavEntry["navMode"]> = className === "nav-resource" ? "resource" : "document",
   meta = path.split("/").pop() ?? path,
 ): HTMLButtonElement | undefined {
   // 没有动画配置时仍列出动效设计 / 粒子设计，点击时询问是否自动创建。
@@ -65,11 +65,8 @@ function addNavButton(
   button.title = `${label} · ${metaNode.textContent}`
   button.addEventListener("click", () => {
     if (missingAnimation) return askToCreateAnimationConfig(navMode === "particle")
-    if (path.endsWith("py_9.ini") || path.endsWith("py_26.ini")) {
-      layout.value = path.endsWith("_9.ini") ? "py_9.ini" : "py_26.ini"
-      appState.previewReturnName = path.split("/").pop() ?? layout.value
-    }
-    selectFile(path, "overview", navMode === "resource" ? "image" : navMode === "style" ? "style" : navMode === "sound" ? "sound" : navMode === "motion" || navMode === "particle" ? navMode : "document")
+    if (navMode === "document") selectLayoutFile(path, "overview")
+    else selectFile(path, "overview", navMode === "resource" ? "image" : navMode)
     if (mobilePortraitQuery.matches) setMobilePane(path === appState.layoutPath && navMode === "document" ? "canvas" : "inspector")
   })
   parent.append(button)
@@ -128,7 +125,7 @@ type NavEntry = {
   path: string
   className: string
   icon: string
-  navMode?: string
+  navMode?: "document" | "resource" | "style" | "sound" | "motion" | "particle"
   meta?: string
 }
 

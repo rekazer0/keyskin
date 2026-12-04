@@ -1,4 +1,4 @@
-import { setPreviewPanLocked } from "./preview-render"
+import { resetPreviewViewport, setPreviewPanLocked } from "./preview-render"
 import { clientLog, flushClientLogs } from "../client-log.ts"
 import { showSkinLoadProgress, showFileOperationProgress, showFileOperationResult, acceptDowngrade, waitForInterfacePaint, updateFileOperationProgress, showStatus, showError, runFileOperation, readNativeSkinFile, readBrowserSkinFile, conversionProgress, percentProgress, waitForTap, logShareExport } from "./file-operations"
 import { flushSourceAutosave, activateSourceWorkspace, sourceFilesPayload, decodeBase64Archive, sourceArchiveFromFiles } from "./source-workspace"
@@ -120,13 +120,12 @@ export async function loadArchive(
   const availableThemes = availableSkinThemes()
   if (!availableThemes.includes(theme.value)) theme.value = availableThemes[0] ?? "light"
   syncSegmentedControls()
+  canvasWrap.dispatchEvent(new Event("preview-document-reset"))
   setPreviewPanLocked(localStorage.getItem("default-canvas-locked") !== "false")
   const preferredDevice = localStorage.getItem("default-device")
-  if (preferredDevice === "canvas") {
-    device.value = canvasDeviceValue(canvasBackground.value as CanvasBackground)
-  } else if (preferredDevice && Array.from(device.options).some((option) => option.value === preferredDevice)) {
-    device.value = preferredDevice
-  }
+  const initialDevice = preferredDevice === "canvas" ? canvasDeviceValue(canvasBackground.value as CanvasBackground) : preferredDevice
+  if (initialDevice && Array.from(device.options).some((option) => option.value === initialDevice)) device.value = initialDevice
+  resetPreviewViewport()
   if (mobilePortraitQuery.matches) mode.value = "preview"
   canvasWrap.classList.remove("empty")
   appState.currentPath = path

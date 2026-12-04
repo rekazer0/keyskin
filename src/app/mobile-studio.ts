@@ -10,6 +10,7 @@ import { Channel, invoke } from "@tauri-apps/api/core"
 import { isAndroidTauri, mobilePortraitQuery } from "./canvas-interaction"
 import { setMobilePane, selectChoice } from "./mobile-layout"
 import { selectFile } from "./navigation"
+import { setSidebarView } from "./source-files"
 import { nativeSettings, showSettingsPage } from "./preferences"
 import { setGuidesVisible } from "./preview-render"
 import { $, canvasWrap, mode, theme, orientation, device, settingsWorkspace, files, mobileAppMore, resourceInspector, resourceListTitle, newButton, inspectorTabs, workspaceImageFigure, skinFieldsGroup, simulatedOutput, mobileProjectDialog, mobileProjectToggle, sidebarPane, workspacePane, welcomeScroller, sourceEditor, documentName, inspectorSourceToggle, quickInspector } from "./dom"
@@ -84,12 +85,19 @@ export function wireMobileStudio(): void {
   const simulationHome = simulation.parentElement!
   const simulationNext = simulation.nextSibling
   const simulationPlaceholder = simulatedOutput.placeholder
+  let sourceWorkspace = false
   const sourceReturn = element("button", "ui-button mobile-source-return")
   sourceReturn.type = "button"
   sourceReturn.textContent = "返回属性"
-  sourceReturn.addEventListener("click", () => inspectorTabs.querySelector<HTMLButtonElement>('[data-inspector-tab="properties"]')!.click())
+  sourceReturn.addEventListener("click", () => {
+    if (sourceWorkspace) {
+      sourceWorkspace = false
+      setSidebarView("overview")
+      if (appState.layoutPath && appState.selectedPath !== appState.layoutPath) selectFile(appState.layoutPath)
+    }
+    showInspector("properties")
+  })
   $(".inspector-view-controls").append(sourceReturn)
-  let showFullSource = false
   const syncNavigation = () => {
     if (!mobilePortraitQuery.matches) return
     const settings = !settingsWorkspace.hidden
@@ -111,7 +119,8 @@ export function wireMobileStudio(): void {
   }
   for (const button of nav.querySelectorAll<HTMLButtonElement>("[data-mobile-page]")) button.addEventListener("click", () => {
     const page = button.dataset.mobilePage!
-    showFullSource = false
+    if (sourceWorkspace && page === "edit") setSidebarView("overview")
+    sourceWorkspace = false
     if (page === "home") {
       $("#recent-files").click()
       welcomeScroller?.scrollTo({ top: 0 })
@@ -241,8 +250,9 @@ export function wireMobileStudio(): void {
   wireMobileSettings()
   const sync = () => {
     const empty = canvasWrap.classList.contains("empty")
-    if (empty || appState.inspectorTab !== "source") showFullSource = false
-    const mobilePreview = mobilePortraitQuery.matches && mode.value === "preview" && !empty && !showFullSource
+    if (empty || appState.inspectorTab !== "source") sourceWorkspace = false
+    const globalSource = sourceWorkspace && !sourceEditor.hidden && !appState.resourceConfigActive
+    const mobilePreview = mobilePortraitQuery.matches && mode.value === "preview" && !empty && !globalSource
     if (mobilePreview && simulation.parentElement !== canvasWrap) canvasWrap.append(simulation)
     else if (!mobilePreview && simulation.parentElement !== simulationHome) simulationHome.insertBefore(simulation, simulationNext)
     simulation.classList.toggle("mobile-simulation", mobilePreview)
@@ -271,10 +281,9 @@ export function wireMobileStudio(): void {
     root.dataset.mobileMode = mode.value
     const aiDescription = [`键设 Chat`, name, appState.archive?.format.toUpperCase()].filter(Boolean).join(" · ")
     if (aiContext.textContent !== aiDescription) aiContext.textContent = aiDescription
-    const fullSource = showFullSource && !sourceEditor.hidden && !appState.resourceConfigActive
-    root.toggleAttribute("data-mobile-source", fullSource)
-    root.toggleAttribute("data-mobile-source-return", !sourceEditor.hidden && (fullSource || quickInspector.hidden || inspectorSourceToggle.hidden))
-    const metadata = !empty && !mobilePreview && !skinFieldsGroup.hidden && !quickInspector.hidden
+    root.toggleAttribute("data-mobile-source", globalSource)
+    root.toggleAttribute("data-mobile-source-return", !sourceEditor.hidden && (globalSource || quickInspector.hidden || inspectorSourceToggle.hidden))
+    const metadata = !empty && !mobilePreview && !globalSource && !skinFieldsGroup.hidden && !quickInspector.hidden
     const library = !empty && !mobilePreview && !resourceInspector.hidden && appState.resourceConfigActive
     root.dataset.mobileResource = String(library || metadata)
     root.dataset.mobileResourceList = String(library && !$("#resource-list-view").hidden)
@@ -282,10 +291,10 @@ export function wireMobileStudio(): void {
     if (detail) {
       if (workspaceImageFigure.parentElement !== $("#image-resource-detail")) $("#image-resource-detail").prepend(workspaceImageFigure)
     } else if (workspaceImageFigure.parentElement !== figureHome && !workspaceImageFigure.closest("#atlas-editor-dialog")) figureHome.append(workspaceImageFigure)
-    const title = fullSource ? "源代码" : metadata ? "皮肤信息" : detail ? "图片与切片" : resourceListTitle.textContent
+    const title = globalSource ? "源代码" : metadata ? "皮肤信息" : detail ? "图片与切片" : resourceListTitle.textContent
     if (routeTitle.textContent !== title) routeTitle.textContent = title
     root.dataset.mobileAnimation = String(appState.animationDesignMode !== "all")
-    const page = empty ? "home" : mobilePreview ? "edit" : appState.inspectorTab === "ai" ? "ai" : appState.resourceConfigActive || appState.animationDesignMode !== "all" ? "resources" : "edit"
+    const page = empty ? "home" : mobilePreview || globalSource ? "edit" : appState.inspectorTab === "ai" ? "ai" : appState.resourceConfigActive || appState.animationDesignMode !== "all" ? "resources" : "edit"
     if (root.dataset.mobilePage !== page) root.dataset.mobilePage = page
     syncNavigation()
     if (mobilePreview) root.dataset.mobilePreview = "true"
@@ -312,7 +321,10 @@ export function wireMobileStudio(): void {
     queueMicrotask(sync)
   })
   mobileAppMore.addEventListener("click", (event) => {
-    if ((event.target as Element).closest("[data-mobile-action=mobile-source-view]")) showFullSource = true
+    if ((event.target as Element).closest("[data-mobile-action=mobile-source-view]") && !sourceEditor.hidden) {
+      sourceWorkspace = true
+      setSidebarView("source")
+    }
     queueMicrotask(sync)
   })
   mobilePortraitQuery.addEventListener("change", sync)

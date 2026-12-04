@@ -21,7 +21,8 @@ import { bdaConfigPath, bdaPanelKeyName } from "../bda.ts"
 import { decodeBdaSoundConfig } from "../bda-decode.ts"
 import { bdaPlatform } from "../bda-platform.ts"
 import { cachedIniDocument } from "./style-document"
-import { previewStateFromAction, previewToggleStateFromAction, previewStateTransitionFromAction, previewPageTransition } from "../actions.ts"
+import { previewStateFromAction, previewToggleStateFromAction, previewStateTransitionFromAction, previewPageTransition, skinStateFallbackText } from "../actions.ts"
+import { stateStyleValue, stateTipSection } from "../panel-tools.ts"
 import { bdaAvailableLayoutPaths, isBdaLayoutPath } from "./bda-documents"
 import { palmKeySound } from "./sxi-styles"
 import { ssfKeySoundPath } from "./ssf-documents"
@@ -306,7 +307,10 @@ export function resizeKeyboardPreviews(): void {
 
 export function applySkinState(state?: number, message?: string): void {
   skinState.value = state === undefined ? "" : String(state)
-  skinStateValue.textContent = state === undefined ? "默认" : `S${state}`
+  const option = skinState.selectedOptions[0]
+  const action = option?.parentElement instanceof HTMLOptGroupElement ? skinStateFallbackText(state) : undefined
+  skinStateValue.textContent = action ?? (state === undefined ? "默认" : `S${state}`)
+  skinState.title = option?.text ?? ""
   const changed = preview.skinState !== state
   preview.setSkinState(state)
   toolbarPreview.setSkinState(state)
@@ -317,6 +321,8 @@ export function applySkinState(state?: number, message?: string): void {
 export function setSimulatedComposition(value: string): void {
   appState.simulatedComposition = value
   const current = skinState.value ? Number(skinState.value) : undefined
+  // A manually selected input action stays visible while trying the keyboard.
+  if (skinState.selectedOptions[0]?.parentElement instanceof HTMLOptGroupElement) return
   const next = compositionSkinState(value, current)
   if (next !== current) applySkinState(next)
 }
@@ -528,7 +534,7 @@ function handlePreviewEvent(event: PreviewEvent): void {
         appState.previewReturnName = transition.returnName
         if (code === "F15" || code === "F16") setSimulatedComposition("")
         if (skinState.value === "38") activateSkinState(undefined)
-        selectFile(path, "overview")
+        selectFile(path)
         eventLog.textContent += ` → 已切换预览到 ${target}`
         return
       }
@@ -577,8 +583,16 @@ function handlePreviewEvent(event: PreviewEvent): void {
     return
   }
   if (code === "F39") {
+    const mapping = appState.layoutDocument?.get(event.section, "STAT_STYLE")
+    const tip = currentState === undefined ? undefined : stateStyleValue(mapping, currentState)
+    const inputAction = skinStateFallbackText(currentState)
     setSimulatedComposition("")
-    insertSimulatedText("\n")
+    if (inputAction && tip !== undefined && tip === stateTipSection(mapping, currentState)) {
+      eventLog.textContent += ` → ${inputAction}`
+      refreshSimulationPreview()
+    } else {
+      insertSimulatedText("\n")
+    }
     return
   }
   if (code === "F40") {

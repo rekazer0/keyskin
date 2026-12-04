@@ -438,7 +438,8 @@
   .source .inspector-tabs [data-icon] { display: inline-flex; }
   .source:has(#quick-inspector[hidden]) .inspector-tabs { grid-column: 1 / 3; justify-self: start; }
   .source:has(#quick-inspector:not([hidden])) .inspector-tabs { display: none; }
-  .source:has(#source-editor:not([hidden])):is(:has(#quick-inspector[hidden]), :not(:has(.animation-object-header:not(:empty)))) .key-inspector-title { display: flex; }
+  :root:not([data-mobile-source]) .source:has(#source-editor:not([hidden])):is(:has(#quick-inspector[hidden]), :not(:has(.animation-object-header:not(:empty)))) .key-inspector-title { display: flex; }
+  :root[data-mobile-source] .source .key-inspector-title { display: none; }
   .source:has(#source-editor:not([hidden])) .inspector-tabs { display: none; }
   :root[data-mobile-source-return] .source .mobile-source-return { display: flex; grid-column: 2; grid-row: 1; min-height: 44px; background: var(--content); }
 

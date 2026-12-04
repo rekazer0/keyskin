@@ -20,6 +20,32 @@ try {
     if (await close.count()) await close.click()
     const toolbar = page.locator('.preview-toolbar')
     assert.equal(await toolbar.isVisible(), false, 'trial mode keeps the canvas toolbar hidden')
+    const canvas = page.locator("#preview")
+    const canvasWidth = () => canvas.evaluate(node => node.getBoundingClientRect().width)
+    const canvasCommand = async name => {
+      await page.locator("#mobile-app-more > summary").tap()
+      await page.getByRole("menuitem", { name, exact: true }).tap()
+    }
+    assert.equal(await canvasWidth(), 1080, "mobile starts at the skin's native width")
+    await canvasCommand("适配画布")
+    await page.waitForFunction(width => document.querySelector("#preview").getBoundingClientRect().width <= width, viewport.width)
+    await canvasCommand("恢复到 100%")
+    assert.equal(await canvasWidth(), 1080)
+    await canvasCommand("适配画布")
+    const openSource = async () => {
+      await page.locator("#mobile-app-more > summary").tap()
+      await page.locator('#mobile-app-more [data-mobile-action="mobile-source-view"]').tap()
+      await page.locator("html[data-mobile-source]").waitFor({ state: "attached" })
+      await page.locator("#source-editor").getByRole("textbox").waitFor()
+    }
+    const returnToProperties = async () => {
+      await page.locator(".mobile-source-return").tap()
+      await page.locator("html[data-mobile-source]").waitFor({ state: "detached" })
+    }
+    await openSource()
+    assert.equal(await page.locator("#preview").isVisible(), true, "source keeps the real canvas in trial mode")
+    await returnToProperties()
+    assert.equal(await page.locator("#mode").inputValue(), "preview")
     await page.getByRole("button", { name: "开始编辑", exact: true }).tap()
     await page.locator("#mobile-project-toggle").tap()
     await page.locator("#mobile-project-dialog").getByText("拼音 26 键", { exact: true }).tap()
@@ -34,7 +60,6 @@ try {
     assert.equal(await page.locator('.canvas-wrap').getAttribute('data-background'), 'white')
     await toolbar.locator('#device').selectOption('canvas-checkerboard')
     const handle = page.getByRole("slider", { name: "调整画布与属性高度" })
-    const canvas = page.locator("#preview")
     const dock = page.locator("main > .source")
     async function verifyDetent(label) {
       await page.waitForFunction(text => document.querySelector("#mobile-inspector-resize").getAttribute("aria-valuetext") === text, label)
@@ -68,12 +93,13 @@ try {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y + 50 }] })
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
     await verifyDetent("半开")
-    const key = await page.evaluate(async () => {
+    const firstKey = () => page.evaluate(async () => {
       const { preview } = await import("/src/app/canvas-interaction.ts")
-      const rect = preview.keys.find(item => item.editable && item.section.startsWith("KEY")).rect
+      const { rect, section } = preview.keys.find(item => item.editable && item.section.startsWith("KEY"))
       const box = preview.canvas.getBoundingClientRect(), size = preview.logicalSize()
-      return { x: box.left + (rect.x + rect.width / 2) * box.width / size.width, y: box.top + (rect.y + rect.height / 2) * box.height / size.height }
+      return { x: box.left + (rect.x + rect.width / 2) * box.width / size.width, y: box.top + (rect.y + rect.height / 2) * box.height / size.height, section }
     })
+    const key = await firstKey()
     await page.touchscreen.tap(key.x, key.y)
     const width = page.locator('#quick-inspector [data-key-field="width"]')
     await width.waitFor()
@@ -103,11 +129,24 @@ try {
     await page.locator('#selected-key').filter({ hasText: /已选 \d+ 个按键/ }).waitFor()
     const header = await page.locator('.source .key-inspector-title').boundingBox()
     assert.ok(header.y + header.height - (await handle.boundingBox()).y <= 73, 'multi-select heading fits below the grip')
-    await page.locator("#mobile-app-more > summary").tap()
-    await page.locator('#mobile-app-more [data-mobile-action="mobile-source-view"]').tap()
-    await page.locator("html[data-mobile-source]").waitFor({ state: "attached" })
-    await handle.waitFor({ state: "hidden" })
-    assert.equal(await canvas.isVisible(), false, "global source is not an object dock")
+    await openSource()
+    await toolbar.waitFor()
+    await verifyDetent("半开")
+    const sourceKey = await firstKey()
+    await page.touchscreen.tap(sourceKey.x, sourceKey.y)
+    await page.waitForFunction(async section => {
+      const { appState } = await import("/src/app/state.ts")
+      return appState.selectedKeySections.length === 1 && appState.selectedKeySections[0] === section
+    }, sourceKey.section)
+    assert.equal(await page.locator("#source-editor").isVisible(), true)
+    await handle.press("Home")
+    await verifyDetent("全开")
+    await page.locator("#mobile-project-toggle").tap()
+    await page.locator("#mobile-project-dialog .raw-files").waitFor()
+    await page.locator("#mobile-files-close").tap()
+    await returnToProperties()
+    assert.equal(await page.locator("#source-editor").isVisible(), false)
+    assert.equal(await canvas.isVisible(), true)
     assert.deepEqual(errors, [])
     await page.close()
   }

@@ -92,6 +92,7 @@
             <button class="ui-list-item" type="button" role="menuitem" data-mobile-action="mode"><span data-icon="mouse-pointer-2" aria-hidden="true"></span><span>工作模式</span><small id="mobile-mode-label">交互预览</small></button>
             <button class="ui-list-item" type="button" role="menuitem" data-mobile-action="mobile-canvas-options"><span data-icon="sliders-horizontal" aria-hidden="true"></span><span>画布选项…</span></button>
             <button class="ui-list-item" type="button" role="menuitemcheckbox" data-mobile-action="canvas-gestures" aria-checked="false"><span data-icon="hand" aria-hidden="true"></span><span>双指缩放与平移</span><small aria-hidden="true">关闭</small></button>
+            <button class="ui-list-item" type="button" role="menuitem" data-mobile-action="preview-zoom-reset"><span data-icon="maximize" aria-hidden="true"></span><span>恢复到 100%</span></button>
             <button class="ui-list-item" type="button" role="menuitem" data-mobile-action="preview-zoom-fit"><span data-icon="scan" aria-hidden="true"></span><span>适配画布</span></button>
             <hr class="ui-menu-separator">
             <button class="ui-list-item" type="button" role="menuitem" data-mobile-action="workspace-tools-open" aria-haspopup="dialog" aria-controls="workspace-tools-dialog" disabled><span data-icon="wrench" aria-hidden="true"></span><span>工具</span><span data-icon="chevron-right" aria-hidden="true"></span></button>
@@ -374,6 +375,7 @@
         </div>
         <div class="preview-zoom-control glass-module" aria-label="画布缩放">
           <button id="preview-zoom-out" class="ui-icon-button" type="button" aria-label="缩小画布" title="缩小" data-icon="minus" data-icon-size="16"></button>
+          <button id="preview-zoom-reset" class="ui-button" data-variant="quiet" type="button" aria-label="恢复画布缩放到 100%" title="恢复到 100%">100%</button>
           <button id="preview-zoom-fit" class="ui-icon-button" type="button" aria-label="适配窗口，画布已锁定，双击解锁" title="画布已锁定（双击解锁）" aria-pressed="true" data-icon="scan" data-icon-size="16"></button>
           <button id="preview-zoom-in" class="ui-icon-button" type="button" aria-label="放大画布" title="放大" data-icon="plus" data-icon-size="16"></button>
         </div>
