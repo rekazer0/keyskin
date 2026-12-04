@@ -19,12 +19,7 @@
 
 
 
-### 移动端
 
-<p align="center">
-  <img width="475" height="978" alt="image" src="https://github.com/user-attachments/assets/19b2e76f-adfb-4083-8006-55c5030d56f8" />
-  <img width="455" height="969" alt="image" src="https://github.com/user-attachments/assets/a2e943ad-26cf-414c-a711-0efab44786c7" />
-</p>
 
 ## 支持的格式
 
@@ -158,7 +153,7 @@ QQ群：228040912
 
 感谢以下朋友对本项目的帮助与支持：
 
-@我是MAX、@ིᖭ༏ᖫྀ、@新一、@有酱、@火石灰、@匈奴人永不低头、@Aria、@昵称、@折子戏、@寻花问劉、@牧云
+@我是MAX、@ིᖭ༏ᖫྀ、@新一、@有酱、@火石灰、@匈奴人永不低头、@Aria、@昵称、@折子戏、@寻花问劉、@牧云、@卡布奇诺、@星
 
 特别感谢 @我是MAX 提供手心输入法适配的技术支持与赞助。
 
