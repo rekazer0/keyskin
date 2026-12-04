@@ -128,3 +128,28 @@ test('图集改写按整个引用匹配：数字开头的图片名（BDA 资源 
   const style = (path, key) => IniDocument.parse(strFromU8(out[path])).get('STYLE1', key)
   assert.notEqual(style('light/res/default.css', 'NM_IMG'), style('light/port/res/default.css', 'HL_IMG'), '3btn is not mistaken for btn')
 })
+
+test('BDS 导出将前景偏移写入各外观、方向的原生位置表，保留其他槽位和文字样式', async () => {
+  const files = {
+    'Info.txt': strToU8('Name=t\n'),
+    'light/port/gen.ini': strToU8('[PANEL]\nOFFSET_NUM=3\n[OFFSET1]\nPOS=-50,0\n[OFFSET2]\nR_POS=20,0\n'),
+    'light/port/py_26.ini': strToU8('[KEY13]\nFORE_STYLE=148,149,148\nPOS_TYPE=0,2,0\nFORE_OFFSET=-50,0;;13,5\n'),
+    'light/port/hint1.pop': strToU8('[TIP1]\nFORE_OFFSET=13,5\n'),
+    'dark/land/py_26.ini': strToU8('[KEY13]\nFORE_STYLE=148,149\nFORE_OFFSET=-50,0\n'),
+    'light/res/default.css': strToU8('[GLOBAL]\nSTYLE_NUM=2\n[STYLE148]\nSHOW=11\n[STYLE149]\nSHOW=/12\n'),
+  }
+  const out = unzipSync(await completeBdsBytes(zipSync(files), () => assert.fail('文字偏移不需要生成图片')))
+  const ini = (path) => IniDocument.parse(strFromU8(out[path]))
+  const layout = ini('light/port/py_26.ini'), gen = ini('light/port/gen.ini')
+  assert.equal(layout.get('KEY13', 'FORE_STYLE'), '148,149,148')
+  assert.equal(layout.get('KEY13', 'POS_TYPE'), '1,2,3')
+  assert.equal(layout.get('KEY13', 'FORE_OFFSET'), undefined)
+  assert.equal(gen.get('PANEL', 'OFFSET_NUM'), '3')
+  assert.deepEqual([gen.get('OFFSET1', 'POS'), gen.get('OFFSET2', 'R_POS'), gen.get('OFFSET3', 'POS')], ['-50,0', '20,0', '13,5'])
+  assert.equal(ini('light/port/hint1.pop').get('TIP1', 'POS_TYPE'), '3')
+  assert.equal(ini('dark/land/py_26.ini').get('KEY13', 'POS_TYPE'), '1,0')
+  const dark = ini('dark/land/gen.ini')
+  assert.equal(dark.get('PANEL', 'OFFSET_NUM'), '1')
+  assert.equal(dark.get('OFFSET1', 'POS'), '-50,0')
+  assert.equal(ini('light/res/default.css').get('STYLE148', 'SHOW'), '11')
+})

@@ -1,30 +1,29 @@
-import { alphaMask, detectGridCells } from "../layout-scan.ts"
+import type { LayerMultiSelect } from "../preview.ts"
 import { foregroundLayer, foregroundSlot, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
 import { createIcon } from "../icons.ts"
 import { usesAppleShortcuts } from "../dom-element.ts"
 import { cssTimeMs } from "../motion.ts"
-import { drawNineSliceImage, foregroundLayerRect } from "../preview-draw.ts"
-import { foregroundOffset, paddedRect, type Rect } from "../preview-items.ts"
-import type { TileRect } from "../tiles.ts"
+import { foregroundOffset, paddedRect, visiblePreviewItems, type Rect } from "../preview-items.ts"
+import { foregroundLayerRect } from "../preview-draw.ts"
+import { pointerMove, pointerUp } from "../preview-pointer.ts"
+import { isListCell } from "../layout.ts"
 import { appState } from "./state"
-import { preview, scheduleSelectionInspectorSync, toolbarPreview } from "./canvas-interaction"
-import { candidateArea, canvasWrap, deviceShell, mode, previewExploded, settingsWorkspace, toolbarStrip, workspaceNavigation } from "./dom"
+import { mobileLayoutQuery, preview, scheduleSelectionInspectorSync, toolbarPreview } from "./canvas-interaction"
+import { candidateArea, canvasWrap, deviceShell, mode, previewExploded, quickInspector, settingsWorkspace, toolbarStrip, workspaceNavigation } from "./dom"
 import { isEditing } from "./edit-history"
 import { composePng, showError, showStatus } from "./file-operations"
-import { isTextEditingTarget, keyEventElement, resizeSelectedKeys, runKeyClipboardShortcut, selectedRects } from "./key-editing"
+import { isTextEditingTarget, keyEventElement, moveSelectedKeys, resizeSelectedKeys, runKeyClipboardShortcut, selectedRects, selectParentObject } from "./key-editing"
 import { highlightPreviewLayer, isLayerImagePath, previewLayerTarget, replacePreviewLayer } from "./preview-layer-files"
-import { artworkCanvas, artworkFrame, artworkGuard, artworkKeys, captureArtwork, loadClipboardArtwork, loadLayerArtwork, saveLayerArtwork, type LayerArtwork, type LayerArtworkTarget } from "./canvas-layer-artwork"
-import { moveForeground } from "./canvas-foreground-offset"
-import { requestEditMode } from "./mobile-layout"
+import { artworkCanvas, artworkFrame, artworkGuard, artworkKeys, captureArtwork, captureClipboardArtwork, captureLayerSelection, cutArtworkStyle, deviceArtworkSize, layerSelectionItems, layerPointAt, loadLayerArtwork, pasteLayerArtwork, saveLayerArtwork, writeLayerArtwork, type ClipboardArtwork, type LayerArtworkTarget } from "./canvas-layer-artwork"
+import { clearTransformDrafts, createLayerEditFrame, place, previewTransforms, renderOverlay, sampleSource, saveTransform, saveTransforms, transformFrames, type LayerEditFrame, type Transform } from "./canvas-layer-transform"
 import { replaceLayoutImage } from "./layout-image-replace"
+import { requestEditMode } from "./mobile-layout"
+import { openCanvasLayerPicker, type CanvasLayerScope as Scope } from "./canvas-layer-picker"
 
 const baseScopes = ["overall", "keyboard", "background"] as const
-type Scope = "overall" | PreviewLayer
 const scopeName = (scope: Scope) => scope === "overall" ? "整体" :
   `${foregroundSlot(scope) === undefined ? "" : "按键"}${previewLayerInfo(scope).label}`
 const contains = (rect: Rect, x: number, y: number) => x >= rect.x && y >= rect.y && x <= rect.x + rect.width && y <= rect.y + rect.height
-const tuple = ({ x, y, width, height }: Rect): TileRect => [x, y, width, height]
-const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
 const isLayerSurface = (element: Element | null) => Boolean(element?.closest("#panel-viewport, .ui-exploded-preview-surface, #preview-exploded:not([inert])"))
 
 function available(): boolean {
@@ -42,201 +41,283 @@ function stage(layer?: PreviewLayer): HTMLElement | null {
   return preview.canvas.parentElement
 }
 
-function pointAt(event: { clientX: number; clientY: number }, surface: HTMLElement) {
-  const box = surface.getBoundingClientRect()
-  const plane = surface.closest(".ui-exploded-preview-plane")
-  if (!plane) return { x: (event.clientX - box.left) / box.width * preview.panelWidth, y: (event.clientY - box.top) / box.height * preview.surfaceHeight }
-  const a = new DOMMatrix(getComputedStyle(plane).transform)
-  const inverse = new DOMMatrix([a.a, a.b, a.c, a.d, 0, 0]).invertSelf()
-  const p = new DOMPoint(event.clientX - box.left - box.width / 2, event.clientY - box.top - box.height / 2).matrixTransform(inverse)
-  return { x: (p.x / surface.clientWidth + 0.5) * preview.panelWidth, y: (p.y / surface.clientHeight + 0.5) * preview.surfaceHeight }
-}
-
-function place(node: HTMLElement, { x, y, width, height }: Rect, size = preview.logicalSize()): void {
-  Object.assign(node.style, { left: `${x / size.width * 100}%`, top: `${y / size.height * 100}%`,
-    width: `${width / size.width * 100}%`, height: `${height / size.height * 100}%` })
-}
-
-function resized(rect: Rect, grip: string, dx: number, dy: number, shift: boolean): Rect {
-  const left = grip.includes("w"), top = grip.includes("n")
-  let width = Math.max(1, rect.width + dx * (left ? -1 : 1))
-  let height = Math.max(1, rect.height + dy * (top ? -1 : 1))
-  if (shift) {
-    const sx = width / rect.width, sy = height / rect.height
-    const scale = Math.abs(sx - 1) >= Math.abs(sy - 1) ? sx : sy
-    width = rect.width * scale
-    height = rect.height * scale
-  }
-  return { x: rect.x + (left ? rect.width - width : 0), y: rect.y + (top ? rect.height - height : 0), width, height }
-}
-
-function deviceArtworkSize(image: ImageBitmap): "single" | "keys" | "panel" {
-  if (!artworkKeys().length) return "panel"
-  // ponytail: dimensions and alpha gutters distinguish panel-sized artwork from a single key; ambiguous images use the hovered key.
-  const scale = Math.min(1, 256 / Math.max(image.width, image.height))
-  const canvas = artworkCanvas({ x: 0, y: 0, width: image.width * scale, height: image.height * scale })
-  const ctx = canvas.getContext("2d", { willReadFrequently: true })!
-  const { width, height } = canvas
-  ctx.drawImage(image, 0, 0, width, height)
-  const mask = alphaMask(ctx.getImageData(0, 0, width, height).data, width, height)
-  const panelAspect = preview.panelWidth / preview.surfaceHeight
-  const aspectError = Math.abs(Math.log(image.width / image.height / panelAspect))
-  if (aspectError < 0.4 && detectGridCells(mask, width, height).length >= 2) return "keys"
-  if (image.width >= preview.panelWidth * 0.65 && image.height >= preview.surfaceHeight * 0.58) return aspectError < 0.18 ? "panel" : "keys"
-  return "single"
-}
-
 export function wireCanvasLayers(): void {
   let scope: Scope = "overall"
+  let projectedMove: { id: number; surface: HTMLElement } | undefined
   let busy = false
-  let selection: { id: string; target?: LayerArtworkTarget; frame: Rect; bounds: Rect; artwork?: LayerArtwork; surface: HTMLElement } | undefined
-  let clipboard: { archive: typeof appState.archive; artwork: LayerArtwork; preferred: boolean } | undefined
-  let gesture: { id: number; selection: NonNullable<typeof selection>; start: ReturnType<typeof pointAt>; grip: string; bounds: Rect; stretch?: TileRect; check: () => void; changed: boolean } | undefined
-  let flash: { scope: Scope; surface: HTMLElement; cue?: HTMLCanvasElement; plane?: HTMLElement } | undefined
+  const frames = new Map<string, LayerEditFrame>()
+  let clipboard: { archive: typeof appState.archive; artwork: ClipboardArtwork; preferred: boolean } | undefined
+  let gesture: { selection: LayerEditFrame; id: number; start: ReturnType<typeof layerPointAt>; grip: string; check: () => void; edits: Transform[] } | undefined
+  let flash: { scope: Scope; cue: HTMLElement; plane?: HTMLElement } | undefined
+  let focusedPlane: HTMLElement | undefined
+  let styleDrop: HTMLElement | undefined
   let drag: { identity: string | File; image?: ImageBitmap; size?: ReturnType<typeof deviceArtworkSize>; latest: PointerLocation; previewKey?: string } | undefined
   type PointerLocation = { clientX: number; clientY: number; target: EventTarget | null }
   type DropTarget = LayerArtworkTarget | { section: string; icon: Rect; native: boolean; stretch: boolean }
-
-  const status = document.createElement("div")
-  status.className = "ui-canvas-layer-status"
+  const status = document.createElement("button")
+  status.className = "ui-button ui-canvas-layer-status"
+  status.type = "button"
   status.hidden = true
-  const indicator = document.createElement("output")
+  status.setAttribute("aria-haspopup", "dialog")
+  status.ariaExpanded = "false"
   const caption = document.createElement("span")
   caption.textContent = "图层"
   const activeName = document.createElement("strong")
-  indicator.append(createIcon("layers", 16), caption, activeName)
-  status.append(indicator)
-  canvasWrap.append(status)
+  activeName.ariaLive = "polite"
+  status.append(createIcon("layers", 16), caption, activeName, createIcon("chevron-down", 14))
+  deviceShell.before(status)
   let statusArchive: typeof appState.archive, statusPath: string
-
-  const overlay = document.createElement("div")
-  overlay.className = "ui-canvas-layer-edit"
-  overlay.setAttribute("role", "group")
-  overlay.ariaLabel = "图层尺寸与拉伸"
-  const grips = ["nw", "ne", "sw", "se", "left", "right", "top", "bottom"]
-  for (const grip of grips) {
-    const button = document.createElement("button")
-    button.type = "button"
-    button.className = "ui-canvas-layer-grip"
-    button.dataset.grip = grip
-    if (grip.length > 2) button.dataset.guide = grip === "left" || grip === "right" ? "x" : "y"
-    button.ariaLabel = ({ nw: "左上缩放", ne: "右上缩放", sw: "左下缩放", se: "右下缩放", left: "拉伸区域左线", right: "拉伸区域右线", top: "拉伸区域上线", bottom: "拉伸区域下线" })[grip]!
-    overlay.append(button)
-  }
+  let emptySlots = 0
+  const focusCanvas = document.createElement("canvas")
+  focusCanvas.className = "ui-canvas-layer-overlay"
+  focusCanvas.dataset.layerFocus = ""
+  focusCanvas.setAttribute("aria-hidden", "true")
   const dropPreview = document.createElement("canvas")
   dropPreview.className = "ui-canvas-layer-overlay"
   dropPreview.dataset.drop = ""
   dropPreview.setAttribute("aria-hidden", "true")
-
   const actualLayer = () => scope === "overall" ? undefined : scope
-  const scopes = (): Scope[] => [...baseScopes, ...Array.from({ length: preview.planes?.foregroundCount ?? preview.foregroundCount },
-    (_, slot) => foregroundLayer(slot))]
-  const supported = () => canvasWrap.dataset.explodedPreview !== "flat"
-  const currentSelection = (): typeof selection => {
-    const layer = actualLayer()
-    const sections = appState.selectedKeySections
-    if (layer !== "keyboard" && sections.length !== 1) return
-    if (!layer && !selectedRects().some(rect => rect.section === sections[0])) return
-    const target = layer ? { layer, section: layer === "keyboard" ? undefined : sections[0] } : undefined
-    const frame = target ? artworkFrame(target) : selectedRects()[0]
-    const surface = stage(layer)
-    if (!frame || !surface || frame.width <= 0 || frame.height <= 0) return
-    const id = JSON.stringify([appState.layoutPath, appState.archive?.revision, preview.skinState, appState.previewLayerPressed, layer, sections, frame, preview.devicePixelWidth])
-    return { id, target, frame, bounds: frame, surface }
+  const foregroundCount = () => preview.planes?.foregroundCount ?? Math.max(preview.foregroundCount, emptySlots)
+  const scopes = (): Scope[] => [...baseScopes, ...Array.from({ length: foregroundCount() }, (_, slot) => foregroundLayer(slot))]
+  const selectedStyles = () => appState.previewLayerSelection?.layer === actualLayer() ? appState.previewLayerSelection : undefined
+  const selectedSections = () => {
+    const styles = selectedStyles()
+    return styles?.artwork ? styles.sections : appState.selectedKeySections
   }
-
-  function stretchRegion({ frame, bounds, artwork }: NonNullable<typeof selection>, stretch = artwork?.stretch): TileRect {
-    return stretch ?? [bounds.x - frame.x + bounds.width / 4, bounds.y - frame.y + bounds.height / 4, bounds.width / 2, bounds.height / 2]
-  }
-
-  function adjustedStretch(current: NonNullable<typeof selection>, grip: string, dx: number, dy: number): TileRect {
-    const [x, y, width, height] = stretchRegion(current)
-    const left = grip === "left" ? clamp(x + dx, 0, x + width - 1) : x
-    const top = grip === "top" ? clamp(y + dy, 0, y + height - 1) : y
-    const right = grip === "right" ? clamp(x + width + dx, left + 1, current.frame.width) : x + width
-    const bottom = grip === "bottom" ? clamp(y + height + dy, top + 1, current.frame.height) : y + height
-    return [left, top, right - left, bottom - top].map(Math.round) as TileRect
-  }
-
-  function renderOverlay(current: NonNullable<typeof selection>, bounds = current.bounds, stretch = current.artwork?.stretch): void {
-    if (overlay.parentElement !== current.surface) current.surface.append(overlay)
-    place(overlay, bounds)
-    const { frame } = current
-    const [x, y, width, height] = stretchRegion({ ...current, bounds }, stretch)
-    const coord = (part: number, start: number, length: number) => `${clamp((part - start) / length, 0, 1) * 100}%`
-    overlay.style.setProperty("--_guide-left", coord(frame.x + x, bounds.x, bounds.width))
-    overlay.style.setProperty("--_guide-right", coord(frame.x + x + width, bounds.x, bounds.width))
-    overlay.style.setProperty("--_guide-top", coord(frame.y + y, bounds.y, bounds.height))
-    overlay.style.setProperty("--_guide-bottom", coord(frame.y + y + height, bounds.y, bounds.height))
-    overlay.toggleAttribute("data-fixed", !current.target && ["bda", "ssf"].includes(appState.archive?.format ?? ""))
-    for (const button of overlay.querySelectorAll("button")) button.hidden = button.hasAttribute("data-guide") ? !current.artwork?.hasImage : overlay.hasAttribute("data-fixed")
+  const currentSections = () => actualLayer() === "keyboard" ? [""] : selectedSections()
+  function refreshFrames(layer: PreviewLayer | undefined, surface: HTMLElement | null, sections: readonly string[], layoutChanged: boolean): void {
+    const keyRects = !layer && sections.length ? selectedRects() : []
+    const selected = new Set(sections)
+    for (const [section, item] of frames) {
+      if (!surface || !selected.has(section) || item.surface !== surface || item.target?.layer !== layer || layoutChanged) {
+        item.overlay.remove()
+        frames.delete(section)
+      }
+    }
+    if (surface) for (const section of sections) {
+      const previous = frames.get(section)
+      const keyRect = keyRects && keyRects.find(rect => rect.section === section)
+      const target = layer ? { layer, section: section || undefined } : undefined
+      const frame = target ? artworkFrame(target) : keyRect
+      if (!frame || frame.width <= 0 || frame.height <= 0) {
+        previous?.overlay.remove()
+        frames.delete(section)
+        continue
+      }
+      const id = JSON.stringify([appState.archive?.revision, preview.skinState, appState.previewLayerPressed, frame, preview.devicePixelWidth])
+      if (previous?.id === id) continue
+      const overlay = previous?.overlay ?? createLayerEditFrame()
+      overlay.dataset.section = section
+      const ink = selectedStyles()?.artwork?.get(section)
+      const current: LayerEditFrame = { id, keySection: keyRect ? section : undefined, target, frame, bounds: ink ?? frame,
+        surface, overlay }
+      frames.set(section, current)
+      // Keep the last dragged outline until the newly written artwork has been measured.
+      if (!previous || !target) renderOverlay(current)
+      if (target) void captureArtwork(target, frame).then(artwork => {
+        if (frames.get(section) !== current) return
+        current.artwork = artwork
+        current.bounds = artwork.source && sampleSource(current, artwork.source) ? artwork.source.rect : artwork.bounds
+        renderOverlay(current)
+      }).catch(() => { if (frames.get(section) === current) renderOverlay(current) })
+    }
+    const existing = preview.selectionFrames
+    if (existing?.size === frames.size && [...frames].every(([key, { overlay }]) => existing.get(key)?.overlay === overlay)) return
+    if (!existing && !frames.size) return
+    preview.selectionFrames = frames.size ? new Map([...frames].map(([key, { keySection, overlay }]) => [key, {
+      overlay, follow: keySection ? (rect: Rect) => place(overlay, rect) : undefined,
+    }])) : undefined
+    preview.draw()
   }
 
   function refresh(): void {
+    if (projectedMove && (!preview.planes || !projectedMove.surface.isConnected || !available())) finish()
     if (gesture) return
+    const layoutChanged = statusArchive !== appState.archive || statusPath !== appState.layoutPath
+    if (layoutChanged || (!preview.planes && preview.foregroundCount >= emptySlots)) emptySlots = 0
     if (!scopes().includes(scope)) scope = "foreground"
-    const visible = available() && supported()
+    const visible = available()
     status.hidden = !visible
     const name = scopeName(scope)
-    const layoutChanged = statusArchive !== appState.archive || statusPath !== appState.layoutPath
     if (name !== activeName.textContent) activeName.textContent = name
     statusArchive = appState.archive
     statusPath = appState.layoutPath
-    if (!visible || layoutChanged || flash && (flash.scope !== scope || flash.surface !== stage(actualLayer()))) clearFlash()
-    const current = visible && isEditing() ? currentSelection() : undefined
-    if (!current) {
-      selection = undefined
-      overlay.remove()
-      if (preview.selectionFrame) { preview.selectionFrame = undefined; preview.draw() }
-      return
+    if (!visible || layoutChanged || flash && (flash.scope !== scope || flash.cue.parentElement !== stage(actualLayer()))) clearFlash()
+    preview.selectionLayer = visible ? actualLayer() : undefined
+    refreshFocus(preview.selectionLayer)
+    const layer = actualLayer()
+    const editable = visible && isEditing()
+    refreshFrames(layer, editable ? stage(layer) : null, editable ? currentSections() : [], layoutChanged)
+  }
+
+  function refreshFocus(layer?: PreviewLayer): void {
+    const exploded = canvasWrap.dataset.explodedPreview === "3d"
+    const plane = layer && exploded ? previewExploded.querySelector<HTMLElement>(`#preview-layer-${layer}`) ?? undefined : undefined
+    if (plane !== focusedPlane) {
+      focusedPlane?.removeAttribute("data-layer-focus")
+      if (plane) plane.dataset.layerFocus = ""
+      focusedPlane = plane
     }
-    if (selection?.id === current.id && selection.surface === current.surface) return
-    selection = current
-    renderOverlay(current)
-    preview.selectionFrame = { section: current.target ? current.target.section ?? "" : appState.selectedKeySections[0],
-      follow: current.target ? undefined : rect => place(overlay, rect) }
+    const flatLayer = preview.planes ? undefined : layer
+    if (preview.layerFocus?.layer === flatLayer) return
+    if (flatLayer) {
+      preview.layerFocus = { layer: flatLayer, canvas: focusCanvas, sections: new Set() }
+      focusCanvas.dataset.layerFocus = flatLayer
+      if (!focusCanvas.isConnected) preview.canvas.parentElement?.append(focusCanvas)
+    } else {
+      preview.layerFocus = undefined
+      focusCanvas.remove()
+    }
     preview.draw()
-    if (current.target) void captureArtwork(current.target, current.frame).then(artwork => {
-      if (selection !== current || gesture) return
-      current.artwork = artwork
-      current.bounds = artwork.bounds
-      renderOverlay(current)
-    }).catch(() => {})
   }
 
   function clearFlash(): void {
-    flash?.cue?.remove()
+    flash?.cue.remove()
     flash?.plane?.removeAttribute("data-layer-flash")
     flash = undefined
   }
 
   function pulse(): void {
     clearFlash()
-    if (!cssTimeMs(getComputedStyle(canvasWrap).getPropertyValue("--canvas-layer-highlight-duration"))) return
+    if (canvasWrap.dataset.explodedPreview === "flat" || !cssTimeMs(getComputedStyle(canvasWrap).getPropertyValue("--canvas-layer-highlight-duration"))) return
     const layer = actualLayer()
     const surface = stage(layer)
     if (!surface) return
-    const plane = surface.closest<HTMLElement>(".ui-exploded-preview-plane") ?? undefined
-    const current = flash = { scope, surface, plane }
-    const startFlash = (cue: HTMLCanvasElement, focused: boolean) => {
-      if (flash !== current) return
-      flash.cue = cue
-      cue.className = "ui-canvas-layer-overlay"
-      cue.dataset.flash = focused ? "layer" : ""
-      cue.setAttribute("aria-hidden", "true")
-      const finish = () => { if (flash === current) clearFlash() }
-      cue.addEventListener("animationend", finish, { once: true })
-      cue.addEventListener("animationcancel", finish, { once: true })
-      if (plane && focused) plane.dataset.layerFlash = ""
-      surface.append(cue)
-    }
-    if (plane || !layer) startFlash(document.createElement("canvas"), Boolean(layer))
-    else void captureArtwork({ layer }, artworkFrame({ layer })!, false).then(
-      ({ canvas }) => startFlash(canvas, true), () => startFlash(document.createElement("canvas"), false),
-    )
+    const plane = layer ? surface.closest<HTMLElement>(".ui-exploded-preview-plane") ?? undefined : undefined
+    const cue = document.createElement("div")
+    const current = flash = { scope, cue, plane }
+    cue.className = "ui-canvas-layer-overlay"
+    cue.dataset.flash = ""
+    cue.setAttribute("aria-hidden", "true")
+    const finish = () => { if (flash === current) clearFlash() }
+    cue.addEventListener("animationend", finish, { once: true })
+    cue.addEventListener("animationcancel", finish, { once: true })
+    if (plane) plane.dataset.layerFlash = ""
+    surface.append(cue)
   }
 
-  function doEdit(action: () => Promise<void>, message?: string): void {
+  function syncLayerSelection(): void {
+    const previous = appState.previewLayerSelection?.source
+    const layer = actualLayer()
+    if (!preview.planes) return void (appState.previewLayerSelection?.artwork && selectParentObject())
+    const sections = layer === "keyboard" ? [] : appState.selectedKeySections
+    appState.previewLayerSelection = layer && (layer === "keyboard" || sections.length) ? { source: preview, layer, sections } : undefined
+    if (previous && previous !== preview) previous.draw()
+    preview.draw()
+    scheduleSelectionInspectorSync(preview)
+  }
+
+  function selectScope(next: Scope): void {
+    if (scope === next) return
+    scope = next
+    syncLayerSelection()
+    pulse()
+    refresh()
+    if (next !== "overall" && foregroundSlot(next) !== undefined && isEditing()) selectLayerItems("all", false)
+  }
+
+  function stepScope(direction: 1 | -1): void {
+    const layers = scopes()
+    selectScope(layers[(layers.indexOf(scope) + direction + layers.length) % layers.length])
+  }
+
+  const canSwipe = () => mobileLayoutQuery.matches && isEditing() && interactive() && !gesture && !projectedMove && !busy
+  let swipe: { id: number; x: number; y: number; horizontal?: boolean } | undefined
+  let suppressSwipeClick = false
+  canvasWrap.addEventListener("pointerdown", event => {
+    swipe = undefined
+    suppressSwipeClick = false
+    if (event.pointerType !== "touch" || !event.isPrimary || event.button !== 0 || event.ctrlKey || event.metaKey ||
+      event.altKey || event.shiftKey || !canSwipe()) return
+    const control = (event.target as Element).closest("button, input, select, label, a, summary, [role=button]")
+    if (control && !control.matches(".ui-exploded-preview-key")) return
+    swipe = { id: event.pointerId, x: event.clientX, y: event.clientY }
+  }, true)
+  canvasWrap.addEventListener("pointermove", event => {
+    if (swipe?.id !== event.pointerId) return
+    const dx = event.clientX - swipe.x, dy = event.clientY - swipe.y
+    if (swipe.horizontal === undefined && Math.hypot(dx, dy) > 12) {
+      swipe.horizontal = Math.abs(dx) > Math.abs(dy) * 1.5 &&
+        !preview.editTouch?.longPress && !toolbarPreview.editTouch?.longPress
+    }
+    // Let the initial direction decide between a 3D orbit and a layer swipe.
+    if (swipe.horizontal !== false && canvasWrap.dataset.explodedPreview === "3d") event.stopPropagation()
+  }, true)
+  canvasWrap.addEventListener("pointerup", event => {
+    if (swipe?.id !== event.pointerId) return
+    const { x, y, horizontal } = swipe
+    swipe = undefined
+    const dx = event.clientX - x, dy = event.clientY - y
+    if (horizontal === false || Math.abs(dx) < 36 || Math.abs(dx) <= Math.abs(dy) * 1.5 ||
+      preview.editTouch?.longPress || toolbarPreview.editTouch?.longPress || !canSwipe()) return
+    suppressSwipeClick = true
+    preview.cancelEditTouch()
+    toolbarPreview.cancelEditTouch()
+    stepScope(dx < 0 ? 1 : -1)
+  }, true)
+  canvasWrap.addEventListener("pointercancel", event => { if (swipe?.id === event.pointerId) swipe = undefined }, true)
+  canvasWrap.addEventListener("click", event => {
+    if (!suppressSwipeClick || event.detail === 0) return
+    suppressSwipeClick = false
+    event.preventDefault()
+    event.stopPropagation()
+  }, true)
+
+  status.addEventListener("click", () => {
+    if (!interactive() || gesture || projectedMove || busy) return
+    const { archive, layoutPath, previewLayerPressed } = appState
+    const canAdd = !canvasWrap.hasAttribute("data-exploded-preview") && archive?.format !== "ssf" && artworkKeys().length > 0
+    const ordered: Scope[] = ["keyboard", "background", "overall", ...scopes().slice(baseScopes.length)]
+    openCanvasLayerPicker(status, ordered, scope, previewLayerPressed, canAdd ? foregroundCount() : undefined, (next, count) => {
+      if (!available() || archive !== appState.archive || layoutPath !== appState.layoutPath) return
+      if (count !== undefined) emptySlots = count
+      selectScope(next)
+    })
+  })
+
+  function selectAllInLayer(): void {
+    if (selectLayerItems("all")) return
+    const sections = [...new Set(visiblePreviewItems(preview.keys, preview.skinState, Boolean(preview.planes))
+      .filter(key => key.editable).flatMap(key => key.sections))]
+    preview.setSelected(sections)
+    preview.onSelect(sections)
+    syncLayerSelection()
+    showStatus(sections.length ? `已选中 ${sections.length} 个按键 · 整体` : "整体没有可选择的内容")
+  }
+
+  function selectLayerItems(action: LayerMultiSelect, report = true): boolean {
+    const layer = actualLayer()
+    if (!layer) return false
+    if (!interactive() || !isEditing() || gesture || busy) return true
+    if (!stage(layer)) {
+      if (report) showStatus(`当前图层不可见 · ${scopeName(layer)}`)
+      return true
+    }
+    const { archive, layoutPath, previewLayerSelection, selectedKeySections, previewLayerPressed } = appState
+    const revision = archive?.revision, exploded = preview.planes, skinState = preview.skinState
+    void captureLayerSelection(layer).then(items => {
+      if (archive !== appState.archive || revision !== archive?.revision || layoutPath !== appState.layoutPath ||
+        previewLayerSelection !== appState.previewLayerSelection || selectedKeySections !== appState.selectedKeySections ||
+        previewLayerPressed !== appState.previewLayerPressed || skinState !== preview.skinState || layer !== actualLayer() ||
+        exploded !== preview.planes || !stage(layer) || !interactive() || !isEditing() || gesture || busy) return
+      const existing = layer === "keyboard" && selectedStyles() ? [""] : selectedSections()
+      const artwork = layerSelectionItems(layer, items, action, existing, preview.selectionAnchor)
+      if (!artwork) return
+      const mobileMultiSelect = preview.mobileMultiSelect || action !== "all" && "section" in action && action.keep === true
+      if (action !== "all" && !("section" in action && action.range))
+        preview.selectionAnchor = "section" in action ? action.section : [...artwork.keys()].at(-1)
+      preview.setSelected([])
+      preview.mobileMultiSelect = mobileMultiSelect && artwork.size > 0
+      preview.onSelect([])
+      appState.previewLayerSelection = artwork.size ? { source: preview, layer, sections: layer === "keyboard" ? [] : [...artwork.keys()], artwork } : undefined
+      preview.draw()
+      refresh()
+      if (action === "all" && report) showStatus(artwork.size ? `已选中 ${artwork.size} 个样式 · ${scopeName(layer)}` : `${scopeName(layer)}没有可选择的内容`)
+    }, error => showError(error, "选择图层样式"))
+    return true
+  }
+  preview.onLayerMultiSelect = selectLayerItems
+  function doEdit(action: () => Promise<unknown>, message?: string): void {
     if (busy || !isEditing()) return
     busy = true
     void action().then(() => {
@@ -255,31 +336,36 @@ export function wireCanvasLayers(): void {
       showStatus(`${{ c: "已复制", x: "已剪切", v: "已粘贴" }[key]} · 整体`)
       return true
     }
-    const current = currentSelection()
-    const target = current?.target
-    if (!current || !target) { showStatus(layer === "keyboard" ? "当前键盘背景不可编辑" : "请先选中一个按键"); return true }
-    const check = artworkGuard()
     const archive = appState.archive
     if (key === "v") {
+      if (!stage(layer)) return false
       const copied = clipboard?.archive === archive ? clipboard : undefined
       const external = !copied?.preferred ? file : undefined
       const artwork = external ? undefined : copied?.artwork
       if (!external && !artwork) { showStatus("剪贴板中没有图层图片"); return true }
+      const sections = selectedSections()
+      const check = artworkGuard()
       doEdit(async () => {
-        const bitmap = external && await loadClipboardArtwork(external)
-        try {
-          const image = bitmap ?? artwork!.canvas
-          const canvas = artworkCanvas(current.frame)
-          canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height)
-          const stretch = artwork?.stretch?.map((n, i) => Math.round(n * (i % 2 ? canvas.height / image.height : canvas.width / image.width))) as TileRect | undefined
-          await saveLayerArtwork(target, canvas, check, stretch)
-        } finally { bitmap?.close() }
-      }, `已粘贴 · ${scopeName(layer)}`)
-    } else doEdit(async () => {
-      const artwork = await captureArtwork(target, current.frame)
-      if (artwork.empty) throw new Error(`${scopeName(layer)}没有素材`)
+        const verify = () => {
+          check()
+          if (layer !== actualLayer() || sections !== selectedSections()) throw new Error("当前图层或选区已改变，请重试")
+        }
+        if (await pasteLayerArtwork(layer, sections, verify, external, artwork)) showStatus(`已粘贴 · ${scopeName(layer)}`)
+      })
+      return true
+    }
+    const current = frames.size === 1 ? frames.values().next().value : undefined
+    const target = current?.target
+    if (!current || !target) { showStatus(layer === "keyboard" ? "当前键盘背景不可编辑" : "请先选中单个样式"); return true }
+    const check = artworkGuard()
+    doEdit(async () => {
+      const artwork = await captureClipboardArtwork(target, current.frame)
+      if (artwork.normal.empty && (artwork.highlight?.empty ?? true)) throw new Error(`${scopeName(layer)}没有素材`)
       check()
-      if (key === "x") await saveLayerArtwork(target, artworkCanvas(current.frame), check)
+      if (key === "x") {
+        if (artwork.style) cutArtworkStyle(target, artwork.style)
+        else await saveLayerArtwork(target, artworkCanvas(current.frame), check)
+      }
       clipboard = { archive, artwork, preferred: document.hasFocus() }
     }, `${key === "c" ? "已复制" : "已剪切"} · ${scopeName(layer)}`)
     return true
@@ -292,165 +378,192 @@ export function wireCanvasLayers(): void {
   window.addEventListener("blur", () => { if (clipboard) clipboard.preferred = false })
   window.addEventListener("paste", event => {
     const target = event.target instanceof Element ? event.target : null
-    if (event.defaultPrevented || !interactive() || !supported() || !isEditing() || !actualLayer() || !takesClipboard(target)) return
+    if (event.defaultPrevented || !interactive() || !isEditing() || !actualLayer() || !takesClipboard(target)) return
     const file = [...event.clipboardData?.files ?? []].find(file =>
       /^image\/(?:png|jpeg|tiff|bmp|webp|gif)$/i.test(file.type) || isLayerImagePath(file.name))
     if (layerClipboard("v", file)) event.preventDefault()
   }, true)
 
   window.addEventListener("keydown", event => {
-    if (event.defaultPrevented || event.isComposing || !interactive() || !supported()) return
+    if (event.defaultPrevented || event.isComposing || !interactive()) return
     const target = event.target instanceof Element ? event.target : null
     const onCanvas = onLayerCanvas(target)
     if (!isEditing() && event.key !== "Tab") return
-    if (event.key === "Escape" && gesture) { finish(); event.preventDefault(); event.stopPropagation(); return }
-    if (event.key === "Tab" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && !event.repeat &&
-      (target === document.body || onCanvas && !target?.closest(".ui-canvas-layer-grip, .ui-exploded-preview-label"))) {
-      if (busy || gesture) return
+    if (event.key === "Escape" && (gesture || projectedMove || (onCanvas || target === document.body) && !isTextField(target) && selectedStyles()?.artwork)) {
+      if (gesture || projectedMove) finish()
+      else selectParentObject()
       event.preventDefault()
-      const layers = scopes()
-      scope = layers[(layers.indexOf(scope) + 1) % layers.length]
-      if (preview.planes) {
-        const previous = appState.previewLayerSelection?.source
-        const layer = actualLayer()
-        const sections = layer === "keyboard" ? [] : appState.selectedKeySections
-        appState.previewLayerSelection = layer && (layer === "keyboard" || sections.length) ? { source: preview, layer, sections } : undefined
-        if (previous && previous !== preview) previous.draw()
-        preview.draw()
-        scheduleSelectionInspectorSync(preview)
-      }
-      pulse()
-      refresh()
+      event.stopPropagation()
       return
     }
-    const current = selection
-    if (onCanvas && actualLayer() && current?.target?.section && foregroundSlot(current.target.layer) !== undefined &&
-      current.artwork && !current.artwork.empty && !busy && !gesture && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      const direction = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[event.key]
-      if (direction) {
-        const { target } = current
-        const step = event.shiftKey ? 10 : 1
-        const check = artworkGuard()
+    if (event.key === "Tab" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && !event.repeat &&
+      (target === document.body || onCanvas && !target?.closest(".ui-canvas-layer-grip, .ui-exploded-preview-label"))) {
+      if (busy || gesture || projectedMove) return
+      event.preventDefault()
+      stepScope(1)
+      return
+    }
+    if (projectedMove || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.repeat) return
+    const key = event.key.toLowerCase()
+    if (key === "a") {
+      if ((!onCanvas && target !== document.body) || isTextField(target)) return
+      event.preventDefault()
+      if (!gesture && !busy) selectAllInLayer()
+    } else if (takesClipboard(target)) {
+      if (key === "v" && actualLayer() && (usesAppleShortcuts() ? event.metaKey : event.ctrlKey)) {
+        // Let the native paste event carry the clipboard files, without pasting a whole key in the global handler.
+        event.stopPropagation()
+      } else if (layerClipboard(key)) event.preventDefault()
+    }
+  }, true)
+
+  window.addEventListener("keydown", event => {
+    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey ||
+      !interactive() || !isEditing() || appState.resourceConfigActive || appState.atlasEdits || isTextEditingTarget(event.target)) return
+    const direction = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[event.key]
+    if (!direction) return
+    const distance = event.shiftKey ? 10 : 1
+    const dx = direction[0] * distance, dy = direction[1] * distance
+    if (!actualLayer()) {
+      if (!preview.canMoveKeys() || !appState.selectedKeySections.length) return
+      event.preventDefault()
+      if (!gesture && !preview.editDrag) moveSelectedKeys(dx, dy, appState.selectedKeySections, event.repeat)
+      return
+    }
+    const current = frames.size === 1 ? frames.values().next().value : undefined
+    const target = current?.target
+    if (!current || !target || busy || gesture || preview.editDrag) return
+    event.preventDefault()
+    const check = artworkGuard()
+    doEdit(async () => {
+      const artwork = current.artwork ?? await captureArtwork(target, current.frame)
+      if (artwork.empty) return
+      const { bounds } = artwork
+      const moved = { ...bounds, x: bounds.x + dx, y: bounds.y + dy }
+      await saveTransform(target, { selection: { ...current, artwork, bounds }, bounds: moved }, check)
+    })
+  })
+  function start(event: PointerEvent): void {
+    if (event.button !== 0 || !event.isPrimary || busy || gesture || projectedMove || !interactive() || !isEditing() ||
+      canvasWrap.classList.contains("preview-space-pan")) return
+    const target = event.target as Element
+    const moveKey = !event.shiftKey && (canvasWrap.dataset.explodedPreview === "3d"
+      ? (event.metaKey || event.altKey) && !event.ctrlKey
+      : (event.ctrlKey || event.metaKey) && !event.altKey)
+    if (preview.planes && !actualLayer() && moveKey && preview.canMoveKeys() && !preview.pointerInteractionLocked) {
+      const button = target.closest<HTMLElement>(".ui-exploded-preview-key[data-section]")
+      const surface = button?.closest<HTMLElement>(`[data-preview-source="${preview.canvas.id}"]`)
+      const key = preview.keys.find(key => key.section === button?.dataset.section && key.editable && !isListCell(key.section))
+      if (surface && key) {
+        const start = layerPointAt(event, surface)
+        if (!Number.isFinite(start.x + start.y)) return
+        const { pointerId: id, clientX, clientY } = event
+        preview.marquee = { pointerId: id, start, clientX, clientY, key, move: true }
+        projectedMove = { id, surface }
         event.preventDefault()
         event.stopPropagation()
-        doEdit(async () => moveForeground(target, direction[0] * step, direction[1] * step, check))
+        canvasWrap.setPointerCapture(id)
         return
       }
     }
-    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.repeat || !takesClipboard(target)) return
-    const key = event.key.toLowerCase()
-    if (key === "v" && actualLayer() && (usesAppleShortcuts() ? event.metaKey : event.ctrlKey)) {
-      // Let the native paste event carry the clipboard files, without pasting a whole key in the global handler.
-      event.stopPropagation()
-    } else if (layerClipboard(key)) event.preventDefault()
-  }, true)
-
-  function start(event: PointerEvent): void {
-    if (event.button !== 0 || !event.isPrimary || busy || gesture || !interactive() || !supported() || !isEditing() ||
-      canvasWrap.classList.contains("preview-space-pan")) return
-    const handle = (event.target as HTMLElement).closest<HTMLElement>(".ui-canvas-layer-grip")
-    const grip = handle?.dataset.grip
-    const current = selection
-    if (!current || !grip && !(current.target && (event.ctrlKey || event.metaKey) && isLayerSurface(event.target as Element))) return
-    if (current.target && (!current.artwork || !grip && current.artwork.empty) || handle?.dataset.guide && !current.artwork?.hasImage) return
-    const start = pointAt(event, current.surface)
-    if (!grip && !contains(current.frame, start.x, start.y)) return
+    const single = frames.size === 1 ? frames.values().next().value : undefined
+    const move = single?.target && moveKey && single.surface.contains(target)
+    const handle = move ? undefined : target.closest<HTMLElement>(".ui-canvas-layer-grip")
+    const box = handle?.closest<HTMLElement>(".ui-canvas-layer-edit")
+    if (box && !actualLayer()) refresh()
+    const current = box ? frames.get(box.dataset.section ?? "") : single
+    const grip = move ? "move" : handle?.dataset.grip
+    if (!current || !grip || current.target && (!current.artwork || move && current.artwork.empty) || handle?.dataset.guide && !current.artwork?.hasImage) return
+    if (frames.size > 1 && [...frames.values()].some(frame => frame.target && !frame.artwork)) return
+    const start = layerPointAt(event, current.surface)
+    if (!Number.isFinite(start.x + start.y) || move && !contains(current.frame, start.x, start.y)) return
     event.preventDefault()
     event.stopPropagation()
     if (handle?.dataset.guide) canvasWrap.dataset.layerGuideDrag = handle.dataset.guide
-    canvasWrap.setPointerCapture(event.pointerId)
-    gesture = { id: event.pointerId, selection: current, grip: grip ?? "move", start, bounds: current.bounds, check: artworkGuard(), changed: false }
+    if (handle) canvasWrap.setPointerCapture(event.pointerId)
+    gesture = { id: event.pointerId, selection: current, grip, start, check: artworkGuard(), edits: [] }
   }
 
-  overlay.addEventListener("keydown", event => {
-    const handle = event.target as HTMLButtonElement
-    const axis = handle.dataset.guide, grip = handle.dataset.grip
-    const current = selection
-    if (!grip || !axis || !current?.target || !current.artwork?.hasImage || busy || gesture || !interactive()) return
+  canvasWrap.addEventListener("keydown", event => {
+    const handle = (event.target as HTMLElement).closest<HTMLElement>(".ui-canvas-layer-grip[data-guide]")
+    const axis = handle?.dataset.guide, grip = handle?.dataset.grip
+    if (!grip || busy || gesture || !isEditing() || !interactive() || event.ctrlKey || event.metaKey || event.altKey) return
     const [back, forward] = axis === "x" ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"]
-    const delta = event.key === back ? -1 : event.key === forward ? 1 : 0
-    if (!delta || event.ctrlKey || event.metaKey || event.altKey) return
+    const delta = (event.key === back ? -1 : event.key === forward ? 1 : 0) * (event.shiftKey ? 10 : 1)
+    if (!delta || [...frames.values()].some(frame => frame.target && !frame.artwork)) return
     event.preventDefault()
     event.stopPropagation()
-    const { target, artwork } = current
-    const stretch = adjustedStretch(current, grip, axis === "x" ? delta : 0, axis === "y" ? delta : 0)
     const check = artworkGuard()
-    doEdit(() => saveLayerArtwork(target, artwork.canvas, check, stretch))
+    doEdit(() => saveTransforms(transformFrames([...frames.values()], grip, delta, delta, false, false), check))
   })
 
   canvasWrap.addEventListener("pointerdown", start, true)
   canvasWrap.addEventListener("pointermove", event => {
-    if (!gesture || event.pointerId !== gesture.id) return
+    const moving = projectedMove
+    if (moving?.id === event.pointerId) return pointerMove(preview, event, () => layerPointAt(event, moving.surface))
     const active = gesture
-    const { selection: current, start, grip } = active
-    const { bounds, frame, artwork } = current
-    const p = pointAt(event, current.surface)
-    const slot = grip === "move" && current.target?.section ? foregroundSlot(current.target.layer) : undefined
-    const round = slot === undefined ? (value: number) => value : Math.round
-    const dx = round(p.x - start.x), dy = round(p.y - start.y)
-    if (!active.changed && Math.hypot(dx, dy) < 1) return
-    active.changed = true
-    if (grip === "move") active.bounds = { ...bounds, x: bounds.x + dx, y: bounds.y + dy }
-    else if (grip.length === 2) active.bounds = resized(bounds, grip, dx, dy, event.shiftKey)
-    else {
-      active.stretch = adjustedStretch(current, grip, dx, dy)
+    if (!active || event.pointerId !== active.id) return
+    const p = layerPointAt(event, active.selection.surface)
+    const dx = p.x - active.start.x, dy = p.y - active.start.y
+    if (!active.edits.length) {
+      if (Math.hypot(dx, dy) < 1) return
+      canvasWrap.setPointerCapture(event.pointerId)
     }
-    if (artwork && current.target) {
-      if (slot !== undefined && current.target.section)
-        preview.layerMoveDraft = { section: current.target.section, slot, dx, dy }
-      else preview.layerDraft = { ...current.target, rect: frame, image: draftImage(active) }
-      void preview.draw()
+    active.edits = transformFrames([...frames.values()], active.grip, dx, dy, event.shiftKey)
+    const edit = active.edits.length === 1 ? active.edits[0] : undefined
+    const target = edit?.selection.target
+    const format = appState.archive?.format
+    if (active.grip === "move" && edit && target?.section && foregroundSlot(target.layer) !== undefined &&
+      !preview.planes && (format === "bdi" || format === "bds")) {
+      const { x, y, width, height } = edit.bounds
+      const key = artworkKeys().reverse().find(key => contains(key.rect, x + width / 2, y + height / 2))
+      if (key?.section !== target.section) edit.drop = key
     }
-    renderOverlay(current, active.bounds, active.stretch ?? movedStretch(active))
+    previewTransforms(active.edits)
   }, true)
 
-  function movedStretch({ selection: current, bounds }: NonNullable<typeof gesture>): TileRect | undefined {
-    const inner = current.artwork?.stretch
-    if (!inner) return
-    const old = current.bounds, frame = current.frame
-    const x = bounds.width / old.width, y = bounds.height / old.height
-    return [bounds.x - frame.x + (inner[0] + frame.x - old.x) * x,
-      bounds.y - frame.y + (inner[1] + frame.y - old.y) * y, inner[2] * x, inner[3] * y].map(Math.round) as TileRect
-  }
-
-  function draftImage({ selection: current, bounds }: NonNullable<typeof gesture>): HTMLCanvasElement {
-    const { frame, artwork } = current
-    const canvas = artworkCanvas(frame)
-    const x = bounds.width / current.bounds.width, y = bounds.height / current.bounds.height
-    const ctx = canvas.getContext("2d")!
-    const rect = { x: bounds.x - frame.x + (frame.x - current.bounds.x) * x,
-      y: bounds.y - frame.y + (frame.y - current.bounds.y) * y, width: frame.width * x, height: frame.height * y }
-    if (artwork?.stretch && (x !== 1 || y !== 1)) {
-      drawNineSliceImage(ctx, { image: artwork.canvas, source: [0, 0, artwork.canvas.width, artwork.canvas.height], inner: artwork.stretch }, rect)
-    } else if (artwork) ctx.drawImage(artwork.canvas, ...tuple(rect))
-    return canvas
-  }
-
   function finish(event?: PointerEvent): void {
+    if (projectedMove && (!event || projectedMove.id === event.pointerId)) {
+      const { surface } = projectedMove
+      projectedMove = undefined
+      if (event?.type === "pointerup") pointerUp(preview, event, () => layerPointAt(event, surface))
+      else preview.cancelPointerInteraction()
+    }
     const active = gesture
     if (!active || event && active.id !== event.pointerId) return
     gesture = undefined
     delete canvasWrap.dataset.layerGuideDrag
-    if (canvasWrap.hasPointerCapture(active.id)) canvasWrap.releasePointerCapture(active.id)
-    if (preview.layerDraft || preview.layerMoveDraft) {
-      preview.layerDraft = preview.layerMoveDraft = undefined
-      void preview.draw()
+    // The browser releases capture on pointerup; keeping it through Escape avoids an unintended key click.
+    const { selection: current, edits } = active
+    if (event?.type !== "pointerup" || !edits.length) {
+      clearTransformDrafts()
+      for (const frame of frames.values()) renderOverlay(frame)
+      if (event?.type === "pointerup" && active.grip === "move" && !preview.planes && current.target)
+        selectLayerItems({ section: current.target.section ?? "" })
+      return
     }
-    const { selection: current, bounds } = active
-    renderOverlay(current)
-    if (event?.type !== "pointerup" || !active.changed) return
     if (!current.target) {
-      const rect = selectedRects()[0]
-      if (rect) resizeSelectedKeys([{ ...bounds, section: rect.section }])
+      clearTransformDrafts()
+      resizeSelectedKeys(edits.flatMap(({ selection, bounds }) => selection.keySection ? [{ ...bounds, section: selection.keySection }] : []))
       refresh()
       return
     }
-    const target = current.target
-    if (active.grip === "move" && target.section && foregroundSlot(target.layer) !== undefined) {
-      doEdit(async () => moveForeground(target, Math.round(bounds.x - current.bounds.x), Math.round(bounds.y - current.bounds.y), active.check))
-      return
-    }
-    doEdit(() => saveLayerArtwork(target, draftImage(active), active.check, active.stretch ?? movedStretch(active)))
+    doEdit(async () => {
+      try {
+        const moved = await saveTransforms(edits, active.check)
+        if (moved?.section) {
+          scope = moved.layer
+          emptySlots = Math.max(emptySlots, foregroundSlot(moved.layer)! + 1)
+          preview.selectionAnchor = moved.section
+          preview.setSelected([moved.section])
+          preview.onSelect([moved.section])
+        }
+      }
+      catch (error) {
+        for (const frame of frames.values()) renderOverlay(frame)
+        throw error
+      } finally { clearTransformDrafts() }
+    })
   }
   for (const name of ["pointerup", "pointercancel", "lostpointercapture"] as const) canvasWrap.addEventListener(name, finish, true)
 
@@ -464,7 +577,7 @@ export function wireCanvasLayers(): void {
 
   function destination(event: PointerLocation, size?: ReturnType<typeof deviceArtworkSize>): DropTarget | undefined {
     const el = event.target instanceof Element ? event.target : null
-    if (!interactive() || !supported() || !el || !canvasWrap.contains(el)) return
+    if (!interactive() || !el || !canvasWrap.contains(el)) return
     const point = candidatePoint(event)
     if (point) {
       const key = toolbarPreview.hit(point)
@@ -486,7 +599,7 @@ export function wireCanvasLayers(): void {
     const surface = stage(layer)
     if (!surface || !hit && !isLayerSurface(el)) return
     if (layer === "keyboard" || size !== "single") return { layer }
-    const p = pointAt(event, surface)
+    const p = layerPointAt(event, surface)
     const keys = artworkKeys()
     const key = [...keys].reverse().find(key => contains(key.rect, p.x, p.y))
     // A full layer label intentionally covers all keys; a single-key drop requires a key hit.
@@ -494,8 +607,16 @@ export function wireCanvasLayers(): void {
     return { layer, section: key.section }
   }
 
+  function styleDropTarget(target: EventTarget | null): HTMLElement | undefined {
+    if (!interactive() || !(target instanceof Element)) return
+    if (!appState.selectedKeySections.length || !appState.selectedKeySections.every(section => /^KEY\d+$/.test(section))) return
+    return target.closest<HTMLElement>(".ui-style-state[data-artwork-layer]") ?? undefined
+  }
+
   function clearDrop(): void {
     highlightPreviewLayer()
+    styleDrop?.removeAttribute("data-layer-drop")
+    styleDrop = undefined
     drag?.image?.close()
     drag = undefined
     dropPreview.remove()
@@ -531,6 +652,15 @@ export function wireCanvasLayers(): void {
   }
 
   function over(event: PointerLocation, identity?: string | File, read?: () => Promise<Uint8Array>): void {
+    const card = styleDropTarget(event.target)
+    if (card && isEditing()) {
+      if (styleDrop !== card) {
+        clearDrop()
+        styleDrop = card
+        card.setAttribute("data-layer-drop", "")
+      }
+      return
+    }
     if (!destination(event) || !isEditing()) {
       clearDrop()
       highlightPreviewLayer(event.target instanceof Element ? previewLayerTarget(event.target) : undefined)
@@ -555,8 +685,31 @@ export function wireCanvasLayers(): void {
   }
 
   function drop(event: PointerLocation, name: string, read: () => Promise<Uint8Array>): boolean {
+    const card = styleDropTarget(event.target)
     const hit = event.target instanceof Element ? previewLayerTarget(event.target) : undefined
     clearDrop()
+    if (card) {
+      if (!isEditing()) { requestEditMode(); return true }
+      const layer = card.dataset.artworkLayer as PreviewLayer
+      const pressed = card.hasAttribute("data-artwork-pressed")
+      const sections = [...appState.selectedKeySections]
+      const guard = artworkGuard()
+      const check = () => {
+        guard()
+        const current = appState.selectedKeySections
+        if (!card.isConnected || current.length !== sections.length || sections.some((section, i) => current[i] !== section)) {
+          throw new Error("当前选中的按键样式已改变，请重新拖入素材")
+        }
+      }
+      doEdit(async () => {
+        const image = await loadLayerArtwork(name, read)
+        try {
+          check()
+          await writeLayerArtwork(layer, image, sections, { check, pressed, single: deviceArtworkSize(image) === "single" })
+        } finally { image.close() }
+      })
+      return true
+    }
     const initial = destination(event)
     if (!initial) {
       if (interactive() && candidatePoint(event)) return true
@@ -575,7 +728,7 @@ export function wireCanvasLayers(): void {
           const width = Math.max(1, Math.round(image.width * scale)), height = Math.max(1, Math.round(image.height * scale))
           const bytes = await composePng(width, height, [{ image, rect: [0, 0, width, height] }])
           await replaceLayoutImage({ target: appState.previewLayerPressed ? "fore-highlight" : "fore-normal", bytes, width, height,
-            sections: [initial.section], layer: { check, candidateIcon: true, single: true, foregroundSlot: 0 } })
+            sections: [initial.section], layer: { check, candidateIcon: true, single: true, nativeSize: true, foregroundSlot: 0 } })
           return
         }
         const target = destination(event, deviceArtworkSize(image))
@@ -587,10 +740,10 @@ export function wireCanvasLayers(): void {
   }
 
   appState.canvasLayerFiles = { over, drop, clear: clearDrop }
-  canvasWrap.addEventListener("dragover", event => {
+  const fileDragOver = (event: DragEvent) => {
     const data = event.dataTransfer
     if (!data?.types.includes("Files")) return
-    if (!destination(event) && !previewLayerTarget(event.target as Element)) { clearDrop(); return }
+    if (!styleDropTarget(event.target) && !destination(event) && !previewLayerTarget(event.target as Element)) { clearDrop(); return }
     const file = data.files[0]
     if (file && !isLayerImagePath(file.name)) return
     const type = data.items[0]?.type
@@ -598,20 +751,25 @@ export function wireCanvasLayers(): void {
     event.preventDefault()
     data.dropEffect = "copy"
     over(event, file, file && (async () => new Uint8Array(await file.arrayBuffer())))
-  })
-  canvasWrap.addEventListener("dragleave", event => { if (!canvasWrap.contains(event.relatedTarget as Node | null)) clearDrop() })
+  }
+  for (const host of [canvasWrap, quickInspector]) {
+    host.addEventListener("dragover", fileDragOver)
+    host.addEventListener("dragleave", event => {
+      const next = event.relatedTarget as Node | null
+      if (!host.contains(next) || styleDrop && !styleDrop.contains(next)) clearDrop()
+    })
+  }
   document.addEventListener("dragend", clearDrop)
   canvasWrap.addEventListener("canvas-layer-refresh", refresh)
   preview.onForegroundCountChange = refresh
   canvasWrap.addEventListener("canvas-layer-pick", event => {
-    if (!supported()) return
     const layer = (event as CustomEvent<PreviewLayer>).detail
     const changed = scope !== layer
     scope = layer
     if (changed && available()) pulse()
     refresh()
   })
-  mode.addEventListener("change", () => { if (gesture) finish(); refresh() })
+  mode.addEventListener("change", () => { finish(); refresh() })
   const observer = new MutationObserver(refresh)
   observer.observe(canvasWrap, { attributes: true, attributeFilter: ["data-exploded-preview", "class", "data-layout-overview"] })
   observer.observe(deviceShell, { attributes: true, attributeFilter: ["hidden"] })

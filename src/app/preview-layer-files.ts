@@ -164,6 +164,12 @@ export function wirePreviewLayerFiles(): void {
   }
   previewExploded.addEventListener("contextmenu", event => {
     const target = event.target as HTMLElement
+    // macOS dispatches a context menu when the Ctrl-drag starts.
+    if (canvasWrap.dataset.explodedPreview === "3d" && event.ctrlKey && event.button === 0 &&
+      !target.closest(".ui-exploded-preview-label")) {
+      event.preventDefault()
+      return
+    }
     const hit = previewLayerTarget(target)
     if (!hit) return
     event.preventDefault()

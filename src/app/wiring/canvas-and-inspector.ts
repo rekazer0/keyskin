@@ -1,6 +1,6 @@
 import { installClientLogging } from "../../client-log.ts"
 import { installSafeAreaLock } from "../../safe-area.ts"
-import { isTauri, isIOSWeb, scrollbarIdleTimers, source, schedulePointerCoordinates, syncMobileShareLabel, syncUndoButtons, mobilePortraitQuery, preview, toolbarPreview, keyboardFields } from "../canvas-interaction"
+import { isTauri, isIOSWeb, scrollbarIdleTimers, source, schedulePointerCoordinates, syncMobileShareLabel, syncUndoButtons, mobileLayoutQuery, mobilePortraitQuery, preview, toolbarPreview, keyboardFields } from "../canvas-interaction"
 import { installNumberInputWheel } from "../../number-input-wheel.ts"
 import { wheelZoomFactor } from "../../wheel-zoom.ts"
 import { isMixedKeyGeometry, keyEventElement, nudgeMixedKeyGeometry, selectParentObject } from "../key-editing"
@@ -10,7 +10,7 @@ import { settingsWorkspace, sidebarProjectName, documentName, aiDesignThinking, 
 import { appState } from "../state"
 import { hydrateIcons } from "../../icons"
 import { hydrateShortcuts } from "../../dom-element"
-import { syncSinglePageInspectorGroup, setMobilePane, syncMobileInspectorHeader } from "../mobile-layout"
+import { syncSinglePageInspectorGroup, setMobilePane, syncMobileInspectorGroups, syncMobileInspectorHeader } from "../mobile-layout"
 import { fitCandidateInputBar, scrollSelectedSource } from "../config-context"
 import { measureCanvasWrapInnerSize, scheduleFitCanvasPreview, applyPreviewZoom, resetPreviewViewport, setPreviewPanLocked, finishPreviewPan, schedulePreviewPan, schedulePreviewGesture } from "../preview-render"
 import { isEditing } from "../edit-history"
@@ -21,6 +21,7 @@ import { bindAnimationInspectorShell } from "../../animation-inspector.ts"
 import { bindFieldServices } from "../property-rows"
 import { pickAnimationKeys } from "../animation-resource"
 import { populateKeyInspector, renameDocumentTitle } from "../key-inspector"
+import { syncKeyGeometryLayout } from "../key-geometry"
 import { rememberAiDesignModel, setAiDesignScope } from "../ai-panel"
 import { wireWindowControls } from "../window-controls"
 import { initDisclosureReveal, initSegmentSlide } from "../../motion"
@@ -244,6 +245,8 @@ export function wireCanvasAndInspector(): void {
   mobilePortraitQuery.addEventListener("change", () => {
     const pane = document.documentElement.dataset.mobilePane
     setMobilePane(pane === "inspector" || pane === "layout" ? pane : "canvas")
+    syncKeyGeometryLayout()
+    syncMobileInspectorGroups()
     syncMobileInspectorHeader()
     updateSourceFindVisibility()
   })
@@ -276,6 +279,7 @@ export function wireCanvasAndInspector(): void {
   mobileAppMore.addEventListener("toggle", syncMobileMenu)
   for (const button of mobileMoreActions) button.addEventListener("click", () => {
     if (button.dataset.mobileAction === "canvas-gestures") toggleCanvasLock()
+    else if (button.dataset.mobileAction === "preview-zoom-reset") resetPreviewViewport()
     else if (button.dataset.mobileAction === "mode") {
       document.querySelector<HTMLButtonElement>('.titlebar [data-mobile-choice="mode"]')!.click()
     } else {
@@ -299,9 +303,6 @@ export function wireCanvasAndInspector(): void {
   previewZoomFit.addEventListener("click", () => {
     if (appState.layoutOverview) return fitLayoutOverview()
     resetPreviewViewport(true)
-  })
-  document.getElementById("preview-zoom-reset")!.addEventListener("click", () => {
-    if (!appState.layoutOverview) resetPreviewViewport()
   })
   function toggleCanvasLock() {
     if (appState.layoutOverview) return
@@ -364,7 +365,7 @@ export function wireCanvasAndInspector(): void {
   // 捕获阶段处理，不让按键移动选中的按键。
   window.addEventListener("keydown", (event) => {
     const step = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[event.key]
-    if (!settingsWorkspace.hidden || event.isComposing || document.querySelector("dialog[open]")) return
+    if (event.defaultPrevented || !settingsWorkspace.hidden || event.isComposing || document.querySelector("dialog[open]")) return
     const target = keyEventElement(event.target)
     if (target?.closest("#ai-sessions")) return
     if (target === previewModeTrigger && !event.ctrlKey && !event.metaKey &&
@@ -404,6 +405,8 @@ export function wireCanvasAndInspector(): void {
     event.stopPropagation()
   }, { capture: true })
   const hasGestureCanvas = () => !appState.layoutOverview && !deviceShell.hidden && !canvasWrap.classList.contains("empty")
+  // 手机没有滚轮。双指缩放始终可用，锁定只挡住滚轮和鼠标平移。
+  const mobilePinch = () => mobileLayoutQuery.matches
   const touches = new Map<number, { x: number; y: number }>()
   let gestureScale: number | undefined
   canvasWrap.addEventListener("wheel", (event) => {
@@ -428,10 +431,10 @@ export function wireCanvasAndInspector(): void {
   canvasWrap.addEventListener("gesturechange", (event) => {
     if (gestureScale === undefined) return
     event.preventDefault()
-    if (!hasGestureCanvas() || appState.previewPanLocked || appState.previewPanStart || touches.size > 1) return
+    if (!hasGestureCanvas() || appState.previewPanStart || touches.size > 1 || appState.previewPanLocked && !mobilePinch()) return
     const { scale, clientX: x, clientY: y } = event as Event & { scale: number; clientX: number; clientY: number }
     if (scale > 0) {
-      schedulePreviewGesture(scale / gestureScale, { x, y })
+      schedulePreviewGesture(scale / gestureScale, { x, y }, { x, y }, mobilePinch())
       gestureScale = scale
     }
   }, { passive: false })
@@ -443,22 +446,23 @@ export function wireCanvasAndInspector(): void {
     return { distance: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
   }
   canvasWrap.addEventListener("pointerdown", (event) => {
-    if (event.pointerType !== "touch" || !hasGestureCanvas() || appState.previewPanLocked && !isEditing()) return
+    if (event.pointerType !== "touch" || !hasGestureCanvas() || appState.previewPanLocked && !isEditing() && !mobilePinch()) return
     touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
     if (touches.size !== 2) return
     pinching = true
+    if (mobilePinch()) event.preventDefault()
     preview.setPointerInteractionLocked(true)
     toolbarPreview.setPointerInteractionLocked(true)
-  }, { capture: true })
+  }, { capture: true, passive: false })
   canvasWrap.addEventListener("pointermove", (event) => {
     if (!touches.has(event.pointerId)) return
     const before = pinching && touches.size === 2 ? pinchPoint() : undefined
     touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
-    if (!before || appState.previewPanLocked) return
+    if (!before || appState.previewPanLocked && !mobilePinch()) return
     event.preventDefault()
     const point = pinchPoint()
-    schedulePreviewGesture(before.distance && point.distance ? point.distance / before.distance : 1, before, point)
-  }, { capture: true })
+    schedulePreviewGesture(before.distance && point.distance ? point.distance / before.distance : 1, before, point, mobilePinch())
+  }, { capture: true, passive: false })
   const endTouch = (event: PointerEvent) => {
     touches.delete(event.pointerId)
     if (!pinching || touches.size >= 2) return
@@ -560,7 +564,8 @@ export function wireCanvasAndInspector(): void {
       candidateArea.contains(target) ||
       target.closest("canvas, button, input, select, label, [role=button]")
     ) return
-    if (appState.selectedKeySections.length || appState.selectedToolbarSections.length || appState.selectedCandidate || candidateArea.getAttribute("aria-selected") === "true") selectParentObject()
+    if (appState.previewLayerSelection?.artwork || appState.selectedKeySections.length || appState.selectedToolbarSections.length ||
+      appState.selectedCandidate || candidateArea.getAttribute("aria-selected") === "true") selectParentObject()
   })
   canvasWrap.addEventListener("pointerup", finishPreviewPan)
   canvasWrap.addEventListener("pointercancel", finishPreviewPan)

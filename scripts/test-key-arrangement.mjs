@@ -66,29 +66,36 @@ try {
   await page.keyboard.up("Control")
   const initial = await state()
   assert.deepEqual(initial.selected, ["KEY2", "KEY3"])
-  await singleFrame.waitFor({ state: "detached" })
-  const waitForMatchingStroke = () => page.waitForFunction(async width => {
-    const { preview } = await import("/src/app/canvas-interaction.ts")
-    const canvas = preview.canvas
-    const style = getComputedStyle(canvas)
-    const color = style.getPropertyValue("--canvas-resize").trim()
-    const rgb = [1, 3, 5].map(start => parseInt(color.slice(start, start + 2), 16))
-    const x = Math.floor(167 * canvas.width / preview.panelWidth)
-    const y = Math.floor(50 * canvas.height / preview.surfaceHeight)
-    const ratio = canvas.width / parseFloat(style.width)
-    const pixels = canvas.getContext("2d").getImageData(x, y, Math.ceil((width + 3) * ratio), 1).data
-    let blue = 0
-    for (let i = 0; i < pixels.length; i += 4) {
-      if (rgb.every((value, channel) => value === pixels[i + channel]) && pixels[i + 3] === 255) blue++
+  const frames = ["KEY2", "KEY3"].map(section => singleFrame.and(page.locator(`[data-section="${section}"]`)))
+  const verifyFrames = async () => {
+    assert.equal(await singleFrame.count(), 2)
+    for (const frame of frames) {
+      assert.equal(await frame.evaluate(node => parseFloat(getComputedStyle(node).outlineWidth)), singleWidth)
+      assert.equal(await frame.locator('[data-grip]:not([data-guide]):visible').count(), 4)
     }
-    return blue > 0 && Math.abs(blue - width * ratio) < 1.5 // Allow for antialiasing at the two edges.
-  }, singleWidth)
+  }
   const zoomTo = zoom => page.evaluate(async zoom => (await import("/src/app/preview-render.ts")).applyPreviewZoom(zoom), zoom)
-  await waitForMatchingStroke()
+  await verifyFrames()
   await zoomTo(0.65)
-  await waitForMatchingStroke()
+  await verifyFrames()
   await zoomTo(1)
-  await waitForMatchingStroke()
+  await verifyFrames()
+
+  const corner = await frames[1].locator('[data-grip="se"]').boundingBox()
+  const [x, y] = [corner.x + corner.width / 2, corner.y + corner.height / 2]
+  const [x0, y0] = await point([0, 0]), [x1, y1] = await point([8, 6])
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + x1 - x0, y + y1 - y0)
+  await page.waitForFunction(async () => (await import("/src/app/canvas-interaction.ts")).preview.keyResizeDraft?.size === 2)
+  assert.deepEqual(await state(), initial, "both resize drafts are live without writing")
+  await page.mouse.up()
+  const resized = await state()
+  assert.deepEqual(resized.rects, ["97,30,58,51", "167,30,58,41"])
+  assert.deepEqual(resized.selected, initial.selected)
+  assert.equal(resized.undo, initial.undo + 1)
+  await page.keyboard.press("Control+z")
+  assert.deepEqual(await state(), initial, "one undo restores both keys")
   await page.keyboard.down("Control")
   await page.waitForFunction(hasGuidePaint)
   await page.keyboard.up("Control")
@@ -102,14 +109,27 @@ try {
   })
   const inspector = page.locator("#inspector-multi-layout")
   await inspector.waitFor()
+  assert.equal(await page.locator(".canvas-wrap [data-layout-action]").count(), 0, "arrangement actions only appear in the inspector")
+  const pair = inspector.getByRole("group", { name: "两个按键" })
+  await pair.waitFor()
+  const pickThird = async () => {
+    await page.keyboard.down("Control")
+    await page.mouse.click(...await point([275, 52]))
+    await page.keyboard.up("Control")
+  }
+  await pickThird()
+  await pair.waitFor({ state: "hidden" })
+  assert.equal(await inspector.getByRole("status").textContent(), "将修改 3 个按键")
+  await pickThird()
+  await pair.waitFor()
   const group = inspector.getByRole("group", { name: "对齐与分布" })
   const [groupBox, first, last] = await Promise.all([
     group.boundingBox(), group.getByRole("button").first().boundingBox(), group.getByRole("button").last().boundingBox(),
   ])
   assert.ok(Math.abs(first.x - groupBox.x - (groupBox.x + groupBox.width - last.x - last.width)) < 1, "arrangement tools are visually centered")
 
-  const horizontal = inspector.getByRole("button", { name: "整体横向居中" })
-  const vertical = inspector.getByRole("button", { name: "整体竖向居中" })
+  const horizontal = inspector.getByRole("button", { name: "横向居中", exact: true })
+  const vertical = inspector.getByRole("button", { name: "竖向居中", exact: true })
   const [horizontalBox, verticalBox] = await Promise.all([horizontal.boundingBox(), vertical.boundingBox()])
   assert.ok(Math.abs(horizontalBox.width - verticalBox.width) < 1 && horizontalBox.y === verticalBox.y, "centering buttons have equal widths in one row")
   await horizontal.click()
@@ -125,12 +145,8 @@ try {
   assert.deepEqual(verticallyCentered.rects, ["97,88,50,45", "167,88,50,35"], "the group centers in the keyboard panel, not the taller preview surface")
   assert.equal(verticallyCentered.touch, "99,90,46,41")
   assert.equal(verticallyCentered.undo, initial.undo + 1)
-  const floatingVertical = page.locator("#canvas-multi-toolbar").getByRole("button", { name: "整体竖向居中" })
-  await floatingVertical.click()
+  await vertical.click()
   assert.deepEqual(await state(), verticallyCentered, "an already-centered group produces no extra undo step")
-  await page.keyboard.press("Control+z")
-  await floatingVertical.click()
-  assert.deepEqual(await state(), verticallyCentered, "both entry points run the same command")
   await page.keyboard.press("Control+z")
   assert.deepEqual(await state(), initial)
 

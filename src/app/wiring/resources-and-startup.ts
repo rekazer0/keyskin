@@ -7,7 +7,7 @@ import { settingsWorkspace, aiDesignChat, pickerDialog, pickerFrame, theme, orie
 import { closeDialog } from "../../motion.ts"
 import { applyImageSliceSelection, resourcePickerPayload, selectImageResource, emitPickerView, emitToPicker, onPickerEvent } from "../image-pickers"
 import { appState } from "../state"
-import { isTauri, isAndroidTauri, mobilePortraitQuery, playSoundPath, syncDeviceControlIcon, clearSimulatedOutput, preview } from "../canvas-interaction"
+import { isTauri, isAndroidTauri, mobilePortraitQuery, playSoundPath, syncDeviceControlIcon, clearSimulatedOutput } from "../canvas-interaction"
 import { listen } from "@tauri-apps/api/event"
 import { emitStyleLibrary, emitStyleLibraryPreview, emitStyleLibraryImage, applyStyleLibrarySelection, editStyleLibrarySelection, addStyleFromLibrary, duplicateStyle } from "../style-picker"
 import { canvasEditable, isEditing, updateDirty, commitBatch, redo, undo, hasUnsavedChanges, prepareDocumentReplacement } from "../edit-history"
@@ -19,7 +19,7 @@ import { wireResourceSelection } from "../resource-gallery"
 import { wireResourceTransfer, downloadResourceSelection, resourceDropTarget, uploadResourceFiles, deleteCatalogFont } from "../resource-transfer"
 import { selectFile } from "../navigation"
 import { populateKeyInspector } from "../key-inspector"
-import { autoSliceSelectedImage, drawAtlas, finishAtlasEdits, scheduleAtlasDraw, commitTile, moveSelectedTile, deleteSelectedTile, populateTileInspector, nextSliceIndex, toggleAtlasGuides } from "../tile-editing"
+import { autoSliceSelectedImage, drawAtlas, finishAtlasEdits, scheduleAtlasDraw, commitTile, moveSelectedTile, deleteSelectedTile, populateTileInspector, nextSliceIndex, toggleAtlasGuides, stepAtlasHistory } from "../tile-editing"
 import { type TileRect, duplicateTileSlice } from "../../tiles.ts"
 import { type Change } from "../../history.ts"
 import { showStatus, runFileOperation, showError } from "../file-operations"
@@ -28,7 +28,7 @@ import { isSupportedSkinPath, loadDroppedPath, loadDroppedSourceWorkspace, loadN
 import { canvasBackgroundFromDevice } from "../../canvas-background.ts"
 import { applyCanvasBackground, applyWindowMaterialWithRetry, handleWindowMaterialError, sourceDirectoryInitialization } from "../preferences"
 import { syncAiDesignContext } from "../ai-panel"
-import { isTextEditingTarget, moveSelectedKeys, deleteSelectedKeys, runKeyClipboardShortcut } from "../key-editing"
+import { isTextEditingTarget, deleteSelectedKeys, runKeyClipboardShortcut } from "../key-editing"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import { invoke } from "@tauri-apps/api/core"
 import { onBackButtonPress } from "@tauri-apps/api/app"
@@ -163,6 +163,7 @@ export function wireResourcesAndStartup(): void {
           autoSlice: () => { void autoSliceSelectedImage() },
           guides: toggleAtlasGuides,
           redraw: scheduleAtlasDraw,
+          history: stepAtlasHistory,
           stretch: enabled => {
             const slice = appState.slices.find(item => item.index === appState.selectedTileIndex)
             if (!slice || !isEditing() || appState.archive?.format === "bda") return
@@ -293,28 +294,15 @@ export function wireResourcesAndStartup(): void {
     const deleting = (event.key === "Delete" || (event.key === "Backspace" && !event.altKey && !event.shiftKey))
       && !event.repeat && !event.metaKey && !event.ctrlKey
       && (layerKey || !isTextEditingTarget(event.target)) && !document.querySelector('dialog[open]:not(#atlas-editor-dialog)')
-    const movement: Record<string, readonly [number, number]> = {
-      ArrowLeft: [-1, 0],
-      ArrowRight: [1, 0],
-      ArrowUp: [0, -1],
-      ArrowDown: [0, 1],
-    }
-    const direction = movement[event.key]
-    if (direction) {
-      if (appState.resourceConfigActive && !isTextEditingTarget(event.target)) {
+    if (appState.resourceConfigActive && !isTextEditingTarget(event.target)) {
+      const direction = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[event.key]
+      if (direction) {
         if (appState.selectedTileGroup.length || appState.selectedTileIndex === undefined || !isEditing()) return
         event.preventDefault()
         const distance = event.shiftKey ? 10 : 1
         moveSelectedTile(direction[0] * distance, direction[1] * distance, event.repeat)
         return
       }
-      if (preview.planes || !canvasEditable() || !appState.selectedKeySections.length || isTextEditingTarget(event.target)) return
-      event.preventDefault()
-      const distance = event.shiftKey ? 10 : 1
-      moveSelectedKeys(direction[0] * distance, direction[1] * distance, appState.selectedKeySections, event.repeat)
-      return
-    }
-    if (appState.resourceConfigActive && !isTextEditingTarget(event.target)) {
       if (deleting && event.key === "Delete" && isEditing()) {
         event.preventDefault()
         deleteSelectedTile()

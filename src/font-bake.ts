@@ -4,13 +4,14 @@
 // 唯一能在真机上显示皮肤字体的办法是把按键上的固定文字（STYLE 的 SHOW）画成图片，样式改用 NM_IMG / HL_IMG。
 // 导出 BDI/BDS 时切片（app/font-bake-export.ts）。原来的文字字段改名为 BAKED_* 留在样式里，
 // 再次导出时据此重新切片，打开皮肤时可据此还原成文字。
+import { TEXT_TRANSFORM } from "./text-transform.ts"
 import { IniDocument } from "./ini.ts"
 import { type TileRect } from "./tiles.ts"
 
 /** 烘焙图集的资源名：写在 CSS 同目录的 res 里（`<name>.png` + `<name>.til`）。 */
 export const BAKED_IMAGE = "keyskin_font"
 
-const TEXT_KEYS = ["SHOW", "FONT_SIZE", "FONT_NAME", "FONT_PATH", "FONT_WEIGHT", "FONT_CLEARTYPE", "NM_COLOR", "HL_COLOR", "BORDER_COLOR", "BORDER_SIZE"]
+const TEXT_KEYS = ["SHOW", "FONT_SIZE", "FONT_NAME", "FONT_PATH", "FONT_WEIGHT", "FONT_CLEARTYPE", "NM_COLOR", "HL_COLOR", "BORDER_COLOR", "BORDER_SIZE", TEXT_TRANSFORM]
 const BAKED_PREFIX = "BAKED_"
 const IMAGE_KEYS = ["NM_IMG", "HL_IMG"]
 const TILE_GAP = 2

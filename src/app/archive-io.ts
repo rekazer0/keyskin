@@ -4,7 +4,7 @@ import { showSkinLoadProgress, showFileOperationProgress, showFileOperationResul
 import { flushSourceAutosave, activateSourceWorkspace, sourceFilesPayload, decodeBase64Archive, sourceArchiveFromFiles } from "./source-workspace"
 import { ask } from "./ask.ts"
 import { appState } from "./state"
-import { releaseKeySound, keySoundBuffers, sourceDirectoryEnabledBySettings, isTauri, isAndroidTauri, exportTargets, LAST_SOURCE_WORKSPACE_KEY, isIOSWeb, isAndroidWeb, syncMobileShareLabel, mobilePortraitQuery } from "./canvas-interaction"
+import { releaseKeySound, keySoundBuffers, sourceDirectoryEnabledBySettings, isTauri, isAndroidTauri, exportTargets, LAST_SOURCE_WORKSPACE_KEY, isIOSWeb, isAndroidWeb, syncMobileShareLabel, mobileLayoutQuery, mobilePortraitQuery } from "./canvas-interaction"
 import { SkinArchive } from "../skin.ts"
 import { releaseEmbeddedFonts } from "../atlas.ts"
 import { prefixedSourcePath } from "../source-tree.ts"
@@ -125,7 +125,7 @@ export async function loadArchive(
   const preferredDevice = localStorage.getItem("default-device")
   const initialDevice = preferredDevice === "canvas" ? canvasDeviceValue(canvasBackground.value as CanvasBackground) : preferredDevice
   if (initialDevice && Array.from(device.options).some((option) => option.value === initialDevice)) device.value = initialDevice
-  resetPreviewViewport()
+  resetPreviewViewport(mobileLayoutQuery.matches)
   if (mobilePortraitQuery.matches) mode.value = "preview"
   canvasWrap.classList.remove("empty")
   appState.currentPath = path

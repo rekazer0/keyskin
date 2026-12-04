@@ -14,7 +14,7 @@ import { isLayerImagePath, replaceLayerImage } from "./preview-layer-files"
 import { section } from "./property-rows"
 import { appState } from "./state"
 
-async function renderStyles(pressed: boolean, maxWidth?: number, maxHeight?: number, only?: PreviewLayer) {
+export async function renderLayerStyles(pressed: boolean, maxWidth?: number, maxHeight?: number, only?: PreviewLayer) {
   const panel = preview.logicalSize()
   const { width, height } = constrainedCanvasSize(panel.width, panel.height, maxWidth, maxHeight)
   const layers = new Map<PreviewLayer, CanvasRenderingContext2D>()
@@ -36,6 +36,23 @@ async function renderStyles(pressed: boolean, maxWidth?: number, maxHeight?: num
   if (only) layer(only)
   await paintPreview(preview, { pressed, layer })
   return layers
+}
+
+export function exportLayerPng(title: string, current: () => boolean, render: () => Promise<HTMLCanvasElement>): void {
+  if (!current()) return
+  const name = documentName.textContent?.trim().replace(/\.[^.]+$/, "") || "皮肤"
+  void runFileOperation("导出", async () => {
+    showFileOperationProgress()
+    const panel = preview.logicalSize()
+    if (panel.width * panel.height > 16_000_000) throw new Error("图层尺寸过大，无法按原尺寸导出")
+    const canvas = await render()
+    try {
+      const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(
+        image => image ? resolve(image) : reject(new Error("无法生成图层图片")), "image/png"))
+      const bytes = new Uint8Array(await blob.arrayBuffer())
+      return current() && Boolean(await writeToChosenFile(`${name}-${title}.png`, bytes, "PNG 图像"))
+    } finally { canvas.width = 0 }
+  })
 }
 
 function openLayerPreview(layer: PreviewLayer, pressed: boolean, trigger: HTMLButtonElement): void {
@@ -90,22 +107,8 @@ function openLayerPreview(layer: PreviewLayer, pressed: boolean, trigger: HTMLBu
   const download = Object.assign(element("button", "ui-button"), { type: "button", disabled: true })
   download.dataset.variant = "primary"
   download.append(createIcon("download", 14), "下载 PNG…")
-  download.addEventListener("click", () => {
-    if (!current()) return
-    const name = documentName.textContent?.trim().replace(/\.[^.]+$/, "") || "皮肤"
-    void runFileOperation("导出", async () => {
-      showFileOperationProgress()
-      const panel = preview.logicalSize()
-      if (panel.width * panel.height > 16_000_000) throw new Error("图层尺寸过大，无法按原尺寸下载")
-      const { canvas } = (await renderStyles(pressed, undefined, undefined, layer)).get(layer)!
-      try {
-        const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(
-          image => image ? resolve(image) : reject(new Error("无法生成图层图片")), "image/png"))
-        if (!current()) return false
-        return Boolean(await writeToChosenFile(`${name}-${title}.png`, new Uint8Array(await blob.arrayBuffer()), "PNG 图像"))
-      } finally { canvas.width = 0 }
-    })
-  })
+  download.addEventListener("click", () => exportLayerPng(title, current,
+    async () => (await renderLayerStyles(pressed, undefined, undefined, layer)).get(layer)!.canvas))
   footer.append(status, file, replaceButton, download)
   form.append(header, body, footer)
   dialog.append(form)
@@ -114,7 +117,7 @@ function openLayerPreview(layer: PreviewLayer, pressed: boolean, trigger: HTMLBu
   const draw = async () => {
     const frame = ++revision
     try {
-      const canvas = (await renderStyles(pressed, 1280, 960, layer)).get(layer)?.canvas
+      const canvas = (await renderLayerStyles(pressed, 1280, 960, layer)).get(layer)?.canvas
       if (!current() || frame !== revision) return
       stage.replaceChildren(canvas ?? emptyState("image-off", "无法预览图层"))
       download.disabled = !canvas
@@ -149,7 +152,7 @@ function createGroup(): HTMLElement {
     if (!visible || group.hidden || rendered === revision) return
     const frame = rendered = revision
     try {
-      const [normal, pressed] = await Promise.all([renderStyles(false, 640, 480), renderStyles(true, 640, 480)])
+      const [normal, pressed] = await Promise.all([renderLayerStyles(false, 640, 480), renderLayerStyles(true, 640, 480)])
       if (frame !== revision) return
       const layers = [...new Set([...normal.keys(), ...pressed.keys()])]
         .sort((a, b) => (foregroundSlot(a) ?? -1) - (foregroundSlot(b) ?? -1))

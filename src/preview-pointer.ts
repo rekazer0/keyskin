@@ -21,7 +21,7 @@ export function pointerDown(self: Preview, event: PointerEvent): void {
   if (self.pointerInteractionLocked || event.button !== 0) return
   const point = self.point(event)
   const key = self.hit(point)
-  const move = key?.editable && !isListCell(key.section) && !self.animationView
+  const move = key?.editable && !isListCell(key.section) && !self.animationView && !self.layerFocus
     && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && self.canMoveKeys()
   if (self.mode === "edit" && !self.toolbarSlots && (move || event.pointerType === "mouse")) {
     self.marquee = { pointerId: event.pointerId, start: point, clientX: event.clientX, clientY: event.clientY, key, move }
@@ -74,6 +74,7 @@ export function pointerDown(self: Preview, event: PointerEvent): void {
     return
   }
   if (self.mode === "edit") {
+    if (pickLayerItem(self, key, event)) return
     pickKey(self, key, event)
     notifySelection(self)
     self.flashPress(key)
@@ -116,7 +117,7 @@ function updateMarquee(self: Preview, event: PointerEvent) {
     width: Math.abs(x - drag.start.x), height: Math.abs(y - drag.start.y) }
 }
 
-export function pointerMove(self: Preview, event: PointerEvent): void {
+export function pointerMove(self: Preview, event: PointerEvent, pointAt = () => self.point(event)): void {
   const marquee = self.marquee
   if (marquee?.pointerId === event.pointerId) {
     const { key } = marquee
@@ -184,7 +185,7 @@ export function pointerMove(self: Preview, event: PointerEvent): void {
     if (distance > 12) self.cancelEditTouch()
   }
   if (!self.editDrag || self.editDrag.pointerId !== event.pointerId) return
-  const point = self.point(event)
+  const point = pointAt()
   const { x: dx, y: dy, guides } = dragDelta(self, point)
   self.editDrag.guides = guides
   for (const key of self.keys) {
@@ -199,13 +200,14 @@ export function pointerMove(self: Preview, event: PointerEvent): void {
   }
 }
 
-export function pointerUp(self: Preview, event: PointerEvent): void {
+export function pointerUp(self: Preview, event: PointerEvent, pointAt = () => self.point(event)): void {
   if (self.marquee?.pointerId === event.pointerId) {
     const { key, move } = self.marquee
     const box = !move && updateMarquee(self, event)
     self.marquee = undefined
     if (move) self.updateCursor()
     if (box) {
+      if (self.onLayerMultiSelect?.({ box, additive: isAdditiveSelection(event) })) { void self.draw(); return }
       const hits = visiblePreviewItems(self.keys, self.skinState).filter(item => {
         if (!item.editable || isFullPanelPreviewItem(item, self.panelWidth, self.panelHeight)) return false
         const rect = previewHitRect(item, "edit") ?? item.rect
@@ -214,8 +216,10 @@ export function pointerUp(self: Preview, event: PointerEvent): void {
       })
       self.selected = new Set([...(isAdditiveSelection(event) ? self.selected : []), ...hits.map(item => item.section)])
       self.selectionAnchor = hits.at(-1)?.section
-    } else if (key) pickKey(self, key, event)
-    else self.selected.clear()
+    } else if (key) {
+      if (pickLayerItem(self, key, event)) return
+      pickKey(self, key, event)
+    } else self.selected.clear()
     if (!self.selected.size) self.mobileMultiSelect = false
     notifySelection(self)
     void self.draw()
@@ -237,11 +241,13 @@ export function pointerUp(self: Preview, event: PointerEvent): void {
       holdSelection(self, touch.key)
       return
     }
-    pickKey(self, touch.key, {
+    const modifiers = {
       metaKey: event.metaKey,
       ctrlKey: event.ctrlKey || self.mobileMultiSelect,
       shiftKey: event.shiftKey,
-    })
+    }
+    if (pickLayerItem(self, touch.key, modifiers)) return
+    pickKey(self, touch.key, modifiers)
     notifySelection(self)
     if (!self.animationView) self.flashPress(touch.key)
     playPressedKey(self, touch.key)
@@ -250,7 +256,7 @@ export function pointerUp(self: Preview, event: PointerEvent): void {
   }
   if (self.editDrag?.pointerId === event.pointerId) {
     const drag = self.editDrag
-    const point = self.point(event)
+    const point = pointAt()
     const { x: dx, y: dy } = dragDelta(self, point)
     self.cancelDragDraw()
     self.editDrag = undefined
@@ -319,11 +325,16 @@ function notifySelection(self: Preview, background = false): void {
 }
 
 function holdSelection(self: Preview, key: PreviewItem): void {
+  if (self.onLayerMultiSelect?.({ section: key.section, keep: true })) return
   self.mobileMultiSelect = true
   self.selected.add(key.section)
   self.selectionAnchor = key.section
   notifySelection(self)
   void self.draw()
+}
+
+function pickLayerItem(self: Preview, key: PreviewItem, event: Pick<PointerEvent, "metaKey" | "ctrlKey" | "shiftKey">): boolean {
+  return isAdditiveSelection(event) && Boolean(self.onLayerMultiSelect?.({ section: key.section, range: event.shiftKey }))
 }
 
 /** 点按键改选择：Shift 连选、Cmd/Ctrl 加减选；不通知。 */

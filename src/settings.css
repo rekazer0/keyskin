@@ -282,6 +282,9 @@
   #settings-workspace .settings-header { min-height: auto; padding: calc(var(--safe-area-top) + var(--space-sm)) var(--mobile-page-gutter) var(--space-sm); }
   #settings-workspace .settings-category-header { display: none; }
   #settings-workspace .settings-header h2 { flex: 1; font-size: var(--font-size-page); }
+  #settings-workspace .settings-header > div:first-of-type { flex: 1; min-width: 0; }
+  #settings-workspace .settings-header .settings-footer-actions { gap: var(--space-xs); }
+  #settings-workspace .settings-header .settings-footer-actions .ui-button { --_height: var(--mobile-control-height); min-width: var(--mobile-primary-height); }
   #settings-workspace .mobile-settings-back { display: grid; }
   #settings-workspace .settings-layout { display: flex; flex: 1; flex-direction: column; }
   #settings-workspace .settings-content { flex: 1; padding: var(--space-lg) var(--mobile-page-gutter); }
@@ -326,9 +329,7 @@
 
 @media (max-width: 760px) and (orientation: portrait) {
   #settings-workspace[data-mobile-settings="index"] .mobile-settings-subtitle { display: block; margin: var(--space-xs) 0 0; }
-  #settings-workspace[data-mobile-settings="index"] .mobile-settings-overview { display: flex; flex: 1; flex-direction: column; gap: var(--space-xl); overflow-y: auto; padding: var(--space-lg) var(--space-sm); overscroll-behavior: contain; }
-  .mobile-settings-account { flex: none; gap: var(--space-md); padding: var(--space-md); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
-  .mobile-settings-account > .ui-icon { color: var(--accent); }
+  #settings-workspace[data-mobile-settings="index"] .mobile-settings-overview { display: flex; flex: 1; flex-direction: column; gap: var(--space-xl); overflow-y: auto; padding: var(--space-lg) var(--mobile-page-padding); overscroll-behavior: contain; }
   .mobile-settings-group { flex: none; display: grid; gap: var(--space-sm); }
   .mobile-settings-group > h3 { display: flex; align-items: center; gap: var(--space-sm); margin: 0; color: var(--secondary); font-size: var(--font-size-xs); font-weight: 500; }
   .mobile-settings-group > h3 > .ui-icon { width: var(--icon-size-sm); height: var(--icon-size-sm); }
@@ -339,7 +340,7 @@
   .mobile-settings-rows > .ui-list-item > small { color: var(--secondary); font-size: var(--font-size-xs); }
   #settings-workspace .mobile-settings-rows .mobile-settings-accent-row { gap: var(--space-xs); }
   #settings-workspace .mobile-settings-rows .settings-row:has(.settings-range) { flex-wrap: wrap; }
-  #settings-workspace .mobile-settings-rows .settings-range { flex-basis: 100%; width: 100%; }
+  #settings-workspace .mobile-settings-rows .settings-range { flex: 1 1 50%; width: auto; justify-content: flex-end; }
   #settings-workspace .mobile-settings-rows .settings-range input { flex: 1; min-width: 0; height: var(--mobile-control-height); }
   #settings-workspace .mobile-settings-rows .ui-segmented > button { padding-inline: var(--space-sm); }
   #settings-workspace .settings-row > .settings-appearance-mode {

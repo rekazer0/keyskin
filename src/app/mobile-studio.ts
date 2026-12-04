@@ -9,11 +9,12 @@ import { appState } from "./state"
 import { Channel, invoke } from "@tauri-apps/api/core"
 import { isAndroidTauri, mobilePortraitQuery } from "./canvas-interaction"
 import { setMobilePane, selectChoice } from "./mobile-layout"
+import { resizeMobileInspector } from "./mobile-inspector"
 import { selectFile } from "./navigation"
 import { setSidebarView } from "./source-files"
 import { nativeSettings, showSettingsPage } from "./preferences"
 import { setGuidesVisible } from "./preview-render"
-import { $, canvasWrap, mode, theme, orientation, device, settingsWorkspace, files, mobileAppMore, resourceInspector, resourceListTitle, newButton, inspectorTabs, workspaceImageFigure, skinFieldsGroup, simulatedOutput, mobileProjectDialog, mobileProjectToggle, sidebarPane, workspacePane, welcomeScroller, sourceEditor, documentName, inspectorSourceToggle, quickInspector } from "./dom"
+import { $, canvasWrap, mode, theme, orientation, device, settingsWorkspace, files, mobileAppMore, resourceInspector, resourceListTitle, newButton, inspectorTabs, workspaceImageFigure, skinFieldsGroup, mobileProjectDialog, mobileProjectToggle, sidebarPane, workspacePane, welcomeScroller, sourceEditor, documentName, inspectorSourceToggle, quickInspector } from "./dom"
 
 function wireAndroidInsets(root: HTMLElement): void {
   if (!isAndroidTauri()) return
@@ -59,8 +60,16 @@ export function wireMobileStudio(): void {
   recentObserver.observe(recentViewport, { attributes: true, attributeFilter: ["hidden"] })
   recentObserver.observe(recent, { attributes: true, attributeFilter: ["data-platform-hidden"] })
   syncRecentEmpty()
+  const welcomeActions = $(".mobile-welcome-actions")
+  const welcomeHome = welcomeActions.parentElement!
+  const welcomeInfo = $(".mobile-welcome-local")
+  const resourceSearch = $<HTMLInputElement>("#resource-search")
+  const resourceSort = $("#resource-sort-field")
+  const sortHome = resourceSort.parentElement!
+  const resourceHeading = $("#resource-page-heading")
   const resourceTheme = $("#resource-theme")
   const themeHome = resourceTheme.parentElement!
+  const resourceHeaderActions = $(".mobile-resource-header-actions")
   const createResource = $("#resource-create-style")
   const createHome = document.createComment("resource create action")
   createResource.before(createHome)
@@ -81,10 +90,6 @@ export function wireMobileStudio(): void {
   aiHeading.append(Object.assign(element("h1"), { textContent: "AI 设计" }), aiContext)
   $("#ai-design-panel").prepend(aiHeading)
   const figureHome = workspaceImageFigure.parentElement!
-  const simulation = simulatedOutput.closest<HTMLElement>(".simulation")!
-  const simulationHome = simulation.parentElement!
-  const simulationNext = simulation.nextSibling
-  const simulationPlaceholder = simulatedOutput.placeholder
   let sourceWorkspace = false
   const sourceReturn = element("button", "ui-button mobile-source-return")
   sourceReturn.type = "button"
@@ -127,6 +132,7 @@ export function wireMobileStudio(): void {
       return
     }
     if (button.hidden || !appState.archive) return
+    const returningFromHome = canvasWrap.classList.contains("empty")
     canvasWrap.classList.remove("empty")
     selectChoice(mode, "edit")
     if (page === "resources") {
@@ -135,9 +141,15 @@ export function wireMobileStudio(): void {
     } else {
       if (appState.layoutPath && appState.selectedPath !== appState.layoutPath) selectFile(appState.layoutPath)
       showInspector(page === "ai" ? "ai" : "properties")
+      if (page === "edit" && returningFromHome && appState.selectedKeySections.length && root.dataset.mobilePanel === "peek") resizeMobileInspector(50)
     }
   })
-  if (!nativeSettings) $(".mobile-welcome-empty h2").textContent = "网页版不记录最近打开的皮肤"
+  if (nativeSettings) {
+    for (const label of document.querySelectorAll<HTMLElement>("[data-web-home]")) label.hidden = true
+  } else {
+    $(".mobile-welcome-empty h2").textContent = "网页版不记录最近打开的皮肤"
+    $(".mobile-welcome-empty p").textContent += "文件与操作始终留在本机。"
+  }
   $("#mobile-welcome-new").addEventListener("click", () => newButton.click())
   $("#mobile-app-more [data-mobile-action=mobile-canvas-options]").addEventListener("click", () => {
     mobileAppMore.open = false
@@ -201,7 +213,7 @@ export function wireMobileStudio(): void {
   previewReturn.dataset.variant = "primary"
   previewReturn.append(createIcon("pen-line"), "开始编辑")
   previewReturn.addEventListener("click", () => navButtons.find(button => button.dataset.mobilePage === "edit")?.click())
-  canvasWrap.append(previewReturn)
+  workspacePane.append(previewReturn)
   const settingsIndex = () => {
     settingsWorkspace.dataset.mobileSettings = "index"
     $("#settings-title").textContent = "设置"
@@ -253,14 +265,15 @@ export function wireMobileStudio(): void {
     if (empty || appState.inspectorTab !== "source") sourceWorkspace = false
     const globalSource = sourceWorkspace && !sourceEditor.hidden && !appState.resourceConfigActive
     const mobilePreview = mobilePortraitQuery.matches && mode.value === "preview" && !empty && !globalSource
-    if (mobilePreview && simulation.parentElement !== canvasWrap) canvasWrap.append(simulation)
-    else if (!mobilePreview && simulation.parentElement !== simulationHome) simulationHome.insertBefore(simulation, simulationNext)
-    simulation.classList.toggle("mobile-simulation", mobilePreview)
-    simulatedOutput.placeholder = mobilePreview ? "" : simulationPlaceholder
+    resourceSearch.placeholder = mobilePortraitQuery.matches ? "搜索样式、图片或音效" : "搜索"
     if (mobilePortraitQuery.matches) {
-      if (resourceTheme.parentElement === themeHome) $(".mobile-resource-heading").append(resourceTheme)
-      if (createResource.parentElement !== $(".resource-actions")) $(".resource-actions").prepend(createResource)
+      if (welcomeActions.nextElementSibling !== welcomeInfo) welcomeInfo.before(welcomeActions)
+      if (resourceSort.parentElement !== resourceHeading) resourceHeading.append(resourceSort)
+      if (resourceTheme.parentElement === themeHome) resourceHeaderActions.parentElement!.after(resourceTheme)
+      if (createResource.parentElement !== resourceHeaderActions) resourceHeaderActions.append(createResource)
     } else {
+      if (welcomeActions.parentElement !== welcomeHome) welcomeHome.append(welcomeActions)
+      if (resourceSort.parentElement !== sortHome) sortHome.append(resourceSort)
       if (resourceTheme.parentElement !== themeHome) themeHome.insertBefore(resourceTheme, $("#resource-page-tabs"))
       if (createResource.previousSibling !== createHome) createHome.after(createResource)
     }

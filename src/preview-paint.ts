@@ -14,7 +14,7 @@ import { isTransparentColor, type Visual } from "./atlas.ts"
 import { foregroundLayer, foregroundSlot, type KeyPlane, type PreviewLayer } from "./preview-planes.ts"
 import { type TextVisual } from "./atlas.ts"
 import { previewSurfaceColor } from "./preview-items.ts"
-import { drawKeySelection, drawVisual } from "./preview-draw.ts"
+import { drawKeySelection, drawVisual, isNativeAtlasSample } from "./preview-draw.ts"
 import { previewSelectionVisible } from "./preview-items.ts"
 import { bdaTransforms, legacyAnimationMotion } from "./preview-animation.ts"
 import { phoneForegroundLayers } from "./preview-draw.ts"
@@ -35,14 +35,17 @@ import { drawSceneLayer, type SceneLayer, type NativeScene } from "./native-scen
 import { toolbarImageRect } from "./preview-draw.ts"
 
 type PreviewLayerCapture = (name: string, bounds?: Rect) => CanvasRenderingContext2D
+type CaptureItem = (section: string, draw: (context: CanvasRenderingContext2D) => void) => void
 type PreviewLayerSurfaces = { pressed: boolean; layer: (layer: PreviewLayer) => CanvasRenderingContext2D }
 
 export async function paintPreview(self: Preview, capture?: PreviewLayerCapture | PreviewLayerSurfaces,
-  material?: { layer: PreviewLayer; pressed: boolean; section?: string; includeText?: boolean; image?: (visual: Visual, rect: Rect) => void }): Promise<void> {
+  material?: { layer: PreviewLayer; pressed: boolean; section?: string; includeText?: boolean; text?: (anchor?: { x: number; y: number }) => void; item?: CaptureItem; image?: (visual: Visual, rect: Rect) => void }): Promise<void> {
   const drawID = capture ? self.drawID : ++self.drawID
-  const draft = !capture ? self.layerDraft : undefined
-  const moveDraft = !capture ? self.layerMoveDraft : undefined
-  const isDragging = !capture && Boolean(self.editDrag || draft || moveDraft)
+  const drafts = !capture ? self.layerDraft : undefined
+  const moves = !capture ? self.layerMoveDraft : undefined
+  const keyResize = !capture ? self.keyResizeDraft : undefined
+  const stretchDraft = !capture && self.mode === "edit" ? self.layerStretchDraft : undefined
+  const isDragging = !capture && Boolean(self.editDrag || drafts || moves || keyResize)
 
   // A native scene (Palm, Sogou) replaces the resolver's panel, key and toolbar visuals.
   // A running animation keeps the painted scene while the next one (a press refreshes it) builds.
@@ -102,17 +105,25 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   const active = capture ? undefined : self.active
   const hint = active && legacyPreviewHint(self, active.key, active.direction)
   const surfaces = typeof capture === "object" ? capture : undefined
-  const visible = visiblePreviewItems(self.keys, self.skinState, Boolean(surfaces))
+  const visibleKeys = (separateLayers: boolean) => {
+    const items = visiblePreviewItems(self.keys, self.skinState, separateLayers)
+    return keyResize ? items.map(key => {
+      const rect = key.sections.map(section => keyResize.get(section)).find(Boolean)
+      return rect ? { ...key, rect } : key
+    }) : items
+  }
+  const visible = visibleKeys(Boolean(surfaces || material?.item && self.planes))
   const stateDocument = self.stateDocument
   const android = self.resolver?.androidKeyLayers
   const nineSlicePixelScale = android && self.devicePixelWidth ? self.devicePixelWidth / self.panelWidth : 1
+  const lifted = moves && [...moves].find(([, draft]) => draft.clip)?.[0]
   const keys = previewDrawOrder(
     stateDocument ? visible.map((key) => effectivePreviewItem(stateDocument, key, self.skinState ?? 0)) : visible,
-    self.panelWidth, self.panelHeight, capture ? undefined : self.legacyAnimationState?.key.section, android,
+    self.panelWidth, self.panelHeight, lifted ?? (capture ? undefined : self.legacyAnimationState?.key.section), android,
   )
 
   const layered = !capture && self.planes && previewDrawOrder(
-    visiblePreviewItems(self.keys, self.skinState, true).map((key) =>
+    visibleKeys(true).map((key) =>
       stateDocument ? effectivePreviewItem(stateDocument, key, self.skinState ?? 0) : key),
     self.panelWidth, self.panelHeight, undefined, android,
   )
@@ -211,13 +222,20 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   const captureSceneImage = (layer: SceneLayer) => {
     if (layer.kind === "image") captureImage(layer.visual, layer.rect)
   }
-  const drawDraft = (context: CanvasRenderingContext2D) => {
-    if (!draft) return
+  const drawDraft = (context: CanvasRenderingContext2D, draft: { rect: Rect; image: HTMLCanvasElement }, clip?: Rect) => {
     const { x, y, width, height } = draft.rect
+    if (clip) {
+      context.save()
+      context.beginPath()
+      context.rect(clip.x, clip.y, clip.width, clip.height)
+      context.clip()
+    }
     context.drawImage(draft.image, x, y, width, height)
+    if (clip) context.restore()
   }
   const paintPanel = (context: CanvasRenderingContext2D) => {
-    if (draft?.layer === "keyboard") { drawDraft(context); return }
+    const draft = drafts?.get("")
+    if (draft) { drawDraft(context, draft); return }
     if (scene) {
       if (scene.panelUnderlay) drawSceneLayer(context, scene.panelUnderlay)
       if (scene.panelUnderlay) captureSceneImage(scene.panelUnderlay)
@@ -233,6 +251,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   }
 
   const materialSlot = material ? (foregroundSlot(material.layer) ?? -1) + 1 : undefined
+  const slotForDraft = (layer: PreviewLayer) => (foregroundSlot(layer) ?? -1) + 1
   let foregroundCount = 1
   const sprites: SceneSprite[] = []
   const paintKeyArtwork = (key: PreviewItem, flat: CanvasRenderingContext2D | undefined, layer: KeyPlane | undefined, part: KeyPlane, only = materialSlot) => {
@@ -240,7 +259,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     const animationElapsed = !layer && player?.motion && player.key?.section === key.section ? player.elapsed
       : keyAnimation ? Date.now() - keyAnimation.startedAt : -1
     const activeBdaElapsed = !layer && !capture && self.bdaAnimationState?.key.section === key.section ? bdaAnimationElapsed : -1
-    const move = moveDraft?.section === key.section ? moveDraft : undefined
+    const move = moves?.get(key.section)
     const sceneKey = sceneKeys.get(key.section)
     if (scene && (!scene.partial || sceneKey)) {
       const press = !layer && !capture && self.nativePress?.section === key.section ? self.nativePress : undefined
@@ -248,7 +267,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
       const layers = sceneKey?.layers(pressed)
       if (sceneKey && layers) {
         const motion = press && scene.effects?.press(key.section, Date.now() - press.startedAt, press.seed)
-        if (motion && !layer) sprites.push(...motion.sprites)
+        if (motion && flat && !layer) sprites.push(...motion.sprites)
         // Scene layers sit where the skin puts the key; a key being dragged takes them along.
         const draw = (context: CanvasRenderingContext2D, group: SceneLayer[]) => {
           context.save()
@@ -268,6 +287,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
         layers.fore.forEach((fore, index) => {
           const group = layers.groups?.[index] ?? 0
           if (only !== undefined && only !== group + 1 || material && fore.kind === "text" && !material.includeText) return
+          if (fore.kind === "text") material?.text?.()
           const context = part(group + 1, material && fore.kind !== "text" ? fore.rect : undefined)
           withMotion(context, key.rect, motion?.fore[group], () => {
             if (move?.slot !== group) return draw(context, [fore])
@@ -293,6 +313,14 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     const styleTexts = visual?.styleTexts ?? []
     const foregrounds = phoneForegroundLayers(visual?.fore ?? [])
     const hasForeground = foregrounds.some(Boolean) || styleTexts.some(Boolean)
+    const stretch = stretchDraft?.get(key.section)
+    const drawKeyImage = (context: CanvasRenderingContext2D, image: Visual | undefined, rect: Rect, slot: number) => {
+      const inner = stretch && slotForDraft(stretch.layer) === slot ? stretch.inner : undefined
+      const painted = inner && image ? { ...image, inner } : image
+      const showSample = !capture && (self.mode === "edit" || !android || slot !== 0)
+      const sample = showSample && painted?.inner && isNativeAtlasSample(painted, rect, slot ? key.foreRect ?? area : area)
+      drawVisual(context, painted, rect, slot === 0 || Boolean(painted?.inner), Boolean(sample), Boolean(inner))
+    }
     const back = visual?.back?.image && nineSlicePixelScale !== 1
       ? { ...visual.back, nineSlicePixelScale } : visual?.back
     const hasBack = Boolean(back?.image || back?.borderColor || back?.color && !isTransparentColor(back.color))
@@ -301,51 +329,65 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
       captureImage(back, area)
       const context = part(0, area, !hasBack)
       withMotion(context, area, backMotion, () => {
-        drawVisual(context, back, area, true)
+        drawKeyImage(context, back, area, 0)
       })
     } else if (!material && layer && key.editable && !hasForeground && !fallbackText && only === undefined) part(0, undefined, true)
     if (only === 0) return
+    const paintForegroundText = (slot: number) => {
+      if (material && !material.includeText || only !== undefined && only !== slot + 1) return
+      const styleText = styleTexts[slot]
+      if (!styleText) return
+      const offset = foregroundOffset(self.offsets, key, slot, area)
+      const point = foregroundTextPoint(key.foreRect ?? area, offset)
+      material?.text?.(key.foreRect ? undefined : point)
+      const transform = move?.slot === slot ? move.transform : undefined
+      if (move?.slot === slot && !key.foreRect) { point.x += move.dx; point.y += move.dy }
+      const context = part(slot + 1)
+      withMotion(context, area, foreMotion(key.foreAnimStyles[slot]), () => {
+        drawStyleText(context, transform ? { ...styleText, transform } : styleText, point, self.theme)
+      })
+    }
     for (const [slot, fore] of foregrounds.entries()) {
-      if (!fore || only !== undefined && only !== slot + 1) continue
+      if (only !== undefined && only !== slot + 1) continue
+      if (!fore) {
+        // Android composites images and text together in FORE_STYLE order.
+        if (android) paintForegroundText(slot)
+        continue
+      }
       const offset = foregroundOffset(self.offsets, key, slot, area)
       const destination = key.foreRect ?? foregroundLayerRect(area, fore.source, offset)
       if (move?.slot === slot && !key.foreRect) { destination.x += move.dx; destination.y += move.dy }
       captureImage(fore, destination)
-      const clipKey = android && /^KEY\d+$/.test(key.section) && fore?.source && animationElapsed < 0 && (
-        destination.x < key.rect.x || destination.y < key.rect.y || destination.x + destination.width > key.rect.x + key.rect.width ||
-        destination.y + destination.height > key.rect.y + key.rect.height)
+      const clip = (move?.slot === slot && move.clip) || key.rect
+      const clipKey = android && /^KEY\d+$/.test(key.section) && fore.source && animationElapsed < 0 && (
+        destination.x < clip.x || destination.y < clip.y || destination.x + destination.width > clip.x + clip.width ||
+        destination.y + destination.height > clip.y + clip.height)
       const [,, sourceWidth = 0, sourceHeight = 0] = fore.source ?? []
       const dx = Math.max(0, (sourceWidth - destination.width) / 2)
       const dy = Math.max(0, (sourceHeight - destination.height) / 2)
       const bounds = capture && (dx || dy) ? { x: destination.x - dx, y: destination.y - dy,
         width: destination.width + 2 * dx, height: destination.height + 2 * dy } : destination
-      const context = part(slot + 1, clipKey ? key.rect : bounds)
+      const context = part(slot + 1, clipKey ? clip : bounds)
       if (clipKey) {
         context.save()
         context.beginPath()
-        context.rect(key.rect.x, key.rect.y, key.rect.width, key.rect.height)
+        context.rect(clip.x, clip.y, clip.width, clip.height)
         context.clip()
       }
       withMotion(context, area, foreMotion(key.foreAnimStyles[slot]), () => {
-        drawVisual(context, fore, destination, Boolean(fore?.inner))
+        drawKeyImage(context, fore, destination, slot + 1)
       })
       if (clipKey) context.restore()
     }
 
     if (material && !material.includeText) return
-    for (const [slot, styleText] of styleTexts.entries()) {
-      if (!styleText || foregrounds[slot] || only !== undefined && only !== slot + 1) continue
-      const offset = foregroundOffset(self.offsets, key, slot, area)
-      const point = foregroundTextPoint(key.foreRect ?? area, offset)
-      if (move?.slot === slot && !key.foreRect) { point.x += move.dx; point.y += move.dy }
-      const context = part(slot + 1)
-      withMotion(context, area, foreMotion(key.foreAnimStyles[slot]), () => {
-        drawStyleText(context, styleText, point, self.theme)
-      })
-    }
+    if (!android) styleTexts.forEach((_, slot) => {
+      if (!foregrounds[slot]) paintForegroundText(slot)
+    })
 
     if (flat && !layer) strokeSelection(self, flat, key, scene)
     if (!fallbackText || only !== undefined && only !== 1) return
+    material?.text?.()
     const context = part(1)
 
     const textVisual: TextVisual | undefined = visual?.text
@@ -363,24 +405,26 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
       })
     })
   }
-  const draftSlot = draft?.layer === "background" ? 0 : (foregroundSlot(draft?.layer) ?? -1) + 1
-  const scratch = draft?.section ? document.createElement("canvas").getContext("2d")! : undefined
+  const scratch = drafts && document.createElement("canvas").getContext("2d")!
   const paintKey = (key: PreviewItem, flat: CanvasRenderingContext2D | undefined, layer?: KeyPlane,
     focus?: { slot: number; part: KeyPlane }) => {
     const part: KeyPlane = focus?.part ?? layer ?? ((slot) => {
       foregroundCount = Math.max(foregroundCount, slot)
       return flat!
     })
-    if (!scratch || !draft || draft.section !== key.section) return paintKeyArtwork(key, flat, layer, part, focus?.slot)
+    const draft = drafts?.get(key.section)
+    if (!scratch || !draft) return paintKeyArtwork(key, flat, layer, part, focus?.slot)
+    const draftSlot = slotForDraft(draft.layer)
+    const clip = android && !scene && draftSlot > 0 && /^KEY\d+$/.test(key.section) ? key.rect : undefined
     let drawn = false
     const route: KeyPlane = (slot, rect, wireframe) => {
       const context = part(slot, rect, wireframe)
       if (slot !== draftSlot) return context
-      if (!drawn) { drawDraft(context); drawn = true }
+      if (!drawn) { drawDraft(context, draft, clip); drawn = true }
       return scratch
     }
     paintKeyArtwork(key, flat, layer, route, focus?.slot)
-    if (!drawn && (!focus || focus.slot === draftSlot)) drawDraft(part(draftSlot))
+    if (!drawn && (!focus || focus.slot === draftSlot)) drawDraft(part(draftSlot), draft, clip)
   }
   const toolbarRect = toolbarImages.length && self.document
     ? dynamicToolbarRect(self.document, self.panelWidth, self.panelHeight)
@@ -412,10 +456,14 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     return
   }
   if (typeof capture === "function") {
-    if (!material || material.layer === "keyboard") paintPanel(capture("背景"))
+    if (!material || material.layer === "keyboard") {
+      if (material?.item) material.item("", paintPanel)
+      else paintPanel(capture("背景"))
+    }
     if (material?.layer !== "keyboard") for (const key of capturedKeys) {
       if (material && !key.editable) continue
-      paintKey(key, undefined, (slot, rect) => capture(`${key.section} · ${slot ? `前景 ${slot}` : "背景"}`, rect))
+      if (material?.item) material.item(key.section, context => paintKey(key, undefined, () => context))
+      else paintKey(key, undefined, (slot, rect) => capture(`${key.section} · ${slot ? `前景 ${slot}` : "背景"}`, rect))
     }
     if (!material && paintToolbar) paintToolbar(capture("工具栏图标"))
     return
@@ -446,6 +494,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
         return focusContext
       }
       paintKey(key, undefined, undefined, { slot: focusSlot, part })
+      if (key.sections.some(section => focus.sections.has(section))) strokeSelection(self, focusContext, key, scene)
     }
   }
 
@@ -524,7 +573,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   paintToolbar?.(context)
   if (focusContext && focusSlot === 1) paintToolbar?.(focusContext)
   const hasPanel = scene ? scene.panelUnderlay || sceneBackground.length : panel?.image || panel?.borderColor || panel?.color && !isTransparentColor(panel.color)
-  if (layered) self.planes?.paint(layered, hasPanel || draft?.layer === "keyboard" ? paintPanel : undefined,
+  if (layered) self.planes?.paint(layered, hasPanel || drafts?.has("") ? paintPanel : undefined,
     (key, part) => paintKey(key, context, part), paintToolbar, scene)
 
   if (self.marquee?.rect) {

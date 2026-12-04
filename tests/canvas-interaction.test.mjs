@@ -80,8 +80,9 @@ test('key selection paints the canvas before the inspector is rebuilt', async ()
   const frames = [], timers = [], calls = []
   let renderDone
   const preview = { rendered: () => new Promise(resolve => { renderDone = resolve }) }
-  const context = run(declarations('afterNextPaint', 'selectionInspectorSyncPending', 'scheduleSelectionInspectorSync'), {
+  const context = run(declarations('afterNextPaint', 'scheduleSelectionInspectorSync'), {
     requestAnimationFrame: cb => frames.push(cb), window: { setTimeout: cb => timers.push(cb) },
+    Event, canvasWrap: { dispatchEvent: event => calls.push(event.type) },
     populateKeyInspector: () => calls.push('inspector'), updateSourceHighlight: () => calls.push('highlight'), scrollSelectedSource: () => calls.push('scroll'),
   })
   context.scheduleSelectionInspectorSync(preview)
@@ -95,7 +96,7 @@ test('key selection paints the canvas before the inspector is rebuilt', async ()
   assert.deepEqual(calls, [], 'waits for the canvas render in flight')
   renderDone()
   await new Promise(resolve => setImmediate(resolve))
-  assert.deepEqual(calls, ['inspector', 'highlight', 'scroll'])
+  assert.deepEqual(calls, ['inspector', 'canvas-layer-refresh', 'highlight', 'scroll'])
   context.scheduleSelectionInspectorSync(preview)
   assert.equal(frames.length, 1, 'a later selection schedules again')
 })

@@ -179,6 +179,12 @@ export function syncSinglePageInspectorGroup(): void {
 }
 
 export function syncMobileInspectorGroups(): void {
+  const layout = quickInspector.querySelector<HTMLElement>(".key-layout-fields")
+  const appearance = quickInspector.querySelector(".key-appearance-fields")
+  if (layout && appearance) {
+    if (mobilePortraitQuery.matches && layout.nextElementSibling === appearance) layout.before(appearance)
+    else if (!mobilePortraitQuery.matches && appearance.nextElementSibling === layout) appearance.before(layout)
+  }
   const candidateFields = appState.selectedCandidate === true ? appState.archive?.format === "bda" ? bdaConfigFields : documentFields : undefined
   const candidateStyles = !textStyleGroup.hidden && candidateFields?.querySelector('.ui-section[data-inspector-group-label="样式"]')
   if (candidateStyles) candidateStyles.after(textStyleGroup)
@@ -241,7 +247,8 @@ export function syncMobileInspectorGroups(): void {
   }
   const chosen = appState.inspectorGroupKey
   const remembered = groups.find((group) => mobileInspectorGroupKey(group) === chosen)
-  const active = remembered ?? groups[0]
+  const defaultLayout = mobilePortraitQuery.matches && layout && groups.includes(layout) ? layout : undefined
+  const active = remembered ?? defaultLayout ?? groups[0]
   // 分类轨只在检查器没有任何分组时隐藏。单分区文档（例如只有 [PANEL] 的 help.ini）
   // 此前也会被当成「没有可切换的分组」而整条收起，属性检查器于是少了一侧导航。
   mobileInspectorGroups.hidden = groups.length === 0

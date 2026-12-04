@@ -86,7 +86,6 @@
 .atlas-workspace .tile-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-xs); }
 .atlas-workspace #tile-preview-wrap { position: relative; height: var(--atlas-preview-height); aspect-ratio: auto; margin: 0 0 var(--space-xs); }
 .atlas-workspace #tile-preview-guides { position: absolute; pointer-events: none; }
-.atlas-workspace #tile-preview-guides > .ui-image-editor-guide { pointer-events: auto; }
 .atlas-workspace #tile-preview { min-height: 0; }
 .atlas-workspace #tile-inspector .geometry-fields:not([hidden]) { display: grid; gap: var(--space-sm); }
 .atlas-workspace #tile-inspector .ui-field { grid-template-columns: auto minmax(0, 1fr); gap: var(--space-sm); }

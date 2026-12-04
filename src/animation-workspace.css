@@ -41,7 +41,7 @@ body:has(.canvas-wrap.empty) :is(.animation-stage, .animation-stage-resize-handl
 .animation-library-modes small { color: inherit; font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; }
 
 .animation-stage-label { padding-right: var(--space-sm); position: relative; border-right: 1px solid transparent; color: var(--secondary); font-size: var(--font-size-xs); }
-.animation-workspace :is(#preview-zoom-fit, #preview-zoom-reset) { display: none; }
+.animation-workspace #preview-zoom-fit { display: none; }
 .animation-style-link { justify-content: start; width: 100%; }
 .animation-style-link > small { margin-left: auto; color: var(--tertiary); font-size: var(--font-size-xs); }
 

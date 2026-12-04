@@ -219,7 +219,7 @@ export function keyboardContext():
   return {
     gen: IniDocument.parse(source.getText(genPath)),
     genPath,
-    styles: IniDocument.parse(source.getText(stylePath)),
+    styles: source.readIni(stylePath),
     stylePath,
   }
 }

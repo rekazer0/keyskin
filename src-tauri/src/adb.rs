@@ -699,7 +699,6 @@ fn share(
         if target == SkinTarget::ShouXin {
             progress("已导入手心输入法，请在手机弹窗点「确定」应用皮肤");
         }
-        // 百度导入成功即启用新皮肤：等导入页退出后直接调起键盘确认效果。
         if target == SkinTarget::Baidu {
             progress(&format!(
                 "等待{}完成导入；请在设备上查看兼容性或权限提示",

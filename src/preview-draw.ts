@@ -1,9 +1,10 @@
+import { withTextTransform } from "./text-transform.ts"
 import type { NativeScene } from "./native-scene.ts"
 import type { Preview } from "./preview.ts"
 import { type StyleTextVisual, type Visual, canvasFont, isTransparentColor, withTextShadow } from "./atlas.ts"
 import type { PreviewItem, Rect } from "./preview-items.ts"
 import { iconMarkup } from "./icons.ts"
-import type { TileRect } from "./tiles.ts"
+import { tileStretchSample, type TileRect } from "./tiles.ts"
 
 /** 默认图标只用于预览，不写入皮肤图片或配置。 */
 export async function defaultToolbarIcon(name: string, size: number, color: string): Promise<Visual> {
@@ -70,21 +71,34 @@ function nineSliceAxis(size: number, leading: number, trailing: number): [number
   return [0, first, second, size]
 }
 
-function nineSliceGrid(visual: Pick<Visual, "source" | "inner" | "nineSlicePixelScale">, destination: Rect, borderScale = 1) {
+export function isNativeAtlasSample(visual: Pick<Visual, "source" | "atlasTile" | "nineSlicePixelScale">, destination: Rect, frame: Rect): boolean {
+  const { x, y, width, height } = destination
+  const pixelScale = visual.nineSlicePixelScale ?? 1
+  return Boolean(visual.atlasTile && visual.source?.[2] === Math.round(width * pixelScale) &&
+    visual.source[3] === Math.round(height * pixelScale) &&
+    x >= frame.x && y >= frame.y && x + width <= frame.x + frame.width && y + height <= frame.y + frame.height)
+}
+
+export function nineSliceSampleScale(source: TileRect, destination: Pick<Rect, "width" | "height">): readonly [number, number] {
+  return [destination.width / (source[2] * tileStretchSample[0]), destination.height / (source[3] * tileStretchSample[1])]
+}
+
+function nineSliceGrid(visual: Pick<Visual, "source" | "inner" | "nineSlicePixelScale">, destination: Rect, sample = false) {
   const [,, sw, sh] = visual.source!
   const [ix, iy, iw, ih] = visual.inner!
   const scale = visual.nineSlicePixelScale ?? 1
   const width = Math.max(1, Math.round(destination.width * scale))
   const height = Math.max(1, Math.round(destination.height * scale))
+  const [sx, sy] = sample ? nineSliceSampleScale(visual.source!, { width, height }) : [1, 1]
   return {
     width, height,
-    dx: nineSliceAxis(width, ix * borderScale, (sw - ix - iw) * borderScale),
-    dy: nineSliceAxis(height, iy * borderScale, (sh - iy - ih) * borderScale),
+    dx: nineSliceAxis(width, ix * sx, (sw - ix - iw) * sx),
+    dy: nineSliceAxis(height, iy * sy, (sh - iy - ih) * sy),
   }
 }
 
-export function nineSliceRegion(visual: Pick<Visual, "source" | "inner" | "nineSlicePixelScale">, destination: Rect): TileRect {
-  const { dx, dy, width, height } = nineSliceGrid(visual, destination)
+export function nineSliceRegion(visual: Pick<Visual, "source" | "inner" | "nineSlicePixelScale">, destination: Rect, sample = false): TileRect {
+  const { dx, dy, width, height } = nineSliceGrid(visual, destination, sample)
   const sx = destination.width / width, sy = destination.height / height
   return [dx[1] * sx, dy[1] * sy, (dx[2] - dx[1]) * sx, (dy[2] - dy[1]) * sy]
 }
@@ -94,12 +108,12 @@ export function drawNineSliceImage(
   visual: Pick<Visual, "source" | "inner" | "nineSlicePixelScale"> & { image?: CanvasImageSource },
   destination: Rect,
   createCanvas: () => NineSliceCanvas = sharedNineSliceBuffer,
-  borderScale = 1,
+  sample = false,
 ): void {
   if (!visual.image || !visual.source || !visual.inner) return
   const [sx, sy, sw, sh] = visual.source
   const [ix, iy, iw, ih] = visual.inner
-  const { width, height, dx, dy } = nineSliceGrid(visual, destination, borderScale)
+  const { width, height, dx, dy } = nineSliceGrid(visual, destination, sample)
   // 此画布会被下一次绘制覆盖，不能作为不同样式或尺寸的缓存结果。
   // 只增不减：WebKit 每次改画布尺寸都重新分配 GPU 缓冲，逐键重设会让每次重绘分配几十次。
   const buffer = createCanvas()
@@ -224,18 +238,18 @@ const nineSliceBudget = 4 * 1024 * 1024
 let nineSliceImageID = 0
 let nineSlicePixels = 0
 
-function drawNineSlice(context: CanvasRenderingContext2D, visual: Visual, destination: Rect): void {
+function drawNineSlice(context: CanvasRenderingContext2D, visual: Visual, destination: Rect, sample: boolean): void {
   const image = visual.image!
   const scale = visual.nineSlicePixelScale ?? 1
   const width = Math.max(1, Math.round(destination.width * scale))
   const height = Math.max(1, Math.round(destination.height * scale))
   const pixels = (width + 2) * (height + 2)
   // An oversized skin panel shouldn't flush the small, frequently reused keycaps.
-  if (pixels > nineSliceBudget / 2) return drawNineSliceImage(context, visual, destination)
+  if (pixels > nineSliceBudget / 2) return drawNineSliceImage(context, visual, destination, undefined, sample)
 
   let id = nineSliceImageIDs.get(image)
   if (id === undefined) nineSliceImageIDs.set(image, id = ++nineSliceImageID)
-  const key = `${id}:${visual.source}:${visual.inner}:${width}:${height}`
+  const key = `${id}:${visual.source}:${visual.inner}:${width}:${height}:${sample}`
   const raster = nineSliceRasters.get(key)
   if (raster) {
     nineSliceRasters.delete(key)
@@ -250,7 +264,7 @@ function drawNineSlice(context: CanvasRenderingContext2D, visual: Visual, destin
   }
   const buffer = document.createElement("canvas")
   setCanvasSize(buffer, width + 2, height + 2)
-  drawNineSliceImage(context, visual, destination, () => buffer)
+  drawNineSliceImage(context, visual, destination, () => buffer, sample)
   nineSliceRasters.set(key, buffer)
   nineSlicePixels += pixels
 }
@@ -260,6 +274,8 @@ export function drawVisual(
   visual: Visual | undefined,
   destination: Rect,
   stretch: boolean,
+  sample = false,
+  transient = false,
 ): void {
   if (!visual) return
   if (visual.color && !isTransparentColor(visual.color)) {
@@ -273,7 +289,8 @@ export function drawVisual(
   const [sx, sy, sw, sh] = visual.source
   const solidPixel = sw === 1 && sh === 1
   if (stretch && visual.inner && !solidPixel) {
-    drawNineSlice(context, visual, destination)
+    if (transient) drawNineSliceImage(context, visual, destination, undefined, sample)
+    else drawNineSlice(context, visual, destination, sample)
   } else {
     if (stretch) {
       // A single-pixel fill needs no interpolation; smoothing can sample adjacent atlas tiles.
@@ -407,7 +424,8 @@ export function drawStyleText(
   context.font = canvasFont(visual.fontSize ?? 24, visual)
   context.textAlign = "center"
   context.textBaseline = "middle"
-  withTextShadow(context, visual, () => context.fillText(visual.text, point.x, point.y))
+  withTextTransform(context, point.x, point.y, visual.transform, (x, y) =>
+    withTextShadow(context, visual, () => context.fillText(visual.text, x, y)))
 }
 
 export function drawSelectionOutline(self: Preview, context: CanvasRenderingContext2D,
@@ -429,9 +447,9 @@ export function drawKeySelection(self: Preview, context: CanvasRenderingContext2
   const { x, y, width, height } = rect
   if (width <= 0 || height <= 0) return
   const touch = self.toolbarSlots ? undefined : key.touchRect
-  const frame = self.selectionFrame
+  const frame = key.sections.map(section => self.selectionFrames?.get(section)).find(Boolean)
   const style = getComputedStyle(self.canvas)
-  if (frame && key.sections.includes(frame.section)) frame.follow?.(rect)
+  if (frame) frame.follow?.(rect)
   else {
     const displayColor = touch ? "--accent" : self.toolbarSlots || self.keyPressed(key) ? "--selection" : "--guide-selected"
     drawSelectionOutline(self, context, rect, displayColor, style)

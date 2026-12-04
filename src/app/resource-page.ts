@@ -37,8 +37,9 @@ export function sortResources<T>(items: T[], name: (item: T) => string = item =>
 }
 
 function setText(selector: string, value: string): void {
-  const target = $(selector)
-  if (target.textContent !== value) target.textContent = value
+  for (const target of document.querySelectorAll(selector)) {
+    if (target.textContent !== value) target.textContent = value
+  }
 }
 
 export function renderStyleFilters(bdaGroup?: string): void {
@@ -342,6 +343,12 @@ function syncMobileResourceCategory(): void {
     option.disabled = kind ? !resourceNavigationPath(kind) : button.disabled
     if (pressed && select.value !== value) select.value = value
   }
+  for (const choice of document.querySelectorAll<HTMLButtonElement>("[data-mobile-resource-choice]")) {
+    const value = choice.dataset.mobileResourceChoice!
+    const group = appState.resourceCatalog ? `catalog:${appState.resourceCatalog}` : appState.resourceInspectorMode
+    choice.disabled = select.querySelector<HTMLOptionElement>(`[value="${CSS.escape(value)}"]`)!.disabled
+    choice.setAttribute("aria-pressed", String(group === value))
+  }
 }
 
 export function wireResourcePage(): void {
@@ -377,6 +384,12 @@ export function wireResourcePage(): void {
     group.append(new Option("", value))
   }
   category.addEventListener("change", () => $("#resource-page-tabs").querySelector<HTMLButtonElement>(`[data-resource-choice="${CSS.escape(category.value)}"]`)?.click())
+  for (const choice of document.querySelectorAll<HTMLButtonElement>("[data-mobile-resource-choice]")) {
+    choice.addEventListener("click", () => {
+      category.value = choice.dataset.mobileResourceChoice!
+      category.dispatchEvent(new Event("change"))
+    })
+  }
   const filterToggle = $("#mobile-resource-filters-toggle")
   const filterOptions = $("#resource-filter-options")
   filterToggle.addEventListener("click", () => {

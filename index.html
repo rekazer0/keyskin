@@ -91,7 +91,7 @@
             <div class="ui-menu-group-label" aria-hidden="true">工作模式与画布</div>
             <button class="ui-list-item" type="button" role="menuitem" data-mobile-action="mode"><span data-icon="mouse-pointer-2" aria-hidden="true"></span><span>工作模式</span><small id="mobile-mode-label">交互预览</small></button>
             <button class="ui-list-item" type="button" role="menuitem" data-mobile-action="mobile-canvas-options"><span data-icon="sliders-horizontal" aria-hidden="true"></span><span>画布选项…</span></button>
-            <button class="ui-list-item" type="button" role="menuitemcheckbox" data-mobile-action="canvas-gestures" aria-checked="false"><span data-icon="hand" aria-hidden="true"></span><span>双指缩放与平移</span><small aria-hidden="true">关闭</small></button>
+            <button class="ui-list-item" type="button" role="menuitemcheckbox" data-mobile-action="canvas-gestures" aria-checked="false"><span data-icon="hand" aria-hidden="true"></span><span>滚轮缩放与平移</span><small aria-hidden="true">关闭</small></button>
             <button class="ui-list-item" type="button" role="menuitem" data-mobile-action="preview-zoom-reset"><span data-icon="maximize" aria-hidden="true"></span><span>恢复到 100%</span></button>
             <button class="ui-list-item" type="button" role="menuitem" data-mobile-action="preview-zoom-fit"><span data-icon="scan" aria-hidden="true"></span><span>适配画布</span></button>
             <hr class="ui-menu-separator">
@@ -264,7 +264,10 @@
           <div class="empty-state">
             <span class="file-page-drag-region" data-tauri-drag-region="deep" aria-hidden="true"></span>
             <div class="welcome-main">
-              <header class="mobile-welcome-hero"><h1>键设</h1></header>
+              <header class="mobile-welcome-hero">
+                <div><h1>键设</h1><p>键盘皮肤编辑器</p></div>
+                <span class="ui-badge" data-variant="pill" data-web-home>网页版</span>
+              </header>
               <header class="welcome-hero">
                 <div><h1>键盘皮肤工作台</h1><p>打开已有皮肤，或从内置模板开始。</p></div>
                 <button id="welcome-recent-open" class="ui-button" data-variant="primary" type="button"><span data-icon="folder-open" aria-hidden="true"></span>打开皮肤<kbd data-shortcut="O"></kbd></button>
@@ -292,9 +295,28 @@
               <section id="file-project-chooser" class="welcome-section" aria-label="新建项目"></section>
 
               <div class="mobile-welcome-empty">
+                <div class="mobile-welcome-art" aria-hidden="true">
+                  <div class="mobile-welcome-art-labels">
+                    <span class="ui-badge" data-variant="pill"><span data-icon="keyboard"></span>BDS · 九键</span>
+                    <span class="ui-badge" data-variant="pill">1080 × 700</span>
+                  </div>
+                  <div class="mobile-welcome-keyboard">
+                    <div><span>A</span><span>D</span><span>G</span><span>J</span></div>
+                    <div><span>M</span><span>P</span><span>T</span><span>W</span></div>
+                    <div><span>中</span><span>123</span><span>空格</span><span data-icon="undo-2"></span></div>
+                  </div>
+                </div>
                 <h2>还没有最近打开的皮肤</h2>
                 <p>新建一款皮肤，或打开已有皮肤。</p>
               </div>
+              <section class="mobile-welcome-local" aria-labelledby="mobile-welcome-local-title">
+                <header><h2 id="mobile-welcome-local-title">本机工作区</h2><span class="ui-badge" data-variant="pill">无需账号</span></header>
+                <ul>
+                  <li class="ui-list-item"><span data-icon="shield-check" aria-hidden="true"></span><span class="ui-list-item-text"><strong>本机处理</strong><small>文件与修改不会上传到服务器</small></span></li>
+                  <li class="ui-list-item" data-web-home><span data-icon="history" aria-hidden="true"></span><span class="ui-list-item-text"><strong>不记录打开历史</strong><small>刷新页面后需要重新打开文件</small></span></li>
+                  <li class="ui-list-item"><span data-icon="file-archive" aria-hidden="true"></span><span class="ui-list-item-text"><strong>支持 5 种格式</strong><small>BDI · BDS · BDA · SSF · SXI</small></span></li>
+                </ul>
+              </section>
               <div class="welcome-note">
                 <span class="system-symbol" data-icon="file-archive" aria-hidden="true"></span>
                 <p>支持 .bdi、.bds、.bda、.ssf、.sxi 皮肤与键设导出的 .psd，也可拖入打开</p>
@@ -354,28 +376,11 @@
             <figcaption id="workspace-image-error" hidden>无法预览此 PNG</figcaption>
           </figure>
           <output id="preview-coordinates" aria-label="鼠标坐标" hidden><span class="preview-snap-guides" aria-hidden="true"></span><span class="preview-crosshair" aria-hidden="true"></span><span class="preview-coordinate-label">x: <span id="preview-coordinate-x">—</span>  y: <span id="preview-coordinate-y">—</span></span></output>
-          <div id="canvas-multi-toolbar" class="canvas-multi-toolbar" role="toolbar" aria-label="多选批量布局" data-available="false">
-            <span class="canvas-multi-count ui-badge" data-variant="selection" id="canvas-multi-count" role="status">选择 2 个或更多按键</span>
-            <span class="canvas-multi-divider" aria-hidden="true"></span>
-            <button class="ui-icon-button" data-size="lg" type="button" data-layout-action="left" title="左对齐" aria-label="左对齐"><span class="system-symbol" data-icon="align-start-vertical" aria-hidden="true"></span></button>
-            <button class="ui-icon-button" data-size="lg" type="button" data-layout-action="right" title="右对齐" aria-label="右对齐"><span class="system-symbol" data-icon="align-end-vertical" aria-hidden="true"></span></button>
-            <button class="ui-icon-button" data-size="lg" type="button" data-layout-action="top" title="顶对齐" aria-label="顶对齐"><span class="system-symbol" data-icon="align-start-horizontal" aria-hidden="true"></span></button>
-            <button class="ui-icon-button" data-size="lg" type="button" data-layout-action="bottom" title="底对齐" aria-label="底对齐"><span class="system-symbol" data-icon="align-end-horizontal" aria-hidden="true"></span></button>
-            <button class="ui-icon-button" data-size="lg" type="button" data-layout-action="center-group-x" title="整体横向居中" aria-label="整体横向居中" data-icon="align-horizontal-justify-center"></button>
-            <button class="ui-icon-button" data-size="lg" type="button" data-layout-action="center-group-y" title="整体竖向居中" aria-label="整体竖向居中" data-icon="align-vertical-justify-center"></button>
-            <span class="canvas-multi-divider" aria-hidden="true"></span>
-            <button class="ui-icon-button" data-size="lg" type="button" data-layout-action="same-width" title="等宽" aria-label="等宽"><span class="system-symbol" data-icon="arrow-left-right" aria-hidden="true"></span></button>
-            <button class="ui-icon-button" data-size="lg" type="button" data-layout-action="same-height" title="等高" aria-label="等高"><span class="system-symbol" data-icon="arrow-up-down" aria-hidden="true"></span></button>
-            <span class="canvas-multi-divider" aria-hidden="true"></span>
-            <button class="ui-icon-button" data-size="lg" type="button" data-layout-action="horizontal-gap" title="水平等间距" aria-label="水平等间距"><span class="system-symbol" data-icon="fold-horizontal" aria-hidden="true"></span></button>
-            <button class="ui-icon-button" data-size="lg" type="button" data-layout-action="vertical-gap" title="垂直等间距" aria-label="垂直等间距"><span class="system-symbol" data-icon="fold-vertical" aria-hidden="true"></span></button>
-          </div>
           <div id="preview-exploded" class="ui-exploded-preview" role="group" aria-label="图层预览" inert></div>
           <div id="layout-overview" class="layout-overview" hidden><div id="layout-overview-grid" class="layout-overview-grid" role="group" aria-label="全部布局"></div></div>
         </div>
         <div class="preview-zoom-control glass-module" aria-label="画布缩放">
           <button id="preview-zoom-out" class="ui-icon-button" type="button" aria-label="缩小画布" title="缩小" data-icon="minus" data-icon-size="16"></button>
-          <button id="preview-zoom-reset" class="ui-button" data-variant="quiet" type="button" aria-label="恢复画布缩放到 100%" title="恢复到 100%">100%</button>
           <button id="preview-zoom-fit" class="ui-icon-button" type="button" aria-label="适配窗口，画布已锁定，双击解锁" title="画布已锁定（双击解锁）" aria-pressed="true" data-icon="scan" data-icon-size="16"></button>
           <button id="preview-zoom-in" class="ui-icon-button" type="button" aria-label="放大画布" title="放大" data-icon="plus" data-icon-size="16"></button>
         </div>
@@ -390,7 +395,10 @@
             </div>
           </details>
         </div>
-        <div class="workspace-status" hidden aria-hidden="true"><div id="event-log" aria-live="polite"></div><div id="panel-status" title="面板尺寸 · 预览缩放"></div></div>
+        <div class="workspace-status">
+          <div id="event-log" aria-live="polite"></div>
+          <div id="panel-status" title="面板尺寸 · 预览缩放"></div>
+        </div>
       </section>
 
       <div class="inspector-resize-handle" id="inspector-resize-handle" aria-hidden="true"></div>
@@ -505,34 +513,30 @@
             <div id="bda-config-fields"></div>
           </div>
           <section class="ui-section inspector-arrange" id="inspector-multi-layout" data-available="false" data-inspector-group-label="排列" hidden>
-            <h3>排列 <small role="status">选择 2 个或更多按键</small></h3>
-            <div class="inspector-tools" role="group" aria-label="对齐与分布">
-              <div role="group" aria-label="边缘对齐">
-                <button class="ui-icon-button" type="button" data-layout-action="left" title="左对齐" aria-label="左对齐" data-icon="align-start-vertical"></button>
-                <button class="ui-icon-button" type="button" data-layout-action="right" title="右对齐" aria-label="右对齐" data-icon="align-end-vertical"></button>
-                <button class="ui-icon-button" type="button" data-layout-action="top" title="顶对齐" aria-label="顶对齐" data-icon="align-start-horizontal"></button>
-                <button class="ui-icon-button" type="button" data-layout-action="bottom" title="底对齐" aria-label="底对齐" data-icon="align-end-horizontal"></button>
-              </div>
-              <div role="group" aria-label="等间距">
-                <button class="ui-icon-button" type="button" data-layout-action="horizontal-gap" title="水平等间距" aria-label="水平等间距" data-icon="fold-horizontal"></button>
-                <button class="ui-icon-button" type="button" data-layout-action="vertical-gap" title="垂直等间距" aria-label="垂直等间距" data-icon="fold-vertical"></button>
-              </div>
-            </div>
-            <div class="ui-field-pair inspector-center-tools" role="group" aria-label="整体居中">
-              <button class="ui-button" type="button" data-layout-action="center-group-x" data-icon="align-horizontal-justify-center">整体横向居中</button>
-              <button class="ui-button" type="button" data-layout-action="center-group-y" data-icon="align-vertical-justify-center">整体竖向居中</button>
-            </div>
-            <div class="ui-field"><span>尺寸</span><div class="ui-field-pair">
-              <button class="ui-button" type="button" data-layout-action="same-width" title="统一宽度">等宽</button>
-              <button class="ui-button" type="button" data-layout-action="same-height" title="统一高度">等高</button>
+            <h3>排列 <small class="ui-badge" data-variant="pill" role="status"></small></h3>
+            <div class="ui-field"><span>对齐</span><div class="ui-segmented" data-variant="actions" data-fill role="group" aria-label="对齐与分布">
+              <button type="button" data-layout-action="left" title="左对齐" aria-label="左对齐" data-icon="align-start-vertical"></button>
+              <button type="button" data-layout-action="right" title="右对齐" aria-label="右对齐" data-icon="align-end-vertical"></button>
+              <button type="button" data-layout-action="top" title="顶对齐" aria-label="顶对齐" data-icon="align-start-horizontal"></button>
+              <button type="button" data-layout-action="bottom" title="底对齐" aria-label="底对齐" data-icon="align-end-horizontal"></button>
+              <button type="button" data-layout-action="horizontal-gap" title="水平等间距" aria-label="水平等间距" data-icon="fold-horizontal"></button>
+              <button type="button" data-layout-action="vertical-gap" title="垂直等间距" aria-label="垂直等间距" data-icon="fold-vertical"></button>
+            </div></div>
+            <div class="ui-field"><span>居中</span><div class="ui-segmented" data-variant="actions" data-fill role="group" aria-label="整体居中">
+              <button type="button" data-layout-action="center-group-x" data-icon="align-horizontal-justify-center">横向居中</button>
+              <button type="button" data-layout-action="center-group-y" data-icon="align-vertical-justify-center">竖向居中</button>
+            </div></div>
+            <div class="ui-field"><span>尺寸</span><div class="ui-segmented" data-variant="actions" data-fill role="group" aria-label="尺寸">
+              <button type="button" data-layout-action="same-width" title="统一宽度" data-icon="arrow-left-right">等宽</button>
+              <button type="button" data-layout-action="same-height" title="统一高度" data-icon="arrow-up-down">等高</button>
             </div></div>
             <div class="ui-field gap-fields"><span>间距</span><div class="ui-field-pair">
               <label class="ui-input"><span class="ui-input-affix">水平</span><input data-gap-field="horizontal" type="number" aria-label="水平间距" /></label>
               <label class="ui-input"><span class="ui-input-affix">垂直</span><input data-gap-field="vertical" type="number" aria-label="垂直间距" /></label>
             </div></div>
-            <div class="ui-field"><span>两个按键</span><div class="ui-field-pair">
-              <button class="ui-button" type="button" data-layout-action="swap" title="交换位置（仅限 2 个按键）" data-icon="arrow-left-right">交换</button>
-              <button class="ui-button" type="button" data-layout-action="merge" title="合并按键（仅限 2 个按键）" data-icon="square-stack">合并</button>
+            <div class="ui-field" data-layout-pair hidden><span>两个按键</span><div class="ui-segmented" data-variant="actions" data-fill role="group" aria-label="两个按键">
+              <button type="button" data-layout-action="swap" title="交换位置" data-icon="arrow-left-right">交换</button>
+              <button type="button" data-layout-action="merge" title="合并按键" data-icon="square-stack">合并</button>
             </div></div>
           </section>
           <section class="ui-section key-only key-layout-fields" data-inspector-group-label="布局">
@@ -553,6 +557,19 @@
                 <label class="ui-input"><span class="ui-input-affix">↓</span><input data-key-field="PADDING.3" type="number" aria-label="下内边距" /></label>
                 <label class="ui-input"><span class="ui-input-affix">←</span><input data-key-field="PADDING.0" type="number" aria-label="左内边距" /></label>
               </div></div>
+            </div>
+            <div class="mobile-key-layout-actions">
+              <h4 class="ui-typography-heading">方向微调</h4>
+              <div class="ui-segmented" role="group" aria-label="微调位置">
+                <button type="button" data-key-nudge="left" aria-label="向左移动 1 像素" data-icon="arrow-left"></button>
+                <button type="button" data-key-nudge="up" aria-label="向上移动 1 像素" data-icon="arrow-up"></button>
+                <button type="button" data-key-nudge="down" aria-label="向下移动 1 像素" data-icon="arrow-down"></button>
+                <button type="button" data-key-nudge="right" aria-label="向右移动 1 像素" data-icon="arrow-right"></button>
+              </div>
+              <div class="ui-field-pair">
+                <button class="ui-button" type="button" data-key-action-ref="copy"><span data-icon="copy" aria-hidden="true"></span>复制按键</button>
+                <button class="ui-button" data-variant="danger" type="button" data-key-action-ref="delete"><span data-icon="trash-2" aria-hidden="true"></span>删除按键</button>
+              </div>
             </div>
           </section>
           <section class="ui-section key-only key-appearance-fields" data-inspector-group-label="样式">
@@ -611,6 +628,7 @@
           <div id="resource-list-view">
             <header class="mobile-resource-heading">
               <div><h1>资源</h1><p id="mobile-resource-summary" class="ui-field-note"></p></div>
+              <div class="mobile-resource-header-actions"></div>
             </header>
             <header class="ui-pane-header" id="resource-page-heading">
               <h2 id="resource-list-title">图片</h2>
@@ -621,8 +639,8 @@
             <aside id="resource-page-sidebar" class="ui-resource-sidebar">
               <header><span data-icon="layers" aria-hidden="true"></span><strong>资源</strong><small id="resource-total"></small></header>
               <div id="resource-theme" class="ui-segmented" role="group" aria-label="皮肤外观" hidden>
-                <button type="button" data-resource-theme="light" aria-pressed="true">浅色</button>
-                <button type="button" data-resource-theme="dark" aria-pressed="false">深色</button>
+                <button type="button" data-resource-theme="light" aria-pressed="true" aria-label="浅色"><span class="mobile-resource-theme-icon" data-icon="sun" aria-hidden="true"></span><span class="resource-theme-label">浅色</span></button>
+                <button type="button" data-resource-theme="dark" aria-pressed="false" aria-label="深色"><span class="mobile-resource-theme-icon" data-icon="moon" aria-hidden="true"></span><span class="resource-theme-label">深色</span></button>
               </div>
               <nav id="resource-page-tabs" class="ui-resource-types" aria-label="资源分类">
                 <button type="button" data-resource-page="style" aria-pressed="true"><span data-icon="palette" aria-hidden="true"></span><span>全部样式</span><small data-resource-count="style"></small><span data-icon="chevron-down" aria-hidden="true"></span></button>
@@ -640,8 +658,14 @@
             <div class="resource-filters">
               <span class="ui-input ui-select" hidden><select id="resource-category" aria-label="样式分类"></select></span>
               <label class="ui-input ui-search"><span class="ui-input-affix" data-icon="search" aria-hidden="true"></span><input id="resource-search" type="text" role="searchbox" enterkeyhint="search" placeholder="搜索" aria-label="搜索图片" autocomplete="off" spellcheck="false"></label>
-              <span class="ui-input ui-select mobile-resource-classification"><select id="mobile-resource-category" aria-label="资源分类"></select></span>
               <button id="mobile-resource-filters-toggle" class="ui-icon-button" data-variant="filled" type="button" aria-label="筛选和排序" title="筛选和排序" aria-controls="resource-filter-options" aria-expanded="false" data-icon="sliders-horizontal"></button>
+              <nav class="mobile-resource-categories ui-segmented" aria-label="资源分类">
+                <button type="button" data-mobile-resource-choice="style" aria-pressed="true">全部样式 <small data-resource-count="style"></small></button>
+                <button type="button" data-mobile-resource-choice="image" aria-pressed="false">图片 <small data-resource-count="image"></small></button>
+                <button type="button" data-mobile-resource-choice="catalog:font" aria-pressed="false">字体 <small data-resource-count="font"></small></button>
+                <button type="button" data-mobile-resource-choice="sound" aria-pressed="false">音效 <small data-resource-count="sound"></small></button>
+              </nav>
+              <span class="ui-input ui-select mobile-resource-classification"><select id="mobile-resource-category" aria-label="资源分类"></select></span>
               <div id="resource-filter-options" class="resource-filter-options" data-collapsed>
                 <span class="ui-input ui-select" hidden><select id="resource-usage-filter" aria-label="使用情况"><option value="all">全部状态</option><option value="used">使用中</option><option value="unused">未使用</option></select></span>
                 <span id="resource-sort-field" class="ui-input ui-select"><select id="resource-sort" aria-label="资源排序"><option value="name">名称升序</option><option value="descending">名称降序</option></select></span>

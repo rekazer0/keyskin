@@ -1,4 +1,6 @@
 // 以下 BDS 兼容性规则在 MuMu 上用可正常启用的官方样本逐项验证。
+import { baiduOffsetWriter } from "./baidu-offsets.ts"
+import { parseOffset } from "./preview-items.ts"
 import { IniDocument } from "./ini.ts"
 import type { SkinArchive } from "./skin.ts"
 import { skinStylePaths } from "./font-files.ts"
@@ -43,6 +45,7 @@ export async function completeBdsPackage(archive: SkinArchive, compose: ComposeA
   for (const theme of ["light", "dark"]) {
     for (const orientation of ["port", "land"]) {
       const dir = `${theme}/skin/${orientation}/`
+      exportForegroundOffsets(archive, dir, update)
       const py9 = archive.getBytes(`${dir}py_9.ini`) ? IniDocument.parse(archive.getText(`${dir}py_9.ini`)) : undefined
       // 缺 symbol.ini 时报错 8192。
       if (py9 && !archive.getBytes(`${dir}symbol.ini`)) {
@@ -58,6 +61,29 @@ export async function completeBdsPackage(archive: SkinArchive, compose: ComposeA
     }
     await packImages(archive, theme, compose)
   }
+}
+
+// The editor accepts inline offsets, but BDS uses POS_TYPE indexes in the orientation's gen.ini.
+function exportForegroundOffsets(archive: SkinArchive, dir: string, update: (path: string, text: string) => void): void {
+  const genPath = `${dir}gen.ini`
+  let general: IniDocument | undefined
+  let write: ReturnType<typeof baiduOffsetWriter> | undefined
+  for (const path of archive.names()) {
+    if (!path.startsWith(dir) || !/^[^/]+\.(?:ini|cnd|pop)$/.test(path.slice(dir.length))) continue
+    const text = archive.getText(path)
+    if (!/^[^\S\r\n]*FORE_OFFSET\s*=/m.test(text)) continue
+    general ??= IniDocument.parse(archive.getBytes(genPath) ? archive.getText(genPath) : "")
+    const document = path === genPath ? general : IniDocument.parse(text)
+    for (const { section, key, value } of document.entries()) {
+      if (key !== "FORE_OFFSET") continue
+      const offsets = value.split(";").map(parseOffset)
+      if (!offsets.some(Boolean)) continue
+      write ??= baiduOffsetWriter(general)
+      write(document, section, offsets)
+    }
+    if (path !== genPath) update(path, document.toString())
+  }
+  if (write && general) update(genPath, general.toString())
 }
 
 export function globalFirst(css: string): string {

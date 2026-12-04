@@ -8,13 +8,12 @@ import { encodePng } from '../src/ssf/ssf-png.ts'
 const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false } })
 await server.listen()
 const browser = await chromium.launch()
-try {
+async function run() {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
   await page.addInitScript(() => {
     localStorage.setItem('onboarding-tour-v1', 'done')
     localStorage.setItem('keyskin-disclaimer-shown', '1')
   })
-  const pasteShortcut = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform) ? 'Meta+v' : 'Control+v')
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
   await dismissStartupDisclaimer(page)
   const png = (width, height, color) => pngWith(width, height, () => color)
@@ -24,21 +23,54 @@ try {
     return encodePng({ width, height, data })
   }
   const layoutPath = 'light/skin/port/py_26.ini'
-  const pink = [240, 20, 140, 255]
-  const skin = zipSync({
-    'skin/port/gen.ini': strToU8('[PANEL]\nSIZE=420,200\n'),
-    'skin/port/py_26.ini': strToU8('[PANEL]\nKEY_NUM=2\n[KEY1]\nVIEW_RECT=20,20,160,160\nCENTER=q\nBACK_STYLE=1\nFORE_STYLE=2,3,3,3\nFORE_OFFSET=-50,25;-50,-20;0,-20;50,-20\n[KEY2]\nVIEW_RECT=240,20,160,160\nCENTER=w\nBACK_STYLE=1\n'),
-    'skin/res/default.css': strToU8('[STYLE1]\nNM_COLOR=2277BB\nHL_COLOR=662244\n[STYLE2]\nSHOW=Q\nFONT_SIZE=20\n[STYLE3]\nNM_IMG=marker,1\n'),
-    'skin/res/marker.til': strToU8('[IMG1]\nSOURCE_RECT=0,0,16,16\n'),
-    'skin/res/marker.png': png(16, 16, pink),
-  })
+  const pink = [240, 20, 140, 255], red = [215, 35, 60, 255], pressedPink = [160, 20, 240, 255]
+  const crossKey = process.argv.includes('--cross-key')
+  const floating = crossKey || process.argv.includes('--floating')
+  const backgroundGuides = process.argv.includes('--background-guides')
+  const batchOnly = process.argv.includes('--batch-only')
+  const styleClipboard = process.argv.includes('--style-clipboard')
+  const mixedResize = process.argv.includes('--mixed-resize')
+  const textResize = mixedResize || process.argv.includes('--text-resize')
+  const secondForeground = styleClipboard ? 'FORE_STYLE=7,3\nFORE_OFFSET=0,0;30,30\n'
+    : textResize ? `FORE_STYLE=${mixedResize ? 3 : 2}\n` : batchOnly ? 'FORE_STYLE=2,6,3\nFORE_OFFSET=0,0;0,-20;50,-20\n'
+    : crossKey ? 'FORE_STYLE=6,3\nFORE_OFFSET=-40,35;40,35\n' : ''
+  const format = process.argv.includes('--bds') ? 'bds' : 'bdi'
+  const files = {
+    'skin/port/gen.ini': strToU8('[PANEL]\nSIZE=420,200\nBACK_STYLE=4\n'),
+    'skin/port/py_26.ini': strToU8(('[PANEL]\nKEY_NUM=2\n[KEY1]\nVIEW_RECT=20,20,160,160\nCENTER=q\nBACK_STYLE=1\nFORE_STYLE=2,3,3,3\nFORE_OFFSET=-50,25;-50,-20;0,-20;50,-20\n[KEY2]\nVIEW_RECT=240,20,160,160\nCENTER=w\nBACK_STYLE=1\n' + secondForeground).replace('FORE_STYLE=2,3,3,3', floating ? 'FORE_STYLE=2,5,3,3' : 'FORE_STYLE=2,3,3,3').replace('-50,-20;', floating ? '0,-20;' : '-50,-20;')),
+    'skin/res/default.css': strToU8(`${backgroundGuides ? '[STYLE1]\nNM_IMG=keycap,1\n' : '[STYLE1]\nNM_COLOR=2277BB\nHL_COLOR=662244\n'}[STYLE2]\nSHOW=${crossKey ? 'WXYZ' : 'Q'}\nFONT_SIZE=20\n${textResize ? 'NM_COLOR=FF3322\nHL_COLOR=7744CC\n' : ''}[STYLE3]\nNM_IMG=marker,1\n[STYLE4]\nNM_IMG=panel,1\n[STYLE5]\nNM_IMG=wide,1\nHL_IMG=wide_pressed,1\n[STYLE6]\nNM_IMG=second,1\n`),
+    ...backgroundGuides && {
+      'skin/res/keycap.til': strToU8('[IMG1]\nSOURCE_RECT=0,0,160,160\n'),
+      'skin/res/keycap.png': pngWith(160, 160, x => x < 40 ? red : pink),
+    },
+    'skin/res/wide.til': strToU8('[IMG1]\nSOURCE_RECT=0,0,126,16\n'),
+    'skin/res/wide.png': png(126, 16, pink),
+    'skin/res/wide_pressed.til': strToU8('[IMG1]\nSOURCE_RECT=0,0,126,16\n'),
+    'skin/res/wide_pressed.png': png(126, 16, pressedPink),
+    'skin/res/marker.til': strToU8('[IMG1]\nSOURCE_RECT=2,3,16,16\nINNER_RECT=6,7,8,8\n'),
+    'skin/res/marker.png': pngWith(20, 22, x => x < 6 ? red : pink),
+    'skin/res/second.til': strToU8('[IMG1]\nSOURCE_RECT=0,0,24,16\nINNER_RECT=6,4,12,8\n'),
+    'skin/res/second.png': pngWith(24, 16, x => x < 6 ? red : [20, 180, 70, 255]),
+    'skin/res/panel.til': strToU8('[IMG1]\nSOURCE_RECT=0,0,420,200\n'),
+    'skin/res/panel.png': pngWith(420, 200, (_, y) => y < 5 ? [238, 238, 238, 255] : [0, 0, 0, 0]),
+  }
+  if (styleClipboard) {
+    files['skin/port/py_26.ini'] = strToU8(new TextDecoder().decode(files['skin/port/py_26.ini'])
+      .replace('FORE_STYLE=2,3,3,3', 'HL_BACK_STYLE=8\nFORE_STYLE=2,5,3,3'))
+    files['skin/res/default.css'] = strToU8(new TextDecoder().decode(files['skin/res/default.css'])
+      .replace('SHOW=Q\n', 'SHOW=WXYZ\nNM_COLOR=FF3322\nHL_COLOR=7744CC\n') + '[STYLE7]\nSHOW=JKL\nFONT_SIZE=20\n[STYLE8]\nNM_COLOR=885522\n')
+  }
+  const skin = zipSync(format === 'bds'
+    ? Object.fromEntries(Object.entries(files).map(([path, bytes]) => [path.replace(/^skin\//, 'light/'), bytes]))
+    : files)
   const state = () => page.evaluate(async () => {
     const { appState } = await import('/src/app/state.ts')
-    return { revision: appState.archive.revision, selected: appState.selectedKeySections,
+    const { genConfigPath } = await import('/src/app/config-context.ts')
+    return { format: appState.archive.format, gen: appState.archive.getText(genConfigPath()), revision: appState.archive.revision, selected: appState.selectedKeySections, styles: [...appState.previewLayerSelection?.artwork ?? []],
       layout: appState.archive.getText(appState.layoutPath), tiles: appState.archive.names().filter(path => /replace_image\d*\.til$/.test(path)).map(path => appState.archive.getText(path)) }
   })
   const nextChange = async (before) => page.waitForFunction(async revision => (await import('/src/app/state.ts')).appState.archive.revision > revision, before.revision)
-  await page.locator('#browser-open').setInputFiles({ name: '图层.bdi', mimeType: 'application/octet-stream', buffer: Buffer.from(skin) })
+  await page.locator('#browser-open').setInputFiles({ name: `图层.${format}`, mimeType: 'application/octet-stream', buffer: Buffer.from(skin) })
   await page.waitForSelector('.canvas-wrap:not(.empty)')
   await page.waitForFunction(() => !document.querySelector('#open').disabled)
   const close = page.locator('#file-operation-dialog[open] #file-operation-close')
@@ -46,6 +78,7 @@ try {
   await page.locator('#mode').selectOption('edit', { force: true })
   await page.locator('#device').selectOption('canvas-checkerboard', { force: true })
   await page.evaluate(async path => (await import('/src/app/navigation.ts')).selectFile(path), layoutPath)
+  assert.equal((await state()).format, format)
   assert.equal(await page.locator('#replace-layout-image, #layout-image-dialog, [data-workspace-tool="replace-layout-image"]').count(), 0)
   const preview = page.locator('#preview')
   const status = page.locator('.ui-canvas-layer-status')
@@ -60,19 +93,717 @@ try {
     const point = await at(x, y)
     await page.mouse.click(point.x, point.y)
   }
+  const toggleSelection = async (x, y) => {
+    await page.keyboard.down('Control')
+    try { await click(x, y) } finally { await page.keyboard.up('Control') }
+  }
   const pixel = async (x, y) => preview.evaluate((canvas, [x, y]) =>
     [...canvas.getContext('2d').getImageData(Math.floor(x * canvas.width / 420), Math.floor(y * canvas.height / 200), 1, 1).data], [x, y])
-  const waitPixel = (x, y, rgba, matches = true) => page.waitForFunction(([x, y, rgba, matches]) => {
+  const waitPixel = (x, y, rgba, matches = true, tolerance = 0) => page.waitForFunction(([x, y, rgba, matches, tolerance]) => {
     const canvas = document.querySelector('#preview')
     const data = canvas.getContext('2d').getImageData(Math.floor(x * canvas.width / 420), Math.floor(y * canvas.height / 200), 1, 1).data
-    return rgba.every((value, index) => value === data[index]) === matches
-  }, [x, y, rgba, matches])
+    return rgba.every((value, index) => Math.abs(value - data[index]) <= tolerance) === matches
+  }, [x, y, rgba, matches, tolerance])
   const tab = async label => {
     await page.keyboard.press('Tab')
     assert.equal(await layerName.textContent(), label)
     assert.ok(await status.isVisible())
   }
+  const sliceFiles = name => page.evaluate(async name => {
+    const { appState } = await import('/src/app/state.ts')
+    const { styleConfigPath } = await import('/src/app/config-context.ts')
+    const { archive } = appState
+    const names = archive.names().sort()
+    const path = names.find(path => path.endsWith(`/${name}.til`))
+    return { names, tiles: archive.getText(path), png: [...archive.getBytes(path.replace(/\.til$/, '.png'))],
+      styles: archive.getText(styleConfigPath()) }
+  }, name)
+  if (styleClipboard) {
+    await preview.focus()
+    for (const label of ['键盘背景', '按键背景', '按键前景 1']) await tab(label)
+    await edit.nth(1).waitFor()
+    await click(50, 125)
+    await edit.locator('[data-grip="nw"]').waitFor()
+    const before = await state()
+    const assets = await sliceFiles('wide')
+    await page.keyboard.press('Control+c')
+    await feedback.filter({ hasText: /^已复制 · 按键前景 1$/ }).waitFor({ state: 'attached' })
+    assert.equal((await state()).revision, before.revision)
+    await click(320, 100)
+    await edit.locator('[data-grip="nw"]').waitFor()
+    await page.keyboard.press('Meta+v')
+    await feedback.filter({ hasText: /^已粘贴 · 按键前景 1$/ }).waitFor({ state: 'attached' })
+    assert.equal((await state()).layout, before.layout.replace('FORE_STYLE=7,3', 'FORE_STYLE=2,3'))
+    assert.deepEqual(await sliceFiles('wide'), assets, 'copy preserves the editable text style and creates no assets')
+    const waitTextColor = color => page.waitForFunction(color => {
+      const canvas = document.querySelector('#preview')
+      const sx = canvas.width / 420, sy = canvas.height / 200
+      const pixels = canvas.getContext('2d').getImageData(285 * sx, 85 * sy, 70 * sx, 30 * sy).data
+      return pixels.some((red, index) => index % 4 === 0 && red === color[0] &&
+        pixels[index + 1] === color[1] && pixels[index + 2] === color[2] && pixels[index + 3] === 255)
+    }, color)
+    await waitTextColor([255, 51, 34])
+    await page.locator('#preview-layer-press').click()
+    await waitTextColor([119, 68, 204])
+    await page.locator('#desktop-undo').click()
+    assert.equal((await state()).layout, before.layout)
+    await page.locator('#preview-layer-press').click()
+
+    await click(50, 125)
+    await edit.locator('[data-grip="nw"]').waitFor()
+    await page.keyboard.press('Control+x')
+    await feedback.filter({ hasText: /^已剪切 · 按键前景 1$/ }).waitFor({ state: 'attached' })
+    assert.equal((await state()).layout, before.layout.replace('FORE_STYLE=2,5,3,3', 'FORE_STYLE=0,5,3,3'))
+    assert.deepEqual(await sliceFiles('wide'), assets, 'cut detaches the text without altering its shared definition')
+    await page.locator('#desktop-undo').click()
+    assert.equal((await state()).layout, before.layout)
+
+    const press = page.locator('#preview-layer-press')
+    const editKey = section => edit.and(page.locator(`[data-section="${section}"]`)).locator('[data-grip="nw"]')
+    await preview.focus()
+    await tab('按键前景 2')
+    await editKey('KEY2').waitFor()
+    await press.click()
+    await waitPixel(54, 80, pressedPink)
+    await toggleSelection(280, 60)
+    await editKey('KEY1').waitFor()
+    await editKey('KEY2').waitFor({ state: 'detached' })
+    await preview.focus()
+    await page.keyboard.press('Control+c')
+    await feedback.filter({ hasText: /^已复制 · 按键前景 2$/ }).waitFor({ state: 'attached' })
+    await click(280, 60)
+    await editKey('KEY2').waitFor()
+    await preview.focus()
+    await page.keyboard.press('Meta+v')
+    await feedback.filter({ hasText: /^已粘贴 · 按键前景 2$/ }).waitFor({ state: 'attached' })
+    assert.equal((await state()).layout, before.layout.replace('FORE_STYLE=7,3', 'FORE_STYLE=7,5'))
+    await waitPixel(350, 130, pressedPink)
+    await press.click()
+    await waitPixel(350, 130, pink)
+    assert.deepEqual(await sliceFiles('wide'), assets, 'copying the pressed image keeps both original slices')
+    await page.locator('#desktop-undo').click()
+    assert.equal((await state()).layout, before.layout)
+
+    await preview.focus()
+    for (const label of ['按键前景 3', '按键前景 4', '整体', '键盘背景', '按键背景']) await tab(label)
+    await click(100, 50)
+    await editKey('KEY1').waitFor()
+    await preview.focus()
+    await page.keyboard.press('Control+c')
+    await feedback.filter({ hasText: /^已复制 · 按键背景$/ }).waitFor({ state: 'attached' })
+    await click(290, 50)
+    await editKey('KEY2').waitFor()
+    await preview.focus()
+    await page.keyboard.press('Meta+v')
+    await feedback.filter({ hasText: /^已粘贴 · 按键背景$/ }).waitFor({ state: 'attached' })
+    const copiedBackground = await state()
+    assert.match(copiedBackground.layout.split('[KEY2]')[1], /^HL_BACK_STYLE=8$/m)
+    await press.click()
+    const highlight = [136, 85, 34, 255], normal = [34, 119, 187, 255]
+    await waitPixel(250, 30, highlight)
+    const start = await at(290, 50), end = await at(320, 70)
+    await page.keyboard.down('Control')
+    await page.mouse.move(start.x, start.y)
+    await page.mouse.down()
+    await page.mouse.move(end.x, end.y)
+    await page.mouse.up()
+    await page.keyboard.up('Control')
+    await nextChange(copiedBackground)
+    await waitPixel(250, 30, highlight, false)
+    await waitPixel(320, 70, highlight)
+    await press.click()
+    await waitPixel(250, 30, normal, false)
+    await waitPixel(320, 70, normal)
+    await page.locator('#desktop-undo').click()
+    assert.equal((await state()).layout, copiedBackground.layout)
+    await waitPixel(250, 30, normal)
+    console.log(`${format}: style clipboard and background move preserve normal and pressed states`)
+    return
+  }
+  if (textResize) {
+    await preview.focus()
+    for (const label of ['键盘背景', '按键背景', '按键前景 1']) await tab(label)
+    const textState = () => page.evaluate(async () => {
+      const { appState } = await import('/src/app/state.ts')
+      const { styleConfigPath } = await import('/src/app/config-context.ts')
+      const { TEXT_TRANSFORM } = await import('/src/text-transform.ts')
+      const { archive, layoutPath } = appState
+      const layout = archive.readIni(layoutPath), styles = archive.readIni(styleConfigPath())
+      const refs = ['KEY1', 'KEY2'].map(key => layout.get(key, 'FORE_STYLE'))
+      return { names: archive.names().sort(), refs, css: styles.toString(), layout: layout.toString(),
+        history: appState.undoStack.length, labels: refs.map(ref => {
+          const style = `STYLE${ref.split(',')[0]}`
+          return Object.fromEntries(['SHOW', 'FONT_SIZE', 'NM_COLOR', 'HL_COLOR', 'NM_IMG', 'HL_IMG', TEXT_TRANSFORM].map(field => [field, styles.get(style, field)]))
+        }) }
+    })
+    const first = page.locator('.ui-canvas-layer-edit[data-section="KEY1"]')
+    async function dragCorner() {
+      const grip = first.locator('[data-grip="se"]:visible')
+      await grip.waitFor()
+      const point = await grip.boundingBox()
+      const x = point.x + point.width / 2, y = point.y + point.height / 2
+      const before = await state()
+      const old = await first.boundingBox()
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + 28, y + 14, { steps: 4 })
+      const draft = await first.boundingBox()
+      assert.ok(draft.width > old.width + 20 && draft.height > old.height + 8)
+      assert.equal((await state()).revision, before.revision, 'the live text draft does not write the project')
+      await page.mouse.up()
+      await nextChange(before)
+      await page.waitForFunction(({ width, height }) => {
+        const box = document.querySelector('.ui-canvas-layer-edit[data-section="KEY1"]')?.getBoundingClientRect()
+        return box && Math.abs(box.width - width) < 4 && Math.abs(box.height - height) < 4
+      }, draft)
+    }
+    await click(50, 125)
+    const original = await textState()
+    await dragCorner()
+    const single = await textState()
+    assert.deepEqual(single.names, original.names)
+    assert.equal(single.refs[1], original.refs[1], 'the unselected key keeps its reference')
+    assert.match(single.refs[0], /^\d+,3,3,3$/)
+    assert.notEqual(single.refs[0], original.refs[0])
+    assert.equal(single.labels[0].SHOW, 'Q')
+    assert.equal(single.labels[0].FONT_SIZE, '20')
+    assert.equal(single.labels[0].NM_IMG, undefined)
+    assert.equal(single.labels[0].HL_IMG, undefined)
+    const [sx, sy] = single.labels[0].KEYSKIN_TEXT_TRANSFORM.split(',').map(Number)
+    assert.ok(sx > 1 && sy > 1 && Math.abs(sx - sy) > 0.05, 'free resizing preserves separate scales')
+    assert.equal(single.history, original.history + 1)
+    await page.locator('#desktop-undo').click()
+    assert.deepEqual(await textState(), original)
+
+    await preview.focus()
+    await page.keyboard.press('Control+a')
+    await edit.locator('[data-grip="se"]:visible').nth(1).waitFor()
+    await dragCorner()
+    const batch = await textState()
+    assert.equal(batch.history, original.history + 1)
+    if (mixedResize) {
+      assert.equal(batch.labels[0].SHOW, 'Q')
+      assert.ok(batch.labels[0].KEYSKIN_TEXT_TRANSFORM)
+      assert.equal(batch.labels[0].NM_IMG, undefined)
+      assert.match(batch.labels[1].NM_IMG, /^replace_image,1$/)
+      assert.equal(batch.names.length, original.names.length + 2, 'only the image gets a new atlas')
+      await page.locator('#desktop-undo').click()
+      assert.deepEqual(await textState(), original, 'one undo restores both kinds of foreground')
+      console.log(`${format.toUpperCase()} mixed text and image resize passed`)
+      return
+    }
+    assert.deepEqual(batch.names, original.names)
+    assert.ok(batch.labels.every(label => label.SHOW === 'Q' && label.KEYSKIN_TEXT_TRANSFORM))
+    assert.notEqual(batch.refs[1], original.refs[1])
+    await page.locator('#desktop-undo').click()
+    assert.deepEqual(await textState(), original)
+    await page.locator('#desktop-redo').click()
+    assert.deepEqual(await textState(), batch)
+
+    const exported = await page.evaluate(async ({ id, format }) => {
+      const { appState } = await import('/src/app/state.ts')
+      const { styleConfigPath } = await import('/src/app/config-context.ts')
+      const { editStyleConfig } = await import('/src/app/style-picker.ts')
+      const { SkinArchive } = await import('/src/skin.ts')
+      const { exportArchive } = await import('/src/app/archive-io.ts')
+      const section = `STYLE${id}`, path = styleConfigPath()
+      editStyleConfig(styles => styles.set(section, 'SHOW', 'Mm'))
+      const { bytes } = await exportArchive(format)
+      document.querySelector('#file-operation-dialog').close()
+      const archive = window.textResizeExport = SkinArchive.open(bytes, format)
+      const cssPath = archive.names().find(name => name === path)
+      const styles = archive.readIni(cssPath)
+      return { text: appState.archive.readIni(path).get(section, 'SHOW'), saved: styles.get(section, 'BAKED_SHOW'),
+        transform: styles.get(section, 'BAKED_KEYSKIN_TEXT_TRANSFORM'), normal: styles.get(section, 'NM_IMG'),
+        highlight: styles.get(section, 'HL_IMG'), hasAtlas: archive.names().some(name => name.endsWith('/keyskin_font.png')) }
+    }, { id: batch.refs[0].split(',')[0], format })
+    assert.equal(exported.text, 'Mm')
+    assert.equal(exported.saved, 'Mm')
+    assert.equal(exported.transform, batch.labels[0].KEYSKIN_TEXT_TRANSFORM)
+    assert.ok(exported.hasAtlas && exported.normal && exported.highlight && exported.normal !== exported.highlight)
+    await page.evaluate(() => {
+      window.textRestore = import('/src/app/font-bake-export.ts').then(({ offerBakedFontRestore }) => offerBakedFontRestore(window.textResizeExport))
+    })
+    await page.getByRole('button', { name: '还原文字' }).click()
+    const restored = await page.evaluate(async (id) => {
+      await window.textRestore
+      const { styleConfigPath } = await import('/src/app/config-context.ts')
+      const styles = window.textResizeExport.readIni(styleConfigPath()), section = `STYLE${id}`
+      return ['SHOW', 'FONT_SIZE', 'NM_COLOR', 'HL_COLOR', 'KEYSKIN_TEXT_TRANSFORM', 'NM_IMG'].map(field => styles.get(section, field))
+    }, batch.refs[0].split(',')[0])
+    assert.deepEqual(restored, ['Mm', '20', 'FF3322', '7744CC', batch.labels[0].KEYSKIN_TEXT_TRANSFORM, undefined])
+    console.log(`${format.toUpperCase()} text resize, undo, export and restore passed`)
+    return
+  }
+  if (process.argv.includes('--text-offset')) {
+    assert.equal(format, 'bds')
+    await preview.focus()
+    for (const label of ['键盘背景', '按键背景', '按键前景 1']) await tab(label)
+    await click(50, 125)
+    await edit.locator('[data-grip="nw"]:visible').waitFor()
+    const before = await state()
+    const box = await edit.boundingBox()
+    const from = await at(50, 125), to = await at(72, 125)
+    const moved = () => page.waitForFunction(x => {
+      const box = document.querySelector('.ui-canvas-layer-edit')?.getBoundingClientRect()
+      return box && Math.abs(box.x - x) < 1
+    }, box.x + to.x - from.x)
+    await page.keyboard.down('Control')
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(to.x, to.y)
+    await moved()
+    assert.equal((await state()).revision, before.revision)
+    await page.mouse.up()
+    await page.keyboard.up('Control')
+    await nextChange(before)
+    await moved()
+    const after = await state()
+    assert.match(after.layout, /^POS_TYPE=1,0,0,0$/m)
+    assert.match(after.gen, /^POS=-28,25$/m)
+    assert.match(after.layout, /^FORE_STYLE=2,3,3,3$/m)
+    assert.deepEqual(after.tiles, before.tiles)
+    await page.locator('#desktop-undo').click()
+    await page.waitForFunction(async layout => {
+      const { appState } = await import('/src/app/state.ts')
+      return appState.archive.getText(appState.layoutPath) === layout
+    }, before.layout)
+    const exported = await page.evaluate(async () => {
+      const { exportArchive } = await import('/src/app/archive-io.ts')
+      const { SkinArchive } = await import('/src/skin.ts')
+      const { appState } = await import('/src/app/state.ts')
+      const result = await exportArchive('bds')
+      const archive = SkinArchive.open(result.bytes, 'bds')
+      const layout = archive.readIni(appState.layoutPath)
+      const gen = archive.readIni('light/skin/port/gen.ini')
+      const ref = layout.get('KEY1', 'POS_TYPE').split(',')[0]
+      return { offset: gen.get('OFFSET' + ref, 'POS'), fore: layout.get('KEY1', 'FORE_STYLE'),
+        inline: layout.get('KEY1', 'FORE_OFFSET'), source: appState.archive.getText(appState.layoutPath) }
+    })
+    assert.deepEqual(exported, { offset: '-50,25', fore: '2,3,3,3', inline: undefined, source: before.layout })
+    console.log('BDS text selection, drag, undo and exported native offset passed')
+    return
+  }
+  if (backgroundGuides) {
+    await waitPixel(52, 50, red)
+    await click(90, 90)
+    await page.locator('#mobile-inspector-groups').getByRole('button', { name: '样式', exact: true }).click()
+    await page.locator('#quick-inspector .ui-style-ref:visible').filter({
+      has: page.locator('input[data-key-field="BACK_STYLE"]'),
+    }).getByRole('button', { name: '编辑正常图片', exact: true }).first().click()
+    const atlas = page.locator('#atlas-editor-dialog[open]')
+    await atlas.getByRole('switch', { name: '按九宫格拉伸' }).check()
+    for (const field of await atlas.locator('input[data-tile-inner]').all()) {
+      await field.fill('40')
+      await field.press('Tab')
+    }
+    await atlas.getByRole('button', { name: '保存', exact: true }).click()
+    await atlas.waitFor({ state: 'hidden' })
+    await waitPixel(52, 50, pink, true, 5)
+    if (format === 'bds') {
+      await page.evaluate(async () => (await import('/src/app/preview-render.ts')).setAdbPreviewScreen([840, 1680]))
+      await waitPixel(35, 50, red)
+      await waitPixel(45, 50, pink)
+      await page.evaluate(async () => (await import('/src/app/preview-render.ts')).setAdbPreviewScreen())
+    }
+    await waitPixel(52, 50, pink, true, 5)
+    await waitPixel(272, 50, pink, true, 5)
+    await page.locator('#mode').selectOption('preview', { force: true })
+    await page.evaluate(async () => (await import('/src/app/canvas-interaction.ts')).preview.whenDrawn())
+    await waitPixel(52, 50, format === 'bds' ? red : pink, true, 5)
+    await page.locator('#mode').selectOption('edit', { force: true })
+    await click(90, 90)
+    await preview.focus()
+    for (const label of ['键盘背景', '按键背景']) await tab(label)
+    const band = edit.locator('[data-grip="left"]')
+    await band.waitFor()
+    const frame = await edit.boundingBox()
+    const { x, y, width, height } = await band.boundingBox()
+    assert.ok(Math.abs(x + width / 2 - (await at(43, 0)).x) < 0.5,
+      'the guide uses the same sample scale as the image')
+    const dx = (await at(14, 0)).x - (await at(0, 0)).x
+    const before = await state(), original = await sliceFiles('keycap')
+    const drag = async () => {
+      await page.mouse.move(x + width / 2, y + height / 2)
+      await page.mouse.down()
+      await page.mouse.move(x + width / 2 - dx, y + height / 2)
+      await waitPixel(52, 50, red, true, 5)
+      assert.deepEqual(await edit.boundingBox(), frame)
+      assert.deepEqual(await state(), before)
+    }
+    await drag()
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await waitPixel(52, 50, pink, true, 5)
+    await drag()
+    await page.mouse.up()
+    await nextChange(before)
+    await page.waitForFunction(async () => !(await import('/src/app/canvas-interaction.ts')).preview.layerStretchDraft)
+    await waitPixel(52, 50, red, true, 5)
+    await waitPixel(272, 50, pink, true, 5)
+    const saved = await state()
+    const assets = await sliceFiles('keycap')
+    assert.deepEqual(assets.names, original.names)
+    assert.deepEqual(assets.png, original.png)
+    const [, left, center] = assets.tiles.match(/\[IMG2\]\s+SOURCE_RECT=0,0,160,160\s+(?:SCALE=.*\s+)?INNER_RECT=(\d+),40,(\d+),80/)
+    assert.ok(Math.abs(Number(left) - 15.5) <= 1.5,
+      'only the dragged inset moves, allowing pointer pixel rounding')
+    assert.equal(Number(left) + Number(center), 120)
+    const id = saved.layout.match(/^BACK_STYLE=(\d+)/m)[1]
+    assert.notEqual(id, '1')
+    assert.equal(saved.layout.replace(/^BACK_STYLE=\d+/m, 'BACK_STYLE=1'), before.layout)
+    assert.match(assets.styles, new RegExp(`\\[STYLE${id}\\][^\\[]*NM_IMG=keycap,2`))
+    assert.match(assets.styles, new RegExp(`\\[STYLE${id}\\][^\\[]*HL_IMG=keycap,1`))
+    await page.locator('#desktop-undo').click()
+    await waitPixel(52, 50, pink, true, 5)
+    assert.equal((await state()).layout, before.layout)
+    console.log(`${format.toUpperCase()} background stretch from slice editing and live guides passed`)
+    return
+  }
+  async function testForegroundGuides() {
+    const band = edit.locator('[data-grip="left"]')
+    await band.waitFor()
+    const original = await band.boundingBox()
+    // The 16 px fixture needs enough zoom to separate guides from corner handles.
+    await band.evaluate(async (node, original) => {
+      const { applyPreviewZoom, setPreviewPan } = await import('/src/app/preview-render.ts')
+      applyPreviewZoom(2.5)
+      const zoomed = node.getBoundingClientRect()
+      setPreviewPan(original.x - zoomed.x, original.y + original.height / 2 - zoomed.y - zoomed.height / 2)
+    }, original)
+    const leftBefore = await band.boundingBox()
+    const render = () => page.evaluate(async () => (await import('/src/app/canvas-interaction.ts')).preview.draw())
+    await render()
+    const source = () => sliceFiles('marker')
+    const pixels = () => preview.evaluate(canvas => [...canvas.getContext('2d').getImageData(42, 72, 16, 16).data])
+    const frame = await edit.boundingBox(), image = await pixels()
+    const beforeBand = await state(), beforeSource = await source()
+    const startBand = await at(46, 81), endBand = await at(46 + 3 / 1.75, 81)
+    const dx = endBand.x - startBand.x
+    const projectedDelta = (await at(48, 81)).x - startBand.x
+    const guideX = leftBefore.x + leftBefore.width / 2, guideY = leftBefore.y + leftBefore.height / 2
+    async function dragGuide() {
+      await page.mouse.move(guideX, guideY)
+      await page.mouse.down()
+      assert.equal(await page.locator('.canvas-wrap').getAttribute('data-layer-guide-drag'), 'x')
+      await page.mouse.move(guideX + dx, guideY)
+      assert.ok(Math.abs((await band.boundingBox()).x - leftBefore.x - projectedDelta) < 0.5, 'the guide follows the pointer')
+      assert.deepEqual(await edit.boundingBox(), frame, 'a guide never resizes or moves the artwork frame')
+      await render()
+      const draft = await pixels()
+      assert.notDeepEqual(draft, image, 'the guide changes the pixels at native size, without resizing')
+      assert.equal((await state()).revision, beforeBand.revision, 'the visible stretch is only a draft')
+      return draft
+    }
+    await dragGuide()
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    assert.equal((await state()).revision, beforeBand.revision, 'Escape discards the guide draft')
+    assert.deepEqual(await band.boundingBox(), leftBefore)
+    await render()
+    assert.deepEqual(await pixels(), image, 'cancel restores the original shape')
+    const draft = await dragGuide()
+    await page.mouse.up()
+    await nextChange(beforeBand)
+    await page.waitForFunction(async () => {
+      return !(await import('/src/app/canvas-interaction.ts')).preview.layerStretchDraft
+    })
+    await render()
+    assert.deepEqual(await pixels(), draft, 'the same stretched shape remains after saving, without a draft')
+    assert.deepEqual(await edit.boundingBox(), frame)
+    await click(210, 100)
+    assert.deepEqual((await state()).selected, [])
+    await render()
+    assert.deepEqual(await pixels(), draft, 'deselecting the key preserves the saved stretch')
+    await click(90, 90)
+    await band.waitFor()
+    const saved = await source()
+    assert.deepEqual(saved.names, beforeSource.names, 'a guide never creates a replacement atlas')
+    assert.deepEqual(saved.png, beforeSource.png, 'the source PNG is not edited')
+    assert.match(saved.tiles, /\[IMG1\]\s+SOURCE_RECT=2,3,16,16\s+INNER_RECT=6,7,8,8/, 'shared tile is unchanged')
+    assert.match(saved.tiles, /\[IMG2\]\s+SOURCE_RECT=2,3,16,16\s+(?:SCALE=.*\s+)?INNER_RECT=9,7,5,8/, 'the active tile retains the source rectangle and only changes the stretch band')
+    const savedLayout = (await state()).layout
+    const otherFields = layout => layout.replace(/^(FORE_STYLE=[^,]+),[^,]+/m, '$1,*')
+    assert.equal(otherFields(savedLayout), otherFields(beforeBand.layout), 'only the edited foreground slot changes')
+    const id = savedLayout.match(/^FORE_STYLE=[^,]+,(\d+)/m)[1]
+    assert.match(saved.styles, new RegExp(`\\[STYLE${id}\\][^\\[]*NM_IMG=marker,2`))
+    assert.match(saved.styles, new RegExp(`\\[STYLE${id}\\][^\\[]*HL_IMG=marker,1`), 'the pressed state preserves its original image')
+    await page.locator('#mobile-inspector-groups').getByRole('button', { name: '样式', exact: true }).click()
+    await page.locator('#quick-inspector .ui-style-ref:visible').filter({
+      has: page.locator('input[data-key-field="FORE_STYLE"][data-style-reference-index="1"]'),
+    }).getByRole('button', { name: '编辑正常图片', exact: true }).first().click()
+    const atlas = page.locator('#atlas-editor-dialog[open]')
+    await atlas.getByRole('option', { name: /^切片 #2/ }).waitFor()
+    assert.equal(await atlas.getByRole('option', { name: /^切片 #2/ }).getAttribute('aria-selected'), 'true', 'slice editor selects the exact tile, not the first matching source rectangle')
+    assert.equal(await atlas.locator('input[data-tile-inner="0"]').inputValue(), '7')
+    await atlas.getByRole('button', { name: '取消', exact: true }).click()
+    await atlas.waitFor({ state: 'hidden' })
+    await page.locator('#desktop-undo').click()
+    assert.equal((await state()).layout, beforeBand.layout)
+    assert.deepEqual(await source(), beforeSource)
+    await render()
+    assert.deepEqual(await pixels(), image, 'undo also restores the original visible stretch')
+    await page.waitForFunction(x => Math.abs(document.querySelector('.ui-canvas-layer-edit [data-grip=left]').getBoundingClientRect().x - x) < 0.5, leftBefore.x)
+    const beforeGuideKey = await state()
+    await edit.locator('[data-grip="bottom"]').press('ArrowDown')
+    await nextChange(beforeGuideKey)
+    assert.match((await source()).tiles, /\[IMG2\]\s+SOURCE_RECT=2,3,16,16\s+(?:SCALE=.*\s+)?INNER_RECT=6,7,8,9/)
+    await page.locator('#desktop-undo').click()
+    assert.deepEqual(await source(), beforeSource)
+    await page.locator('#preview-zoom-fit').click()
+    return original
+  }
   await status.waitFor()
+  if (!floating) {
+    assert.deepEqual((await state()).selected, [])
+
+    await waitPixel(45, 81, pink, true, 5) // The configured band stretches past the original red border before selection.
+    await page.locator('#mode').selectOption('preview', { force: true })
+    await page.evaluate(async () => (await import('/src/app/canvas-interaction.ts')).preview.whenDrawn())
+    await waitPixel(45, 81, pink, true, 5)
+    assert.deepEqual((await state()).selected, [])
+    await page.locator('#mode').selectOption('edit', { force: true })
+  }
+  if (floating) {
+    await click(60, 80)
+    await preview.focus()
+    for (const label of ['键盘背景', '按键背景', '按键前景 1', '按键前景 2']) await tab(label)
+    if (crossKey) {
+      const second = edit.filter({ has: page.locator('[data-grip="nw"]') }).and(page.locator('[data-section="KEY2"]'))
+      await second.waitFor()
+      await toggleSelection(280, 60)
+      await second.waitFor({ state: 'detached' })
+    }
+    await edit.locator('[data-guide="x"]:visible').first().waitFor()
+    const before = await state()
+    async function dragForeground(from, to, points, cancel = false) {
+      const origin = await at(from, 80), dest = await at(to, 80)
+      const initial = await state()
+      await page.keyboard.down('Control')
+      await page.mouse.move(origin.x, origin.y)
+      await page.mouse.down()
+      await page.mouse.move(dest.x, dest.y)
+      for (const x of points) await waitPixel(x, 80, pink)
+      assert.equal((await state()).revision, initial.revision, 'drag remains a draft')
+      if (cancel) await page.keyboard.press('Escape')
+      await page.mouse.up()
+      await page.keyboard.up('Control')
+      if (cancel) {
+        await waitPixel(from, 80, pink)
+        assert.equal((await state()).revision, initial.revision, 'Escape never writes the offset')
+        return
+      }
+      await nextChange(initial)
+      for (const x of points) await waitPixel(x, 80, pink)
+    }
+    const assets = await sliceFiles('wide')
+    await waitPixel(60, 80, pink)
+    if (crossKey) {
+      await dragForeground(60, 280, [290], true)
+      await dragForeground(60, 280, [290])
+      await page.waitForFunction(() => document.querySelector('.ui-canvas-layer-status strong').textContent === '按键前景 3')
+      await page.locator('.ui-canvas-layer-edit[data-section="KEY2"] [data-grip="nw"]').waitFor()
+      assert.equal(await page.locator('#selected-key').textContent(), '按键 2')
+      const after = await state()
+      assert.match(after.layout, /\[KEY1\][^[]*FORE_STYLE=2,0,3,3\nFORE_OFFSET=-50,25;;0,-20;50,-20/)
+      assert.match(after.layout, /\[KEY2\][^[]*FORE_STYLE=6,3,5\nFORE_OFFSET=-40,35;40,35\nPOS_TYPE=0,0,1/)
+      assert.match(after.gen, /\[OFFSET1\]\s+POS=0,-20/)
+      assert.deepEqual(await sliceFiles('wide'), assets, 'cross-key dragging keeps the same normal and pressed assets')
+      await waitPixel(60, 80, pink, false)
+      await page.locator('#preview-layer-press').click()
+      await waitPixel(290, 80, pressedPink)
+      await page.locator('#preview-layer-press').click()
+      await click(215, 185)
+      await edit.waitFor({ state: 'detached' })
+      await click(290, 80)
+      await page.locator('.ui-canvas-layer-edit[data-section="KEY2"] [data-grip="nw"]').waitFor()
+      await page.locator('#desktop-undo').click()
+      assert.equal((await state()).layout, before.layout)
+      assert.equal((await state()).gen, before.gen)
+      await page.locator('#desktop-redo').click()
+      assert.equal((await state()).layout, after.layout)
+      await page.locator('#desktop-undo').click()
+
+      await click(50, 125)
+      await preview.focus()
+      for (const label of ['按键前景 4', '整体', '键盘背景', '按键背景', '按键前景 1']) await tab(label)
+      const second = edit.and(page.locator('[data-section="KEY2"]'))
+      await second.waitFor()
+      await toggleSelection(280, 60)
+      await second.waitFor({ state: 'detached' })
+      await page.locator('.ui-canvas-layer-edit[data-section="KEY1"] [data-grip="nw"]').waitFor()
+      const origin = await at(50, 125), dest = await at(320, 100)
+      const beforeText = await state()
+      await page.keyboard.down('Control')
+      await page.mouse.move(origin.x, origin.y)
+      await page.mouse.down()
+      await page.mouse.move(dest.x, dest.y)
+      await page.mouse.up()
+      await page.keyboard.up('Control')
+      await nextChange(beforeText)
+      await page.locator('.ui-canvas-layer-edit[data-section="KEY2"] [data-grip="nw"]').waitFor()
+      assert.equal(await layerName.textContent(), '按键前景 3')
+      assert.match((await state()).layout, /\[KEY1\][^[]*FORE_STYLE=0,5,3,3/)
+      assert.match((await state()).layout, /\[KEY2\][^[]*FORE_STYLE=6,3,2/)
+      assert.deepEqual(await sliceFiles('wide'), assets, 'moving WXYZ does not rasterize or modify its style')
+      await click(215, 185)
+      await edit.waitFor({ state: 'detached' })
+      await click(320, 100)
+      await page.locator('.ui-canvas-layer-edit[data-section="KEY2"] [data-grip="nw"]').waitFor()
+      await page.locator('#desktop-undo').click()
+      assert.equal((await state()).layout, beforeText.layout)
+      assert.equal((await state()).gen, beforeText.gen)
+      console.log(`${format}: cross-key image and WXYZ transfers, re-selection, undo and redo passed`)
+      return
+    }
+    const bds = format === 'bds'
+    // Keep part of the original foreground inside the key so the clipped result remains visible on BDS.
+    await dragForeground(60, 160, [170], true)
+    await dragForeground(60, 160, bds ? [170] : [170, 210])
+    await waitPixel(60, 80, pink, false)
+    assert.equal(await pixel(210, 80).then(value => value.join() === pink.join()), !bds, 'BDS keeps native clipping')
+    const { layout, gen, selected } = await state()
+    assert.deepEqual(selected, ['KEY1'], 'the foreground remains attached to the original key')
+    assert.deepEqual(layout.match(/^\[KEY\d+\]$/gm), ['[KEY1]', '[KEY2]'])
+    assert.match(layout, /^FORE_STYLE=2,5,3,3$/m)
+    assert.match(layout, /^POS_TYPE=0,1,0,0$/m)
+    assert.match(gen, /\[OFFSET1\]\s+POS=100,-20/)
+    assert.deepEqual(await sliceFiles('wide'), assets, 'moving touches no artwork or style definition')
+    assert.equal(layout.split('[KEY2]')[1], before.layout.split('[KEY2]')[1])
+    const pressed = page.locator('#preview-layer-press')
+    await pressed.click()
+    await waitPixel(170, 80, pressedPink)
+    assert.equal((await state()).gen, gen, 'pressed artwork shares the position without a second edit')
+    await pressed.click()
+    await page.locator('#desktop-undo').click()
+    await waitPixel(60, 80, pink)
+    assert.equal((await state()).layout, before.layout)
+    assert.equal((await state()).gen, before.gen)
+    await preview.focus()
+    for (const label of ['按键前景 3', '按键前景 4', '整体', '键盘背景', '按键背景', '按键前景 1']) await tab(label)
+    await edit.locator('[data-grip="nw"]').waitFor()
+    const textMove = await state()
+    await page.keyboard.press('Shift+ArrowRight')
+    await nextChange(textMove)
+    assert.match((await state()).gen, /\[OFFSET1\]\s+POS=-40,25/)
+    assert.match((await state()).layout, /^FORE_STYLE=2,5,3,3$/m)
+    assert.deepEqual(await sliceFiles('wide'), assets, 'moving SHOW text does not rasterize it')
+    await page.locator('#desktop-undo').click()
+    assert.equal((await state()).layout, before.layout)
+    console.log(`${format}: image and text offsets, native clipping and undo passed`)
+    return
+  }
+
+  if (batchOnly) {
+    const initialRevision = (await state()).revision
+    await preview.focus()
+    for (const label of ['键盘背景', '按键背景', '按键前景 1', '按键前景 2']) await tab(label)
+    await edit.nth(1).waitFor()
+    assert.deepEqual((await state()).styles.map(([section]) => section), ['KEY1', 'KEY2'], 'Tab selects both visible styles')
+    await page.keyboard.press('Escape')
+    const picker = page.getByRole('dialog', { name: '图层' })
+    await status.click()
+    await picker.getByRole('option', { name: '前景 1', exact: true }).dblclick()
+    await edit.nth(1).waitFor()
+    assert.deepEqual((await state()).styles.map(([section]) => section), ['KEY1', 'KEY2'], 'the picker selects both visible styles')
+    await status.click()
+    await picker.getByRole('option', { name: '前景 2', exact: true }).dblclick()
+    await picker.waitFor({ state: 'detached' })
+    const editableImages = edit.filter({ has: page.locator('[data-guide]:visible') })
+    const frames = ['KEY1', 'KEY2'].map(section => page.locator(`.ui-canvas-layer-edit[data-section="${section}"]`))
+    for (const frame of frames) await frame.locator('[data-grip="left"]').waitFor()
+    assert.equal(await editableImages.count(), 2, 'both artwork instances have the single-selection handles')
+    const before = await state()
+    assert.equal(before.revision, initialRevision, 'switching foreground layers does not write the skin')
+    assert.deepEqual(before.styles.map(([section]) => section), ['KEY1', 'KEY2'])
+    assert.deepEqual(before.selected, [], 'artwork selection does not select the owning keys')
+    const boxes = nodes => Promise.all(nodes.map(node => node.boundingBox()))
+    const guides = frames.map(frame => frame.locator('[data-grip="left"]'))
+    await page.evaluate(async () => (await import('/src/app/preview-render.ts')).applyPreviewZoom(2.5))
+    const initial = await boxes(frames)
+    const initialGuides = await boxes(guides)
+    const startDrag = async (handle, dx, dy) => {
+      const box = await handle.boundingBox()
+      const x = box.x + box.width / 2, y = box.y + box.height / 2
+      const origin = await at(0, 0), end = await at(dx, dy)
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + end.x - origin.x, y + end.y - origin.y)
+    }
+    const changedDraft = async name => page.waitForFunction(async name =>
+      (await import('/src/app/canvas-interaction.ts')).preview[name]?.size === 2, name)
+    const settled = async name => page.waitForFunction(async name =>
+      !(await import('/src/app/canvas-interaction.ts')).preview[name], name)
+    const readSources = () => page.evaluate(async () => {
+      const { appState: { archive } } = await import('/src/app/state.ts')
+      return archive.names().filter(path => /\/(marker|second)\.(til|png)$/.test(path)).sort().map(path =>
+        [path, path.endsWith('.til') ? archive.getText(path) : [...archive.getBytes(path)]])
+    })
+    const sources = await readSources()
+    const unaffectedFields = layout => layout.replace(/^FORE_STYLE=([^,]+),[^,]+/gm, 'FORE_STYLE=$1,*')
+    const undo = async () => {
+      const changed = await state()
+      assert.equal(unaffectedFields(changed.layout), unaffectedFields(before.layout), 'only the active slot changes')
+      assert.deepEqual(changed.styles.map(([section]) => section), ['KEY1', 'KEY2'], 'the batch remains selected')
+      await page.locator('#desktop-undo').click()
+      await nextChange(changed)
+      assert.equal((await state()).layout, before.layout, 'one undo restores both items')
+      assert.deepEqual(await readSources(), sources)
+    }
+    await startDrag(frames[1].locator('[data-grip="se"]'), 16, 12)
+    await changedDraft('layerDraft')
+    const scaled = await boxes(frames)
+    scaled.forEach((box, i) => {
+      assert.ok(box.width > initial[i].width && box.height > initial[i].height)
+      assert.ok(Math.abs(box.width - initial[i].width - (scaled[1].width - initial[1].width)) < 1)
+    })
+    await waitPixel(56, 88, pink)
+    await waitPixel(336, 88, [20, 180, 70, 255])
+    assert.equal((await state()).revision, before.revision)
+    await page.mouse.up()
+    await nextChange(before)
+    await settled('layerDraft')
+    await waitPixel(56, 88, pink)
+    await waitPixel(336, 88, [20, 180, 70, 255])
+    assert.deepEqual(await readSources(), sources, 'resizing leaves the original resources untouched')
+    await undo()
+    await waitPixel(56, 88, pink, false)
+    await startDrag(guides[1], 2, 0)
+    await changedDraft('layerStretchDraft')
+    assert.deepEqual(await boxes(frames), initial, 'guides do not resize the artwork frames')
+    ;(await boxes(guides)).forEach((box, i) => assert.ok(box.x > initialGuides[i].x, 'both corresponding guides move'))
+    const cancel = await state()
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await settled('layerStretchDraft')
+    assert.deepEqual(await state(), cancel)
+    assert.deepEqual(await boxes(guides), initialGuides)
+    await startDrag(guides[1], 2, 0)
+    await changedDraft('layerStretchDraft')
+    await page.mouse.up()
+    await nextChange(cancel)
+    await settled('layerStretchDraft')
+    const saved = await readSources()
+    for (const [i, [path, data]] of saved.entries()) {
+      if (path.endsWith('.png')) assert.deepEqual(data, sources[i][1])
+      else {
+        assert.ok(data.includes(sources[i][1].trim()), 'the original shared tile stays unchanged')
+        assert.match(data, /\[IMG2\][^[]*INNER_RECT=/, 'each selected image gets its own stretch metadata')
+      }
+    }
+    await undo()
+    console.log(`${format.toUpperCase()} batch foreground frames, live resize and stretch, cancel, isolation and undo passed`)
+    return
+  }
+  const resizeOnly = process.argv.includes('--resize-only')
+  if (process.argv.includes('--guides-only') || (format === 'bds' && !resizeOnly && !process.argv.includes('--clipboard'))) {
+    await click(90, 90)
+    await preview.focus()
+    for (const label of ['键盘背景', '按键背景', '按键前景 1', '按键前景 2']) await tab(label)
+    await testForegroundGuides()
+    console.log(`${format.toUpperCase()} foreground guide redraw at fixed size, cancel, commit and undo passed`)
+    return
+  }
   assert.equal(await layerName.textContent(), '整体')
   await click(90, 90)
   await edit.waitFor()
@@ -103,18 +834,35 @@ try {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await tab('键盘背景')
   await tab('按键背景')
-  const artworkCue = page.locator('#panel-viewport > [data-flash="layer"]')
+  const artworkCue = page.locator('#panel-viewport > canvas[data-layer-focus]')
+  await page.locator('#panel-viewport > [data-flash]').waitFor()
   await page.waitForFunction(() => {
-    const artwork = document.querySelector('#panel-viewport > [data-flash="layer"]')
-    return artwork && Number(getComputedStyle(artwork).opacity) === 1 && Number(getComputedStyle(document.querySelector('#preview')).opacity) <= 0.28
+    const artwork = document.querySelector('#panel-viewport > canvas[data-layer-focus]')
+    return artwork && Number(getComputedStyle(artwork).opacity) === 1 && Number(getComputedStyle(document.querySelector('#preview')).opacity) === 0.6
   })
+  await page.locator('#panel-viewport > [data-flash]').waitFor({ state: 'detached' })
   const colors = await artworkCue.evaluate(canvas => {
     const ctx = canvas.getContext('2d')
-    return [[55, 40], [0, 0]].map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data])
+    return [[55, 40], [0, 0]].map(([x, y]) => [...ctx.getImageData(Math.floor(x * canvas.width / 420), Math.floor(y * canvas.height / 200), 1, 1).data])
   })
   assert.deepEqual(colors, [[34, 119, 187, 255], [0, 0, 0, 0]], 'default preview highlights only the selected artwork in its original colors')
-  await artworkCue.waitFor({ state: 'detached' })
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('#preview')).opacity === '1')
+  assert.ok(await artworkCue.isVisible(), 'selected material stays highlighted after the animation')
+  assert.equal(await preview.evaluate(canvas => getComputedStyle(canvas).opacity), '0.6')
+  const beforeSelectAll = await state()
+  await page.keyboard.press('Control+a')
+  await feedback.filter({ hasText: /^已选中 2 个样式 · 按键背景$/ }).waitFor({ state: 'attached' })
+  assert.deepEqual((await state()).selected, [], 'style selection never selects the keys themselves')
+  assert.deepEqual((await state()).styles.map(([section]) => section).sort(), ['KEY1', 'KEY2'], 'two instances of the same background style are selected separately')
+  assert.equal((await state()).revision, beforeSelectAll.revision, 'select-all does not write skin data')
+  await page.locator('#selected-key').filter({ hasText: /^已选 2 个样式$/ }).waitFor()
+  assert.equal(await page.locator('#inspector-multi-layout').isVisible(), false, 'style selection does not expose key arrangement')
+  assert.equal(await page.locator('#panel-viewport > .ui-canvas-layer-edit').count(), 2)
+  await page.keyboard.press('Delete')
+  assert.equal((await state()).layout, beforeSelectAll.layout, 'Delete cannot erase the keys that own the selected styles')
+  await page.keyboard.press('Escape')
+  assert.deepEqual((await state()).styles, [], 'Escape clears the style selection')
+  await click(90, 90)
+  await preview.focus()
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await edit.locator('[data-grip="se"]').waitFor()
   assert.equal(await edit.locator('[data-guide]:visible').count(), 0, 'solid color has no stretch guides')
@@ -123,7 +871,120 @@ try {
   assert.equal(await edit.locator('[data-guide]:visible').count(), 0, 'lettering has no stretch guides')
   assert.equal(await page.locator('[data-flash]').count(), 0, 'system reduced motion skips layer animation')
   await tab('按键前景 2')
+  await page.keyboard.press('Meta+a')
+  await feedback.filter({ hasText: /^已选中 1 个样式 · 按键前景 2$/ }).waitFor({ state: 'attached' })
+  const foreSelection = await state()
+  assert.deepEqual(foreSelection.selected, [])
+  assert.deepEqual(foreSelection.styles, [['KEY1', { x: 42, y: 72, width: 16, height: 16 }]], 'selection fits the foreground image, not the 160×160 key')
+  assert.equal(await preview.evaluate(canvas => getComputedStyle(canvas).opacity), '0.6', 'reduced motion retains focus contrast')
+  const marquee = async (x1, y1, x2, y2) => {
+    const from = await at(x1, y1), to = await at(x2, y2)
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(to.x, to.y, { steps: 4 })
+    await page.mouse.up()
+  }
+  await page.keyboard.press('Escape')
+  await marquee(10, 10, 410, 190)
+  await page.waitForFunction(async () => (await import('/src/app/state.ts')).appState.previewLayerSelection?.artwork?.has('KEY1'))
+  assert.deepEqual((await state()).styles, foreSelection.styles, 'marquee only selects artwork in the active foreground slot')
+  assert.deepEqual((await state()).selected, [], 'marquee does not select whole keys in a foreground layer')
+  await page.keyboard.down('Shift')
+  await click(320, 100)
+  await page.keyboard.up('Shift')
+  assert.deepEqual((await state()).styles, foreSelection.styles, 'Shift-click cannot add a key with no content in this slot')
+  await marquee(65, 110, 150, 150)
+  await page.locator('#panel-viewport > .ui-canvas-layer-edit').waitFor({ state: 'detached' })
+  assert.deepEqual((await state()).styles, [], 'a box over the key that misses its foreground does not select it')
+  assert.deepEqual((await state()).selected, [])
+  await page.keyboard.down('Control')
+  await click(90, 90)
+  await page.keyboard.up('Control')
+  await page.waitForFunction(async () => (await import('/src/app/state.ts')).appState.previewLayerSelection?.artwork?.has('KEY1'))
+  await page.keyboard.down('Control')
+  await click(90, 90)
+  await page.keyboard.up('Control')
+  await page.locator('#panel-viewport > .ui-canvas-layer-edit').waitFor({ state: 'detached' })
+  assert.deepEqual((await state()).styles, [], 'Ctrl-click toggles the layer item without selecting a whole key')
+  assert.deepEqual((await state()).selected, [])
+  await page.keyboard.press('Meta+a')
   await edit.locator('[data-guide="x"]:visible').first().waitFor()
+  const foreground = await state()
+  await click(90, 90)
+  assert.deepEqual(await pixel(46, 81), pink)
+  await page.keyboard.press('ArrowRight')
+  await nextChange(foreground)
+  await waitPixel(47, 81, pink)
+  const afterArrow = await state()
+  assert.match(afterArrow.layout, /^POS_TYPE=0,1,0,0$/m)
+  assert.match(afterArrow.gen, /\[OFFSET1\]\s+POS=-49,-20/)
+  assert.match(afterArrow.layout, /^FORE_OFFSET=-50,25;;0,-20;50,-20$/m)
+  const withoutPosition = layout => layout.replace(/^(?:FORE_OFFSET|POS_TYPE)=.*\n/gm, '')
+  assert.equal(withoutPosition(afterArrow.layout), withoutPosition(foreground.layout), 'arrow only changes position, not style or key geometry')
+  assert.deepEqual(afterArrow.tiles, foreground.tiles, 'arrow does not create any slices')
+  await page.locator('#desktop-undo').click()
+  await waitPixel(46, 81, pink)
+  assert.equal((await state()).layout, foreground.layout, 'one undo restores the layer')
+  const leftBefore = await testForegroundGuides()
+  const corner2 = await edit.locator('[data-grip="se"]').boundingBox()
+  const startResize = await at(58, 88), endResize = await at(86, 101)
+  const cx = corner2.x + corner2.width / 2, cy = corner2.y + corner2.height / 2
+  const beforeForeResize = await state()
+  await page.mouse.move(cx, cy)
+  await page.mouse.down()
+  await page.mouse.move(cx + endResize.x - startResize.x, cy + endResize.y - startResize.y)
+  await waitPixel(78, 82, pink)
+  assert.deepEqual(await pixel(44, 81), red, 'nine-slice preserves the left border')
+  assert.deepEqual(await pixel(62, 81), pink, 'nine-slice stretches the band, not the fixed border')
+  const resizeFrames = await edit.evaluateHandle(node => {
+    const widths = []
+    const observer = new MutationObserver(() => widths.push(node.getBoundingClientRect().width))
+    observer.observe(node, { attributes: true, attributeFilter: ['style'] })
+    return { node, observer, widths, width: node.getBoundingClientRect().width }
+  })
+  await page.mouse.up()
+  await nextChange(beforeForeResize)
+  await page.waitForFunction(async () => !(await import('/src/app/canvas-interaction.ts')).preview.layerDraft)
+  await page.evaluate(async () => (await import('/src/app/canvas-interaction.ts')).preview.whenDrawn())
+  await waitPixel(78, 82, pink)
+  const { widths, width: resizedWidth } = await resizeFrames.evaluate(({ observer, widths, width, node }) => {
+    observer.disconnect()
+    return { widths: [...widths, node.getBoundingClientRect().width], width }
+  })
+  await resizeFrames.dispose()
+  assert.ok(widths.every(value => Math.abs(value - resizedWidth) < 2),
+    `the selection stays at the resized width (${resizedWidth}) throughout commit: ${widths}`)
+  await page.locator('#desktop-undo').click()
+  await waitPixel(78, 82, pink, false)
+  if (resizeOnly) {
+    console.log(`${format.toUpperCase()} foreground resize commit without outline flicker and undo passed`)
+    return
+  }
+  const beforeForeMove = await state()
+  const startFore = await at(50, 81), endFore = await at(86, 104)
+  await page.keyboard.down('Control')
+  await page.mouse.move(startFore.x, startFore.y)
+  await page.mouse.down()
+  await page.mouse.move(endFore.x, endFore.y)
+  await waitPixel(86, 104, pink)
+  const dropBox = await edit.boundingBox()
+  await page.mouse.up()
+  await page.keyboard.up('Control')
+  await nextChange(beforeForeMove)
+  await waitPixel(50, 81, pink, false)
+  await waitPixel(86, 104, pink)
+  const afterForeMove = await state()
+  assert.match(afterForeMove.layout, /^FORE_OFFSET=-50,25;;0,-20;50,-20$/m, 'other slot offsets stay unchanged')
+  assert.equal(withoutPosition(afterForeMove.layout), withoutPosition(beforeForeMove.layout))
+  assert.deepEqual(afterForeMove.tiles, beforeForeMove.tiles, 'drag does not create any slices')
+  await page.waitForFunction(({ x, y }) => {
+    const actual = document.querySelector('.ui-canvas-layer-edit').getBoundingClientRect()
+    return Math.abs(actual.x - x) < 2 && Math.abs(actual.y - y) < 2
+  }, dropBox)
+  await page.locator('#desktop-undo').click()
+  await waitPixel(50, 81, pink)
+  await page.waitForFunction(x => Math.abs(document.querySelector('.ui-canvas-layer-edit [data-grip="left"]').getBoundingClientRect().x - x) < 0.5, leftBefore.x)
+  await preview.focus()
   await page.keyboard.press('Control+c')
   await feedback.filter({ hasText: /^已复制 · 按键前景 2$/ }).waitFor({ state: 'attached' })
   await tab('按键前景 3')
@@ -132,29 +993,21 @@ try {
   const beforeSlots = slots(beforeReplace)
   await page.keyboard.press('Control+v')
   await feedback.filter({ hasText: /^已粘贴 · 按键前景 3$/ }).waitFor({ state: 'attached' })
-  const replaced = await state()
-  const third = slots(replaced)[2]
-  assert.deepEqual(slots(replaced), [beforeSlots[0], beforeSlots[1], third, beforeSlots[3]], 'paste replaces only the target slot')
-  assert.notEqual(third, beforeSlots[2])
-  await waitPixel(100, 81, pink, false)
-  await page.locator('#desktop-undo').click()
+  assert.equal((await state()).revision, beforeReplace.revision, 'both slots already reference the same style')
   await waitPixel(100, 81, pink)
-  assert.equal((await state()).layout, beforeReplace.layout, 'one undo restores the replaced slot')
 
   await click(290, 90)
   await preview.focus()
   const beforeAdd = await state()
   assert.equal(slots(beforeAdd, 'KEY2'), undefined)
-  await page.keyboard.press(pasteShortcut)
+  await page.keyboard.press('Meta+v')
   await nextChange(beforeAdd)
   const added = await state()
   assert.match(slots(added, 'KEY2').join(','), /^0,0,[1-9]\d*$/, 'paste fills the previously missing target slot without filling intervening slots')
   assert.deepEqual(slots(added), beforeSlots, 'adding to the target key leaves the source key untouched')
+  await waitPixel(320, 100, pink)
   await page.locator('#desktop-undo').click()
-  await page.waitForFunction(async expected => {
-    const { appState } = await import('/src/app/state.ts')
-    return appState.archive.getText(appState.layoutPath) === expected
-  }, beforeAdd.layout)
+  await waitPixel(320, 100, pink, false)
   assert.equal((await state()).layout, beforeAdd.layout, 'one undo removes the added slot')
 
   await click(90, 90)
@@ -170,6 +1023,24 @@ try {
   await page.waitForFunction(async expected => (await import('/src/app/state.ts')).appState.layoutDocument.get('KEY1', 'FORE_STYLE') === expected, originalSlots.join(','))
   await preview.focus()
   await tab('整体')
+  assert.equal(await artworkCue.count(), 0)
+  assert.equal(await preview.evaluate(canvas => getComputedStyle(canvas).opacity), '1')
+  await page.keyboard.press('Control+a')
+  assert.deepEqual((await state()).selected, ['KEY1', 'KEY2'], 'overall selects all editable keys')
+  const textField = await page.evaluateHandle(() => {
+    const input = document.createElement('input')
+    input.value = '输入框全选'
+    document.querySelector('#panel-viewport').append(input)
+    input.focus()
+    return input
+  })
+  for (const key of ['a', 'c', 'x', 'v']) {
+    assert.equal(await textField.evaluate((input, key) => input.dispatchEvent(new KeyboardEvent('keydown', {
+      key, ctrlKey: true, bubbles: true, cancelable: true,
+    })), key), true, `the canvas does not intercept Ctrl+${key} in text fields`)
+  }
+  await textField.evaluate(input => input.remove())
+  await textField.dispose()
   const dragDrop = async (bytes, x, y, expectedWidth) => {
     const p = await at(x, y)
     const dataTransfer = await page.evaluateHandle(bytes => {
@@ -193,26 +1064,90 @@ try {
   }
   const blue = [34, 119, 187, 255], green = [25, 140, 88, 255]
   await waitPixel(55, 40, blue)
-  const externalColor = [233, 38, 62, 255]
   await click(90, 90)
   await preview.focus()
   await tab('键盘背景')
   await tab('按键背景')
   const beforeExternalPaste = await state()
   await page.context().grantPermissions(['clipboard-write'])
-  await page.evaluate(async png => {
+  const writeClipboard = png => page.evaluate(async png => {
     // Simulate switching back from the app that copied this image.
     window.dispatchEvent(new Event('blur'))
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
-  }, [...pngWith(80, 80, (x, y) => x < 20 && y < 20 ? [0, 0, 0, 0] : externalColor)])
+    return /Mac|iPhone|iPad/.test(navigator.platform) ? 'Meta+v' : 'Control+v'
+  }, [...png])
+  const pasteShortcut = await writeClipboard(pngWith(80, 80, (x, y) => x < 20 && y < 20 ? [0, 0, 0, 0] : red))
   await page.keyboard.press(pasteShortcut)
   await nextChange(beforeExternalPaste)
-  await waitPixel(75, 65, externalColor)
+  await waitPixel(75, 65, red)
   await waitPixel(28, 28, [0, 0, 0, 0])
   assert.equal((await state()).layout.split('[KEY2]')[1], beforeExternalPaste.layout.split('[KEY2]')[1], 'external paste only changes the selected key')
   await page.locator('#desktop-undo').click()
   await waitPixel(55, 40, blue)
   assert.equal((await state()).layout, beforeExternalPaste.layout, 'one undo restores the artwork replaced by external paste')
+
+  await preview.focus()
+  await page.keyboard.press('Control+a')
+  await page.waitForFunction(async () => (await import('/src/app/state.ts')).appState.previewLayerSelection?.sections.length === 2)
+  await writeClipboard(pngWith(360, 360, (x, y) => x < 90 && y < 90 ? [0, 0, 0, 0] : red))
+  const beforeBatchPaste = await state()
+  await page.keyboard.press(pasteShortcut)
+  await nextChange(beforeBatchPaste)
+  await waitPixel(75, 65, red)
+  await waitPixel(290, 65, red)
+  await waitPixel(248, 28, [0, 0, 0, 0])
+  await page.locator('#desktop-undo').click()
+  await waitPixel(55, 40, blue)
+  assert.equal((await state()).layout, beforeBatchPaste.layout, 'one undo restores both selected keys')
+
+  await click(200, 100)
+  await preview.focus()
+  const beforeUnselectedPaste = await state()
+  await page.keyboard.press(pasteShortcut)
+  await feedback.filter({ hasText: /^请先选中要粘贴的按键$/ }).waitFor({ state: 'attached' })
+  assert.equal((await state()).revision, beforeUnselectedPaste.revision, 'a high-resolution single key does not replace the whole layout')
+
+  await click(90, 90)
+  await preview.focus()
+  await page.keyboard.press('Control+c')
+  await feedback.filter({ hasText: /^已复制 · 按键背景$/ }).waitFor({ state: 'attached' })
+  await page.keyboard.press('Control+a')
+  await page.waitForFunction(async () => (await import('/src/app/state.ts')).appState.previewLayerSelection?.sections.length === 2)
+  const beforeCopiedPaste = await state()
+  await page.keyboard.press(pasteShortcut)
+  await feedback.filter({ hasText: /^已粘贴 · 按键背景$/ }).waitFor({ state: 'attached' })
+  await waitPixel(248, 28, blue)
+  assert.equal((await state()).revision, beforeCopiedPaste.revision, 'batch pasting the same background reference adds no undo step')
+
+  const panelClipboard = pngWith(210, 100, (x, y) => y < 10 || y >= 90 ? [0, 0, 0, 0]
+    : x >= 10 && x < 90 ? green : x >= 120 && x < 200 ? red : [0, 0, 0, 0])
+  await writeClipboard(panelClipboard)
+  await click(90, 90)
+  await preview.focus()
+  const beforePartialPanel = await state()
+  await page.keyboard.press(pasteShortcut)
+  await nextChange(beforePartialPanel)
+  await waitPixel(55, 40, green)
+  await waitPixel(290, 65, blue)
+  assert.equal((await state()).layout.split('[KEY2]')[1], beforePartialPanel.layout.split('[KEY2]')[1], 'whole artwork only updates the selected subset')
+  await page.locator('#desktop-undo').click()
+  await waitPixel(55, 40, blue)
+
+  await click(200, 100)
+  await preview.focus()
+  const beforeFullPanel = await state()
+  assert.deepEqual(beforeFullPanel.selected, [])
+  await page.keyboard.press(pasteShortcut)
+  await nextChange(beforeFullPanel)
+  await waitPixel(55, 40, green)
+  await waitPixel(290, 65, red)
+  await page.locator('#desktop-undo').click()
+  await waitPixel(55, 40, blue)
+  assert.equal((await state()).layout, beforeFullPanel.layout, 'one undo restores the whole layer')
+  if (process.argv.includes('--clipboard')) {
+    console.log(`Canvas clipboard: ${format} single-key, multi-select and whole-layer paste passed`)
+    return
+  }
   await preview.focus()
   for (let index = 1; index <= 4; index++) await tab(`按键前景 ${index}`)
   await tab('整体')
@@ -261,7 +1196,7 @@ try {
   assert.equal(await layerName.textContent(), '按键背景')
   await click(290, 90)
   const second = await state()
-  await page.keyboard.press('Control+v')
+  await page.keyboard.press(pasteShortcut)
   await nextChange(second)
   assert.deepEqual((await state()).layout.match(/VIEW_RECT=.*$/gm), second.layout.match(/VIEW_RECT=.*$/gm))
   await waitPixel(290, 55, green)
@@ -281,17 +1216,35 @@ try {
   await click(85, 45)
   const beforeResize = await state()
   const corner = await edit.locator('[data-grip="se"]').boundingBox()
+  const originalGap = await pixel(190, 45)
+  assert.notDeepEqual(originalGap, green, 'the sample is outside the original key')
+  const origin = await at(180, 180), larger = await at(210, 185)
+  const dragCorner = async () => {
+    const x = corner.x + corner.width / 2, y = corner.y + corner.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + larger.x - origin.x, y + larger.y - origin.y)
+    await waitPixel(190, 45, originalGap, false)
+    assert.deepEqual(await pixel(190, 45), await pixel(55, 45), 'the key artwork fills the resized area during the drag')
+    assert.equal((await state()).revision, beforeResize.revision, 'live resizing does not write before mouseup')
+  }
   await page.keyboard.down('Shift')
-  await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(corner.x + corner.width / 2 + 18, corner.y + corner.height / 2 + 5)
+  await dragCorner()
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await waitPixel(190, 45, originalGap)
+  assert.equal((await state()).revision, beforeResize.revision, 'Escape restores the key without writing')
+  await dragCorner()
   await page.mouse.up()
   await page.keyboard.up('Shift')
   await nextChange(beforeResize)
   const [, width, height] = (await state()).layout.match(/VIEW_RECT=20,20,(\d+),(\d+)/)
   assert.equal(width, height, 'Shift constrains resizing to the original aspect ratio')
   assert.ok(Number(width) > 160)
+  await waitPixel(190, 45, green)
   await page.locator('#desktop-undo').click()
+  await waitPixel(190, 45, originalGap)
+  assert.equal((await state()).layout, beforeResize.layout, 'one undo restores the original key size')
   await page.locator('#preview-mode-trigger').hover()
   await page.locator('[data-preview-mode="3d"]').click()
   await page.waitForSelector('[data-exploded-preview="3d"]')
@@ -313,7 +1266,7 @@ try {
     const visible = [...document.querySelectorAll('#preview-exploded > [data-layer]:not([inert])')]
     return visible.length > 1 && visible.every(plane => {
       const opacity = Number(getComputedStyle(plane).opacity)
-      return plane.hasAttribute('data-layer-flash') ? opacity === 1 : opacity <= 0.28
+      return plane.hasAttribute('data-layer-focus') ? opacity === 1 : opacity === 0.6
     })
   }, null, { timeout: 3000 })
   assert.equal(await fore4.evaluate(plane => getComputedStyle(plane).opacity), '0', 'manual layer visibility takes precedence')
@@ -330,11 +1283,37 @@ try {
   await highlighted.waitFor({ state: 'detached' })
   assert.ok(await status.isVisible(), 'layer name remains after the highlight finishes')
   assert.equal(await layerName.textContent(), '按键背景')
-  await planes.evaluateAll(planes => Promise.all(planes.flatMap(plane => plane.getAnimations().map(animation => animation.finished))))
-  assert.ok(await planes.evaluateAll(planes => planes.every(plane => getComputedStyle(plane).opacity === '1')), 'visible planes return to full opacity')
+  assert.ok(await planes.evaluateAll(planes => planes.every(plane => getComputedStyle(plane).opacity === (plane.hasAttribute('data-layer-focus') ? '1' : '0.6'))), '3D keeps the chosen layer prominent after the lift')
   assert.ok(await fore4.getAttribute('inert') !== null, 'the hidden layer stays hidden')
+  const stack = page.locator('#preview-exploded')
+  await page.keyboard.press('Control+a')
+  await feedback.filter({ hasText: /^已选中 2 个样式 · 按键背景$/ }).waitFor({ state: 'attached' })
+  assert.deepEqual((await state()).selected, [], 'style selection never selects the keys themselves')
+  assert.deepEqual((await state()).styles.map(([section]) => section).sort(), ['KEY1', 'KEY2'], 'two instances of the same background style are selected separately')
+  assert.equal(await page.locator('#preview-layer-background .ui-canvas-layer-edit').count(), 2)
+  await tab('按键前景 1')
+  await tab('按键前景 2')
+  const foreground2 = page.locator('#preview-layer-foreground-2 [data-preview-source="preview"] [data-section="KEY1"]')
+  await foreground2.press('Control+a')
+  await feedback.filter({ hasText: /^已选中 1 个样式 · 按键前景 2$/ }).waitFor({ state: 'attached' })
+  assert.deepEqual((await state()).selected, [], '3D selects style instances rather than keys')
+  assert.deepEqual((await state()).styles.map(([section]) => section), ['KEY1'], '3D selects only this foreground slot')
+  await foreground2.and(page.locator('[aria-selected="true"]')).waitFor({ state: 'attached' })
+  await tab('按键前景 3')
+  await tab('按键前景 4')
+  await page.keyboard.press('Control+a')
+  await feedback.filter({ hasText: /^当前图层不可见 · 按键前景 4$/ }).waitFor({ state: 'attached' })
+  assert.deepEqual((await state()).styles, [], 'select-all does not select styles on a manually hidden plane')
   await fore4Visibility.click()
-  await page.locator('#preview-exploded').focus()
+  await stack.focus()
+  await tab('整体')
+  await tab('键盘背景')
+  await page.keyboard.press('Control+a')
+  await feedback.filter({ hasText: /^已选中 1 个样式 · 键盘背景$/ }).waitFor({ state: 'attached' })
+  assert.deepEqual((await state()).selected, [], 'selecting the keyboard background clears key selection')
+  assert.equal((await state()).styles.length, 1)
+  await page.locator('#preview-layer-keyboard [data-preview-source="preview"] [data-panel][aria-selected="true"]').waitFor({ state: 'attached' })
+  await tab('按键背景')
   for (let index = 1; index <= 4; index++) {
     await tab(`按键前景 ${index}`)
     const plane = index === 1 ? '#preview-layer-foreground' : `#preview-layer-foreground-${index}`
@@ -342,7 +1321,11 @@ try {
     assert.equal(await page.locator('[data-layer-flash]').count(), 1, 'only the active foreground is lifted')
   }
   await tab('整体')
-  assert.equal(await page.locator('[data-flash="layer"], [data-layer-flash]').count(), 0, 'overall has no dimming focus')
+  assert.equal(await page.locator('[data-layer-focus], [data-layer-flash]').count(), 0, 'overall has no dimming focus')
+  await page.waitForFunction(() => [...document.querySelectorAll('#preview-exploded > [data-layer]:not([inert])')].every(plane => getComputedStyle(plane).opacity === '1'))
+  await page.keyboard.press('Control+a')
+  assert.deepEqual((await state()).selected, ['KEY1', 'KEY2'], '3D overall selects every editable key')
+  await page.locator('#preview-layer-background [data-preview-source="preview"] [data-section="KEY2"][aria-selected="true"]').waitFor({ state: 'attached' })
   await page.evaluate(() => { document.documentElement.dataset.reducedMotion = 'true' })
   await tab('键盘背景')
   assert.equal(await page.locator('[data-flash], [data-layer-flash]').count(), 0, 'app reduced motion skips layer animation')
@@ -352,6 +1335,10 @@ try {
   assert.equal(await page.locator('#preview-layer-foreground-2[data-layer-flash]').count(), 1, 'picking a different 3D layer also highlights it')
   await tab('按键前景 3')
   console.log('Canvas layer cycle, single-key and whole-layer previews and drops, stretch, move, clipboard and undo passed')
+}
+
+try {
+  await run()
 } finally {
   await browser.close()
   await server.close()

@@ -6,17 +6,16 @@ import type { BdaAnimation } from "./bda.ts"
 import { type PreviewItem, type Rect, previewItems, visiblePreviewItems, previewSurfaceHeight, effectivePreviewHitItem, previewHitItem } from "./preview-items.ts"
 import { type LegacyAnimation } from "./preview-animation.ts"
 import { type LegacyHint } from "./preview-hints.ts"
-import { constrainedCanvasSize, setCanvasSize } from "./preview-draw.ts"
+import { constrainedCanvasSize, defaultToolbarIcon, setCanvasSize } from "./preview-draw.ts"
 import type { PreviewLayer, PreviewPlanes } from "./preview-planes.ts"
 import { paintPreview } from "./preview-paint.ts"
 import type { NativeScene } from "./native-scene.ts"
 import type { PreviewClip } from "./animation-preview-model.ts"
 import { playAnimation, restartLegacyPanelAnimation, syncLegacyPanelAnimation } from "./preview-playback.ts"
 import { pointerDown, pointerMove, pointerUp } from "./preview-pointer.ts"
-import { defaultToolbarIcon } from "./preview-draw.ts"
 import { ANDROID_BUILTIN_TOOLBAR } from "./android-toolbar.ts"
 import { candidateWordsForeground } from "./candidate-style.ts"
-
+export type LayerMultiSelect = "all" | { box: Rect; additive: boolean } | { section: string; range?: boolean; keep?: boolean }
 export type PreviewEvent = {
   section: string
   direction: "center" | "hold" | "up" | "down" | "left" | "right"
@@ -111,13 +110,17 @@ export class Preview {
   private pressed?: { section: string; timeout: number }
   mobileMultiSelect = false
   selectionAnchor?: string
+  selectionLayer?: PreviewLayer
+  onLayerMultiSelect?: (action: LayerMultiSelect) => boolean
   guides = false
   showKeySpacing = false
   guidesOverlay?: SVGSVGElement
   layerFocus?: { layer: PreviewLayer; canvas: HTMLCanvasElement; sections: Set<string> }
-  layerDraft?: { layer: PreviewLayer; section?: string; rect: Rect; image: HTMLCanvasElement }
-  layerMoveDraft?: { section: string; slot: number; dx: number; dy: number }
-  selectionFrame?: { section: string; follow?: (rect: Rect) => void }
+  layerDraft?: Map<string, { layer: PreviewLayer; rect: Rect; image: HTMLCanvasElement }>
+  layerMoveDraft?: Map<string, { slot: number; dx: number; dy: number; clip?: Rect; transform?: StyleTextVisual["transform"] }>
+  layerStretchDraft?: Map<string, { layer: PreviewLayer; inner: NonNullable<Visual["inner"]> }>
+  selectionFrames?: Map<string, { overlay: HTMLElement; follow?: (rect: Rect) => void }>
+  keyResizeDraft?: Map<string, Rect>
   skinState?: number
   private persistentOnly = false
   animation?: BdaAnimation
@@ -276,7 +279,6 @@ export class Preview {
     this.updateCursor()
     if (hadInteraction) void this.draw()
   }
-
   setPointerInteractionLocked(locked: boolean): void {
     this.pointerInteractionLocked = locked
     if (locked) this.cancelPointerInteraction()
@@ -669,7 +671,6 @@ export class Preview {
   restartLegacyPanelAnimation(): void {
     restartLegacyPanelAnimation(this)
   }
-
   private cancelEditDrag(): void {
     this.marquee = undefined
     this.cancelDragDraw()

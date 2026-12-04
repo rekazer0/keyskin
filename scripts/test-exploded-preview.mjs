@@ -81,9 +81,9 @@ async function checkLayerStyles(page) {
     const { backgroundColor, borderTopColor, borderTopWidth, borderTopStyle } = getComputedStyle(plane, '::before')
     return { fill: backgroundColor, edge: borderTopColor, stroke: `${borderTopWidth} ${borderTopStyle}` }
   }))
-  assert.equal(new Set(styles.map(({ fill }) => fill)).size, 1, 'planes share the same fill')
+  assert.equal(new Set(styles.map(({ fill }) => fill)).size, 3, '3D planes use distinct layer colors')
   for (const { fill, edge } of styles) {
-    assert.match(fill, /^rgba\((\d+), \1, \1, 0\.\d+\)$/, 'fill is translucent gray')
+    assert.match(fill, /^rgba\(\d+, \d+, \d+, 0\.35\)$/, 'fill uses a translucent layer color')
     assert.match(edge, /^rgba\((\d+), \1, \1, 0\.\d+\)$/, 'edge is translucent gray')
   }
   assert.deepEqual(styles.map(({ stroke }) => stroke), ['1px solid', '3px double', '2px solid', '2px solid', '2px solid'])
@@ -101,7 +101,7 @@ const selectedTargets = page => page.locator('#preview-exploded [aria-selected="
 const camera = page => page.locator(layer('background')).evaluate(el => getComputedStyle(el).transform)
 const cameraNormal = page => page.locator(layer('background')).evaluate(el => {
   const transform = el.style.getPropertyValue('--_exploded-transform')
-  const { m31, m32, m33 } = new DOMMatrix(transform.slice(transform.indexOf('matrix3d(')))
+  const { m31, m32, m33 } = new DOMMatrix(transform.slice(transform.indexOf('matrix')))
   return { x: m31, y: m32, z: m33 }
 })
 const state = page => page.evaluate(async () => {
@@ -177,7 +177,292 @@ async function checkWheelZoom(page, mode) {
   }, result.before)
 }
 
+async function checkCandidateLayer() {
+  const candidatePage = await browser.newPage()
+  const candidateTrigger = candidatePage.locator('.ui-canvas-layer-status')
+  const picker = candidatePage.locator('dialog[data-variant="canvas-layers"]')
+  const card = picker.getByRole('option', { name: '键盘背景', exact: true })
+  await open(candidatePage, {
+    'skin/port/gen.ini': `${files['skin/port/gen.ini']}BACK_STYLE=4\n[CAND]\nLAYOUT_NAME=cand1\nVIEW_RECT=0,0,600,65\n`,
+    'skin/port/cand1.cnd': '[CAND]\nBACK_STYLE=9\n[ICON1]\nSIZE=60,60\nPOS=0,0\nANCHOR_TYPE=1\nFORE_STYLE=5\nKEY=F31\n',
+    'skin/res/default.css': `${files['skin/res/default.css']}[STYLE9]\nNM_COLOR=80FF0000\n`,
+  })
+  const centerPixel = canvas => {
+    const { width, height } = canvas
+    return [...canvas.getContext('2d').getImageData(width / 2, height / 2, 1, 1).data]
+  }
+  await candidatePage.waitForFunction(() => {
+    const canvas = document.querySelector('#candidate-background')
+    const [, green, , alpha] = canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data
+    return green === 75 && alpha === 255
+  })
+  const toolbar = candidatePage.locator('#toolbar-strip')
+  await toolbar.waitFor({ state: 'visible' })
+  await candidatePage.waitForFunction(() => {
+    const canvas = document.querySelector('#toolbar-preview')
+    return canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some((value, i) => i % 4 === 3 && value > 0)
+  })
+  const composited = await candidatePage.locator('#candidate-background').evaluate(centerPixel)
+  const candidateSurface = candidatePage.locator('#preview-exploded [data-preview-source="candidate-background"] canvas')
+  for (const mode of ['flat', '3d']) {
+    await choose(candidatePage, mode)
+    assert.deepEqual(await candidateSurface.evaluate(centerPixel), composited, `${mode}: CAND blends over the panel image`)
+    assert.equal(await candidateSurface.evaluate(canvas => canvas.closest('[data-layer]').dataset.layer), 'keyboard')
+    assert.equal(await candidatePage.locator(`${layer('candidate')}, #preview-exploded [data-preview-source="toolbar-preview"]`).count(), 0)
+  }
+  const revision = (await state(candidatePage)).revision
+  await candidateTrigger.click()
+  assert.equal(await picker.getByRole('option', { name: '候选栏', exact: true }).count(), 0)
+  for (const name of ['键盘背景', '整体']) {
+    const pixel = await picker.getByRole('option', { name, exact: true }).locator('canvas').evaluate(canvas => {
+      const area = document.querySelector('#candidate-background').getBoundingClientRect()
+      const panel = document.querySelector('#preview').getBoundingClientRect()
+      const top = Math.min(area.top, panel.top), bottom = Math.max(area.bottom, panel.bottom)
+      return [...canvas.getContext('2d').getImageData(canvas.width / 2, (area.top + area.height / 2 - top) / (bottom - top) * canvas.height, 1, 1).data]
+    })
+    assert.deepEqual(pixel, composited, `${name}: picker uses the same CAND background`)
+  }
+  await card.dblclick()
+  await candidatePage.waitForSelector(`${layer('keyboard')}[data-layer-focus]`)
+  const keyboardPlane = candidatePage.locator(layer('keyboard'))
+  await label(candidatePage, 'keyboard').press('Enter')
+  assert.equal(await keyboardPlane.getAttribute('inert'), '', 'hiding keyboard background also hides CAND')
+  await candidatePage.locator('#preview-exploded').press('Tab')
+  assert.equal(await candidateTrigger.locator('strong').textContent(), '按键背景')
+  assert.equal(await keyboardPlane.getAttribute('inert'), '')
+  await choose(candidatePage, 'default')
+  await candidateTrigger.click()
+  await card.dblclick()
+  await candidatePage.waitForSelector('#panel-viewport [data-layer-focus="keyboard"]')
+  assert.equal(await toolbar.isVisible(), false, 'candidate icons are omitted while focusing a layer')
+  await candidatePage.waitForFunction(() => Number(getComputedStyle(document.querySelector('#preview')).opacity) < 1 &&
+    getComputedStyle(document.querySelector('#candidate-area')).opacity === '1')
+  await candidatePage.locator('#preview').press('Tab')
+  assert.equal(await candidateTrigger.locator('strong').textContent(), '按键背景')
+  await candidatePage.waitForFunction(() => Number(getComputedStyle(document.querySelector('#candidate-area')).opacity) < 1)
+  await candidateTrigger.click()
+  await picker.getByRole('option', { name: '整体', exact: true }).dblclick()
+  await toolbar.waitFor({ state: 'visible' })
+  assert.equal((await state(candidatePage)).revision, revision, 'layer switching does not modify the skin')
+  await candidatePage.close()
+  console.log('CAND background: shared artwork, picker, Tab and visibility passed')
+}
+
+async function checkLayerEditing() {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, reducedMotion: 'reduce' })
+  await open(page, {
+    'skin/port/py_26.ini': files['skin/port/py_26.ini'].replace('400,120,120,120', '580,280,20,20'),
+    'skin/res/default.css': files['skin/res/default.css'].replace('NM_COLOR=555555', 'NM_COLOR=555555\nHL_COLOR=AA2233'),
+  })
+  const modifier = process.platform === 'darwin' ? 'Meta' : 'Control'
+  const pressed = page.getByRole('button', { name: '按下状态', exact: true })
+  const status = page.locator('.ui-canvas-layer-status')
+  const picker = page.locator('dialog[data-variant="canvas-layers"]')
+  const feedback = page.locator('#event-log')
+  const layoutText = () => page.evaluate(async () => (await import('/src/app/state.ts')).appState.layoutDocument.toString())
+  const unchanged = (await state(page)).revision
+  await page.locator('#skin-state').selectOption('27')
+  await pressed.click()
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('#preview')
+    const [r, g, b] = canvas.getContext('2d').getImageData(canvas.width * 25 / 600, canvas.height / 2, 1, 1).data
+    return r === 170 && g === 34 && b === 51
+  })
+  assert.equal((await state(page)).revision, unchanged, 'default pressed preview does not edit the selected S state')
+  await choose(page, 'flat')
+  await settled(page)
+  assert.equal(await pressed.getAttribute('aria-pressed'), 'true')
+  assert.deepEqual(await pixel(page, 'background', 25), [170, 34, 51, 255])
+  await pressed.click()
+  await page.locator('#skin-state').selectOption('')
+
+  const foregroundKey = section => page.locator(key('foreground', section))
+  for (const view of ['flat', '3d']) {
+    if (view === '3d') {
+      await choose(page, view)
+      for (const id of ['foreground-2', 'foreground-3']) await label(page, id).click()
+    }
+    await settled(page)
+    await foregroundKey('KEY2').click()
+    await status.locator('strong').filter({ hasText: '按键前景 1' }).waitFor()
+    const handle = page.locator(`${layer('foreground')} .ui-canvas-layer-edit [data-guide]:visible`).first()
+    await handle.waitFor()
+    const at = (locator, dx = 0) => locator.evaluate((element, dx) => {
+      const surface = element.closest('.ui-exploded-preview-surface')
+      const plane = surface.closest('.ui-exploded-preview-plane')
+      const rect = element.getBoundingClientRect()
+      const matrix = new DOMMatrix(getComputedStyle(plane).transform)
+      const px = dx / 600 * surface.clientWidth
+      return { x: rect.x + rect.width / 2 + matrix.a * px, y: rect.y + rect.height / 2 + matrix.b * px }
+    }, dx)
+    const move = async (target, dx, cancel = false) => {
+      const start = await at(target), end = await at(target, dx)
+      const moveModifier = view === '3d' ? 'Alt' : modifier
+      await page.mouse.move(start.x, start.y)
+      await page.keyboard.down(moveModifier)
+      await page.mouse.down()
+      await page.mouse.move(end.x, end.y, { steps: 4 })
+      if (cancel) await page.keyboard.press('Escape')
+      await page.mouse.up()
+      await page.keyboard.up(moveModifier)
+    }
+    const before = await layoutText()
+    const originalRevision = (await state(page)).revision
+    const transform = await camera(page)
+    await move(foregroundKey('KEY2'), 18, true)
+    assert.equal(await layoutText(), before, `${view}: Escape cancels the draft`)
+    await move(foregroundKey('KEY2'), 18)
+    await feedback.filter({ hasText: /已应用|已移动跨键前景/ }).waitFor({ state: 'attached' })
+    assert.ok((await state(page)).revision > originalRevision)
+    assert.notEqual(await layoutText(), before)
+    assert.match(await layoutText(), /\[KEY2\]\nVIEW_RECT=20,20,260,260/, `${view}: moving artwork does not move the key`)
+    assert.equal(await camera(page), transform, `${view}: moving artwork preserves camera orientation`)
+    await page.keyboard.press(`${modifier}+z`)
+    assert.equal(await layoutText(), before)
+    await foregroundKey('KEY2').press(`${modifier}+c`)
+    await feedback.filter({ hasText: '已复制 · 按键前景 1' }).waitFor({ state: 'attached' })
+    await foregroundKey('KEY3').click()
+    await page.keyboard.press(`${modifier}+v`)
+    await feedback.filter({ hasText: '已粘贴 · 按键前景 1' }).waitFor({ state: 'attached' })
+    assert.match(await layoutText(), /FORE_STYLE=[1-9]\d*,0,5/)
+    await page.keyboard.press(`${modifier}+z`)
+    assert.equal(await layoutText(), before)
+    await status.click()
+    await picker.getByRole('option', { name: '整体', exact: true }).dblclick()
+    await picker.waitFor({ state: 'detached' })
+    await foregroundKey('KEY3').press(`${modifier}+c`)
+    await foregroundKey('KEY3').press(`${modifier}+v`)
+    assert.match(await layoutText(), /KEY_NUM=5/, `${view}: 整体 copies a whole key`)
+    await page.keyboard.press(`${modifier}+z`)
+    assert.equal(await layoutText(), before)
+    await move(foregroundKey('KEY3'), 24)
+    assert.match(await layoutText(), /\[KEY3\]\nVIEW_RECT=(?!300,)[0-9]+,20,260,260/, `${view}: 整体 moves the key`)
+    await page.keyboard.press(`${modifier}+z`)
+    assert.equal(await layoutText(), before)
+  }
+  await page.close()
+  console.log('Layer editing: pressed S state, projected movement, clipboard, and undo passed')
+}
+
+async function check3DRotation() {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, reducedMotion: 'reduce' })
+  await open(page)
+  await choose(page, '3d')
+  const viewport = page.locator('#preview-exploded')
+  const planes = viewport.locator(':scope > [data-layer]')
+  const initialView = await camera(page)
+  const initialNormal = await cameraNormal(page)
+  assert.ok(initialNormal.y < -0.7 && initialNormal.z > 0.45 && initialNormal.z < 0.6, 'the stack opens at the angled default view')
+  const matrix = await planes.first().evaluate(el => {
+    const { a, b, c, d } = new DOMMatrix(getComputedStyle(el).transform)
+    return { a, b, c, d }
+  })
+  assert.ok(matrix.a > 0 && matrix.d > 0 && matrix.b < 0 && matrix.c > 0, 'the keyboard is tilted without distortion')
+  const centers = () => planes.evaluateAll(elements => elements.map(el => {
+    const { x, y, width, height } = el.getBoundingClientRect()
+    return { x: x + width / 2, y: y + height / 2, width, height }
+  }))
+  const aligned = await centers()
+  assert.equal(aligned.length, 5)
+  assert.ok(Math.hypot(aligned[1].x - aligned[0].x, aligned[1].y - aligned[0].y) > 5, 'the default view separates the planes')
+  assert.ok(aligned.every(plane => Math.abs(plane.width - aligned[0].width) < 0.05 && Math.abs(plane.height - aligned[0].height) < 0.05), 'all planes share one scale')
+  const stackLabels = page.locator('.ui-exploded-preview-controls button')
+  const keyboardLabel = await label(page, 'keyboard').boundingBox()
+  const keyboardPlane = await page.locator(layer('keyboard')).boundingBox()
+  assert.ok(keyboardLabel.x + keyboardLabel.width <= keyboardPlane.x + 1, 'visibility labels sit beside their layer')
+  await label(page, 'keyboard').click()
+  assert.equal(await label(page, 'keyboard').getAttribute('aria-pressed'), 'false')
+  await label(page, 'keyboard').click()
+  await label(page, 'foreground-3').click()
+  assert.equal(await label(page, 'foreground-3').getAttribute('aria-pressed'), 'false')
+  await label(page, 'foreground-3').click()
+  assert.equal(await stackLabels.count(), aligned.length)
+  const oldSelection = await state(page)
+  const waitForRotation = view => page.waitForFunction(previous => getComputedStyle(document.querySelector('#preview-layer-background')).transform !== previous, view)
+  const screenAngle = async () => {
+    const { m11, m12 } = await page.locator(layer('background')).evaluate(el => {
+      const { m11, m12 } = new DOMMatrix(getComputedStyle(el).transform)
+      return { m11, m12 }
+    })
+    return Math.atan2(m12, m11)
+  }
+  const rollStart = await page.locator(key('background', 'KEY2')).boundingBox()
+  const rollX = rollStart.x + rollStart.width / 2, rollY = rollStart.y + rollStart.height / 2
+  await page.mouse.move(rollX, rollY)
+  await page.keyboard.down('Control')
+  await page.mouse.down()
+  await page.mouse.move(rollX + 30, rollY)
+  await waitForRotation(initialView)
+  assert.ok(await screenAngle() > 0, 'Ctrl-drag to the right rotates clockwise')
+  const clockwise = await camera(page)
+  await page.mouse.move(rollX - 30, rollY)
+  await waitForRotation(clockwise)
+  assert.ok(await screenAngle() < 0, 'Ctrl-drag to the left rotates counterclockwise')
+  assert.deepEqual(await cameraNormal(page), initialNormal, 'Ctrl-drag rotates in the screen plane')
+  await page.mouse.up()
+  await page.keyboard.up('Control')
+  assert.deepEqual(await state(page), oldSelection, 'Ctrl-drag leaves selection and document unchanged')
+  assert.equal(await page.locator('.ui-menu[data-variant="context"]:popover-open').count(), 0, 'Ctrl-drag never opens the layer menu')
+  await viewport.press('Home')
+  await page.waitForFunction(view => getComputedStyle(document.querySelector('#preview-layer-background')).transform === view, initialView)
+  await viewport.press('ArrowRight')
+  await waitForRotation(initialView)
+  const normal = await cameraNormal(page)
+  const positions = await centers()
+  for (let i = 1; i < positions.length; i++) {
+    const dx = positions[i].x - positions[i - 1].x
+    const dy = positions[i].y - positions[i - 1].y
+    assert.ok(dx > 0 && Math.abs(dx * normal.y - dy * normal.x) < 0.01, 'layer separation follows the projected normal')
+  }
+  assert.ok(Math.abs(positions[2].x - aligned[2].x) < 0.05, 'the stack rotates about its center')
+  const tilted = await camera(page)
+  await page.mouse.move(rollX, rollY)
+  await page.keyboard.down('Control')
+  await page.mouse.down()
+  await page.mouse.move(rollX + 30, rollY)
+  await waitForRotation(tilted)
+  const rolled = await cameraNormal(page)
+  assert.ok(rolled.y > normal.y, 'Ctrl-drag rotates the tilted stack clockwise on screen')
+  assert.ok(Math.abs(rolled.z - normal.z) < 1e-6, 'Ctrl-drag preserves the current tilt')
+  await page.mouse.up()
+  await page.keyboard.up('Control')
+  await viewport.press('Home')
+  await page.waitForFunction(view => getComputedStyle(document.querySelector('#preview-layer-background')).transform === view, initialView)
+  await viewport.press('BracketLeft')
+  await waitForRotation(initialView)
+  assert.ok(await screenAngle() < 0, 'the opening bracket rotates counterclockwise')
+  await viewport.press('BracketRight')
+  await page.waitForFunction(view => getComputedStyle(document.querySelector('#preview-layer-background')).transform === view, initialView)
+  assert.deepEqual(await centers(), aligned, 'the opposite keyboard rolls restore alignment')
+  const moveStart = await page.locator(key('foreground-3', 'KEY3')).boundingBox()
+  const moveX = moveStart.x + moveStart.width / 2, moveY = moveStart.y + moveStart.height / 2
+  await page.mouse.move(moveX, moveY)
+  await page.keyboard.down('Alt')
+  await page.mouse.down()
+  await page.mouse.move(moveX + 16, moveY, { steps: 4 })
+  await page.mouse.up()
+  await page.keyboard.up('Alt')
+  assert.ok((await state(page)).revision > oldSelection.revision, 'Alt-drag still moves editable keys in 3D')
+  assert.equal(await camera(page), initialView, 'editing the key leaves the 3D view unchanged')
+  await page.close()
+
+  const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' })
+  await open(mobile)
+  await choose(mobile, '3d', true)
+  for (const id of ['keyboard', 'background', 'foreground', 'foreground-2', 'foreground-3']) {
+    await label(mobile, id).tap()
+    assert.equal(await label(mobile, id).getAttribute('aria-pressed'), 'false', `${id}: the mobile label remains tappable`)
+  }
+  await mobile.close()
+  console.log('3D rotation: front alignment, depth-axis stacking, Ctrl-drag, labels, and keyboard reset passed')
+}
+
 try {
+  const { 2: only } = process.argv
+  if (!only || only === "--rotation") await check3DRotation()
+  if (!only || only === "--editing") await checkLayerEditing()
+  if (!only || only === "--candidate") await checkCandidateLayer()
+  if (!only) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 950 } })
   const errors = []
   page.on('pageerror', e => errors.push(e.message))
@@ -253,6 +538,9 @@ try {
   const wireframe = page.locator(`${key('background', 'KEY4')}[data-wireframe]`)
   await wireframe.click()
   assert.deepEqual((await state(page)).sections, ['KEY4'])
+  await page.locator(key('foreground', 'KEY2')).click({ modifiers: ['Control'] })
+  assert.deepEqual((await state(page)).sections, ['KEY4'], 'Ctrl-click on another plane leaves the current selection unchanged')
+  assert.equal(await page.locator('.ui-canvas-layer-status strong').textContent(), '按键背景')
   const panel = page.locator(`${layer('keyboard')} [data-preview-source="preview"] button[data-panel][data-wireframe]`)
   const panelBox = await panel.boundingBox()
   await panel.click({ position: { x: panelBox.width * 0.485, y: panelBox.height * 0.1 } })
@@ -325,7 +613,7 @@ try {
   }, expected)
   await waitDefaultColor([170, 34, 51, 255])
   await choose(page, 'default')
-  assert.equal(await pressed.isVisible(), false)
+  assert.equal(await pressed.isVisible(), true)
   assert.equal(await fit.getAttribute('aria-pressed'), 'true', 'leaving layers restores the previous lock')
   await waitDefaultColor([34, 34, 170, 255])
   await page.waitForFunction(() => document.querySelector('.key-appearance-fields h3').textContent === '样式')
@@ -374,20 +662,7 @@ try {
   assert.equal(await page.locator(layer('foreground-3')).evaluate(el => el.inert && getComputedStyle(el).opacity === '0'), true)
   await label(page, 'foreground-3').click()
   await settled(page)
-  const tilt = await page.locator(layer('background')).evaluate(el => {
-    const { transform, transformOrigin } = getComputedStyle(el)
-    const { m11, m12, m21 } = new DOMMatrix(transform)
-    return { roll: Math.round(Math.atan2(m12, m11) * 180 / Math.PI), slantsRight: m21 > 0, transformOrigin }
-  })
-  assert.match(tilt.transformOrigin, /^0px 0px(?: 0px)?$/)
-  assert.equal(tilt.roll, -16)
-  assert.ok(tilt.slantsRight, 'the lower edge is offset to the right like the reference')
   const initialNormal = await cameraNormal(page)
-  assert.ok(Math.abs(initialNormal.z - Math.cos(Math.PI / 4) * Math.cos(32 * Math.PI / 180)) < 1e-6, 'the default angles match the reference')
-  const lower = await page.locator(layer('background')).boundingBox()
-  const upper = await page.locator(layer('foreground')).boundingBox()
-  assert.ok(upper.y < lower.y && upper.y + upper.height > lower.y, '3D planes stay partially overlapped')
-  assert.ok(Math.abs(upper.x - lower.x) < 0.05, 'the default stack retains its vertical alignment')
   const initialView = await camera(page)
   const oldSelection = await state(page)
   const dragKey = await page.locator(key('background', 'KEY2')).boundingBox()
@@ -626,6 +901,7 @@ try {
     await candidatePage.keyboard.press('Escape')
   }
   console.log('Preview modes: wheel and pinch zoom, hover, keyboard and touch menu, numbered foreground layers, tiled and overlap layouts, visibility and monochrome layer styles, individual selection, drag-to-rotate, animation and reduced motion passed')
+  }
 } finally {
   await browser.close()
   await server.close()

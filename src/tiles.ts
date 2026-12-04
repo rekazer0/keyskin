@@ -10,6 +10,21 @@ export type TileSlice = {
 
 export type TilePoint = { x: number; y: number }
 
+export const tileStretchSample = [1.75, 1.25] as const
+
+export function tileStretchMargins([x, y, w, h]: TileRect, [ix, iy, iw, ih]: TileRect): TileRect {
+  return [ix - x, iy - y, x + w - ix - iw, y + h - iy - ih]
+}
+
+export function offsetTileStretchGuide(source: TileRect, inner: TileRect, side: number, delta: number): TileRect {
+  const [x, y, w, h] = source
+  const margins = tileStretchMargins(source, inner)
+  const size = side % 2 ? h : w
+  margins[side] = Math.max(0, Math.min(size - margins[(side + 2) % 4] - 1, Math.round(margins[side] + delta * (side < 2 ? 1 : -1))))
+  const [left, top, right, bottom] = margins
+  return [x + left, y + top, w - left - right, h - top - bottom]
+}
+
 export function tilePreviewDestination(sourceWidth: number, sourceHeight: number, canvasSize: number) {
   const scale = Math.min(canvasSize / sourceWidth, canvasSize / sourceHeight) * 0.8
   const width = sourceWidth * scale

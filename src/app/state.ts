@@ -1,4 +1,4 @@
-import type { PreviewLayer } from "../preview-planes.ts"
+import type { PreviewLayerSelection } from "../preview-planes.ts"
 import type { Preview } from "../preview.ts"
 import type { AiSession } from "./ai-sessions"
 import type { StyleLibraryPreview } from "../picker-window"
@@ -7,6 +7,7 @@ import { SkinArchive } from "../skin.ts"
 import type { UnwatchFn } from "@tauri-apps/plugin-fs"
 import { IniDocument } from "../ini.ts"
 import type { Change } from "../history.ts"
+import type { AtlasDraftSnapshot } from "./atlas-draft"
 import type { AiDraft } from "./types"
 import type { ModelConfiguration } from "../model-settings.ts"
 import type { AiDesignConversation } from "../ai-design.ts"
@@ -72,7 +73,7 @@ export const appState = {
   layoutPath: "",
   layoutDocument: undefined as IniDocument | undefined,
   selectedKeySections: [] as string[],
-  previewLayerSelection: undefined as { source: Preview; layer: PreviewLayer; sections: string[] } | undefined,
+  previewLayerSelection: undefined as { source: Preview } & PreviewLayerSelection | undefined,
   previewLayerPressed: false,
   canvasLayerFiles: undefined as {
     over: (point: { clientX: number; clientY: number; target: EventTarget | null }, path: string, read: () => Promise<Uint8Array>) => void
@@ -174,6 +175,7 @@ export const appState = {
   tileDocument: IniDocument.parse(""),
   atlasGuidesVisible: true,
   atlasEdits: undefined as Map<string, Exclude<Change, { kind: "batch" }>> | undefined,
+  atlasHistory: { undo: [] as AtlasDraftSnapshot[], redo: [] as AtlasDraftSnapshot[] },
   expandedAtlasImage: undefined as { bytes: Uint8Array; canvas: HTMLCanvasElement } | undefined,
   atlasFeedback: "",
   slices: [] as TileSlice[],
@@ -270,7 +272,7 @@ export const appState = {
   previewPanStart: undefined as { pointerId: number; x: number; y: number; panX: number; panY: number } | undefined,
   previewPanCandidate: undefined as { pointerId: number; x: number; y: number; panX: number; panY: number } | undefined,
   pendingPreviewPan: undefined as { x: number; y: number } | undefined,
-  pendingPreviewGesture: undefined as { zoom: number; x: number; y: number } | undefined,
+  pendingPreviewGesture: undefined as { zoom: number; x: number; y: number; ignoreLock?: boolean } | undefined,
   previewPanGeometry: undefined as { target: DOMRect; wrap: DOMRect; wrapWidth: number; wrapHeight: number } | undefined,
   // 点击画布外的空白区域（棋盘格背景）同样取消选中，回到面板配置；拖动平移不算点击。
   canvasWrapClickStart: undefined as { x: number; y: number } | undefined,

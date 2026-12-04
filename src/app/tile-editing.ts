@@ -3,8 +3,9 @@ import type { JsonObject } from "../palm/sxi-ini.ts"
 import { type BdaTileUsage } from "./types"
 import { appState } from "./state"
 import { currentBdaAppearance } from "./bda-documents"
-import { type TileSlice, type TileRect, nextTileIndex, tileSlices, tileCorners, type TilePoint, updateTileSlice, removeTileSlice, moveTileRect, duplicateTileSlice, withTileHeader } from "../tiles.ts"
+import { type TileSlice, type TileRect, nextTileIndex, tileSlices, tileCorners, type TilePoint, tileStretchMargins, updateTileSlice, removeTileSlice, moveTileRect, duplicateTileSlice, withTileHeader } from "../tiles.ts"
 import { bdaStyleID } from "../bda.ts"
+import { decodeBdaAppearance } from "../bda-decode.ts"
 import { updateBdaImageInnerRect } from "../bda-encode.ts"
 import { sourceName, workspaceImage, atlasCanvas, tilePreviewWrap, tileInspector, bdaTileUsage, tileSourceFieldsGroup, tileInnerTitle, newTileButton, duplicateTileButton, deleteTileButton, moveTileButton, tileTitle, tileSourceFields, tileInnerFields, resourceGallery } from "./dom"
 import { setSourceValue } from "./config-context"
@@ -15,14 +16,15 @@ import { updateSourceHighlight } from "./source-panel"
 import { refreshPreview } from "./preview-render"
 import { populateKeyInspector } from "./key-inspector"
 import { decodePngMask, showImage, showStatus } from "./file-operations"
-import { detectGridCells, detectLineCells } from "../layout-scan.ts"
+import { detectAtlasCells } from "../layout-scan.ts"
 import { type Change } from "../history.ts"
 import { SXI_SKIN_PATH, encodeSkinJson, parseSkinJson } from "../palm/sxi-json.ts"
 import { editSxi } from "./sxi-fields"
 import { palmTileSlices, removePalmTile, setPalmTile, setPalmTiles } from "../palm/palm-style-edit.ts"
 import { openPalmSkin, refreshSxiDocument } from "./sxi-documents"
 import { renderResourceInspector } from "./resource-inspector"
-import { drawAtlasTilePreview, tileStretchMargins } from "./atlas-tile-preview"
+import { drawAtlasTilePreview } from "./atlas-tile-preview"
+import { restoreAtlasDraft, stageAtlasChanges } from "./atlas-draft"
 
 function bdaTileUsageKey(usage: BdaTileUsage | undefined): string {
   return usage ? `${usage.ref.key}:${usage.highlighted ? "highlight" : "normal"}` : ""
@@ -47,7 +49,9 @@ export function bdaImageTiles(path: string): { slices: TileSlice[]; usages: BdaT
   const size = pngPixelSize(appState.archive?.getBytes(path))
   if (!info || !size) return { slices: [], usages: [] }
   const resourceID = bdaImageResourceID(path)
-  const matches = [...info.appearance.imageStyles].flatMap(([key, style]) => [
+  const draft = appState.atlasEdits?.get(info.path)
+  const appearance = draft?.kind === "bytes" && draft.after ? decodeBdaAppearance(draft.after) : info.appearance
+  const matches = [...appearance.imageStyles].flatMap(([key, style]) => [
     { ref: { type: "image" as const, key }, highlighted: false, atom: style.normalImage },
     { ref: { type: "image" as const, key }, highlighted: true, atom: style.highlightImage },
   ]).filter(({ atom }) => atom?.resource?.resourceID.replace(/\.png$/i, "") === resourceID)
@@ -108,6 +112,7 @@ export function finishAtlasEdits(save: boolean, back: () => void): void {
   appState.tileTransform = undefined
   appState.movingTiles = []
   appState.atlasEdits = undefined
+  appState.atlasHistory.undo.length = appState.atlasHistory.redo.length = 0
   appState.atlasGuidesVisible = true
   appState.expandedAtlasImage = undefined
   appState.atlasFeedback = ""
@@ -136,14 +141,10 @@ function tileText(path: string): string {
   return appState.archive?.isText(path) ? appState.archive.getText(path) : ""
 }
 
-function stageTileChange(change: Exclude<Change, { kind: "batch" }>): void {
-  const edits = appState.atlasEdits!
-  const original = edits.has(change.path) ? edits.get(change.path)!.before : change.before
-  const after = change.after
-  if (original === after || original instanceof Uint8Array && after instanceof Uint8Array &&
-    original.length === after.length && original.every((byte, index) => byte === after[index])) edits.delete(change.path)
-  else if (change.kind === "text") edits.set(change.path, { ...change, before: original as string })
-  else edits.set(change.path, { ...change, before: original as Uint8Array | undefined })
+export function stepAtlasHistory(direction: "undo" | "redo"): void {
+  if (!isEditing()) return
+  const restored = restoreAtlasDraft(direction)
+  if (restored) loadTiles(appState.selectedResourcePath, restored.selected)
 }
 
 function commitAtlasBatch(changes: Exclude<Change, { kind: "batch" }>[]): void {
@@ -155,8 +156,7 @@ function commitAtlasBatch(changes: Exclude<Change, { kind: "batch" }>[]): void {
 function writeTileText(path: string, before: string, after: string, coalesce = false, image?: Extract<Change, { kind: "bytes" }>): void {
   const text = { kind: "text" as const, path, before, after }
   if (appState.atlasEdits) {
-    if (image) stageTileChange(image)
-    stageTileChange(text)
+    stageAtlasChanges(image ? [image, text] : [text], coalesce)
   } else if (image) commitAtlasBatch(before === after ? [image] : [image, text])
   else commitText(path, before, after, coalesce)
 }
@@ -225,6 +225,7 @@ export function syncAtlasWorkspace(): void {
     artwork: expandedAtlasCanvas() ?? (workspaceImage.complete && workspaceImage.naturalWidth ? workspaceImage : undefined),
     selectSlice: appState.bdaSliceReturn ? undefined : selectAtlasSlice,
     guides: appState.atlasGuidesVisible, dirty: Boolean(appState.atlasEdits?.size), feedback: appState.atlasFeedback,
+    canUndo: Boolean(appState.atlasHistory.undo.length), canRedo: Boolean(appState.atlasHistory.redo.length),
   })
 }
 
@@ -429,7 +430,7 @@ export function populateTileInspector(): void {
   syncAtlasWorkspace()
 }
 
-export function loadTiles(path: string): void {
+export function loadTiles(path: string, selected?: number): void {
   if (appState.expandedAtlasImage?.bytes !== tileImageBytes(path)) appState.expandedAtlasImage = undefined
   appState.atlasFeedback = ""
   appState.selectedTileGroup = []
@@ -438,7 +439,7 @@ export function loadTiles(path: string): void {
   appState.movingTiles = []
   appState.tileDragStart = undefined
   appState.tileDraft = undefined
-  const previousUsage = bdaTileUsageKey(selectedBdaTileUsage())
+  const previousUsage = bdaTileUsageKey(appState.bdaTileUsages.find(usage => usage.index === (selected ?? appState.selectedTileIndex)))
   if (appState.archive?.format === "bda") {
     const tiles = bdaImageTiles(path)
     appState.tilePath = ""
@@ -460,7 +461,7 @@ export function loadTiles(path: string): void {
     appState.tileDocument = IniDocument.parse("")
     source.disabled = false
     sourceName.textContent = SXI_SKIN_PATH
-    reloadPalmSlices(undefined, path)
+    reloadPalmSlices(selected, path)
     return
   }
   if (sliceStore() === "none") {
@@ -480,7 +481,7 @@ export function loadTiles(path: string): void {
   setSourceValue(appState.tileDocument.toString())
   sourceName.textContent = appState.tilePath
   source.disabled = false
-  appState.selectedTileIndex = undefined
+  appState.selectedTileIndex = appState.slices.some(slice => slice.index === selected) ? selected : undefined
   updateSourceHighlight()
   populateTileInspector()
   drawAtlas()
@@ -507,7 +508,7 @@ function commitBdaTileInnerRect(rect: TileRect): void {
   const before = staged?.kind === "bytes" ? staged.after ?? info.bytes : info.bytes
   const after = updateBdaImageInnerRect(before, usage.ref, usage.highlighted, rect)
   if (appState.atlasEdits) {
-    stageTileChange({ kind: "bytes", path: info.path, before, after })
+    stageAtlasChanges([{ kind: "bytes", path: info.path, before, after }])
     slice.inner = rect
     populateTileInspector()
     drawAtlas()
@@ -624,19 +625,21 @@ export async function autoSliceSelectedImage(): Promise<void> {
   if (!currentArchive || !slicesEditable() || !path || !appState.tilePath && sliceStore() === "til" || !isEditing()) return
   const bytes = tileImageBytes(path)
   if (!bytes) return
+  const previous = appState.slices
   try {
     const scan = await decodePngMask(bytes)
-    let cells = detectGridCells(scan.mask, scan.width, scan.height)
-    // 没有透明间隔时整张图只有一块，改按分隔线切
-    if (cells.length <= 1) {
-      const lineCells = detectLineCells(scan.pixels, scan.width, scan.height)
-      if (lineCells.length > 1) cells = lineCells
-    }
+    if (appState.archive !== currentArchive || appState.selectedResourcePath !== path || draft !== appState.atlasEdits ||
+      bytes !== tileImageBytes(path) || previous !== appState.slices || !isEditing()) return
+    const cells = detectAtlasCells(scan)
     if (!cells.length) {
-      showStatus("未识别到可切片的透明图块")
+      showStatus("未识别到可切片的图块")
       return
     }
-    if (appState.archive !== currentArchive || appState.selectedResourcePath !== path || draft !== appState.atlasEdits || bytes !== tileImageBytes(path) || !isEditing()) return
+    const existing = new Set(previous.map(({ source }) => source.join(",")))
+    if (cells.length === previous.length && cells.every(source => existing.delete(source.join(",")))) {
+      showStatus("切片区域没有变化")
+      return
+    }
     if (sliceStore() === "palm") {
       appState.selectedTileGroup = []
       appState.tileSelectionAnchor = undefined
@@ -649,11 +652,7 @@ export async function autoSliceSelectedImage(): Promise<void> {
     for (const slice of appState.slices) removeTileSlice(appState.tileDocument, slice.index)
     cells.forEach((source, index) => updateTileSlice(appState.tileDocument, { index: index + 1, source }))
     writeTileText(appState.tilePath, before, withTileHeader(appState.tileDocument).toString())
-    loadTiles(path)
-    appState.selectedTileIndex = 1
-    updateSourceHighlight()
-    populateTileInspector()
-    drawAtlas()
+    loadTiles(path, 1)
     updateDirty()
     showStatus(`已自动切片 ${cells.length} 个区域`)
   } catch (error) {
@@ -729,7 +728,7 @@ export async function deleteSelectedTile(): Promise<void> {
     const next = text.replace(reference, (_, prefix: string, index: string) => prefix + (shifted.get(index) ?? index))
     if (next !== text) changes.push({ kind: "text", path, before: text, after: next })
   }
-  if (appState.atlasEdits) changes.forEach(stageTileChange)
+  if (appState.atlasEdits) stageAtlasChanges(changes)
   else commitBatch(changes)
   setSourceValue(appState.tileDocument.toString())
   appState.slices = tileSlices(appState.tileDocument)

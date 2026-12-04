@@ -445,6 +445,11 @@ export class SkinArchive {
     return strFromU8(bytes)
   }
 
+  readIni(path: string, text = this.getText(path)): IniDocument {
+    // Android BDS styles can override an earlier value with a later declaration of the same ID.
+    return IniDocument.parse(text, this.format === "bds" && /(?:^|\/)default\.css$/i.test(path) ? "last" : "first")
+  }
+
   /** getText drops a UTF-8 byte order mark; a file that has one keeps it, so an edit only changes what was edited. */
   setText(path: string, text: string): void {
     const current = this.getBytes(path)

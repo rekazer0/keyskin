@@ -35,7 +35,7 @@ export function fontControl(spec: { value: string; choices: FontChoice[]; placeh
   button.append(fontSample(state.mixed ? { value: "", label: "混合" } : choice, state.mixed ? "混合" : "Aa"), createIcon("chevron-down", 14))
   button.title = choice.detail ?? choice.label
   button.addEventListener("click", () => {
-    const choices = [...spec.choices]
+    const choices = spec.choices.map(option => !option.value && spec.placeholder ? { ...option, label: spec.placeholder } : option)
     if (spec.value && !choices.some(choice => choice.value === spec.value)) choices.push(choice)
     openFontPicker(`选择${label}`, choices, state.mixed ? undefined : spec.value, value => {
       if (wrap.isConnected && state.editable) commit(value)
@@ -60,9 +60,10 @@ async function drawFontSample(canvas: HTMLCanvasElement, choice: FontChoice, res
   context.font = `${size}px ${canvasFontFamily(family)}`
   const fit = Math.min(1, canvas.width * 0.9 / Math.max(1, context.measureText(text).width))
   context.font = `${size * fit}px ${canvasFontFamily(family)}`
-  context.textAlign = "center"
+  const listOption = canvas.closest(".ui-font-option")
+  context.textAlign = listOption ? "left" : "center"
   context.textBaseline = "middle"
-  context.fillText(text, canvas.width / 2, canvas.height / 2)
+  context.fillText(text, listOption ? 0 : canvas.width / 2, canvas.height / 2)
   canvas.dataset.fontFamily = loaded ? family ?? "system-ui" : ""
   canvas.setAttribute("aria-label", `${choice.label}：${text}`)
   canvas.setAttribute("aria-busy", "false")
@@ -99,9 +100,9 @@ function sampleObserver(): IntersectionObserver {
 }
 
 /** 只保留可见行的画布；占位与样本同高，滚动时列表不跳动。 */
-export function lazyFontSample(choice: FontChoice): HTMLElement {
+export function lazyFontSample(choice: FontChoice, sample?: string): HTMLElement {
   const slot = element("span", "ui-font-sample")
-  visibleSamples.set(slot, () => fontSample(choice, undefined, true))
+  visibleSamples.set(slot, () => fontSample(choice, sample, true))
   sampleObserver().observe(slot)
   releaseOnRemove(slot, () => fontSampleObserver?.unobserve(slot))
   return slot
@@ -110,7 +111,7 @@ export function lazyFontSample(choice: FontChoice): HTMLElement {
 /** 单击选中、确认后写回；取消、搜索和方向键浏览不会修改文档。 */
 function openFontPicker(title: string, choices: FontChoice[], current: string | undefined, commit: (value: string) => void): void {
   const dialog = element("dialog", "ui-dialog")
-  dialog.dataset.size = "sm"
+  dialog.dataset.variant = "font"
   dialog.setAttribute("aria-label", title)
   const form = element("form")
   form.method = "dialog"
@@ -145,9 +146,8 @@ function openFontPicker(title: string, choices: FontChoice[], current: string | 
       row.setAttribute("aria-selected", String(choice.value === selected))
       row.tabIndex = choice.value === selected || index === 0 && !selectedVisible ? 0 : -1
       row.title = choice.detail ?? choice.label
-      const name = Object.assign(element("strong"), { textContent: choice.label })
-      row.append(lazyFontSample(choice), name)
-      if (choice.detail) row.append(Object.assign(element("small"), { textContent: choice.detail }))
+      row.setAttribute("aria-label", [choice.label, choice.detail].filter(Boolean).join(" · "))
+      row.append(lazyFontSample(choice, "键设 Aa"), Object.assign(element("small"), { textContent: choice.label }), createIcon("check"))
       row.addEventListener("click", () => choose(row))
       row.addEventListener("dblclick", () => apply.click())
       row.addEventListener("keydown", event => {

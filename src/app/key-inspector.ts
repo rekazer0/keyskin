@@ -15,7 +15,7 @@ import { showError, showStatus } from "./file-operations"
 import { refreshBdaStyleReferenceField } from "../bda-editor.ts"
 import { actionFieldNames, preview, keyboardFields, layoutActionButtons, actionMeaningNodes } from "./canvas-interaction"
 import { actionDescription } from "../actions.ts"
-import { keyFields, skinFieldsGroup, toolbarFieldsGroup, keyboardFieldsGroup, keyOnlyGroups, textStyleGroup, keyGestureFieldsGroup, ssfGestureNote, keyTypographyFieldsGroup, selectedKeyName, selectedKeyPreview, selectedKeyContext, animationObjectHeading, quickInspector, skinFields, toolbarFields, keyTextLayerSwitch, $, canvasMultiToolbar, canvasMultiCount, keyLayoutFieldsGroup, keyActionMenuItems, gapFields, mode, theme } from "./dom"
+import { keyFields, documentFieldsGroup, skinFieldsGroup, toolbarFieldsGroup, keyboardFieldsGroup, keyOnlyGroups, textStyleGroup, keyGestureFieldsGroup, ssfGestureNote, keyTypographyFieldsGroup, selectedKeyName, selectedKeyPreview, selectedKeyContext, animationObjectHeading, quickInspector, skinFields, toolbarFields, keyTextLayerSwitch, $, keyLayoutFieldsGroup, keyActionMenuItems, gapFields, mode, theme } from "./dom"
 import { deferNumberInputRefresh } from "../number-input-wheel.ts"
 import { effectivePanelSection } from "../panel-tools.ts"
 import { createIcon } from "../icons"
@@ -113,18 +113,23 @@ export function withBdaPanelRefs(path: string, bytes: Uint8Array, part: NonNulla
   const source = JSON.parse(decodedBdaAppearancePart(bytes, part)) as Record<string, unknown>
   for (const steps of paths) {
     let target: unknown = source
+    let listOwner: Record<string, unknown> | undefined
     for (const [index, step] of steps.slice(0, -1).entries()) {
       if (target === null || typeof target !== "object") throw new Error(`BDA 面板缺少 ${steps.join(".")}`)
       const holder = target as Record<string, unknown>
       // A key without foreground layers has no foreStyles list yet.
       if (!Array.isArray(target) && holder[step] === undefined) holder[step] = /^\d+$/.test(steps[index + 1]) ? [] : {}
+      listOwner = Array.isArray(target) ? undefined : holder
       target = Array.isArray(target) ? target[Number(step)] : holder[step]
     }
     if (target === null || typeof target !== "object") throw new Error(`BDA 面板缺少 ${steps.join(".")}`)
     const last = steps[steps.length - 1]
     if (!ref) {
-      if (Array.isArray(target)) target.splice(Number(last), 1)
-      else delete (target as Record<string, unknown>)[last]
+      if (Array.isArray(target)) {
+        target.splice(Number(last), 1)
+        // BDA decoded panels omit empty repeated fields.
+        if (!target.length && listOwner) delete listOwner[steps[steps.length - 2]]
+      } else delete (target as Record<string, unknown>)[last]
     } else if (Array.isArray(target)) target[Number(last)] = { type: ref.type, key: ref.key }
     else (target as Record<string, unknown>)[last] = { type: ref.type, key: ref.key }
   }
@@ -209,6 +214,7 @@ export function populateKeyInspector(): void {
   // A Palm board has no layout document; its keys are read from skin.json.
   const hasSelection = Boolean((document || appState.archive?.format === "sxi") && sections.length && appState.selectedPath === appState.layoutPath)
   const layer = appState.previewLayerSelection?.layer
+  const styles = appState.previewLayerSelection?.artwork
   const slot = foregroundSlot(layer)
   const foregroundOnly = slot !== undefined
   const backgroundOnly = layer === "background"
@@ -250,7 +256,7 @@ export function populateKeyInspector(): void {
   }
   ssfGestureNote.hidden = !ssfSelected && !bdaSelected
   ssfGestureNote.textContent = bdaSelected ? "动作来自布局模板，仅供查看；BDA 外观配置不保存手势动作。" : "点击与滑动显示默认动作，长按优先读取皮肤配置。动作只读；可在「按键」中修改长按按键。"
-  selectedKeyName.textContent = hasSelection
+  selectedKeyName.textContent = styles ? `已选 ${styles.size} 个样式` : hasSelection
     ? listSelected ? "符号列表" : sections.length > 1 ? `已选 ${sections.length} 个按键` : `按键 ${sections[0]?.match(/\d+$/)?.[0] ?? ""}`.trim()
     : skinSelected
     ? "皮肤信息"
@@ -266,10 +272,10 @@ export function populateKeyInspector(): void {
       ? appState.selectedPath.split("/").pop() ?? "文档配置"
       : "整体布局"
   const animationView = !hasSelection && appState.animationDesignMode !== "all"
-  selectedKeyPreview.replaceChildren(createIcon(hasSelection ? bdaSelected ? "component" : sections.length > 1 ? "layers" : "key-round"
+  selectedKeyPreview.replaceChildren(createIcon(styles ? "layers" : hasSelection ? bdaSelected ? "component" : sections.length > 1 ? "layers" : "key-round"
     : animationView ? appState.animationDesignMode === "particle" ? "wand-sparkles" : "film" : "layout-panel-top", 16))
   selectedKeyPreview.hidden = false
-  selectedKeyContext.textContent = hasSelection
+  selectedKeyContext.textContent = styles && layer ? `${appState.selectedPath.split("/").pop()} · ${appearanceLabel}` : hasSelection
     ? `${appState.selectedPath.split("/").pop()} · ${sections.length > 1 ? "keys.*" : sections[0]}`
     : appState.selectedPath || "选择文件以查看属性"
   selectedKeyContext.title = appState.selectedPath
@@ -280,7 +286,7 @@ export function populateKeyInspector(): void {
       : bdaConfigSelected && /animationConfig$/i.test(appState.selectedPath)
         ? { name: animationModeTitle(appState.animationDesignMode), context: appState.selectedPath }
         : legacyAnimationInspectorTitle()
-  if (nativeTitle) {
+  if (nativeTitle && !styles) {
     selectedKeyName.textContent = nativeTitle.name
     selectedKeyContext.textContent = nativeTitle.context
     selectedKeyContext.title = nativeTitle.context
@@ -416,17 +422,15 @@ export function populateKeyInspector(): void {
   const multiAvailable = !layer && sections.length > 1 && !bdaSelected && !ssfSelected && !sections.some(isListCell)
   multiLayout.dataset.available = String(multiAvailable)
   multiLayout.hidden = !multiAvailable
-  canvasMultiToolbar.dataset.available = String(multiAvailable)
-  const multiLabel = appState.archive?.format === "bda"
-    ? "此格式不支持布局编辑" : sections.some(isListCell) ? "列表单元不支持批量布局"
-      : multiAvailable ? `将修改 ${sections.length} 个按键` : "选择 2 个或更多按键"
-  multiLayout.querySelector("[role=status]")!.textContent = multiLabel
-  canvasMultiCount.textContent = multiLabel
+  multiLayout.querySelector("[role=status]")!.textContent = `将修改 ${sections.length} 个按键`
+  multiLayout.querySelector<HTMLElement>("[data-layout-pair]")!.hidden = sections.length !== 2
   const layoutNote = keyLayoutFieldsGroup.querySelector<HTMLElement>(".inspector-heading-note")!
   layoutNote.hidden = !bdaSelected && !ssfSelected
   layoutNote.title = "此格式的按键几何由输入法定义，仅供查看"
   layoutNote.setAttribute("aria-label", layoutNote.title)
   const keyToolsAvailable = !layer && hasSelection && isEditing() && !bdaSelected && !ssfSelected && !listSelected
+  const mobileLayoutActions = keyLayoutFieldsGroup.querySelector<HTMLElement>(".mobile-key-layout-actions")!
+  mobileLayoutActions.hidden = !keyToolsAvailable
   for (const item of keyActionMenuItems) {
     item.hidden = !keyToolsAvailable
     item.disabled = item.hidden || item.dataset.keyActionRef === "swap" && appState.selectedKeySections.length !== 2
@@ -471,7 +475,8 @@ export function populateKeyInspector(): void {
   }
   void updateStylePreviews()
   animationObjectHeading.replaceChildren()
-  populateDocumentInspector(layer)
+  if (styles) documentFieldsGroup.hidden = true
+  else populateDocumentInspector(layer)
   populateBdaConfigInspector()
   if (!layer) populateAnimationStyleInspector(syncSelectionRows)
   syncPanelLayerStyles(Boolean(appState.archive && appState.layoutPath && appState.selectedPath === appState.layoutPath &&
@@ -484,7 +489,7 @@ export function populateKeyInspector(): void {
 
 function syncSelectionRows(): void {
   syncInspectorRows(JSON.stringify([appState.selectedPath, appState.selectedKeySections, appState.selectedCandidate,
-    appState.selectedToolbarSections, appState.previewLayerSelection?.layer, appState.previewLayerPressed, currentSkinState(), theme.value, appState.bdaTextLayer, mode.value, animationSelectionContext()]), appState.archive)
+    appState.selectedToolbarSections, appState.previewLayerSelection?.layer, appState.previewLayerSelection?.artwork && appState.previewLayerSelection.sections, appState.previewLayerPressed, currentSkinState(), theme.value, appState.bdaTextLayer, mode.value, animationSelectionContext()]), appState.archive)
 }
 
 export function updateSkinInfo(field: HTMLInputElement): void {

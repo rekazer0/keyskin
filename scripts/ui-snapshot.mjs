@@ -75,9 +75,9 @@ async function withPage(run, { viewport = { width: 1440, height: 900 }, colorSch
   if (errors.length) console.log(`  page errors: ${errors.join(" | ")}`)
 }
 
-async function openTemplate(page, template) {
+async function openTemplate(page, template, options) {
   await page.waitForSelector(".template-card", { state: "attached" })
-  await openEditorTemplate(page, template)
+  await openEditorTemplate(page, template, options)
   await page.waitForSelector(".canvas-wrap:not(.empty)")
   await page.waitForFunction(() => document.querySelector("#preview")?.getBoundingClientRect().height > 60)
   await page.waitForFunction(() => {
@@ -238,11 +238,13 @@ for (const colorScheme of ["light", "dark"]) await withPage(async (page) => {
   const suffix = colorScheme === "dark" ? "-dark" : ""
   await page.waitForSelector(".template-card", { state: "attached" })
   await capture(page, `mobile-welcome${suffix}`)
-  await openTemplate(page, "official-android-bds")
+  await openTemplate(page, "official-android-bds", { preview: true })
   await capture(page, `mobile-bds${suffix}`)
+  await page.getByRole("button", { name: "开始编辑", exact: true }).click()
   await page.waitForFunction(() => document.querySelector("#mode").value === "edit")
   const box = await page.locator("#preview").boundingBox()
   await page.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.45)
+  await page.locator("#mobile-inspector-resize").press("ArrowUp")
   await page.waitForSelector("#quick-inspector .key-layout-fields:not([hidden])")
   await page.waitForSelector("#quick-inspector .inspector-rail")
   await capture(page, `mobile-properties${suffix}`)

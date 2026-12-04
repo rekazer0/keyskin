@@ -10,16 +10,73 @@ const browser = await chromium.launch()
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, hasTouch: true })
   await page.addInitScript(() => localStorage.setItem('onboarding-tour-v1', 'done'))
-  const openSkin = async () => {
-    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
-    await dismissStartupDisclaimer(page)
-    await page.locator('#browser-open').setInputFiles({ name: 'gestures.bds', mimeType: 'application/octet-stream', buffer: Buffer.from(bdsFixture()) })
-    await page.waitForFunction(() => document.querySelector('.canvas-wrap:not(.empty)') && !document.querySelector('#open').disabled && !document.querySelector('#file-operation-dialog').open)
+  const openSkin = async (target = page) => {
+    await target.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+    await dismissStartupDisclaimer(target)
+    await target.locator('#browser-open').setInputFiles({ name: 'gestures.bds', mimeType: 'application/octet-stream', buffer: Buffer.from(bdsFixture()) })
+    await target.waitForFunction(() => document.querySelector('.canvas-wrap:not(.empty)') && !document.querySelector('#open').disabled && !document.querySelector('#file-operation-dialog').open)
   }
   await openSkin()
   const fit = page.locator('#preview-zoom-fit')
   const box = () => page.locator('#device-shell').boundingBox()
   const nextPaint = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1440, height: 500 }]) {
+    await page.setViewportSize(viewport)
+    await fit.click()
+    await page.waitForFunction(async () => {
+      const { appState } = await import('/src/app/state.ts')
+      const wrap = document.querySelector('.canvas-wrap')
+      const style = getComputedStyle(wrap)
+      const width = wrap.offsetWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) -
+        parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
+      const height = wrap.offsetHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) -
+        parseFloat(style.borderTopWidth) - parseFloat(style.borderBottomWidth)
+      const shell = document.querySelector('#device-shell').getBoundingClientRect()
+      const size = appState.canvasLogicalSize
+      const expectedWidth = Math.min(size.width, width * 0.8, height * 0.8 * size.width / size.height)
+      return Math.abs(shell.width - expectedWidth) < 1
+    })
+    const centered = await page.locator('.canvas-wrap').evaluate(wrap => {
+      const bounds = wrap.getBoundingClientRect()
+      const shell = document.querySelector('#device-shell').getBoundingClientRect()
+      return Math.abs(shell.x + shell.width / 2 - bounds.x - bounds.width / 2) < 1 &&
+        Math.abs(shell.y + shell.height / 2 - bounds.y - bounds.height / 2) < 1
+    })
+    assert.equal(centered, true, 'desktop fit stays centered at 80% of the available canvas')
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await fit.click()
+  await nextPaint()
+  const coordinates = page.locator('#preview-coordinates')
+  const crosshair = coordinates.locator('.preview-crosshair')
+  const toggleCrosshair = () => page.locator('#editor-crosshair').evaluate(input => input.click())
+  const moveOnCanvas = async () => {
+    const { x, y, width, height } = await page.locator('#preview').boundingBox()
+    await page.mouse.move(x + width / 2, y + height / 2)
+    await nextPaint()
+  }
+  await page.locator('#mode').selectOption('edit', { force: true })
+  await moveOnCanvas()
+  assert.equal(await crosshair.isVisible(), true)
+  await toggleCrosshair()
+  for (const mode of ['edit', 'preview']) {
+    await page.locator('#mode').selectOption(mode, { force: true })
+    await moveOnCanvas()
+    assert.match(await coordinates.innerText(), /x:\s*\d+\s+y:\s*\d+/)
+    assert.equal(await crosshair.isVisible(), false)
+    const readout = await coordinates.boundingBox()
+    const panel = await page.locator('#panel-status').boundingBox()
+    const log = await page.locator('#event-log').boundingBox()
+    const picker = await page.locator('#preview-mode-trigger').boundingBox()
+    assert.ok(log.x + log.width <= readout.x && readout.x + readout.width <= panel.x, 'readout sits between the log and panel dimensions')
+    assert.ok(readout.y >= panel.y && readout.y + readout.height <= panel.y + panel.height, 'readout shares the status row')
+    assert.ok(readout.y >= picker.y + picker.height, 'readout clears the preview mode picker')
+  }
+  await toggleCrosshair()
+  await page.locator('#mode').selectOption('edit', { force: true })
+  await moveOnCanvas()
+  assert.equal(await crosshair.isVisible(), true, 'crosshair returns to the canvas after re-enabling it')
+
   const wheels = (events) => page.evaluate(events => {
     const wrap = document.querySelector('.canvas-wrap')
     return events.map(event => !wrap.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ...event })))
@@ -131,7 +188,84 @@ try {
   await page.locator('#settings-workspace').waitFor({ state: 'hidden' })
   await openSkin()
   assert.equal(await fit.getAttribute('aria-pressed'), 'false', 'opening a skin uses the saved canvas lock default')
-  console.log('Canvas pan, wheel and pinch zoom, lock preference and settings draft passed')
+
+  await checkMobileSwipes()
+  console.log('Canvas pan, wheel and pinch zoom, lock preference, and mobile layer swipes passed')
+
+  async function checkMobileSwipes() {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' })
+    await page.addInitScript(() => localStorage.setItem('onboarding-tour-v1', 'done'))
+    await openSkin(page)
+    await page.locator('.mobile-preview-return').tap()
+    await page.evaluate(async () => {
+      const { appState } = await import('/src/app/state.ts')
+      const { selectFile } = await import('/src/app/navigation.ts')
+      selectFile(appState.archive.names().find(path => path.endsWith('/py_26.ini')))
+    })
+    await page.waitForFunction(async () => (await import('/src/app/canvas-interaction.ts')).preview.foregroundCount === 2)
+    const touch = await page.context().newCDPSession(page)
+    const state = () => page.evaluate(async () => {
+      const { appState } = await import('/src/app/state.ts')
+      return [appState.archive.revision, appState.selectedKeySections]
+    })
+    const layerName = page.locator('.ui-canvas-layer-status strong')
+    const waitForLayer = name => page.waitForFunction(name =>
+      document.querySelector('.ui-canvas-layer-status strong')?.textContent === name, name)
+    const singleTouch = (type, point) => touch.send('Input.dispatchTouchEvent', {
+      type, touchPoints: point ? [{ id: 1, ...point }] : [],
+    })
+    const swipe = async (dx, dy, start) => {
+      if (!start) {
+        const { x, y, width, height } = await page.locator('#preview').boundingBox()
+        start = { x: x + width / 2, y: y + height / 2 }
+      }
+      await singleTouch('touchStart', start)
+      await singleTouch('touchMove', { x: start.x + dx, y: start.y + dy })
+      await singleTouch('touchEnd')
+    }
+    const [revision] = await state()
+    await swipe(60, 0)
+    await waitForLayer('按键前景 2')
+    for (const name of ['整体', '键盘背景', '按键背景', '按键前景 1']) {
+      await swipe(-60, 0)
+      await waitForLayer(name)
+    }
+    await swipe(-10, 0)
+    await swipe(8, 55)
+    assert.equal(await layerName.textContent(), '按键前景 1', 'short and vertical gestures keep the current layer')
+    await page.locator('#mode').selectOption('preview', { force: true })
+    await swipe(-60, 0)
+    assert.equal(await layerName.textContent(), '按键前景 1', 'interactive preview keeps its native key gestures')
+    await page.locator('#mode').selectOption('edit', { force: true })
+    const choosePreview = async mode => {
+      await page.locator('#preview-mode-trigger').tap()
+      await page.locator(`#preview-modes [data-preview-mode="${mode}"]`).tap()
+      await page.waitForFunction(mode => document.querySelector('.canvas-wrap').dataset.explodedPreview === mode, mode)
+    }
+    await choosePreview('flat')
+    const flatKey = page.locator('#preview-layer-background button[data-section="KEY1"]')
+    const flatBox = await flatKey.boundingBox()
+    await swipe(60, 0, { x: flatBox.x + flatBox.width / 2, y: flatBox.y + flatBox.height / 2 })
+    await waitForLayer('按键背景')
+    assert.deepEqual((await state())[1], [], 'a swipe starting on a layer key does not select that key')
+    await flatKey.tap()
+    assert.deepEqual((await state())[1], ['KEY1'], 'tapping still selects a key')
+
+    await choosePreview('3d')
+    const { x: orbitX, y: orbitY, height: orbitHeight } = await page.locator('#preview-exploded').boundingBox()
+    const orbitStart = { x: orbitX + 90, y: orbitY + orbitHeight / 2 }
+    const camera = () => page.locator('#preview-layer-background').evaluate(layer => getComputedStyle(layer).transform)
+    const facing = await camera()
+    await swipe(60, 0, orbitStart)
+    await waitForLayer('键盘背景')
+    assert.equal(await camera(), facing, 'a horizontal swipe switches the 3D layer without rotating')
+    await swipe(20, 42, orbitStart)
+    await page.waitForFunction(facing => getComputedStyle(document.querySelector('#preview-layer-background')).transform !== facing, facing)
+    assert.notEqual(await camera(), facing, 'a diagonal gesture still rotates the 3D preview')
+    assert.equal(await layerName.textContent(), '键盘背景')
+    assert.equal((await state())[0], revision, 'layer swipes leave the document revision unchanged')
+    await page.close()
+  }
 } finally {
   await browser.close()
   await server.close()

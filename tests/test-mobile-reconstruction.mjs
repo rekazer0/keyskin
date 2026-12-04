@@ -33,8 +33,7 @@ try {
     await page.waitForFunction(() => !document.querySelector("#file-operation-dialog").open || !document.querySelector("#file-operation-close").disabled)
     if (await page.locator("#file-operation-dialog[open]").count()) await page.locator("#file-operation-close").click()
     assert.equal(await page.locator("#mode").inputValue(), "preview")
-    assert.equal(await page.locator("#simulated-output").getAttribute("placeholder"), "")
-    assert.doesNotMatch(await page.locator(".mobile-simulation").innerText(), /小确幸|仅模拟/)
+    assert.equal(await page.locator("#simulated-output").isVisible(), false)
     await page.getByRole("button", { name: "开始编辑", exact: true }).click()
     await page.evaluate(async () => {
       const { selectFile } = await import("/src/app/navigation.ts")

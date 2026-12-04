@@ -2,7 +2,7 @@ import { bdaStyleID, bdaStyleRef } from "../bda.ts"
 import { addBdaStyle, updateBdaStyle } from "../bda-encode.ts"
 import { decodeBdaAppearance } from "../bda-decode.ts"
 import { renderBdaStyleEditor } from "../bda-editor.ts"
-import { element } from "../dom-element.ts"
+import { element, iconButton } from "../dom-element.ts"
 import { IniDocument } from "../ini.ts"
 import { nextStyleID } from "../layout-image.ts"
 import { closeDialog } from "../motion.ts"
@@ -11,7 +11,7 @@ import { SXI_SKIN_PATH, parseSkinJson } from "../palm/sxi-json.ts"
 import { updateTileSlice, withTileHeader } from "../tiles.ts"
 import { bindDialog } from "./ask"
 import { currentBdaAppearance, refreshBdaLayout, refreshSelectedBdaSource, visualResolver } from "./bda-documents"
-import { source } from "./canvas-interaction"
+import { mobilePortraitQuery, source } from "./canvas-interaction"
 import { setSourceValue, styleConfigPath } from "./config-context"
 import { asset, deviceShell, sourceEditor, sourceName, workspaceImageFigure } from "./dom"
 import { commitBytes, groupUndoChanges, isEditing, updateDirty } from "./edit-history"
@@ -119,7 +119,7 @@ export async function editReferencedStyle(input: HTMLInputElement, allStyles: ()
       loadTiles(path)
       appState.selectedTileIndex = ref
         ? appState.bdaTileUsages.find(usage => usage.ref.key === ref.key && usage.highlighted === highlighted)?.index ?? appState.selectedTileIndex
-        : appState.slices.find(slice => slice.source.every((value, index) => value === visual.source?.[index]))?.index ?? appState.slices[0]?.index
+        : visual.atlasTile?.index ?? appState.slices.find(slice => slice.source.every((value, index) => value === visual.source?.[index]))?.index ?? appState.slices[0]?.index
       populateTileInspector()
       drawAtlas()
       return
@@ -131,25 +131,29 @@ export async function editReferencedStyle(input: HTMLInputElement, allStyles: ()
   if (!["text", "color", "anim"].includes(kind)) return allStyles()
   const path = styleConfigPath()
   const section = `STYLE${id}`
-  const ini = archive.isText(path) ? IniDocument.parse(archive.getText(path)) : undefined
+  const ini = archive.isText(path) ? archive.readIni(path) : undefined
   const palm = archive.format === "sxi" ? parseSkinJson(archive.getText(SXI_SKIN_PATH)) : undefined
   if (!ref && !(ini?.sections().includes(section) || palm && palmStyle(id, palm))) return allStyles()
   const dialog = element("dialog", "ui-dialog")
   dialog.id = "style-reference-editor"
+  const textEditor = kind !== "anim"
+  if (textEditor) dialog.dataset.variant = "typography"
   const form = element("form", "ui-form")
   form.method = "dialog"
   const header = element("header", "ui-dialog-header")
   const title = element("h2")
-  title.textContent = `编辑${kind === "anim" ? "动画" : "文字"}样式 · ${stylePickerLabel(id)}`
-  dialog.setAttribute("aria-label", title.textContent)
-  const heading = element("div")
-  heading.append(title)
-  const back = Object.assign(element("button", "ui-button"), { type: "button", textContent: "全部样式" })
-  back.dataset.variant = "quiet"
-  back.addEventListener("click", () => { void closeDialog(dialog, "styles") })
+  const name = `编辑${textEditor ? "文字" : "动画"}样式`
+  const label = stylePickerLabel(id)
+  title.textContent = name
+  dialog.setAttribute("aria-label", `${name} · ${label}`)
+  const heading = element("div", "ui-dialog-title")
+  heading.append(title, Object.assign(element("span", "ui-badge"), { textContent: label }))
+  const back = iconButton("arrow-left", "全部样式", () => { void closeDialog(dialog, "styles") })
   header.append(back, heading)
   const body = element("div", "ui-dialog-body")
-  body.dataset.layout = "stack"
+  const fields = textEditor ? element("div", "ui-dialog-fields") : body
+  if (textEditor) body.append(fields)
+  else body.dataset.layout = "stack"
   const footer = element("footer", "ui-dialog-footer")
   const status = element("span", "ui-dialog-status ui-field-error")
   status.setAttribute("role", "status")
@@ -159,18 +163,38 @@ export async function editReferencedStyle(input: HTMLInputElement, allStyles: ()
   const cancel = Object.assign(element("button", "ui-button"), { type: "button", textContent: "取消", autofocus: true })
   cancel.addEventListener("click", () => { void closeDialog(dialog, "cancel") })
   footer.append(status, cancel, saveAs, save)
-  form.append(header, body, footer)
+  const types = element("div", "ui-segmented mobile-style-editor-types")
+  if (textEditor) {
+    types.setAttribute("role", "group")
+    types.setAttribute("aria-label", "样式内容")
+    for (const [index, type] of ["文字", "图片", "切片"].entries()) {
+      const button = Object.assign(element("button"), { type: "button", textContent: type, disabled: index > 0 })
+      button.setAttribute("aria-pressed", String(index === 0))
+      types.append(button)
+    }
+  }
+  form.append(header)
+  if (textEditor) form.append(types)
+  form.append(body, footer)
   dialog.append(form)
   let bytes = bda?.bytes
   const render = () => {
-    if (ref && bytes) renderBdaStyleEditor(body, {
+    if (ref && bytes) renderBdaStyleEditor(fields, {
       appearance: decodeBdaAppearance(bytes), ref, editable: true, resolver: visualResolver(),
       onStyleChange: (_, key, value) => {
         try { bytes = updateBdaStyle(bytes!, ref, key, value); status.textContent = ""; render() }
         catch (error) { status.textContent = error instanceof Error ? error.message : String(error) }
       },
     })
-    else void renderStyleResourceDetail({ container: body, id, refresh: render, textIndex, draft: { ini, palm, animated: kind === "anim" } })
+    else void renderStyleResourceDetail({ container: fields, id, refresh: render, textIndex, draft: { ini, palm, animated: !textEditor } })
+    if (textEditor) {
+      body.querySelector(":scope > .ui-typography-preview")?.remove()
+      const preview = fields.querySelector(".ui-typography-preview")
+      if (preview) {
+        preview.classList.add("ui-checker")
+        body.prepend(preview)
+      }
+    }
   }
   form.addEventListener("submit", event => {
     if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
@@ -208,7 +232,26 @@ export async function editReferencedStyle(input: HTMLInputElement, allStyles: ()
   })
   bindDialog(dialog)
   header.querySelector(".ui-mobile-back")?.remove()
+  const badge = heading.querySelector("span")!
+  const close = header.querySelector<HTMLButtonElement>('button[aria-label="关闭"]')!
+  const info = ini?.get(section, "INFO")?.trim()
+  const syncMobileHeader = () => {
+    const mobile = mobilePortraitQuery.matches
+    title.textContent = mobile ? "文字样式" : name
+    badge.textContent = mobile && info ? `${label} · ${info}` : label
+    close.hidden = mobile
+    if (mobile) header.append(cancel, save)
+    else {
+      saveAs.before(cancel)
+      footer.append(save)
+    }
+  }
+  if (textEditor) {
+    syncMobileHeader()
+    mobilePortraitQuery.addEventListener("change", syncMobileHeader)
+  }
   dialog.addEventListener("close", () => {
+    mobilePortraitQuery.removeEventListener("change", syncMobileHeader)
     dialog.remove()
     if (dialog.returnValue === "styles" && current()) allStyles()
   }, { once: true })

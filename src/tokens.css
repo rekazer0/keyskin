@@ -77,6 +77,8 @@
   --content-max-width: 1100px;  /* 欢迎页等整页内容的最大宽度 */
   --editor-dialog-width: 1100px;
   --editor-dialog-height: 855px;
+  --font-dialog-width: 520px;
+  --font-dialog-list-height: 430px;
   --atlas-inspector-width: 320px;
   --atlas-preview-height: 240px;
   --inspector-rail-width: calc(var(--font-size-xs) * 4 + var(--space-lg)); /* 四字标签及两层内边距、分隔线 */
@@ -136,16 +138,19 @@
   /* 动效：3 档时长，进入、展开与平滑往复曲线 */
   --duration-fast: 120ms;   /* hover、按下、颜色变化 */
   --motion-repeat: infinite; /* 减少动态效果时不启动循环 */
+  --canvas-layer-highlight-duration: 1000ms;
+  --canvas-layer-muted-opacity: 0.6;
+  --canvas-layer-dialog-width: 840px;
+  --canvas-layer-card-width: 100px;
+  --canvas-layer-card-height: 120px;
+  --canvas-drop-opacity: 0.65;
+
   --long-press-delay: 500ms; /* 长按选择，不受减少动态效果影响 */
   --double-click-delay: 400ms; /* 位移控件等待双击，不受减少动态效果影响 */
   --animation-thumbnail-gap: 500ms; /* 动画卡片两次自动播放之间的间隔 */
   --duration-base: 200ms;   /* 展开收起、浮层出现 */
   --duration-slow: 320ms;   /* 对话框、sheet、页面切换 */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
-  --canvas-layer-highlight-duration: 1000ms;
-  --canvas-layer-muted-opacity: 0.25;
-  --canvas-drop-opacity: 0.65;
-
   --ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.45, 0, 0.55, 1);
 
@@ -186,7 +191,6 @@
   --accent-fill: var(--accent);
   --accent-soft: #EAF0FF;
   --selection: #ff6b2c;
-  --selection-soft: #ffefe6;
   --state-ok: #12a150;
   --state-warn: #b87a00;
   --state-danger: #e5484d;
@@ -239,11 +243,14 @@
   --guide-drag-label: #ffffff; /* 间距数值 */
   --guide-layout: #ef3e52;     /* 布局辅助线 */
   --canvas-resize: #087ff5;    /* 尺寸调整外框与四角拖柄 */
-  --canvas-selection-width: 4px; /* 单选、多选的实线选框 */
+  --canvas-selection-width: 2px; /* 单选、多选的实线选框 */
   --guide-selected: var(--canvas-resize); /* 选中按键的辅助线 */
   /* 图层预览用中性色，透出下方图层但不表示选中状态 */
   --layer-preview-fill: rgb(128 128 128 / 12%);
   --layer-preview-edge: rgb(128 128 128 / 58%);
+  --layer-preview-keyboard: rgb(114 190 162 / 35%);
+  --layer-preview-background: rgb(238 164 112 / 35%);
+  --layer-preview-foreground: rgb(203 142 198 / 35%);
   /* 代码高亮：GitHub Primer（prettylights）配色 */
   --source-background: #ffffff;
   --source-gutter-background: #f6f8fa;
@@ -297,7 +304,7 @@
     --mobile-dock-grip-inset: var(--space-md);
     --_mobile-dock-peek: calc(var(--space-xl) + var(--mobile-control-height) + var(--space-xs));
     --_mobile-dock-max-canvas: max(0px, calc(var(--mobile-workspace-height) - var(--_mobile-dock-peek)));
-    --_mobile-dock-min-canvas: min(calc(var(--mobile-control-height) * 2), var(--_mobile-dock-max-canvas));
+    --_mobile-dock-min-canvas: min(calc(var(--mobile-control-height) * 3 + var(--space-lg)), var(--_mobile-dock-max-canvas));
     --_mobile-dock-target: var(--mobile-inspector-split);
     --mobile-preview-height: clamp(var(--_mobile-dock-min-canvas), var(--_mobile-dock-drag, var(--_mobile-dock-target)), var(--_mobile-dock-max-canvas));
   }
@@ -314,7 +321,6 @@
       --safe-area-left: var(--android-overlap-left, env(safe-area-inset-left, 0px));
       --safe-area-right: var(--android-overlap-right, env(safe-area-inset-right, 0px));
       --mobile-inspector-split: calc(var(--mobile-workspace-height) / 2);
-      --mobile-simulation-height: 34vh;
     }
     :root[data-mobile-dock="true"] {
       --mobile-dock-grip-inset: var(--space-xl);
@@ -342,7 +348,6 @@
   --accent: #7a9bff;
   --accent-soft: #1d2740;
   --selection: #ff8a55;
-  --selection-soft: #3a2418;
   --state-ok: #3dd68c;
   --state-warn: #f5c445;
   --state-danger: #ff6b6b;
@@ -496,6 +501,11 @@
     --radius-home: 20px;
     --radius-homepreview: 10px;
     --mobile-home-gutter: 20px;
+    --mobile-home-art-height: 240px;
+    --mobile-home-keyboard-width: 228px;
+    --mobile-home-key-height: 22px;
+    --mobile-home-info-row-height: 56px;
+    --mobile-typography-preview-height: 148px;
     --about-logo-size: 56px;
     --font-size-page: 24px;
     --mobile-page-padding: 20px;
@@ -507,7 +517,6 @@
     --mobile-control-height: 44px;
     --mobile-primary-height: 56px;
     --mobile-sidebar-width: 352px;
-    --mobile-simulation-height: clamp(120px, 34vh, 280px);
     --state-ok: #27846D;
     --line: #E4E9F19E;
     --line-soft: #E4E9F18C;

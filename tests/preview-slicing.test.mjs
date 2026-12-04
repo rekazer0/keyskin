@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { constrainedCanvasSize, drawNineSliceImage, drawVisual, nineSliceRegion } from "../src/preview-draw.ts"
+import { constrainedCanvasSize, drawNineSliceImage, drawVisual, isNativeAtlasSample, nineSliceRegion } from "../src/preview-draw.ts"
 
 // Model the shared scratch canvas: resizing or clearing wipes it and drawing replaces pixels.
 function setup() {
@@ -24,10 +24,10 @@ function setup() {
   return {
     frames,
     clears,
-    draw(image, width, height, nineSlicePixelScale = 1) {
+    draw(image, width, height, nineSlicePixelScale = 1, sample = false) {
       drawNineSliceImage(context, {
         image, source: [10, 20, 106, 151], inner: [52, 64, 2, 17], nineSlicePixelScale,
-      }, { x: 13, y: 12, width, height }, () => buffer)
+      }, { x: 13, y: 12, width, height }, () => buffer, sample)
     },
   }
 }
@@ -74,6 +74,27 @@ test('the editing guides use the same fixed borders as the rendered slices', () 
   assert.deepEqual(nineSliceRegion(visual, { x: 13, y: 12, width: 10, height: 10 }), [5, 5, 0, 0])
 })
 
+test('the canvas uses the stretch sample when device pixels match the atlas slice', () => {
+  const visual = { atlasTile: { index: 1, imageName: 'keycap' }, source: [0, 0, 106, 150], nineSlicePixelScale: 2 }
+  const frame = { x: 10, y: 20, width: 106, height: 150 }
+  const destination = { ...frame, width: 53, height: 75 }
+  assert.equal(isNativeAtlasSample(visual, destination, frame), true)
+  assert.equal(isNativeAtlasSample(visual, frame, frame), false)
+  assert.equal(isNativeAtlasSample(visual, { ...destination, x: 9 }, frame), false)
+})
+
+test('the slice sample visibly stretches inside a fixed destination and projects the same guides', () => {
+  const { draw, frames } = setup()
+  const image = {}
+  draw(image, 106, 151)
+  draw(image, 106, 151, 1, true)
+  assert.deepEqual(frames[0].args, frames[1].args, 'only internal patches get stretched')
+  const centre = frames[1].slices[4].slice(5)
+  assert.deepEqual(centre, [30, 51, 46, 44])
+  const visual = { source: [10, 20, 106, 151], inner: [52, 64, 2, 17] }
+  assert.deepEqual(nineSliceRegion(visual, { x: 13, y: 12, width: 106, height: 151 }, true), centre)
+})
+
 test('reuses a raster at different positions but not after its pixels change', (t) => {
   let painted = 0
   const previousDocument = globalThis.document
@@ -100,6 +121,11 @@ test('reuses a raster at different positions but not after its pixels change', (
   drawVisual(context, visual, { ...destination, width: 121 }, true)
   assert.equal(painted, 54)
   assert.equal(new Set(drawn.map(({ buffer }) => buffer)).size, 6)
+  drawVisual(context, visual, destination, true, true)
+  drawVisual(context, visual, { ...destination, x: 140 }, true, true)
+  assert.equal(painted, 63, 'the stretch sample is cached separately from normal rendering')
+  assert.notEqual(drawn[0].buffer, drawn[7].buffer)
+  assert.equal(drawn[7].buffer, drawn[8].buffer)
 })
 
 test('thumbnail backing size stays within its pixel budget', () => {

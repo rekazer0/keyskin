@@ -5,13 +5,14 @@ import { layoutLabel } from "./file-tree"
 
 /** 复用画布的真实渲染，保持原生格式、文字、图片和按下态一致。 */
 export function syncMobileKeyPreview(pressed = false): void {
+  if (appState.previewLayerSelection?.artwork) { mobileKeyPreview.hidden = true; return }
   const layoutName = appState.layoutPath && /\.ini$/i.test(appState.layoutPath)
     ? layoutLabel(appState.layoutPath.split("/").pop()!) : layout.selectedOptions[0]?.textContent ?? "画布"
   if (!appState.selectedKeySections.length && appState.selectedPath === appState.layoutPath && appState.layoutPath && !appState.selectedCandidate && !appState.selectedToolbarSections.length) {
     selectedKeyName.textContent = layoutName
     const { width, height } = preview.logicalSize()
     selectedKeyContext.textContent = mobilePortraitQuery.matches && appState.archive
-      ? `${width} × ${height} · ${appState.archive.format.toUpperCase()} · 点按选择按键` : "轻点上方按键，开始编辑"
+      ? `${width} × ${height} · ${appState.archive.format.toUpperCase()}` : "轻点上方按键，开始编辑"
   }
   if (appState.animationDesignMode !== "all") {
     const title = document.querySelector<HTMLElement>("#document-fields")?.dataset.mobileAnimationLabel

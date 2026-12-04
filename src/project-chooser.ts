@@ -79,9 +79,6 @@ export function initializeProjectChooser(form: HTMLFormElement): void {
   syncSelection()
   section.append(legend, grid)
   body.append(section)
-  const intro = element("div", "mobile-project-intro")
-  intro.append(Object.assign(element("h1"), { textContent: "选个模板，开始创作" }), Object.assign(element("p", "ui-field-note"), { textContent: "官方模板优先，也可从已有皮肤开始" }))
-  body.prepend(intro)
   for (const section of [...form.children]) {
     if (section !== header) section.remove()
   }

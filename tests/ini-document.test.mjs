@@ -1,5 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { strToU8 } from 'fflate'
+import { SkinArchive } from '../src/skin.ts'
 import { IniDocument } from '../src/ini.ts'
 
 const SOURCE = '[PANEL]\nKEY_NUM=2\n[KEY1]\nVIEW_RECT=0,0,1,1\n[KEY1]\nVIEW_RECT=9,9,9,9\n[KEY3]\nX=1'
@@ -60,4 +62,19 @@ test('a new entry joins its section above the blank lines that separate sections
   empty.set('A', 'X', '1')
   empty.set('B', 'Y', '2')
   assert.equal(empty.toString(), '[A]\nX=1\n\n[B]\nY=2\n')
+})
+
+
+test('BDS styles use the later value for a duplicate ID without rewriting the source', () => {
+  const path = 'light/skin/res/default.css'
+  const text = '[STYLE388]\r\nNM_IMG=old,19\r\n[STYLE388]\r\nNM_IMG=space,1\r\n'
+  const archive = SkinArchive.fromFiles(new Map([['res/default.css', strToU8(text)]]))
+  const document = archive.readIni(path)
+  assert.equal(document.toString(), text)
+  assert.equal(document.get('STYLE388', 'NM_IMG'), 'space,1')
+  assert.equal(SkinArchive.fromFiles(new Map([['skin/res/default.css', strToU8(text)]])).readIni(path).get('STYLE388', 'NM_IMG'), 'old,19')
+  document.set('STYLE388', 'NM_IMG', 'space,2')
+  assert.equal(document.toString(), text.replace('space,1', 'space,2'))
+  document.remove('STYLE388', 'NM_IMG')
+  assert.equal(document.get('STYLE388', 'NM_IMG'), undefined, 'clearing does not reactivate the old value')
 })

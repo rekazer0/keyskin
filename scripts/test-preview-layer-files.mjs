@@ -48,7 +48,7 @@ try {
   const operation = page.locator('#file-operation-dialog')
   const label = layer => page.locator(`[aria-controls="preview-layer-${layer}"]`)
   const plane = layer => page.locator(`#preview-layer-${layer}`)
-  const key = (layer, section = 'KEY1') => plane(layer).locator(`[data-section="${section}"]`)
+  const key = (layer, section = 'KEY1') => plane(layer).locator(`button[data-section="${section}"]`)
   const pixel = (layer, x, y) => plane(layer).locator('[data-preview-source="preview"] canvas').evaluate((canvas, [x, y]) =>
     [...canvas.getContext('2d').getImageData(Math.floor(x * canvas.width / 420), Math.floor(y * canvas.height / 200), 1, 1).data], [x, y])
   const waitPixel = (layer, x, y, expected) => page.waitForFunction(({ layer, x, y, expected }) => {

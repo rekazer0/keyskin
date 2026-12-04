@@ -53,3 +53,40 @@ test('drag frames keep each key background and foreground when press animations 
   preview.editDrag = undefined
   assert.deepEqual(await frame(), moved, 'releasing the pointer keeps the same styles')
 })
+
+test('BDS paints mixed foregrounds in slot order in normal and pressed previews', async () => {
+  const keys = previewItems(IniDocument.parse([
+    '[KEY9]', 'VIEW_RECT=0,0,100,100', 'FORE_STYLE=79,2,0,12,2988,46',
+  ].join('\n')))
+  const draws = []
+  const context = {
+    setTransform() {}, clearRect() {},
+    drawImage(image) { draws.push(image.name) },
+    fillText(text) { draws.push(text) },
+  }
+  const preview = Object.assign(Object.create(Preview.prototype), {
+    keys, drawID: 0, panelWidth: 100, panelHeight: 100, panelTopInset: 0,
+    theme: 'light', transparent: true, mode: 'edit', selected: new Set(), draftSections: new Set(),
+    legacyAnimationStates: new Map(), scenes: new Map(),
+    canvas: { width: 100, height: 100, getContext: () => context },
+    resolver: {
+      androidKeyLayers: true,
+      resolve: async () => undefined,
+      resolveText: () => undefined,
+      resolveStyleText: (style) => ({ 79: { text: 'WXYZ' }, 2: { text: '清空' }, 46: { text: 'r' } })[style],
+    },
+    resolveVisual: async (style, pressed) => {
+      if (style !== '12' && style !== '2988') return undefined
+      return { image: { name: pressed ? `pressed-${style}` : style }, source: [0, 0, 40, 40] }
+    },
+    resolveToolbar: async () => [],
+  })
+
+  await paintPreview(preview)
+  assert.deepEqual(draws, ['WXYZ', '清空', '12', '2988', 'r'])
+
+  draws.length = 0
+  preview.pressPreview = true
+  await paintPreview(preview)
+  assert.deepEqual(draws, ['WXYZ', '清空', 'pressed-12', 'pressed-2988', 'r'])
+})

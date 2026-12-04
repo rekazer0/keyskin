@@ -50,7 +50,7 @@ const CANDIDATE_NOTE = "真机候选字使用用户字体，皮肤只能改字�
 
 /** 写回用的文档：每次新解析一份，改动不会串到检查器读的那份缓存。 */
 function iniDocument(path: string): IniDocument | undefined {
-  return appState.archive?.isText(path) ? IniDocument.parse(appState.archive.getText(path)) : undefined
+  return appState.archive?.isText(path) ? appState.archive.readIni(path) : undefined
 }
 
 /** What `refs` show for `property` in the current default.css, read like the preview. */

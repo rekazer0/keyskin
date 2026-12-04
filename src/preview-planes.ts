@@ -26,6 +26,8 @@ export function previewLayerInfo(layer: PreviewLayer) {
 
 export type KeyPlane = (slot: number, rect?: Rect, wireframe?: boolean) => CanvasRenderingContext2D
 
+export type PreviewLayerSelection = { layer: PreviewLayer; sections: string[]; artwork?: ReadonlyMap<string, Rect> }
+
 const lastHit = new WeakMap<Element, { x: number; y: number; button: HTMLButtonElement }>()
 
 type Target = { button: HTMLButtonElement; frame: number; rect: Rect }
@@ -42,18 +44,32 @@ type Surface = {
 export class PreviewPlanes {
   private readonly surfaces = new Map<PreviewLayer, Surface>()
   private frame = 0
+  private readonly preview: Preview
+  private readonly name: string
+  private readonly plane: (layer: PreviewLayer) => HTMLDivElement
+  private readonly ready: () => void
+  private readonly selected: () => PreviewLayerSelection | undefined
+  private readonly onPick: (layer: PreviewLayer, sections: string[], panel: boolean) => void
+  private readonly sourceType: "candidate" | "keyboard"
   foregroundCount = 1
 
   constructor(
-    private readonly preview: Preview,
-    private readonly name: string,
-    private readonly plane: (layer: PreviewLayer) => HTMLDivElement,
-    private readonly ready: () => void,
-    private readonly selected: () => { layer: PreviewLayer; sections: readonly string[] } | undefined,
-    private readonly onPick: (layer: PreviewLayer, sections: string[], panel: boolean) => void,
-    private readonly sourceType: "candidate" | "toolbar" | "keyboard",
-    readonly pressed: () => boolean,
-  ) {}
+    preview: Preview,
+    name: string,
+    plane: (layer: PreviewLayer) => HTMLDivElement,
+    ready: () => void,
+    selected: () => PreviewLayerSelection | undefined,
+    onPick: (layer: PreviewLayer, sections: string[], panel: boolean) => void,
+    sourceType: "candidate" | "keyboard",
+  ) {
+    this.preview = preview
+    this.name = name
+    this.plane = plane
+    this.ready = ready
+    this.selected = selected
+    this.onPick = onPick
+    this.sourceType = sourceType
+  }
 
   paint(
     keys: PreviewItem[],
@@ -64,6 +80,11 @@ export class PreviewPlanes {
   ): void {
     this.frame++
     const keyboard = this.surface("keyboard")
+    if (this.sourceType === "candidate") {
+      this.clearCanvas(keyboard.context)
+      paintPanel?.(keyboard.context)
+      return
+    }
     const back = this.surface("background")
     const fore = this.surface("foreground")
     let foregroundCount = 1
@@ -72,7 +93,7 @@ export class PreviewPlanes {
     const selected = this.selected()
     const selectionKeys: PreviewItem[] = []
     const panelRect = { x: 0, y: 0, width: this.preview.panelWidth, height: this.preview.surfaceHeight }
-    if (this.sourceType === "keyboard") this.target(keyboard, "", panelRect, !paintPanel, selected?.layer === "keyboard" && !selected.sections.length, previewLayerInfo("keyboard").label)
+    this.target(keyboard, "", panelRect, !paintPanel, selected?.layer === "keyboard" && !selected.sections.length, previewLayerInfo("keyboard").label)
     for (const key of keys) {
       const area = this.visibleRect(this.preview.editRect(key))
       const picked = selected?.sections.includes(key.section)
@@ -107,10 +128,10 @@ export class PreviewPlanes {
     paintTop?.(fore.context)
     const context = selected && this.surfaces.get(selected.layer)?.context
     if (selected && context) {
-      if (selected.layer === "keyboard" && !selected.sections.length && this.preview.selectionFrame?.section !== "") {
+      if (selected.layer === "keyboard" && !selected.sections.length && !selected.artwork && !this.preview.selectionFrames?.has("")) {
         drawSelectionOutline(this.preview, context, panelRect, "--guide-selected")
       }
-      for (const key of selectionKeys) drawKeySelection(this.preview, context, key, scene)
+      if (!selected.artwork) for (const key of selectionKeys) drawKeySelection(this.preview, context, key, scene)
     }
     for (const [layer, surface] of this.surfaces) {
       if ((foregroundSlot(layer) ?? -1) >= foregroundCount) {
@@ -124,10 +145,10 @@ export class PreviewPlanes {
     }
   }
 
-  position(box: DOMRect, scene: { left: number; top: number }): void {
+  position(box: DOMRect | undefined, scene: { left: number; top: number }): void {
     for (const { element } of this.surfaces.values()) {
-      element.hidden = !box.width || !box.height
-      if (element.hidden) continue
+      element.hidden = !box
+      if (!box) continue
       Object.assign(element.style, {
         left: `${box.left - scene.left}px`, top: `${box.top - scene.top}px`,
         width: `${box.width}px`, height: `${box.height}px`,
@@ -163,7 +184,9 @@ export class PreviewPlanes {
     element.append(canvas)
     const created: Surface = { element, layer, context, targets: new Map() }
     this.surfaces.set(layer, created)
-    this.plane(layer).append(element)
+    const plane = this.plane(layer)
+    if (layer === "keyboard" && this.sourceType === "keyboard") plane.prepend(element)
+    else plane.append(element)
     bindListboxKeys(element, (option, event) => {
       option.focus({ preventScroll: true })
       this.pick(created, option.dataset.section ?? "", event)
@@ -216,7 +239,8 @@ export class PreviewPlanes {
         const longPress = touch && touchStart && isTouchLongPress(touchStart.pointerType, pointer.timeStamp - touchStart.timeStamp,
           Math.hypot(pointer.clientX - touchStart.clientX, pointer.clientY - touchStart.clientY))
         touchStart = releasedAt = undefined
-        const touchMultiselect = Boolean(longPress || touch && surface.touchMultiSelect && this.selected()?.layer === surface.layer)
+        const activeLayer = this.preview.selectionLayer
+        const touchMultiselect = Boolean(longPress || touch && activeLayer && this.surfaces.get(activeLayer)?.touchMultiSelect && this.selected()?.layer === activeLayer)
         const stack = button.closest("[data-exploded-preview='3d']")
         if (stack && event.detail && !isAdditiveSelection(event) && !touchMultiselect) {
           const { clientX: x, clientY: y } = pointer
@@ -282,6 +306,8 @@ export class PreviewPlanes {
     touchMultiselect = false, longPress = false): void {
     const { layer, anchor } = surface
     if (this.preview.pointerInteractionLocked || this.preview.planes !== this || surface.element.parentElement?.inert) return
+    const activeLayer = this.preview.selectionLayer
+    if (activeLayer && activeLayer !== layer && (isAdditiveSelection(event) || touchMultiselect)) return
     const current = this.selected()
     const existing = current?.layer === layer ? current.sections : []
     const ordered = event.shiftKey && existing.length && anchor ? [...surface.targets.keys()] : []

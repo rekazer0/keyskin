@@ -1,3 +1,4 @@
+import { parseTextTransform, TEXT_TRANSFORM, type TextTransform } from "./text-transform.ts"
 import { IniDocument } from "./ini.ts"
 import { SkinArchive } from "./skin.ts"
 import { fontSearchDirectories, resolveFontReference } from "./font-files.ts"
@@ -7,6 +8,7 @@ import { ANDROID_TOOLBAR_ICONS } from "./android-toolbar.ts"
 export type Visual = {
   image?: ImageBitmap
   imagePath?: string
+  atlasTile?: { index: number; imageName: string }
   color?: string
   text?: StyleTextVisual
   source?: [number, number, number, number]
@@ -31,7 +33,7 @@ export type TextVisual = {
   shadowSize?: number
 }
 
-export type StyleTextVisual = TextVisual & { text: string }
+export type StyleTextVisual = TextVisual & { text: string; transform?: TextTransform }
 
 export type ToolbarVisual = Visual & {
   label?: string
@@ -412,7 +414,7 @@ export class AtlasResolver {
       ...this.resourceRoots.map((root) => `${root}/default.css`),
     ].find((candidate) => archive.getBytes(candidate) !== undefined)
     this.stylePath = path
-    if (path) this.styles = IniDocument.parse(archive.getText(path))
+    if (path) this.styles = archive.readIni(path)
   }
 
   // 只解析实际绘制的样式；其余布局或未用样式不解码字体。FONT_PATH 优先于 FONT_NAME。
@@ -523,7 +525,8 @@ export class AtlasResolver {
     const scale = scaleNumbers(tiles.get(section, "SCALE"))
     const bitmap = await image
     if (!bitmap) return { color: spec.color, borderColor: spec.borderColor }
-    return { image: bitmap, imagePath, source, inner, scale, color: spec.color, borderColor: spec.borderColor }
+    const atlasTile = { index: Number(section.slice(3)), imageName: spec.imageName }
+    return { image: bitmap, imagePath, atlasTile, source, inner, scale, color: spec.color, borderColor: spec.borderColor }
   }
 
   async resolveToolbarImages(limit?: number, iosFunctionIds?: readonly string[]): Promise<ToolbarVisual[]> {
@@ -593,7 +596,9 @@ export class AtlasResolver {
 
   resolveStyleText(styleID: string, highlighted: boolean): StyleTextVisual | undefined {
     if (!this.styles) return
-    const text = this.styles.get(`STYLE${styleID.trim()}`, "SHOW")
-    if (text) return { text, ...this.resolveText(styleID, highlighted) }
+    const section = `STYLE${styleID.trim()}`
+    const text = this.styles.get(section, "SHOW")
+    const transform = parseTextTransform(this.styles.get(section, TEXT_TRANSFORM))
+    if (text) return { text, ...this.resolveText(styleID, highlighted), transform }
   }
 }

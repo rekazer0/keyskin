@@ -2,6 +2,8 @@
 // 只有写出去的皮肤包被改写；打开带切片的皮肤时询问是否还原成文字。
 import { IniDocument } from "../ini.ts"
 import { SkinArchive } from "../skin.ts"
+import { parseTextTransform, TEXT_TRANSFORM, withTextTransform, type TextTransform } from "../text-transform.ts"
+import { designPixelBudget } from "../psd-design.ts"
 import { canvasFontFamily, embeddedFontPath, fontWeight, isTransparentColor, loadEmbeddedFont, parseColor, releaseEmbeddedFonts, withTextShadow } from "../atlas.ts"
 import { fontSearchDirectories, resolveFontReference, skinStylePaths, themeOfPath } from "../font-files.ts"
 import {
@@ -31,7 +33,9 @@ function renderLabel(
   font: string,
   fontSize: number,
   color: string,
-  shadow?: { color: string; size: number },
+  shadow: { color: string; size: number } | undefined,
+  transform: TextTransform | undefined,
+  reserve: (pixels: number) => void,
 ): HTMLCanvasElement {
   const canvas = document.createElement("canvas")
   const context = canvas.getContext("2d")
@@ -39,23 +43,31 @@ function renderLabel(
   context.font = font
   // 阴影向下偏移并带模糊：四周留出同样的余量，切片居中后文字仍然是居中的。
   const pad = shadow ? Math.ceil(shadow.size + shadow.size / 5) + 2 : 2
-  canvas.width = Math.max(1, Math.ceil(context.measureText(text).width) + pad * 2)
-  canvas.height = Math.max(1, Math.ceil(fontSize * 1.5) + pad * 2)
+  const [sx, sy, dx, dy] = transform ?? [1, 1, 0, 0]
+  context.textAlign = "center"
+  context.textBaseline = "middle"
+  const metrics = context.measureText(text)
+  const halfWidth = Math.max(metrics.width / 2, metrics.actualBoundingBoxLeft, metrics.actualBoundingBoxRight)
+  const halfHeight = Math.max(fontSize * 0.75, metrics.actualBoundingBoxAscent, metrics.actualBoundingBoxDescent)
+  const width = Math.ceil(2 * (halfWidth * sx + Math.abs(dx) + pad))
+  const height = Math.ceil(2 * (halfHeight * sy + Math.abs(dy) + pad))
+  reserve(width * height)
+  canvas.width = Math.max(1, width)
+  canvas.height = Math.max(1, height)
   // 改尺寸会重置画布状态，字体与对齐要在之后设置。
   context.font = font
   context.fillStyle = color
   context.textAlign = "center"
   context.textBaseline = "middle"
-  withTextShadow(context, shadow && { shadowColor: shadow.color, shadowSize: shadow.size }, () =>
-    context.fillText(text, canvas.width / 2, canvas.height / 2),
-  )
+  withTextTransform(context, canvas.width / 2, canvas.height / 2, transform, (x, y) =>
+    withTextShadow(context, shadow && { shadowColor: shadow.color, shadowSize: shadow.size }, () => context.fillText(text, x, y)))
   return canvas
 }
 
 /**
  * 把一份 CSS 里百度安卓画不出来的按键文字切成图片，直接改写 archive；返回切出的文字数。
  * 要切的：用了皮肤字体（样式 FONT_PATH / FONT_NAME 指向的字体文件，否则 GLOBAL FONT_PATH）、设了字重、
- * 设了文字阴影，或之前切过的样式。只写系统字体名的不切：换台电脑字形就不同，真机也只会用系统字体。
+ * 设了文字阴影、在画布调整过大小，或之前切过的样式。只写系统字体名的不切。
  */
 async function bakeStyle(archive: SkinArchive, path: string): Promise<void> {
   const css = archive.getText(path)
@@ -71,10 +83,12 @@ async function bakeStyle(archive: SkinArchive, path: string): Promise<void> {
   const globalPath = globalReference && resolveFontReference(names, globalReference, fontSearchDirectories(path))
   const globalFont = globalPath ? loadEmbeddedFont(archive, globalPath) : undefined
   const styles = candidates.flatMap((style) => {
-    const font = embedded(style.fields.FONT_PATH) ?? embedded(style.fields.FONT_NAME, true) ?? globalFont
+    const transform = parseTextTransform(style.fields[TEXT_TRANSFORM])
+    const systemFont = transform && archive.format === "bdi" ? style.fields.FONT_NAME?.trim() : undefined
+    const font = embedded(style.fields.FONT_PATH) ?? embedded(style.fields.FONT_NAME, true) ?? (systemFont ? undefined : globalFont)
     const weight = fontWeight(style.fields.FONT_WEIGHT)
     const shadow = textShadow(style.fields)
-    return font || weight || shadow || style.baked ? [{ ...style, font, weight, shadow }] : []
+    return font || weight || shadow || transform || style.baked ? [{ ...style, font, systemFont, weight, shadow, transform }] : []
   })
   if (!styles.length) return
   updateFileOperationProgress(88, "正在把按键文字切成字体图片…")
@@ -83,23 +97,25 @@ async function bakeStyle(archive: SkinArchive, path: string): Promise<void> {
   const fallbackColor = themeOfPath(path) === "dark" ? "#f5f5f7" : "#17191c"
   const labels: HTMLCanvasElement[] = []
   const labelTiles = new Map<string, number>()
-  const tiles = styles.map(({ id, fields, font, weight, shadow }) => {
-    const text = fields.SHOW.trim()
+  const reserve = designPixelBudget()
+  const tiles = styles.map(({ id, fields, font, systemFont, weight, shadow, transform }) => {
+    const text = fields.SHOW
     const fontSize = Number(fields.FONT_SIZE) > 0 ? Number(fields.FONT_SIZE) : 24
-    const canvasFont = `${weight ?? ""} ${fontSize}px ${canvasFontFamily(font?.family)}`.trim()
+    const canvasFont = `${weight ?? ""} ${fontSize}px ${canvasFontFamily(font?.family ?? systemFont)}`.trim()
     const normalColor = parseColor(fields.NM_COLOR) ?? fallbackColor
     const highlightColor = parseColor(fields.HL_COLOR) ?? normalColor
     const tileFor = (color: string) => {
-      const key = JSON.stringify([text, canvasFont, color, shadow])
+      const key = JSON.stringify([text, canvasFont, color, shadow, transform])
       const existing = labelTiles.get(key)
       if (existing !== undefined) return existing
-      const index = labels.push(renderLabel(text, canvasFont, fontSize, color, shadow))
+      const index = labels.push(renderLabel(text, canvasFont, fontSize, color, shadow, transform, reserve))
       labelTiles.set(key, index)
       return index
     }
     return { id, normal: tileFor(normalColor), highlight: tileFor(highlightColor) }
   })
   const atlas = packTiles(labels)
+  reserve(atlas.width * atlas.height)
   const base = bakedImageBase(path)
   archive.setBytes(`${base}.png`, await composePng(atlas.width, atlas.height, labels.map((image, index) => ({ image, rect: atlas.rects[index] }))))
   archive.setBytes(`${base}.til`, new TextEncoder().encode(bakedTileText(atlas.rects)))

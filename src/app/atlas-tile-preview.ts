@@ -1,16 +1,12 @@
 import { element } from "../dom-element.ts"
-import { drawNineSliceImage } from "../preview-draw.ts"
-import { tilePreviewDestination, type TileRect, type TileSlice } from "../tiles.ts"
+import { drawNineSliceImage, nineSliceRegion, nineSliceSampleScale } from "../preview-draw.ts"
+import { offsetTileStretchGuide, tilePreviewDestination, tileStretchMargins, tileStretchSample, type TileRect, type TileSlice } from "../tiles.ts"
 import { tileInnerFields, tilePreview, tilePreviewGuides, tilePreviewWrap } from "./dom"
 import { isEditing } from "./edit-history"
 import { appState } from "./state"
 
 const sides = ["左", "上", "右", "下"]
-const stretchWidth = 1.75, stretchHeight = 1.25
-
-export function tileStretchMargins([x, y, w, h]: TileRect, [ix, iy, iw, ih]: TileRect): TileRect {
-  return [ix - x, iy - y, x + w - ix - iw, y + h - iy - ih]
-}
+const [stretchWidth, stretchHeight] = tileStretchSample
 
 export function drawAtlasTilePreview(slice: TileSlice | undefined, image: CanvasImageSource | undefined, editable: boolean): void {
   tilePreviewWrap.hidden = !slice
@@ -25,9 +21,9 @@ export function drawAtlasTilePreview(slice: TileSlice | undefined, image: Canvas
   const margins = inner && tileStretchMargins(slice.source, inner)
   const stretch = inner && inner[2] > 0 && inner[3] > 0 && margins?.every(value => value >= 0)
   const destination = tilePreviewDestination(stretch ? width * stretchWidth : width, stretch ? height * stretchHeight : height, tilePreview.width)
-  const scale = destination.width / (width * stretchWidth)
   context.imageSmoothingEnabled = false
-  if (stretch && margins) drawNineSliceImage(context, { image, source: slice.source, inner: [margins[0], margins[1], inner[2], inner[3]] }, destination, undefined, scale)
+  const visual = { image, source: slice.source, inner: margins && inner && [margins[0], margins[1], inner[2], inner[3]] as TileRect }
+  if (stretch) drawNineSliceImage(context, visual, destination, undefined, true)
   else context.drawImage(image, x, y, width, height, destination.x, destination.y, destination.width, destination.height)
   context.lineWidth = 2
   context.strokeStyle = getComputedStyle(tilePreview).getPropertyValue("--accent").trim()
@@ -41,12 +37,13 @@ export function drawAtlasTilePreview(slice: TileSlice | undefined, image: Canvas
     top: `${(tilePreview.clientHeight - destination.height * cssScale) / 2}px`,
     width: `${destination.width * cssScale}px`, height: `${destination.height * cssScale}px`,
   })
+  const [left, top, w, h] = nineSliceRegion(visual, destination, true)
+  const positions = [left, top, left + w, top + h]
   for (const [index, node] of Array.from(tilePreviewGuides.children).entries()) {
     const guide = node as HTMLButtonElement
     const axis = index % 2
     const size = axis ? destination.height : destination.width
-    const position = Math.round(index < 2 ? margins[index] * scale : Math.round(size) - margins[index] * scale)
-    guide.style[axis ? "top" : "left"] = `${position / Math.round(size) * 100}%`
+    guide.style[axis ? "top" : "left"] = `${positions[index] / size * 100}%`
     guide.setAttribute("aria-valuenow", String(margins[index]))
     guide.setAttribute("aria-valuemax", String(slice.source[axis + 2] - margins[(index + 2) % 4] - 1))
     guide.disabled = !isEditing()
@@ -65,23 +62,17 @@ export function bindAtlasStretchGuides({ schedule, draw, commit }: {
   let dragging = false
   for (const [index, side] of sides.entries()) {
     const axis = index % 2
-    const sign = index < 2 ? 1 : -1
-    const guide = element("button", "ui-image-editor-guide")
+    const guide = element("button", "ui-canvas-layer-grip")
     guide.type = "button"
-    guide.dataset.axis = axis ? "y" : "x"
-    if (sign < 0) guide.dataset.variant = "end"
+    guide.dataset.guide = axis ? "y" : "x"
     guide.setAttribute("role", "slider")
     guide.setAttribute("aria-label", `拉伸 ${side}辅助线`)
     guide.setAttribute("aria-orientation", axis ? "vertical" : "horizontal")
     guide.setAttribute("aria-valuemin", "0")
     let drag: { id: number; start: number; scale: number; slice: TileSlice; draft: TileSlice; edits: typeof appState.atlasEdits } | undefined
-    const offset = (slice: TileSlice, delta: number): TileSlice => {
-      const margins = tileStretchMargins(slice.source, slice.inner!)
-      const [x, y, width, height] = slice.source
-      margins[index] = Math.max(0, Math.min(slice.source[axis + 2] - margins[(index + 2) % 4] - 1, Math.round(margins[index] + delta * sign)))
-      const [left, top, right, bottom] = margins
-      return { ...slice, inner: [x + left, y + top, width - left - right, height - top - bottom] }
-    }
+    const offset = (slice: TileSlice, delta: number): TileSlice => ({
+      ...slice, inner: offsetTileStretchGuide(slice.source, slice.inner!, index, delta),
+    })
     const position = (event: PointerEvent) => axis ? event.clientY : event.clientX
     const canStart = () => !dragging && !appState.tileTransform && !appState.tileDragStart && !guide.disabled && !tilePreviewGuides.hidden
     const stillCurrent = (active: NonNullable<typeof drag>) => appState.atlasEdits === active.edits && current() === active.slice
@@ -92,11 +83,10 @@ export function bindAtlasStretchGuides({ schedule, draw, commit }: {
       const slice = current()
       if (!slice?.inner) return
       const box = tilePreviewGuides.getBoundingClientRect()
-      const scale = axis ? box.height / (slice.source[3] * stretchHeight) : box.width / (slice.source[2] * stretchWidth)
+      const scale = nineSliceSampleScale(slice.source, box)[axis]
       if (!scale) return
       drag = { id: event.pointerId, start: position(event), scale, slice, draft: slice, edits: appState.atlasEdits }
       dragging = true
-      guide.dataset.dragging = ""
       guide.setPointerCapture(event.pointerId)
     })
     guide.addEventListener("pointermove", event => {
@@ -111,7 +101,6 @@ export function bindAtlasStretchGuides({ schedule, draw, commit }: {
       const active = drag
       drag = undefined
       dragging = false
-      delete guide.dataset.dragging
       if (guide.hasPointerCapture(active.id)) guide.releasePointerCapture(active.id)
       if (!stillCurrent(active)) return
       appState.movingTiles = []

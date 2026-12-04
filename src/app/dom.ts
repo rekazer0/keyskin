@@ -396,10 +396,6 @@ export const keyTypographyFieldsGroup = $(".key-typography-fields")
 
 export const gapFields = Array.from(document.querySelectorAll<HTMLInputElement>("[data-gap-field]"))
 
-export const canvasMultiToolbar = $("#canvas-multi-toolbar") as HTMLElement
-
-export const canvasMultiCount = $("#canvas-multi-count") as HTMLElement
-
 export const keyActionMenuItems = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-key-action-ref]"))
 
 
@@ -547,11 +543,11 @@ export const resourceRenameButton = $("#resource-rename") as HTMLButtonElement
 
 export const resourceDeleteButton = $("#resource-delete") as HTMLButtonElement
 
-export const mobilePanelResolution = $("#mobile-panel-resolution") as HTMLOutputElement
 export const resourceUploadInput = $("#resource-upload-input") as HTMLInputElement
 
 export const mobilePanelScaleMode = $("#mobile-panel-scale-mode") as HTMLSelectElement
 
+export const mobilePanelResolution = $("#mobile-panel-resolution") as HTMLOutputElement
 
 export const mobilePanelResolutionField = $("#mobile-panel-resolution-field") as HTMLLabelElement
 

@@ -1,4 +1,4 @@
-import { foregroundSlot } from "../preview-planes.ts"
+import { foregroundLayer, foregroundSlot } from "../preview-planes.ts"
 import { appState } from "./state"
 import { legacyAnimationConfigPath, styleConfigPath } from "./config-context"
 import { IniDocument } from "../ini.ts"
@@ -8,6 +8,7 @@ import { keyboardFields } from "./canvas-interaction"
 import { createImageStyleReference, editStyleConfig, refreshStyleReferenceThumbnails, openStylePicker, styleConfigDocument, styleKind, availableStyleIDs, styleSoundFile } from "./style-picker"
 import { openPalmSkin, palmOrientation, palmTheme, sxiPointer } from "./sxi-documents"
 import { drawVisualPreview } from "../atlas.ts"
+import { phoneForegroundVisual } from "../preview-draw.ts"
 import { visualResolver, bdaAppearanceStylePath, currentBdaAppearance, refreshBdaLayout, refreshSelectedBdaSource } from "./bda-documents"
 import { type StyleImagePickerTarget } from "./types"
 import { openImageSlicePicker } from "./image-pickers"
@@ -117,11 +118,15 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
   const emptySlot = (styleID: string) => !styleID || (animationReference || slot !== undefined) && styleID === "0"
   const bound = slot === undefined ? styleIDs.some((styleID) => !emptySlot(styleID)) : !emptySlot(styleIDs[slot] ?? "")
   const legacy = appState.archive?.format === "bdi" || appState.archive?.format === "bds"
+  const missingLabel = "引用缺失"
   let textLayer = 0
   if (mixed && slot !== undefined && !bound) styleIDs[slot] = ""
   const cards = (mixed && !bound && slot === undefined ? [""] : styleIDs).flatMap((styleID, index) => {
     if (emptySlot(styleID) && !mixed) return []
-    const kind = styleKind(styleID, styles)
+    const indirect = legacy && !styles?.hasSection(`STYLE${styleID}`)
+    const inheritedText = indirect && foreground && !animationReference && hasTextStyleParent(styleID, styles)
+    const missing = indirect && !inheritedText && styleID !== "0"
+    const kind = inheritedText ? "text" : styleKind(styleID, styles)
     const textIndex = legacy && kind === "text" ? ++textLayer : undefined
     if (slot !== undefined && slot !== index) return []
     const name = slotInput(index, styleID)
@@ -135,7 +140,9 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
     }
     const replaceLabel = key === "SOUND_STYLE" ? "更换音效样式" : animationReference ? "更换动画样式" : "更换样式"
     let states: StyleReferenceState[] = mixed && empty ? [{ label: "混合", content: "混合", onClick: pressed ? undefined : choose }] : []
-    if (key === "SOUND_STYLE" && !empty) {
+    if (missing && !empty) {
+      states = [{ label: missingLabel, content: missingLabel }]
+    } else if (key === "SOUND_STYLE" && !empty) {
       const path = soundPathForStyle(styleID)
       states = [{ label: "更换音效文件", content: keySoundSample(path?.split("/").pop() ?? styleSoundFile(styleID), path), onClick: (edit) => edit ? openStyleReferenceEditor(styleID) : chooseStyleSoundFile(styleID) }]
     } else if ((animationReference || kind === "anim") && !empty) {
@@ -145,8 +152,9 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
       states = (pressed ? [true] : [false, true]).map((highlighted) => ({
         label: kind === "image" ? `编辑${highlighted ? "按下" : "正常"}图片` : (kind === "text" || kind === "color") ? "编辑文字样式" : `更换${highlighted ? "按下" : "正常"}图片`,
         draw: async (canvas: HTMLCanvasElement) => {
-          if (kind === "text" && resolver) await textStyleSample(canvas, resolver, styleID, highlighted)
-          else drawVisualPreview(canvas, [await resolver?.resolve(styleID, highlighted).catch(() => undefined)], foreground)
+          if (kind === "text" && resolver) return textStyleSample(canvas, resolver, styleID, highlighted)
+          const visual = await resolver?.resolve(styleID, highlighted).catch(() => undefined)
+          drawVisualPreview(canvas, [legacy && foreground && kind === "image" ? phoneForegroundVisual(visual) : visual], foreground)
         },
         onClick: (modifier: boolean) => {
           if (kind === "text" || kind === "color" || kind === "image" && !modifier) return editStyle(highlighted)
@@ -164,8 +172,8 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
     const removable = !pressed && !input.disabled && !empty
     const card = styleReferenceCard({
       name,
-      kind: empty ? undefined : styleKindIcon(kind),
-      reference: pressed ? undefined : { label: replaceLabel, run: edit => edit && !empty && kind !== "sound" ? editStyle() : choose() },
+      kind: empty ? undefined : missing ? styleKindIcon("missing", missingLabel, "image-off") : styleKindIcon(kind),
+      reference: pressed ? undefined : { label: replaceLabel, run: edit => edit && !empty && !missing && kind !== "sound" ? editStyle() : choose() },
       states,
       remove: removable ? {
         label: "移除",
@@ -178,6 +186,15 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
       } : undefined,
       disabled: input.disabled,
     })
+    if (legacy && inInspector && !input.disabled && keyFields.includes(input) &&
+      (key === "BACK_STYLE" || key === "FORE_STYLE") && states.every(state => state.draw) && states.length) {
+      const populatedSlots = input.value.split(",").flatMap((value, i) => value.trim() ? [i] : [])
+      const layer = key === "BACK_STYLE" ? "background" : foregroundLayer(slot ?? populatedSlots[index] ?? index)
+      for (const [stateIndex, state] of [...card.querySelectorAll<HTMLElement>(".ui-style-state")].entries()) {
+        state.dataset.artworkLayer = layer
+        state.toggleAttribute("data-artwork-pressed", pressed || stateIndex === 1)
+      }
+    }
     if (pressed && kind === "color" && styles) {
       const section = `STYLE${styleID}`
       return [card, field({ key: "HL_COLOR", label: "按下颜色", editable: !input.disabled,
@@ -336,11 +353,18 @@ export function styleUsages(id: string): string[] {
   return [id, ...fallback].flatMap((other) => index.get(other) ?? [])
 }
 
+function hasTextStyleParent(id: string, styles: IniDocument | undefined): boolean {
+  const number = Number(id)
+  return number >= 100 && Number.isSafeInteger(number) && String(number) === id
+    && styleKind(String(Math.floor(number / 100)), styles) === "text"
+}
+
 /** 与删除保护共用引用索引，避免把其他主题或覆盖表的样式误报为缺失。 */
 export function missingStyleReferences(): Array<{ id: string; locations: string[] }> {
   const archive = appState.archive
   if (!archive || !["bdi", "bds", "sxi"].includes(archive.format)) return []
   const ids = new Set(availableStyleIDs())
+  const styles = archive.format === "sxi" ? undefined : styleConfigDocument()
   const skin = archive.format === "sxi" ? openPalmSkin() : undefined
   return [...styleUsageIndex()].flatMap(([key, locations]) => {
     const [direction, value] = archive.format === "sxi" ? key.split(":") : ["", key]
@@ -348,7 +372,7 @@ export function missingStyleReferences(): Array<{ id: string; locations: string[
     if (!id || id === "0") return []
     const exists = archive.format === "sxi"
       ? skin && palmStyleLocation(skin, palmTheme(), direction as "port" | "land", id)
-      : ids.has(id) || ids.has(String(Math.floor(Number(id) / 100)))
+      : ids.has(id) || hasTextStyleParent(id, styles) && locations.every(location => / (?:.*_)?FORE_STYLE$/.test(location))
     return exists ? [] : [{ id, locations }]
   })
 }

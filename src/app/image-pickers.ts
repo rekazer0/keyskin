@@ -28,7 +28,7 @@ function selectedStyleImageSections(source: "BACK_STYLE" | "FORE_STYLE"): { docu
   if (!appState.archive || !appState.layoutDocument || !appState.selectedKeySections.length) return
   const path = styleConfigPath()
   if (!appState.archive.isText(path)) return
-  const document = IniDocument.parse(appState.archive.getText(path))
+  const document = appState.archive.readIni(path)
   const sections = source === "BACK_STYLE"
     ? [...new Set(appState.selectedKeySections.flatMap((key) => {
         const backStyle = isListCell(key)

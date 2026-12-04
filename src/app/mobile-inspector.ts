@@ -7,17 +7,13 @@ import { visiblePreviewItems } from "../preview-items"
 import { cssTimeMs } from "../motion"
 import { wireGestureRecording } from "./gesture-recording"
 
-/** 换对象时更新手机停靠高度，不改变属性控件。 */
+/** 同步停靠面板的选中对象，保留当前档位。 */
 export function syncMobileInspectorDock(): boolean {
   const selected = appState.selectedKeySections.length > 0
   inspectorPane.dataset.mobileKey = String(selected)
   const context = JSON.stringify([appState.selectedPath, appState.selectedKeySections, appState.selectedCandidate, appState.selectedToolbarSections])
   const changed = context !== appState.mobileInspectorContext
-  if (changed) {
-    appState.mobileInspectorContext = context
-    const panel = appState.selectedPath === appState.layoutPath && !selected && !appState.selectedCandidate
-    if (mobilePortraitQuery.matches && isEditing()) resizeMobileInspector(panel ? 90 : 50)
-  }
+  if (changed) appState.mobileInspectorContext = context
   return changed
 }
 
@@ -39,6 +35,10 @@ export function wireMobileInspector(): void {
     .filter(key => key.editable && !key.section.startsWith("LIST")).flatMap(key => key.sections))]
   const selectAll = iconButton("layers", "全选按键", () => {
     if (!isEditing()) return
+    if (preview.selectionLayer) {
+      preview.mobileMultiSelect = true
+      if (preview.onLayerMultiSelect?.("all")) return
+    }
     const sections = selectableKeys()
     if (!sections.length) return
     preview.setSelected(sections)

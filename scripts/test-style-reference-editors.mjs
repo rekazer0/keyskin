@@ -1,18 +1,27 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
+import { writePsdUint8Array } from 'ag-psd'
 import { encodePng } from '../src/ssf/ssf-png.ts'
+import { IniDocument } from '../src/ini.ts'
 import { bdsFixture } from '../tests/helpers/baidu-fixture.mjs'
 import { dismissStartupDisclaimer, expandMobileInspector } from '../tests/helpers/open-editor-template.mjs'
 
 const files = unzipSync(bdsFixture())
 const layout = 'light/port/py_26.ini', styles = 'light/res/default.css'
-files[layout] = strToU8(strFromU8(files[layout]).replace('FORE_STYLE=3,4', 'FORE_STYLE=3,4,7\nSHOW=6\nANIM_STYLE=5'))
+files[layout] = strToU8(strFromU8(files[layout])
+  .replace('FORE_STYLE=3,4', 'FORE_STYLE=3,4,7\nSHOW=6\nANIM_STYLE=5')
+  .replace('[KEY2]\nBACK_STYLE=2\n', '$&FORE_STYLE=8\n'))
+for (const [name, source] of [['Inter', 'inter-latin'], ['Mono', 'ibm-plex-mono-400']]) {
+  files[`light/res/${name}.ttf`] = readFileSync(new URL(`../public/fonts/${source}.woff2`, import.meta.url))
+}
 const atlasPixels = new Uint8Array(24 * 12 * 4).fill(128)
 for (let i = 0; i < atlasPixels.length; i += 4) atlasPixels[i] = (i / 4 % 24) * 11
 files['light/res/btn.png'] = encodePng({ width: 24, height: 12, data: atlasPixels })
-files[styles] = strToU8(strFromU8(files[styles]) + '\n[STYLE5]\nPRESS_ANIM=1\n[STYLE7]\nSHOW=6\nFONT_SIZE=30\n')
+files[styles] = strToU8(strFromU8(files[styles]) + '\n[STYLE5]\nPRESS_ANIM=1\n[STYLE7]\nSHOW=6\nFONT_SIZE=30\n' +
+  '[STYLE8]\nNM_IMG=btn,1\nHL_IMG=btn,99\nNM_COLOR=FF5C5C5C\nHL_COLOR=FF232323\n')
 const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 41983, strictPort: false, hmr: false } })
 await server.listen()
 const browser = await chromium.launch()
@@ -25,18 +34,25 @@ try {
   const progress = page.locator('#file-operation-dialog[open] #file-operation-close')
   if (await progress.isVisible()) await progress.click()
   await page.getByRole('button', { name: '编辑模式', exact: true }).click()
-  const selectKey = async (group = "样式") => {
-    await page.evaluate(async () => {
+  const selectKey = async (group = "样式", key = 'KEY1') => {
+    await page.evaluate(async key => {
       const { selectFile } = await import('/src/app/navigation.ts')
       const { appState } = await import('/src/app/state.ts')
       const { populateKeyInspector } = await import('/src/app/key-inspector.ts')
       selectFile('light/skin/port/py_26.ini', 'overview')
-      appState.selectedKeySections = ['KEY1']
+      appState.selectedKeySections = [key]
       populateKeyInspector()
-    })
+    }, key)
     if ((page.viewportSize()?.width ?? 0) < 761) await expandMobileInspector(page)
     await page.locator('#mobile-inspector-groups').getByRole('button', { name: group, exact: true }).click()
   }
+  await selectKey('样式', 'KEY2')
+  const imageCard = page.locator('#quick-inspector .ui-style-ref:visible').filter({ has: page.locator('input[data-key-field="FORE_STYLE"]') })
+  const normal = imageCard.getByRole('button', { name: '编辑正常图片' }).locator('canvas')
+  const centerAlpha = canvas => canvas.getContext('2d').getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data[3]
+  await page.waitForFunction((canvas) => canvas.getContext('2d').getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data[3] > 0, await normal.elementHandle())
+  assert.equal(await normal.evaluate(centerAlpha), 128, 'the foreground thumbnail keeps the slice alpha instead of filling with NM_COLOR')
+  assert.equal(await imageCard.getByRole('button', { name: '编辑按下图片' }).locator('canvas').evaluate(centerAlpha), 0, 'a missing pressed slice does not turn into a solid color')
   await selectKey()
   const card = name => page.locator('#quick-inspector .ui-style-ref').getByRole('button', { name, exact: true }).first()
   const editor = page.locator('#style-reference-editor[open]')
@@ -56,6 +72,41 @@ try {
   const textCard = id => page.locator('#quick-inspector .ui-style-ref:visible').filter({
     has: page.locator(`input[data-key-field="FORE_STYLE"][data-style-reference-index="${id === 3 ? 0 : 2}"]`),
   })
+  const background = page.locator('#quick-inspector .ui-style-ref:visible').filter({ has: page.locator('input[data-key-field="BACK_STYLE"]') })
+  const artwork = { width: 12, height: 12, data: Uint8Array.from({ length: 12 * 12 * 4 }, (_, i) => [25, 190, 85, 255][i % 4]) }
+  const dropArtwork = async (target, name, bytes) => {
+    await target.scrollIntoViewIfNeeded()
+    const transfer = await page.evaluateHandle(({ name, bytes }) => {
+      const data = new DataTransfer()
+      data.items.add(new File([new Uint8Array(bytes)], name))
+      return data
+    }, { name, bytes: [...bytes] })
+    const canvas = target.locator('canvas')
+    await canvas.dispatchEvent('dragover', { dataTransfer: transfer })
+    assert.equal(await target.getAttribute('data-layer-drop'), '')
+    await canvas.dispatchEvent('dragleave', { dataTransfer: transfer })
+    assert.equal(await target.getAttribute('data-layer-drop'), null)
+    await canvas.dispatchEvent('dragover', { dataTransfer: transfer })
+    await canvas.dispatchEvent('drop', { dataTransfer: transfer })
+    await transfer.dispose()
+    await page.waitForFunction(async undo => (await import('/src/app/state.ts')).appState.undoStack.length === undo + 1, start.undo)
+    assert.equal(await page.locator('#quick-inspector [data-layer-drop]').count(), 0)
+    const changed = await state()
+    await page.evaluate(async () => (await import('/src/app/edit-history.ts')).undo())
+    assert.deepEqual(await state(), start)
+    return { key: IniDocument.parse(changed.layout), styles: IniDocument.parse(changed.styles) }
+  }
+  const pressedBackground = await dropArtwork(background.locator('[data-state="pressed"]'), '按下.png', encodePng(artwork))
+  const backID = pressedBackground.key.get('KEY1', 'BACK_STYLE')
+  assert.equal(pressedBackground.styles.get(`STYLE${backID}`, 'NM_IMG'), 'btn,0')
+  assert.notEqual(pressedBackground.styles.get(`STYLE${backID}`, 'HL_IMG'), 'btn,1')
+  assert.equal(pressedBackground.key.get('KEY2', 'BACK_STYLE'), '2', 'a shared background stays unchanged on other keys')
+  const normalForeground = await dropArtwork(textCard(7).locator('[data-state="normal"]'), '前景.psd',
+    writePsdUint8Array({ width: artwork.width, height: artwork.height, imageData: artwork }))
+  const [first, second, third] = normalForeground.key.get('KEY1', 'FORE_STYLE').split(',')
+  assert.deepEqual([first, second], ['3', '4'])
+  assert.match(normalForeground.styles.get(`STYLE${third}`, 'NM_IMG'), /,\d+$/)
+  assert.equal(normalForeground.styles.get(`STYLE${third}`, 'HL_IMG'), '')
   const samples = (id, value) => textCard(id).locator(`canvas[aria-label$="：${value}"]`)
   for (const [id, text] of [[3, '中'], [7, '6']]) {
     await samples(id, text).first().waitFor()
@@ -66,6 +117,29 @@ try {
   await secondStyle().click()
   const secondText = editor.getByRole('textbox', { name: '显示文字2', exact: true })
   assert.equal(await secondText.inputValue(), '6')
+  const sample = editor.locator('.ui-dialog-body > .ui-typography-preview canvas')
+  await sample.waitFor()
+  assert.ok((await sample.boundingBox()).x < (await secondText.boundingBox()).x, 'desktop puts the live preview next to the fields')
+  if (process.env.KEYSKIN_PREVIEW_CAPTURE) await editor.screenshot({ path: `${process.env.KEYSKIN_PREVIEW_CAPTURE}/typography.png` })
+  await editor.getByRole('button', {name: '选择字体', exact: true}).click()
+  const fontPicker = page.getByRole('dialog', {name: '选择字体', exact: true})
+  const inherited = fontPicker.getByRole('option', {name: /继承皮肤字体/})
+  await inherited.locator('canvas[aria-busy="false"]').waitFor()
+  const inter = fontPicker.getByRole('option', {name: /Inter.ttf/})
+  const mono = fontPicker.getByRole('option', {name: /Mono.ttf/})
+  for (const option of [inter, mono]) await option.locator('canvas[data-font-family^="BdiEmbeddedFont"]').waitFor()
+  assert.notEqual(await inter.locator('canvas').evaluate(canvas => canvas.toDataURL()), await mono.locator('canvas').evaluate(canvas => canvas.toDataURL()))
+  assert.equal(await inherited.getAttribute('aria-selected'), 'true')
+  if (process.env.KEYSKIN_PREVIEW_CAPTURE) await fontPicker.screenshot({ path: `${process.env.KEYSKIN_PREVIEW_CAPTURE}/font.png` })
+  await button(fontPicker, '取消').click()
+  await fontPicker.waitFor({state: 'hidden'})
+  await editor.getByRole('button', {name: '选择字体', exact: true}).click()
+  await fontPicker.getByRole('searchbox').fill('Mono')
+  assert.equal(await fontPicker.getByRole('option').count(), 1)
+  await mono.press('Enter')
+  await fontPicker.waitFor({state: 'hidden'})
+  assert.equal(await editor.getByRole('textbox', {name: '字体', exact: true}).inputValue(), 'Mono.ttf')
+  assert.deepEqual(await state(), start, 'applying a font only updates the editor draft')
   await secondText.fill('二')
   await secondText.press('Tab')
   await button(editor, '取消').click()
@@ -231,6 +305,7 @@ try {
   await samples(7, '6').first().waitFor()
   await secondStyle().click()
   assert.equal(await secondText.inputValue(), '6')
+  assert.ok((await sample.boundingBox()).y < (await secondText.boundingBox()).y, 'mobile stacks the same preview above the fields')
   await button(editor, '取消').click()
   await editor.waitFor({state: 'hidden'})
   await card('编辑正常图片').click()

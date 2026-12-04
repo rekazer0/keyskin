@@ -1,20 +1,20 @@
-import { IniDocument } from "../ini.ts"
+import type { IniDocument } from "../ini.ts"
 import { appState } from "./state"
 
 /**
  * 检查器每重建一次，就会把同一份配置问几十次（每个文字属性、每个样式层各一次）。20k 行的
  * default.css 解析一次再加建索引约 2ms，重复几十次就是选中按键时那一下卡顿。这里按 路径+字节
- * 缓存一份**只读**文档；要写回的地方仍然自己 `IniDocument.parse`，改不到缓存里的实例。
+ * 缓存一份**只读**文档；要写回的地方仍然用 `archive.readIni`，改不到缓存里的实例。
  */
-const documents = new Map<string, { bytes: Uint8Array; text: string; document: IniDocument }>()
+const documents = new Map<string, { bytes: Uint8Array; text: string; format: string; document: IniDocument }>()
 
 export function cachedIniDocument(path: string, archive = appState.archive): IniDocument | undefined {
   if (!archive?.isText(path)) return undefined
   const bytes = archive.getBytes(path)!
   const cached = documents.get(path)
-  if (cached?.bytes === bytes) return cached.document
+  if (cached?.format === archive.format && cached.bytes === bytes) return cached.document
   const text = archive.getText(path)
-  const document = cached?.text === text ? cached.document : IniDocument.parse(text)
-  documents.set(path, { bytes, text, document })
+  const document = cached?.format === archive.format && cached.text === text ? cached.document : archive.readIni(path, text)
+  documents.set(path, { bytes, text, format: archive.format, document })
   return document
 }

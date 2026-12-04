@@ -20,6 +20,8 @@ type AtlasState = {
   artwork?: HTMLImageElement | HTMLCanvasElement
   selectSlice?(index: number): void
   dirty: boolean
+  canUndo: boolean
+  canRedo: boolean
   feedback: string
   editable: boolean
   bda: boolean
@@ -37,6 +39,7 @@ export function createAtlasWorkspace(actions: {
   guides(): void
   stretch(enabled: boolean): void
   redraw(): void
+  history(direction: "undo" | "redo"): void
 }) {
   const get = (selector: string) => document.querySelector<HTMLElement>(selector)!
   const list = get("#resource-list-view")
@@ -138,9 +141,21 @@ export function createAtlasWorkspace(actions: {
   extras.append(copy, create, folder, input)
   get("#resource-selection-actions").after(extras)
   const grid = button("atlas-grid", "显示切片网格", "grid-2x2", actions.guides)
-  const autoSlice = button("atlas-auto-slice", "自动切片", "scissors", actions.autoSlice)
-  for (const tool of [grid, autoSlice]) tool.dataset.variant = "filled"
-  toolbar.append(grid, autoSlice)
+  const autoSlice = button("atlas-auto-slice", "自动切片", "wand-sparkles", actions.autoSlice)
+  const undo = button("atlas-undo", "撤销", "undo-2", () => actions.history("undo"))
+  const redo = button("atlas-redo", "重做", "redo-2", () => actions.history("redo"))
+  undo.setAttribute("aria-keyshortcuts", "Meta+Z Control+Z")
+  redo.setAttribute("aria-keyshortcuts", "Meta+Shift+Z Control+Shift+Z Control+Y")
+  for (const tool of [grid, autoSlice, undo, redo]) tool.dataset.variant = "filled"
+  toolbar.append(grid, autoSlice, undo, redo)
+  dialog.addEventListener("keydown", event => {
+    if (event.defaultPrevented || event.altKey || event.isComposing || !(event.metaKey || event.ctrlKey)) return
+    if (event.target instanceof Element && event.target.closest('input:not([type="checkbox"]), textarea, [contenteditable]')) return
+    const key = event.key.toLowerCase()
+    if (key !== "z" && !(key === "y" && event.ctrlKey && !event.shiftKey)) return
+    event.preventDefault()
+    actions.history(key === "y" || event.shiftKey ? "redo" : "undo")
+  })
   const sourceHeading = document.createElement("h3")
   sourceHeading.className = "atlas-source-heading"
   sourceHeading.textContent = "切片区域"
@@ -376,6 +391,13 @@ export function createAtlasWorkspace(actions: {
     copy.disabled = !next.editable
     create.disabled = folder.disabled = !next.editable
     autoSlice.disabled = !next.path || !next.editable || next.bda
+    const historyFocus = document.activeElement
+    undo.hidden = redo.hidden = !editorActive
+    undo.disabled = !next.editable || !next.canUndo
+    redo.disabled = !next.editable || !next.canRedo
+    if (editorActive && (historyFocus === undo && undo.disabled || historyFocus === redo && redo.disabled)) {
+      (undo.disabled ? redo.disabled ? cancel : redo : undo).focus({ preventScroll: true })
+    }
     grid.setAttribute("aria-pressed", String(next.guides))
     if (lastPath !== next.path) { lastPath = next.path; fitted = true }
     resize()

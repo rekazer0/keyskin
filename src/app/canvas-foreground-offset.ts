@@ -1,7 +1,7 @@
 import { baiduOffsetWriter } from "../baidu-offsets.ts"
 import { IniDocument } from "../ini.ts"
-import { foregroundSlot } from "../preview-planes.ts"
-import { foregroundOffset, paddedRect } from "../preview-items.ts"
+import { foregroundLayer, foregroundSlot } from "../preview-planes.ts"
+import { foregroundOffset, paddedRect, type PreviewItem } from "../preview-items.ts"
 import { PalmBoard, list, type PalmOrientation, type PalmTheme } from "../palm/palm-board.ts"
 import { asObject } from "../palm/sxi-ini.ts"
 import { SXI_SKIN_PATH, encodeSkinJson, parseSkinJson, sxiFragment } from "../palm/sxi-json.ts"
@@ -19,8 +19,8 @@ import { appState } from "./state"
 
 type TextChange = Parameters<typeof commitTextChanges>[0][number]
 
-export function moveForeground(target: LayerArtworkTarget, dx: number, dy: number, check: () => void): void {
-  if (!dx && !dy) return
+export function moveForeground(target: LayerArtworkTarget, dx: number, dy: number, check: () => void, drop?: PreviewItem): LayerArtworkTarget | undefined {
+  if (!dx && !dy && !drop) return
   check()
   const slot = foregroundSlot(target.layer)
   const key = artworkKeys().find(({ section }) => section === target.section)
@@ -29,8 +29,7 @@ export function moveForeground(target: LayerArtworkTarget, dx: number, dy: numbe
   const format = appState.archive?.format
   if (format === "bdi" || format === "bds") {
     if (effectiveKeySection(key.section) !== key.section) throw new Error("请切回默认键盘状态后移动前景")
-    const [x, y] = foregroundOffset(preview.offsets, key, slot, paddedRect(key))
-    commitTextChanges(baiduOffset(key.section, slot, x + dx, y + dy))
+    return moveBaiduForeground(key, slot, dx, dy, drop)
   } else if (format === "sxi") {
     commitTextChanges(palmOffset(key.section, slot, dx, dy))
   } else if (format === "ssf" && !slot) {
@@ -38,15 +37,59 @@ export function moveForeground(target: LayerArtworkTarget, dx: number, dy: numbe
   } else throw new Error("当前前景不支持独立移动")
 }
 
-function baiduOffset(section: string, slot: number, x: number, y: number): TextChange[] {
+function moveBaiduForeground(key: PreviewItem, slot: number, dx: number, dy: number, drop?: PreviewItem): LayerArtworkTarget | undefined {
   const archive = appState.archive!
   const layoutPath = appState.layoutPath, genPath = genConfigPath()
   const layoutBefore = archive.getText(layoutPath), genBefore = archive.getText(genPath)
   const layout = IniDocument.parse(layoutBefore), gen = IniDocument.parse(genBefore)
+  const area = paddedRect(key)
+  const [x, y] = foregroundOffset(preview.offsets, key, slot, area)
+  const section = drop?.section ?? key.section
+  let destSlot = slot
+  if (drop) {
+    if (drop.foreRect || effectiveKeySection(section) !== section) throw new Error("当前按键不支持移入前景")
+    const style = key.foreStyles[slot]
+    if (!style || style === "0") return
+    // Keep occupied slots (including their offsets and animations) at their original indices.
+    const styles = drop.foreStyles.slice()
+    const occupied = (index: number) => Boolean((styles[index] && styles[index] !== "0") ||
+      (drop.foreAnimStyles[index] && drop.foreAnimStyles[index] !== "0"))
+    while (occupied(destSlot)) destSlot++
+    while (styles.length <= destSlot) styles.push("0")
+    styles[destSlot] = style
+    layout.set(section, "FORE_STYLE", styles.join(","))
+    const remaining = key.foreStyles.slice()
+    remaining[slot] = "0"
+    layout.set(key.section, "FORE_STYLE", remaining.join(","))
+    const animation = key.foreAnimStyles[slot]
+    if (animation && animation !== "0") {
+      const animations = drop.foreAnimStyles.slice()
+      while (animations.length <= destSlot) animations.push("0")
+      animations[destSlot] = animation
+      layout.set(section, "FORE_ANIM_STYLE", animations.join(","))
+      clearSlot(layout, key.section, "FORE_ANIM_STYLE", slot)
+    }
+    clearSlot(layout, key.section, "POS_TYPE", slot)
+    clearSlot(layout, key.section, "FORE_OFFSET", slot, ";", "")
+    const dest = paddedRect(drop)
+    dx += area.x + area.width / 2 - dest.x - dest.width / 2
+    dy += area.y + area.height / 2 - dest.y - dest.height / 2
+  }
   const offsets: Array<[number, number] | undefined> = []
-  offsets[slot] = [x, y]
+  offsets[destSlot] = [x + dx, y + dy]
   baiduOffsetWriter(gen)(layout, section, offsets)
-  return [{ path: layoutPath, before: layoutBefore, after: layout.toString() }, { path: genPath, before: genBefore, after: gen.toString() }]
+  commitTextChanges([{ path: layoutPath, before: layoutBefore, after: layout.toString() },
+    { path: genPath, before: genBefore, after: gen.toString() }])
+  if (drop) return { section, layer: foregroundLayer(destSlot) }
+}
+
+function clearSlot(layout: IniDocument, section: string, field: string, slot: number, separator = ",", empty = "0"): void {
+  const values = layout.get(section, field)?.split(separator)
+  if (!values || slot >= values.length) return
+  values[slot] = empty
+  while (empty === "" && values.at(-1)?.trim() === "") values.pop()
+  if (values.length) layout.set(section, field, values.join(separator))
+  else layout.remove(section, field)
 }
 
 function palmOffset(section: string, slot: number, dx: number, dy: number): TextChange[] {

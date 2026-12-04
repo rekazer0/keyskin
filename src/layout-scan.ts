@@ -57,6 +57,51 @@ export function detectGridCells(mask: Uint8Array, width: number, height: number,
   return cells
 }
 
+// 投影会把跨行的长键和旁边的小键合并；图集优先按透明间隔识别实际连通的图块。
+export function detectAtlasCells({ mask, pixels, width, height }: {
+  mask: Uint8Array; pixels: Uint8ClampedArray; width: number; height: number
+}): TileRect[] {
+  if (width <= 0 || height <= 0 || mask.length !== width * height) return []
+  if (!mask.includes(0)) return detectLineCells(pixels, width, height)
+  const unvisited = mask.slice()
+  const cells: TileRect[] = []
+  const pending: number[] = []
+  const visit = (i: number) => {
+    if (!unvisited[i]) return
+    unvisited[i] = 0
+    pending.push(i)
+  }
+  for (let i = 0; i < unvisited.length; i++) {
+    if (!unvisited[i]) continue
+    let left = width, top = height, right = 0, bottom = 0
+    visit(i)
+    while (pending.length) {
+      const index = pending.pop()!
+      const x = index % width, y = Math.floor(index / width)
+      left = Math.min(left, x)
+      right = Math.max(right, x)
+      top = Math.min(top, y)
+      bottom = Math.max(bottom, y)
+      if (x > 0) visit(index - 1)
+      if (x + 1 < width) visit(index + 1)
+      visit(index - width)
+      visit(index + width)
+    }
+    const w = right - left + 1, h = bottom - top + 1
+    if (w >= 3 && h >= 3) cells.push([left, top, w, h])
+  }
+  // 边框内的独立图案可能属于同一切片；边界重叠时退回投影，避免生成互相覆盖的切片。
+  for (const [x, y, w, h] of cells) {
+    for (let row = y * width + x; row < (y + h) * width + x; row += width) {
+      for (let i = row; i < row + w; i++) {
+        if (unvisited[i]) return detectGridCells(mask, width, height)
+        unvisited[i] = 1
+      }
+    }
+  }
+  return cells.sort(([ax, ay], [bx, by]) => ay - by || ax - bx)
+}
+
 // 不透明图集（没有透明间隔、靠 1px 分隔线隔开）：按分隔线递归 XY 切分。
 // 某行/列在当前区域内 90% 以上是“与两侧颜色都不同”的细线像素即算切口，容忍线条在端点被其他色块截断。
 export function detectLineCells(pixels: Uint8ClampedArray, width: number, height: number, minSpan = 3): TileRect[] {

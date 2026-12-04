@@ -11,6 +11,7 @@ export type LayoutImagePlan = {
   indices: Map<string, number>
   panelIndex?: number
   replaceLayer?: boolean
+  preserveAppearance?: boolean
   layerPressed?: boolean
   foregroundSlot?: number
 }
@@ -77,13 +78,13 @@ export function layoutImageTileBytes(plan: LayoutImagePlan, alphaMode: LayoutIma
   return new TextEncoder().encode(`\uFEFF${layoutImageTileDocument(plan, alphaMode).toString()}`)
 }
 
-function cloneStyle(styles: IniDocument, sourceID: string, nextID: number): string {
+export function cloneStyle(styles: IniDocument, sourceID: string, nextID: number): string {
   const source = styles.entries(sourceID).map(({ key, value }) => ({ key, value }))
   styles.appendSection(`STYLE${nextID}`, source)
   return `STYLE${nextID}`
 }
 
-function updateStyleCounter(styles: IniDocument): void {
+export function updateStyleCounter(styles: IniDocument): void {
   const ids = styles.sections().flatMap((section) => {
     const match = section.match(/^STYLE(\d+)$/)
     return match ? [Number(match[1])] : []
@@ -121,7 +122,7 @@ export function applyCandidateImageStyles(styles: IniDocument, cand: IniDocument
 
 export function applyLayoutImageStyles(target: LayoutImageTarget, layout: IniDocument, styles: IniDocument, plan: LayoutImagePlan, base: string,
   { skinState, panelStyle }: { skinState?: number; panelStyle?: string } = {}): void {
-  const replacingLayer = plan.layerPressed !== undefined
+  const replacingLayer = plan.replaceLayer || plan.layerPressed !== undefined
   let nextID = nextStyleID(styles)
   if (target === "panel") {
     cloneBackground(styles, layout, "PANEL", plan, base, panelStyle)
@@ -135,12 +136,17 @@ export function applyLayoutImageStyles(target: LayoutImageTarget, layout: IniDoc
     if (target === "key-normal" || target === "key-highlight") {
       if (index === undefined) continue
       const highlight = target === "key-highlight"
-      const field = replacingLayer && highlight && read("HL_BACK_STYLE") ? "HL_BACK_STYLE" : "BACK_STYLE"
+      const field = (replacingLayer || plan.preserveAppearance) && highlight && read("HL_BACK_STYLE") ? "HL_BACK_STYLE" : "BACK_STYLE"
       const sourceID = `STYLE${read(field)?.split(",")[0].trim() ?? "0"}`
       const cloned = cloneStyle(styles, sourceID, nextID++)
       const image = `${base},${index}`
       if (replacingLayer) replaceStyleImage(styles, cloned, highlight, image)
-      else styles.set(cloned, highlight ? "HL_IMG" : "NM_IMG", image)
+      else {
+        if (plan.preserveAppearance && !highlight && styles.get(cloned, "HL_IMG") === undefined) {
+          styles.set(cloned, "HL_IMG", styles.get(cloned, "NM_IMG") ?? "")
+        }
+        styles.set(cloned, highlight ? "HL_IMG" : "NM_IMG", image)
+      }
       layout.set(writable(), field, cloned.replace("STYLE", ""))
     } else {
       const pressed = target === "fore-highlight"

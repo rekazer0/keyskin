@@ -8,11 +8,6 @@ import { mobilePortraitQuery } from "./canvas-interaction"
 /** 设置首页复用原控件，预览、保存和取消仍由 settings 的草稿负责。 */
 export function wireMobileSettings(): void {
   const overview = element("div", "mobile-settings-overview")
-  const local = element("div", "ui-list-item mobile-settings-account")
-  const account = element("span", "ui-list-item-text")
-  account.append(Object.assign(element("strong"), { textContent: "本机工作区" }), Object.assign(element("small"), { textContent: "文件与修改仅在本机处理" }))
-  local.append(createIcon("shield-check", 20), account)
-  overview.append(local)
   const placements: { row: HTMLElement; placeholder: Comment; host: HTMLElement }[] = []
   const group = (title: string, icon: string) => {
     const section = element("section", "mobile-settings-group")
@@ -44,7 +39,7 @@ export function wireMobileSettings(): void {
   for (const id of ["#app-theme", "#interface-accent", "#window-material-opacity", "#settings-layout-guides"]) move(id, appearance)
   link(appearance, "更多外观设置", () => open("appearance"))
   const editing = group("编辑", "sliders-horizontal")
-  for (const id of ["#default-device", "#editor-coordinate-snap", "#reduce-interface-motion"]) move(id, editing)
+  for (const id of ["#default-device", "#interface-density", "#editor-coordinate-snap", "#reduce-interface-motion"]) move(id, editing)
   link(editing, "预览与画布", () => open("canvas"))
   link(editing, "源代码", () => open("source"))
   if (!$("#settings-adb-nav").hidden) link(editing, "ADB 预览", () => open("adb"))
@@ -87,8 +82,13 @@ export function wireMobileSettings(): void {
   $(".settings-layout").prepend(overview)
   const subtitle = Object.assign(element("p", "ui-field-note mobile-settings-subtitle"), { textContent: "键设 KeySkin · 键盘皮肤编辑器" })
   $("#settings-title").after(subtitle)
+  const actions = $(".settings-footer-actions")
+  const footerHome = actions.parentElement!
+  const header = $(".settings-header")
   const sync = () => {
     const index = !settingsWorkspace.hidden && mobilePortraitQuery.matches && settingsWorkspace.dataset.mobileSettings === "index"
+    const actionHost = index ? header : footerHome
+    if (actions.parentElement !== actionHost) actionHost.append(actions)
     for (const { row, placeholder, host } of [...placements].reverse()) {
       if (index && row.parentElement !== host) host.prepend(row)
       else if (!index && row.previousSibling !== placeholder) placeholder.after(row)
@@ -96,6 +96,7 @@ export function wireMobileSettings(): void {
   }
   new MutationObserver(sync).observe(settingsWorkspace, { attributes: true, attributeFilter: ["hidden", "data-mobile-settings"] })
   mobilePortraitQuery.addEventListener("change", sync)
+  sync()
   settingsWorkspace.addEventListener("settings-enter", () => {
     void navigator.storage?.estimate().then(estimate => {
       if (estimate.usage !== undefined) size.textContent = `${(estimate.usage / 1024 / 1024).toFixed(1)} MB`

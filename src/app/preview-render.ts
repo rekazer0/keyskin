@@ -2,7 +2,7 @@ import { syncPreviewLayoutSelection } from "./sidebar-layouts"
 import { appState } from "./state"
 import { rebuildSsfPreview } from "./ssf-preview"
 import { type TextVisual, canvasFontFamily } from "../atlas.ts"
-import { setSimulatedComposition, toolbarPreview, currentDeviceValue, deviceGeometryProperties, preview, previewDevicePixelWidth, resizeKeyboardPreviews, schedulePreviewInteractionFrame, paintPreviewInteraction, applySkinState, REFERENCE_PHONE_WIDTH_SCALE, deviceFrameProperties } from "./canvas-interaction"
+import { setSimulatedComposition, toolbarPreview, currentDeviceValue, deviceGeometryProperties, preview, previewDevicePixelWidth, resizeKeyboardPreviews, schedulePreviewInteractionFrame, paintPreviewInteraction, applySkinState, REFERENCE_PHONE_WIDTH_SCALE, deviceFrameProperties, mobileLayoutQuery } from "./canvas-interaction"
 import { simulatedOutput, skinState, candidateComposition, candidateInput, candidateInputText, candidateWords, candidateArea, toolbarStrip, deviceShell, orientation, theme, layout, hintPreviewEnabled, canvasWrap, toolbarCanvas, candidateBackgroundCanvas, candidateInputBackgroundCanvas, previewCanvas, panelStatus, previewZoomOut, previewZoomFit, previewZoomIn, previewExploded, $, skinStateControl, mobilePreviewGuides, mobilePreviewState, toggleGuides } from "./dom"
 import { candidatePreview } from "../simulation.ts"
 import { isConfiguredSymbolLayout, knownSkinStates, skinStateFallbackText, skinStateLabel } from "../actions.ts"
@@ -185,14 +185,10 @@ export function refreshPreview(): void {
   if (preview.animation !== animation) preview.setAnimation(animation)
   const layouts = layoutSource()
   const legacyAnimationPath = legacyAnimationConfigPath()
-  const legacyAnimationText = appState.archive.format !== "bda" && legacyAnimationPath
+  const legacyActions = appState.archive.format !== "bda" && legacyAnimationPath
     && layouts?.isText(styleConfigPath()) && layouts.isText(legacyAnimationPath)
-    ? { styles: layouts.getText(styleConfigPath()), animations: layouts.getText(legacyAnimationPath) }
+    ? { styles: layouts.readIni(styleConfigPath()), animations: layouts.readIni(legacyAnimationPath) }
     : undefined
-  const legacyActions = legacyAnimationText && {
-    styles: IniDocument.parse(legacyAnimationText.styles),
-    animations: IniDocument.parse(legacyAnimationText.animations),
-  }
   // 面板的显示动画（SHOW_ANIM）在面板出现时自己播，按键的按下动画只在按下时播。
   const legacyAnimation = legacyActions
     ? parseLegacyAnimation(legacyActions.styles, legacyActions.animations)
@@ -410,7 +406,8 @@ export function fitCanvasPreview(): void {
   let width = logicalWidth
   if (appState.previewFit) {
     const available = appState.canvasWrapInnerSize ?? measureCanvasWrapInnerSize()
-    width = canvasFitWidth(available.width, available.height, logicalWidth, logicalHeight)
+    const fitRatio = mobileLayoutQuery.matches ? 1 : 0.8
+    width = canvasFitWidth(available.width * fitRatio, available.height * fitRatio, logicalWidth, logicalHeight)
     if (!width) return
   }
   const renderedWidth = width * (layerViewport?.zoom ?? appState.previewZoom)
@@ -490,8 +487,8 @@ function syncPreviewZoomButtons(): void {
 const clampPreviewZoom = (zoom: number) => Math.min(3, Math.max(0.4, zoom))
 type Point = { x: number; y: number }
 
-export function schedulePreviewGesture(factor: number, from: Point, to = from): void {
-  const pending = appState.pendingPreviewGesture ?? { zoom: appState.previewZoom, x: 0, y: 0 }
+export function schedulePreviewGesture(factor: number, from: Point, to = from, ignoreLock = false): void {
+  const pending = appState.pendingPreviewGesture ?? { zoom: appState.previewZoom, x: 0, y: 0, ignoreLock: false }
   const zoom = clampPreviewZoom(pending.zoom * factor)
   const ratio = zoom / pending.zoom
   if (ratio === 1 && from.x === to.x && from.y === to.y) return
@@ -499,6 +496,7 @@ export function schedulePreviewGesture(factor: number, from: Point, to = from): 
   pending.x = to.x + (pending.x - from.x) * ratio
   pending.y = to.y + (pending.y - from.y) * ratio
   pending.zoom = zoom
+  pending.ignoreLock ||= ignoreLock
   appState.pendingPreviewGesture = pending
   schedulePreviewInteractionFrame()
 }
@@ -506,7 +504,7 @@ export function schedulePreviewGesture(factor: number, from: Point, to = from): 
 export function paintPreviewGesture(): void {
   const gesture = appState.pendingPreviewGesture
   appState.pendingPreviewGesture = undefined
-  if (!gesture || appState.previewPanLocked || appState.layoutOverview || deviceShell.hidden || canvasWrap.classList.contains("empty")) return
+  if (!gesture || appState.previewPanLocked && !gesture.ignoreLock || appState.layoutOverview || deviceShell.hidden || canvasWrap.classList.contains("empty")) return
   const { previewZoom, previewPanX, previewPanY } = appState
   const ratio = gesture.zoom / previewZoom
   if (ratio === 1) {

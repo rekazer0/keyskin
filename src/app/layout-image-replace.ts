@@ -1,5 +1,9 @@
+import type { Change } from "../history.ts"
+import { packTiles } from "../font-bake.ts"
+import { designPixelBudget } from "../psd-design.ts"
 import { theme, layout } from "./dom"
 import { IniDocument } from "../ini.ts"
+import type { Visual } from "../atlas.ts"
 import { preview } from "./canvas-interaction"
 import { effectivePreviewItem, paddedRect } from "../preview-items.ts"
 import { appState } from "./state"
@@ -7,15 +11,16 @@ import { currentConfigPath, styleConfigPath, genConfigPath, toolbarConfigPath, s
 import { type LayoutImageTarget, type LayoutKeyGeometry, planLayoutImage, layoutImageTileBytes, applyCandidateImageStyles, layoutKeyRects, type LayoutImagePlan, validateKeyRects, applyLayoutImageStyles } from "../layout-image.ts"
 import { resolvePanelConfig } from "../keyboard.ts"
 import { candidateBarBackgroundStyle, resolveCandidateRect } from "../candidate-style.ts"
-import { fitPngTo, showStatus, decodePngMask } from "./file-operations"
+import { fitPngTo, showStatus, decodePngMask, composePng, pngImage } from "./file-operations"
 import { commitBatch, updateDirty } from "./edit-history"
 import { renderFiles } from "./file-tree"
 import { refreshPreview } from "./preview-render"
-import { type TileRect } from "../tiles.ts"
+import { nextTileIndex, updateTileSlice, withTileHeader, type TileRect } from "../tiles.ts"
 import { populateKeyInspector } from "./key-inspector"
 import { styleConfigDocument } from "./style-picker"
 import { replaceSsfLayoutImage, replaceSxiLayoutImage } from "./layout-image-native"
 import { replaceBdaLayoutImage } from "./layout-image-bda"
+import { applyTextResizes, type TextResize } from "./canvas-text-resize"
 
 export function resourceRootPath(): string {
   return `${theme.value}/skin/res`
@@ -55,36 +60,79 @@ export function layoutImageTargetLabel(target: LayoutImageTarget): string {
   }
 }
 
+type LayerImage = { section: string; image: HTMLCanvasElement; stretch?: TileRect; nativeSize?: boolean }
+export type LayerStretch = { section: string; visual: Visual & { source: TileRect }; stretch: TileRect }
+
 export type LayoutImageInput = {
   target: LayoutImageTarget
   bytes: Uint8Array
   width: number
   height: number
   sections: readonly string[]
-  layer: { check: () => void; candidateIcon?: boolean; pressed?: boolean; foregroundSlot?: number; single?: boolean; stretch?: TileRect; keepEmpty?: boolean }
+  images?: readonly LayerImage[]
+  stretches?: readonly LayerStretch[]
+  textResizes?: readonly TextResize[]
+  layer: { check: () => void; candidateIcon?: boolean; pressed?: boolean; foregroundSlot?: number; single?: boolean; nativeSize?: boolean; stretch?: TileRect; keepEmpty?: boolean }
 }
 
-export function setLayerStretch(plan: LayoutImagePlan, inner?: TileRect): void {
+export function setLayerStretch(plan: LayoutImagePlan, inner?: TileRect, imageSize?: readonly [number, number]): void {
   if (!inner) return
   for (const slice of plan.slices) {
     const [x, y, w, h] = slice.source
-    const left = Math.max(0, Math.min(w - 1, inner[0]))
-    const top = Math.max(0, Math.min(h - 1, inner[1]))
-    slice.inner = [x + left, y + top, Math.min(w - left, inner[2]), Math.min(h - top, inner[3])]
+    const sx = imageSize ? w / imageSize[0] : 1, sy = imageSize ? h / imageSize[1] : 1
+    const left = Math.max(0, Math.min(w - 1, Math.round(inner[0] * sx)))
+    const top = Math.max(0, Math.min(h - 1, Math.round(inner[1] * sy)))
+    slice.inner = [x + left, y + top, Math.max(1, Math.min(w - left, Math.round(inner[2] * sx))), Math.max(1, Math.min(h - top, Math.round(inner[3] * sy)))]
   }
 }
 
+async function repeatLayoutImage(input: LayoutImageInput, keys: LayoutKeyGeometry[]): Promise<{ source: Uint8Array; plan: LayoutImagePlan }> {
+  const { rects, width, height } = packTiles(keys.map(({ rect }) => ({ width: rect[2], height: rect[3] })))
+  if (rects.some(rect => rect[2] <= 0 || rect[3] <= 0)) throw new Error("选区中有尺寸无效的按键")
+  designPixelBudget()(width * height)
+  const plan = planLayoutImage(input.target, keys.map(({ section }, i) => ({ section, rect: rects[i] })), IniDocument.parse(""), width, height)
+  plan.replaceLayer = true
+  plan.foregroundSlot = input.layer.foregroundSlot
+  setLayerStretch(plan, input.layer.stretch, [input.width, input.height])
+  const image = await pngImage(input.bytes)
+  try {
+    const source = await composePng(width, height, rects.map(rect => ({ image, rect })))
+    return { source, plan }
+  } finally { image.close() }
+}
+
+async function packLayerImages(input: LayoutImageInput, keys: LayoutKeyGeometry[]) {
+  const entries = input.images!.map(entry => {
+    const rect = keys.find(key => key.section === entry.section)?.rect
+    if (!rect) throw new Error("选区中的按键已改变")
+    return { ...entry, width: entry.nativeSize ? entry.image.width : rect[2], height: entry.nativeSize ? entry.image.height : rect[3] }
+  })
+  const { rects, width, height } = packTiles(entries)
+  designPixelBudget()(width * height)
+  const plan = planLayoutImage(input.target, entries.map(({ section }, i) => ({ section, rect: rects[i] })), IniDocument.parse(""), width, height)
+  plan.foregroundSlot = input.layer.foregroundSlot
+  plan.replaceLayer = true
+  for (const entry of entries) {
+    const slice = plan.slices.find(item => item.index === plan.indices.get(entry.section))!
+    setLayerStretch({ ...plan, slices: [slice] }, entry.stretch, [entry.image.width, entry.image.height])
+  }
+  const source = await composePng(width, height, entries.map(({ image }, i) => ({ image, rect: rects[i] })))
+  return { source, plan }
+}
+
 export async function sliceLayoutImage(input: LayoutImageInput, keys: LayoutKeyGeometry[], panelWidth: number, panelHeight: number): Promise<{ source: Uint8Array; plan: LayoutImagePlan }> {
+  if (input.images?.length) return packLayerImages(input, keys)
   const { target, layer } = input
   const keyTarget = target !== "panel"
   const single = keyTarget && layer.single
   if (keyTarget && !keys.length) throw new Error("当前布局没有可替换的按键")
+  if (single && keys.length > 1) return repeatLayoutImage(input, keys)
   if (keyTarget && !single) {
     const error = validateKeyRects(keys, panelWidth, panelHeight)
     if (error) throw new Error(error)
   }
-  const width = Math.round(single ? keys[0].rect[2] : panelWidth)
-  const height = Math.round(single ? keys[0].rect[3] : panelHeight)
+  const width = layer.nativeSize ? input.width : Math.round(single ? keys[0].rect[2] : panelWidth)
+  const height = layer.nativeSize ? input.height : Math.round(single ? keys[0].rect[3] : panelHeight)
   const source = input.width === width && input.height === height ? input.bytes : await fitPngTo(input.bytes, width, height)
   const tiles = IniDocument.parse("")
   const plan = planLayoutImage(target, single ? keys.map(({ section }) => ({ section, rect: [0, 0, width, height] })) : keys, tiles, width, height)
@@ -107,7 +155,34 @@ export async function sliceLayoutImage(input: LayoutImageInput, keys: LayoutKeyG
   return { source, plan }
 }
 
-export async function replaceLayoutImage(input: LayoutImageInput): Promise<void> {
+function layerStretchChanges({ target, stretches, layer }: LayoutImageInput, layout: IniDocument, styles: IniDocument): Change[] {
+  const archive = appState.archive!
+  const documents = new Map<string, { before: string; tiles: IniDocument }>()
+  for (const { section, visual, stretch } of stretches ?? []) {
+    const { atlasTile, imagePath, source } = visual
+    if (!atlasTile || !imagePath) throw new Error("找不到图层切片")
+    const path = imagePath.replace(/\.png$/i, ".til")
+    if (!documents.has(path)) {
+      const before = archive.getText(path)
+      documents.set(path, { before, tiles: IniDocument.parse(before) })
+    }
+    const { tiles } = documents.get(path)!
+    const original = tiles.sections().find(name => /^IMG\d+$/i.test(name) && Number(name.slice(3)) === atlasTile.index)
+    const rect = original && tiles.get(original, "SOURCE_RECT")
+    if (!original || !rect) throw new Error("找不到图层切片")
+    // Isolate the selected style instance; other references to the same slice must not change.
+    const index = nextTileIndex(tiles), name = `IMG${index}`
+    tiles.appendSection(name, tiles.entries(original))
+    updateTileSlice(tiles, { index, source, inner: [source[0] + stretch[0], source[1] + stretch[1], stretch[2], stretch[3]] })
+    tiles.set(name, "SOURCE_RECT", rect)
+    const reference = archive.format === "bdi" ? tiles.sections().filter(name => /^IMG\d+$/i.test(name)).length : index
+    applyLayoutImageStyles(target, layout, styles, { target, foregroundSlot: layer.foregroundSlot, preserveAppearance: true, keys: [{ section, rect: source }],
+      indices: new Map([[section, reference]]), slices: [] }, atlasTile.imageName)
+  }
+  return [...documents].map(([path, { before, tiles }]) => ({ kind: "text", path, before, after: withTileHeader(tiles).toString() }))
+}
+
+export async function replaceLayoutImage(input: LayoutImageInput, highlight?: LayoutImageInput): Promise<void> {
   const { target, layer } = input
   const archive = appState.archive
   if (!archive) return
@@ -116,6 +191,7 @@ export async function replaceLayoutImage(input: LayoutImageInput): Promise<void>
   if (archive.format === "ssf") return replaceSsfLayoutImage(input)
   const layout = currentLayoutDocument()
   const styles = styleConfigDocument()
+  const stylePath = styleConfigPath()
   const gen = currentGenDocument()
   if (!layout || !styles || !gen) throw new Error("当前布局没有可写入的键盘配置")
   // 每次都从最初选中的图片开始切片；复用上一次缩放后的字节会逐次降采样。
@@ -128,7 +204,7 @@ export async function replaceLayoutImage(input: LayoutImageInput): Promise<void>
     if (!candPath || !cand) throw new Error("当前主题未找到候选栏配置文件")
     const base = nextResourceBase()
     const name = base.split("/").pop()!
-    const stylesDoc = IniDocument.parse(styles.toString())
+    const stylesDoc = archive.readIni(stylePath, styles.toString())
     const candDoc = IniDocument.parse(cand.toString())
     let plan: LayoutImagePlan
     if (layer.candidateIcon) {
@@ -150,7 +226,6 @@ export async function replaceLayoutImage(input: LayoutImageInput): Promise<void>
     const tilesBytes = layoutImageTileBytes(plan, alphaMode)
     const pngPath = `${base}.png`
     const tilPath = `${base}.til`
-    const stylePath = styleConfigPath()
     layer.check()
     commitBatch([
       { kind: "bytes", path: pngPath, before: archive.getBytes(pngPath), after: source },
@@ -182,21 +257,26 @@ export async function replaceLayoutImage(input: LayoutImageInput): Promise<void>
   }
   if (target !== "panel" && !keys.length) throw new Error("当前布局没有可替换的按键")
   const layoutDoc = IniDocument.parse(layout.toString())
-  const sliced = await sliceLayoutImage(input, keys, panel.width, panel.height)
-  const { plan } = sliced
-  source = sliced.source
   const base = nextResourceBase()
-  const tilesBytes = layoutImageTileBytes(plan, alphaMode)
-  const stylesDoc = IniDocument.parse(styles.toString())
-  applyLayoutImageStyles(target, layoutDoc, stylesDoc, plan, base.split("/").pop()!, { skinState: preview.skinState, panelStyle: panel.styleID })
-  const pngPath = `${base}.png`
-  const tilPath = `${base}.til`
+  const name = base.split("/").pop()!
+  const stylesDoc = archive.readIni(stylePath, styles.toString())
+  const changes: Change[] = []
+  for (const [variant, suffix] of [[input, ""], [highlight, "_pressed"]] as const) {
+    if (!variant || variant.stretches?.length && !variant.images?.length) continue
+    const sliced = await sliceLayoutImage(variant, keys, panel.width, panel.height)
+    layer.check()
+    applyLayoutImageStyles(variant.target, layoutDoc, stylesDoc, sliced.plan, name + suffix,
+      { skinState: preview.skinState, panelStyle: layoutDoc.get("PANEL", "BACK_STYLE")?.split(",")[0].trim() ?? panel.styleID })
+    changes.push(
+      { kind: "bytes", path: `${base}${suffix}.png`, after: sliced.source },
+      { kind: "bytes", path: `${base}${suffix}.til`, after: layoutImageTileBytes(sliced.plan, alphaMode) },
+    )
+  }
   const targetPath = appState.layoutPath
-  const stylePath = styleConfigPath()
   layer.check()
-  commitBatch([
-    { kind: "bytes", path: pngPath, before: archive.getBytes(pngPath), after: source },
-    { kind: "bytes", path: tilPath, before: archive.getBytes(tilPath), after: tilesBytes },
+  if (input.stretches?.length) changes.push(...layerStretchChanges(input, layoutDoc, stylesDoc))
+  if (input.textResizes?.length) applyTextResizes(layoutDoc, stylesDoc, layer.foregroundSlot, input.textResizes)
+  commitBatch([...changes,
     { kind: "text", path: targetPath, before: layout.toString(), after: layoutDoc.toString() },
     { kind: "text", path: stylePath, before: styles.toString(), after: stylesDoc.toString() },
   ])

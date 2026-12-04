@@ -1,8 +1,8 @@
 import { element } from "../dom-element.ts"
 import { isListCell } from "../layout.ts"
 import type { Rect } from "../preview-items.ts"
-import { preview } from "./canvas-interaction"
-import { keyLayoutFieldsGroup, quickInspector } from "./dom"
+import { mobilePortraitQuery, preview } from "./canvas-interaction"
+import { keyLayoutFieldsGroup } from "./dom"
 import { canvasEditable } from "./edit-history"
 import { geometryPreview } from "./geometry-preview"
 import { commitKeyGeometry, resizeSelectedKeys, selectedRects } from "./key-editing"
@@ -11,13 +11,26 @@ import { appState } from "./state"
 
 const rectParts = ({ x, y, width, height }: Rect) => [x, y, width, height]
 
+export function syncKeyGeometryLayout(): void {
+  const geometry = keyLayoutFieldsGroup.querySelector(".ui-geometry-preview")
+  if (!geometry) return
+  const fields = keyLayoutFieldsGroup.querySelector(".geometry-fields")!
+  const padding = keyLayoutFieldsGroup.querySelector<HTMLElement>(".inspector-padding-section")!
+  if (mobilePortraitQuery.matches) fields.append(geometry, padding)
+  else {
+    fields.before(geometry)
+    if (!padding.hidden) geometry.querySelector(".ui-geometry-box")!.append(padding)
+  }
+}
+
 export function renderKeyGeometry(hasSelection: boolean, showPadding: boolean, refresh: () => void): void {
   const group = keyLayoutFieldsGroup
-  const padding = quickInspector.querySelector<HTMLElement>(".inspector-padding-section")!
+  const padding = group.querySelector<HTMLElement>(".inspector-padding-section")!
   const fields = group.querySelector(".geometry-fields")!
   fields.append(padding)
   padding.hidden = !hasSelection || !showPadding
-  group.querySelectorAll(":scope > .ui-geometry-preview, :scope > [data-key-touch]").forEach(node => node.remove())
+  group.querySelector(".ui-geometry-preview")?.remove()
+  group.querySelector(":scope > [data-key-touch]")?.remove()
   const sections = appState.selectedKeySections
   const keys = hasSelection ? preview.keys.filter(key => sections.includes(key.section)) : []
   const baidu = (appState.archive?.format === "bdi" || appState.archive?.format === "bds") && !sections.some(isListCell)
@@ -30,8 +43,8 @@ export function renderKeyGeometry(hasSelection: boolean, showPadding: boolean, r
     const editable = canvasEditable() && showPadding && editableRects.length === keys.length
     const geometry = geometryPreview(editable ? editableRects : keys.map(key => key.rect), editable
       ? rects => resizeSelectedKeys(rects.map((rect, index) => ({ ...rect, section: editableRects[index].section }))) : undefined)
-    heading.after(geometry)
-    if (showPadding) geometry.querySelector(".ui-geometry-box")!.append(padding)
+    fields.before(geometry)
+    syncKeyGeometryLayout()
   }
   if (key && appState.layoutDocument) renderTouchRect(key.section, key.rect, Boolean(key.touchRect), refresh)
 }

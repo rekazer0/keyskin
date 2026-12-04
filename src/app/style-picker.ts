@@ -106,7 +106,7 @@ export function styleConfigDocument(): IniDocument | undefined {
 export function editStyleConfig(change: (styles: IniDocument) => void): boolean {
   const path = styleConfigPath()
   if (!appState.archive?.isText(path) || !isEditing()) return false
-  const styles = IniDocument.parse(appState.archive.getText(path))
+  const styles = appState.archive.readIni(path)
   const before = styles.toString()
   const counter = Number(styles.get("GLOBAL", "STYLE_NUM") ?? -1)
   const had = styles.sections().includes(`STYLE${counter}`)

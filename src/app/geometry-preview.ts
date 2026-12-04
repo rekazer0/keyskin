@@ -29,9 +29,9 @@ export function geometryPreview(original: Rect[], commit?: (rects: Rect[]) => vo
     const style = getComputedStyle(root), selection = bounds(rects)
     const inset = Number.parseFloat(style.getPropertyValue("--space-lg"))
     scale = drag?.scale ?? Math.min((w - inset * 2) / Math.max(1, selection.width), (h - inset * 2) / Math.max(1, selection.height))
-    // 内边距控件保留可操作空间，极扁的按键仍按实际数值修改。
-    const width = Math.min(w - inset * 2, Math.max(selection.width * scale, Number.parseFloat(style.getPropertyValue("--geometry-box-min-width"))))
-    const height = Math.min(h - inset * 2, Math.max(selection.height * scale, Number.parseFloat(style.getPropertyValue("--geometry-box-min-height"))))
+    // 桌面为内边距控件预留空间，紧凑示意图只需为拖柄留出空间。
+    const width = Math.min(w - inset * 2, Math.max(selection.width * scale, Number.parseFloat(style.getPropertyValue("--_geometry-min-width"))))
+    const height = Math.min(h - inset * 2, Math.max(selection.height * scale, Number.parseFloat(style.getPropertyValue("--_geometry-min-height"))))
     const x = (w - width) / 2, y = (h - height) / 2
     Object.assign(box.style, { left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` })
     context.strokeStyle = style.getPropertyValue("--accent").trim()

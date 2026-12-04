@@ -34,8 +34,11 @@ export class IniDocument {
   // 不要每次都从 sections() 复制几千个段名再建 Set。
   private sectionSetCache?: Set<string>
 
-  private constructor(lines: Line[]) {
+  private readonly duplicateKeys: "first" | "last"
+
+  private constructor(lines: Line[], duplicateKeys: "first" | "last") {
     this.lines = lines
+    this.duplicateKeys = duplicateKeys
   }
 
   private invalidate(): void {
@@ -51,15 +54,15 @@ export class IniDocument {
       for (const line of this.lines) {
         if (line.key === undefined || line.section === undefined) continue
         const id = entryId(line.section, line.key)
-        if (!this.index.has(id)) this.index.set(id, line)
+        if (this.duplicateKeys === "last" || !this.index.has(id)) this.index.set(id, line)
       }
     }
     return this.index.get(entryId(section, key))
   }
 
-  static parse(source: string): IniDocument {
+  static parse(source: string, duplicateKeys: "first" | "last" = "first"): IniDocument {
     const cached = parseCache.get(source)
-    if (cached) return new IniDocument(cloneLines(cached))
+    if (cached) return new IniDocument(cloneLines(cached), duplicateKeys)
     let section = ""
     const lines = splitLines(source).map((raw): Line => {
       const ending = raw.match(/(\r\n|\n|\r)$/)?.[1] ?? ""
@@ -87,7 +90,7 @@ export class IniDocument {
     })
     if (parseCache.size >= PARSE_CACHE_LIMIT) parseCache.delete(parseCache.keys().next().value!)
     parseCache.set(source, cloneLines(lines))
-    return new IniDocument(lines)
+    return new IniDocument(lines, duplicateKeys)
   }
 
   get(section: string, key: string): string | undefined {
@@ -137,10 +140,12 @@ export class IniDocument {
   }
 
   remove(section: string, key: string): boolean {
-    const index = this.lines.findIndex((line) => line.section === section && line.key === key)
-    if (index < 0) return false
+    const line = this.lookup(section, key)
+    if (!line) return false
     this.invalidate()
-    this.lines.splice(index, 1)
+    if (this.duplicateKeys === "last") {
+      this.lines = this.lines.filter((candidate) => candidate.section !== section || candidate.key !== key)
+    } else this.lines.splice(this.lines.indexOf(line), 1)
     return true
   }
 

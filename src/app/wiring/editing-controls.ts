@@ -11,7 +11,7 @@ import { resourceSourceToggle } from "../dom"
 import { resizeMobileInspector } from "../mobile-inspector"
 import { updateSelectedKey, updateKeyboard, updateToolbar, updateSkinInfo, populateKeyInspector } from "../key-inspector"
 import { scrollSelectedSource } from "../config-context"
-import { applyExactGap, applyLayoutAction, duplicateSelectedKeys, deleteSelectedKeys } from "../key-editing"
+import { applyExactGap, applyLayoutAction, duplicateSelectedKeys, deleteSelectedKeys, moveSelectedKeys } from "../key-editing"
 import { shouldClearMixedInput } from "../../mixed-input.ts"
 import { syncCandidateSelection, updateDevicePreview, refreshPreview, setGuidesVisible } from "../preview-render"
 import { setMobilePane, syncSegmentedControls, applyModeState, selectChoice, setMobileInspectorGroup, requestEditMode, showMissingThemeLayout } from "../mobile-layout"
@@ -121,6 +121,14 @@ export function wireEditingControls(): void {
   })
   for (const button of layoutActionButtons) {
     button.addEventListener("click", () => applyLayoutAction(button.dataset.layoutAction ?? ""))
+  }
+  const directions = { left: [-1, 0], up: [0, -1], down: [0, 1], right: [1, 0] } as const
+  for (const button of quickInspector.querySelectorAll<HTMLButtonElement>("[data-key-nudge]")) {
+    button.addEventListener("click", () => {
+      if (!mobilePortraitQuery.matches) return
+      const [x, y] = directions[button.dataset.keyNudge as keyof typeof directions]
+      moveSelectedKeys(x, y)
+    })
   }
   for (const item of keyActionMenuItems) {
     item.addEventListener("click", () => {

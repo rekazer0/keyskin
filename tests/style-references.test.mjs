@@ -7,7 +7,7 @@ import { declarations, run } from './helpers/app-source.mjs'
 
 function setup(texts, stylePath = 'light/skin/port/res/default.css') {
   let context
-  context = run(declarations('usageIndex', 'styleUsageIndex', 'legacyStyleReferencePaths', 'replaceStyleReferences', 'styleUsages', 'missingStyleReferences', 'isStyleReferenceKey', 'legacyAnimationConfigPath'), {
+  context = run(declarations('usageIndex', 'styleUsageIndex', 'legacyStyleReferencePaths', 'replaceStyleReferences', 'styleUsages', 'missingStyleReferences', 'hasTextStyleParent', 'styleKind', 'isStyleReferenceKey', 'legacyAnimationConfigPath'), {
     IniDocument,
     archive: SkinArchive.fromFiles(new Map(Object.entries(texts).map(([path, text]) => [path, strToU8(text)])), 'bds'),
     theme: { value: 'light' },
@@ -16,7 +16,9 @@ function setup(texts, stylePath = 'light/skin/port/res/default.css') {
     isEditing: () => true,
     commitTextChanges: changes => { for (const { path, after } of changes) context.archive.setText(path, after) },
     layoutSource: () => context.archive,
-    availableStyleIDs: () => IniDocument.parse(context.archive.getText(stylePath)).sections().flatMap(section => /^STYLE(\d+)$/.exec(section)?.[1] ?? []),
+    styleConfigDocument: () => context.archive.readIni(stylePath),
+    isStyleAnimationField: key => key.endsWith("_ANIM"),
+    availableStyleIDs: () => context.archive.readIni(stylePath).sections().flatMap(section => /^STYLE(\d+)$/.exec(section)?.[1] ?? []),
   })
   return context
 }
@@ -96,4 +98,13 @@ test('bulk replacement rewrites exact ids across layouts sharing the original st
   context.replaceStyleReferences('2', '1')
   assert.equal(context.archive.getText(port), key)
   assert.equal(context.archive.getText(land), expected, 'a direction with its own stylesheet is not changed')
+})
+
+
+test('undefined foreground IDs are missing unless they inherit an actual text style', () => {
+  const context = setup({
+    'light/skin/port/res/default.css': '[STYLE2]\nFONT_SIZE=24\n[STYLE3]\nNM_IMG=key,1\n[STYLE346]\n[STYLE382]\nHL_IMG=press,1\n',
+    'light/skin/port/py_9.ini': '[KEY1]\nFORE_STYLE=244,344,345,346,382\n',
+  })
+  assert.deepEqual(Array.from(context.missingStyleReferences(), item => item.id), ['344', '345'])
 })

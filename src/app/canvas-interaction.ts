@@ -120,6 +120,7 @@ export const preview = new Preview(
     handlePreviewEvent(event)
   },
   (sections) => {
+    if (appState.previewLayerSelection?.artwork) appState.previewLayerSelection = undefined
     appState.selectedToolbarSections = []
     appState.selectedCandidate = false
     syncCandidateSelection()
@@ -298,6 +299,16 @@ export const toolbarPreview = new Preview(toolbarCanvas, handlePreviewEvent, (se
 }, true)
 
 export const candidateBackgroundPreview = new Preview(candidateBackgroundCanvas, () => {}, () => {})
+
+export const previewRegions = [
+  [preview, "按键", "keyboard"],
+  [candidateBackgroundPreview, "候选栏", "candidate"],
+] as const
+
+export function measurePreviewRegions() {
+  return previewRegions.map(([source, , type]) => ({ source, type, box: source.canvas.getBoundingClientRect() }))
+    .filter(({ box }) => box.width > 0 && box.height > 0)
+}
 
 export function resizeKeyboardPreviews(): void {
   preview.resize()
