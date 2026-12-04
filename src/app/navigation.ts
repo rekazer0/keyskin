@@ -201,20 +201,21 @@ export function selectFile(
   if (preserveCurrentInspectorView || previousInspectorTab === "source") {
     appState.inspectorTab = previousInspectorTab
   }
-  updateInspectorView()
-  if (appState.resourceConfigActive) renderResourceInspector()
-  if (!quickInspector.hidden) populateKeyInspector()
   setRowSelected(appState.selectedFileButton, false)
   if (preferredSidebarView === "source") ensureSourcePathRendered(path)
   const preferredContainer = files.querySelector(preferredSidebarView === "overview" ? ".sidebar-overview" : ".raw-files")
   const navMode = currentNavigationMode()
   appState.selectedFileButton = preferredContainer?.querySelector<HTMLElement>(`button[data-path="${CSS.escape(path)}"][data-nav-mode="${navMode}"]`)
     ?? preferredContainer?.querySelector<HTMLElement>(`button[data-path="${CSS.escape(path)}"]`)
-    ?? files.querySelector<HTMLElement>(`button[data-path="${CSS.escape(path)}"]`)
+    ?? (preferredSidebarView === "overview" ? files.querySelector<HTMLElement>(`button[data-path="${CSS.escape(path)}"]`) : undefined)
     ?? undefined
-  if (appState.selectedFileButton) {
+  if (preferredSidebarView === "source") setSidebarView("source")
+  else if (appState.selectedFileButton) {
     setSidebarView(appState.selectedFileButton.closest(".raw-files") ? "source" : "overview")
   }
+  updateInspectorView()
+  if (appState.resourceConfigActive) renderResourceInspector()
+  if (!quickInspector.hidden) populateKeyInspector()
   setRowSelected(appState.selectedFileButton, true)
   updateSourceFileActions()
   updateSourceSearchStatus()

@@ -315,6 +315,7 @@ aside:has(.raw-files:not([hidden])) #files { height: 100%; }
   display: grid;
   overflow: hidden;
   position: relative;
+  container-type: inline-size;
 }
 
 .canvas-wrap {
@@ -330,6 +331,7 @@ aside:has(.raw-files:not([hidden])) #files { height: 100%; }
 
 #preview-exploded { z-index: 4; }
 .canvas-wrap > .device-shell { transition: opacity var(--duration-base) var(--ease-standard); }
+.canvas-wrap > .device-shell.canvas-only { place-self: safe center; }
 .canvas-wrap[data-exploded-preview] > .device-shell { opacity: 0; pointer-events: none; }
 .canvas-wrap[data-exploded-preview] > #preview-coordinates { display: none; }
 
@@ -512,6 +514,8 @@ aside:has(.raw-files:not([hidden])) #files { height: 100%; }
   display: none;
 }
 
+.canvas-wrap[data-layout-overview] ~ .preview-zoom-control > #preview-zoom-reset { display: none; }
+
 .preview-zoom-control {
   position: absolute;
   right: 14px;
@@ -530,6 +534,20 @@ aside:has(.raw-files:not([hidden])) #files { height: 100%; }
   right: auto;
   left: var(--space-md);
   bottom: calc(var(--workspace-status-height) + var(--space-sm));
+}
+
+@media (min-width: 761px) {
+  @container (max-width: 216px) {
+    .preview-zoom-control:where(:not(.preview-mode-control, #atlas-zoom)) {
+      right: var(--space-xs);
+      max-width: calc(100% - 2 * var(--space-xs));
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .preview-mode-control {
+      bottom: calc(var(--workspace-status-height) + 2 * var(--control-height-md) + var(--space-lg));
+    }
+  }
 }
 
 /* 全局预览：盖在画布上的布局网格，缩放平移由脚本写 transform，画布本身的键盘同时淡出。
@@ -2965,9 +2983,10 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
     height: calc(var(--viewport-height) - var(--titlebar-height));
   }
   :root[data-mobile-preview="true"]:not([data-mobile-settings-open]) main::after { content: none; }
-  :root[data-mobile-mode="preview"][data-mobile-welcome="false"] main > .workspace { height: 100%; grid-template-rows: minmax(0, 1fr); }
-  :root[data-mobile-mode="preview"] main > .source, :root[data-mobile-mode="preview"] #mobile-inspector-resize { visibility: hidden; pointer-events: none; }
-  :root[data-mobile-mode="preview"][data-mobile-welcome="false"] .mobile-preview-return { display: flex; position: absolute; bottom: calc(var(--mobile-navigation-height) + var(--space-sm)); left: var(--space-sm); right: var(--space-sm); min-height: var(--mobile-control-height); }
+  :root[data-mobile-mode="preview"][data-mobile-welcome="false"] main > .workspace { grid-template-rows: minmax(0, 1fr); }
+  :root[data-mobile-preview="true"][data-mobile-welcome="false"] main > .workspace { height: 100%; }
+  :root[data-mobile-mode="preview"]:not([data-mobile-source]) :is(main > .source, #mobile-inspector-resize) { visibility: hidden; pointer-events: none; }
+  :root[data-mobile-preview="true"] .mobile-preview-return { display: flex; position: absolute; bottom: calc(var(--mobile-navigation-height) + var(--space-sm)); left: var(--space-sm); right: var(--space-sm); min-height: var(--mobile-control-height); }
   :root[data-mobile-preview="true"] .preview-mode-control {
     bottom: calc(var(--mobile-navigation-height) + var(--mobile-control-height) + var(--space-md));
   }
@@ -2986,9 +3005,6 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   :root:is([data-mobile-resource="true"], [data-mobile-source]) .titlebar .mobile-route-title { flex: 1; min-width: 0; display: block; margin-inline: var(--space-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-lg); }
   :root:is([data-mobile-resource="true"], [data-mobile-source]) .titlebar-right { order: 1; }
   :root[data-mobile-resource="true"] .titlebar .mobile-route-close { display: grid; place-items: center; }
-  :root[data-mobile-source] main > .workspace { visibility: hidden; pointer-events: none; }
-  :root[data-mobile-source][data-mobile-pane="inspector"] main > .source { top: 0; height: 100%; visibility: visible; pointer-events: auto; }
-  :root[data-mobile-source] :is(#mobile-inspector-resize, #quick-inspector, .key-inspector-title) { display: none; }
   main > aside > .pane-heading { display: flex; padding: var(--space-md) var(--mobile-page-gutter); }
   main > aside > .pane-heading :is(.mobile-page-heading, #mobile-files-close) { display: none; }
   main > aside .sidebar-view-control { width: 100%; }

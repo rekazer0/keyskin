@@ -12,7 +12,7 @@ import { hydrateIcons } from "../../icons"
 import { hydrateShortcuts } from "../../dom-element"
 import { syncSinglePageInspectorGroup, setMobilePane, syncMobileInspectorHeader } from "../mobile-layout"
 import { fitCandidateInputBar, scrollSelectedSource } from "../config-context"
-import { measureCanvasWrapInnerSize, scheduleFitCanvasPreview, applyPreviewZoom, setPreviewPan, setPreviewPanLocked, finishPreviewPan, schedulePreviewPan, schedulePreviewGesture } from "../preview-render"
+import { measureCanvasWrapInnerSize, scheduleFitCanvasPreview, applyPreviewZoom, resetPreviewViewport, setPreviewPanLocked, finishPreviewPan, schedulePreviewPan, schedulePreviewGesture } from "../preview-render"
 import { isEditing } from "../edit-history"
 import { chooseStyleImageSlice, clearImagePreviewError, showImagePreviewError } from "../resource-inspector"
 import { replacedSourceStyle } from "../../source-value-ranges.ts"
@@ -26,7 +26,7 @@ import { wireWindowControls } from "../window-controls"
 import { initDisclosureReveal, initSegmentSlide } from "../../motion"
 import { syncMobileKeyPreview } from "../mobile-key-preview"
 import { wireMobileInspector } from "../mobile-inspector"
-import { previewLayoutRows, previewSkinInfoRow, syncPreviewLayoutSelection } from "../sidebar-layouts"
+import { previewLayoutRows, previewSkinInfoRow, selectPreviewLayout, syncPreviewLayoutSelection } from "../sidebar-layouts"
 import { mobileKeyPreview, mobileAppMore, mobileMoreActions, mobileModeLabel, mobileSkinThemeLabel, mobileFilesClose, animationObjectHeading } from "../dom"
 
 /** 启动环境、全局指针、画布预览、检查器与缩放。只在启动时由 main.ts 按顺序调用一次。 */
@@ -38,6 +38,7 @@ import { selectFile } from "../navigation"
 export function wireCanvasAndInspector(): void {
   wireAnimationDrop()
   const closeLayers = wirePreviewModes()
+  canvasWrap.addEventListener("preview-document-reset", closeLayers)
   wireCanvasLayers()
   bindFieldServices({
     editing: isEditing,
@@ -70,7 +71,7 @@ export function wireCanvasAndInspector(): void {
       const animationMode = row === skinInfo ? "all" : appState.animationDesignMode
       const animationPath = appState.selectedPath
       const showAll = appState.animationWorkspace?.hosts?.allTypes
-      row.click()
+      selectPreviewLayout(row)
       if (animationMode !== "all") {
         selectFile(animationPath, "overview", animationMode)
         if (showAll) appState.animationWorkspace?.showAll()
@@ -262,6 +263,7 @@ export function wireCanvasAndInspector(): void {
         button.disabled ||= deviceShell.hidden || Boolean(appState.layoutOverview)
       }
       if (button.dataset.mobileAction === "preview-zoom-fit") button.disabled ||= deviceShell.hidden
+      if (button.dataset.mobileAction === "preview-zoom-reset") button.disabled ||= deviceShell.hidden || Boolean(appState.layoutOverview)
       if (button.dataset.mobileAction === "toggle-guides") {
         button.setAttribute("aria-pressed", String(appState.guidesVisible))
         button.querySelector<HTMLInputElement>("input")!.checked = appState.guidesVisible
@@ -296,8 +298,10 @@ export function wireCanvasAndInspector(): void {
   })
   previewZoomFit.addEventListener("click", () => {
     if (appState.layoutOverview) return fitLayoutOverview()
-    setPreviewPan(0, 0)
-    applyPreviewZoom(1)
+    resetPreviewViewport(true)
+  })
+  document.getElementById("preview-zoom-reset")!.addEventListener("click", () => {
+    if (!appState.layoutOverview) resetPreviewViewport()
   })
   function toggleCanvasLock() {
     if (appState.layoutOverview) return

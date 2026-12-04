@@ -27,7 +27,7 @@ export function availableSkinStates(...documents: IniDocument[]): number[] {
 
 export function stateStyleValue(value: string | undefined, state: number): number | undefined {
   if (state === 0) return
-  const match = value?.match(new RegExp(`(?:^|\\|)S${state}_(\\d+)(?:\\||$)`))
+  const match = value?.match(new RegExp(`(?:^|\\|)\\s*S${state}_(\\d+)\\s*(?=\\||$)`))
   return match ? Number(match[1]) : undefined
 }
 

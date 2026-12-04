@@ -1,8 +1,9 @@
 import { iconButton } from "../dom-element"
-import { files, panelScaleButton, previewLayout } from "./dom"
+import { files, layout, panelScaleButton, previewLayout } from "./dom"
 import { isEditing } from "./edit-history"
 import { requestEditMode } from "./mobile-layout"
 import { appState } from "./state"
+import { selectFile } from "./navigation"
 
 export function previewLayoutRows(): HTMLButtonElement[] {
   return Array.from(files.querySelectorAll<HTMLButtonElement>(
@@ -13,6 +14,19 @@ export function previewLayoutRows(): HTMLButtonElement[] {
 export function previewSkinInfoRow(): HTMLButtonElement | undefined {
   // SSF may also contain Info.txt; its native skin settings are added last.
   return files.querySelector<HTMLButtonElement>(".skin-card > .skin-card-info:last-child") ?? undefined
+}
+
+export function selectLayoutFile(path: string, view: typeof appState.sidebarView): void {
+  if (path.endsWith("py_9.ini") || path.endsWith("py_26.ini")) {
+    layout.value = path.endsWith("_9.ini") ? "py_9.ini" : "py_26.ini"
+    appState.previewReturnName = layout.value
+  }
+  selectFile(path, view)
+}
+
+export function selectPreviewLayout(row: HTMLButtonElement): void {
+  if (appState.sidebarView === "source" && row.dataset.path) selectLayoutFile(row.dataset.path, "source")
+  else row.click()
 }
 
 export function syncPreviewLayoutSelection(): void {

@@ -30,7 +30,7 @@ const isLayerSurface = (element: Element | null) => Boolean(element?.closest("#p
 function available(): boolean {
   const page = workspaceNavigation.querySelector('[aria-current="page"][data-workspace-page]')?.getAttribute("data-workspace-page")
   return Boolean(appState.archive && !deviceShell.hidden && !canvasWrap.classList.contains("empty") && !appState.layoutOverview &&
-    settingsWorkspace.hidden && (!page || page === "overview"))
+    settingsWorkspace.hidden && (!page || page === "overview" || page === "source"))
 }
 
 const interactive = () => available() && !document.querySelector("dialog[open]")

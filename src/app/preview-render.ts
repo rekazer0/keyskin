@@ -3,9 +3,9 @@ import { appState } from "./state"
 import { rebuildSsfPreview } from "./ssf-preview"
 import { type TextVisual, canvasFontFamily } from "../atlas.ts"
 import { setSimulatedComposition, toolbarPreview, currentDeviceValue, deviceGeometryProperties, preview, previewDevicePixelWidth, resizeKeyboardPreviews, schedulePreviewInteractionFrame, paintPreviewInteraction, applySkinState, REFERENCE_PHONE_WIDTH_SCALE, deviceFrameProperties } from "./canvas-interaction"
-import { simulatedOutput, skinState, candidateComposition, candidateInput, candidateInputText, candidateWords, candidateArea, toolbarStrip, deviceShell, orientation, theme, layout, hintPreviewEnabled, canvasWrap, toolbarCanvas, candidateBackgroundCanvas, candidateInputBackgroundCanvas, previewCanvas, panelStatus, previewZoomOut, previewZoomFit, previewZoomIn, previewExploded, $, skinStateValue, skinStateControl, mobilePreviewGuides, mobilePreviewState, toggleGuides } from "./dom"
+import { simulatedOutput, skinState, candidateComposition, candidateInput, candidateInputText, candidateWords, candidateArea, toolbarStrip, deviceShell, orientation, theme, layout, hintPreviewEnabled, canvasWrap, toolbarCanvas, candidateBackgroundCanvas, candidateInputBackgroundCanvas, previewCanvas, panelStatus, previewZoomOut, previewZoomFit, previewZoomIn, previewExploded, $, skinStateControl, mobilePreviewGuides, mobilePreviewState, toggleGuides } from "./dom"
 import { candidatePreview } from "../simulation.ts"
-import { isConfiguredSymbolLayout, knownSkinStates, skinStateLabel } from "../actions.ts"
+import { isConfiguredSymbolLayout, knownSkinStates, skinStateFallbackText, skinStateLabel } from "../actions.ts"
 import { cachedIniDocument } from "./style-document"
 import { textDocument, visualResolver, currentBdaAppearance, bdaBasePath, bdaAvailableLayoutPaths } from "./bda-documents"
 import { genConfigPath, keyboardContext, refreshToolbarPreview, legacyAnimationConfigPath, styleConfigPath, toolbarConfigPath, isToolbarPath, layoutSource } from "./config-context"
@@ -15,7 +15,7 @@ import { bdaConfigPath, bdaLayoutDocument, bdaStyleID } from "../bda.ts"
 import { decodeBdaAnimation } from "../bda-decode.ts"
 import { parseLegacyAnimation } from "../preview-animation.ts"
 import { parseLegacyHint } from "../preview-hints.ts"
-import { bdiPinyinListSymbols, previewItems, previewSurfaceHeight, previewContentVerticalBounds, type PreviewItem } from "../preview-items.ts"
+import { bdiPinyinListSymbols, previewItems, previewStateImpact, previewSurfaceHeight, previewContentVerticalBounds, type PreviewItem } from "../preview-items.ts"
 import { IniDocument } from "../ini.ts"
 import { resolvePanelConfig, DEFAULT_BDA_PANEL_WIDTH, DEFAULT_BDA_PANEL_HEIGHT } from "../keyboard.ts"
 import { resolveCandidateInputTextVisual, resolveCandidateTextVisuals } from "../candidate-style.ts"
@@ -406,14 +406,13 @@ export function measureCanvasWrapInnerSize(): { width: number; height: number } 
 
 export function fitCanvasPreview(): void {
   if (!appState.canvasLogicalSize) return
-  const { width: availableWidth, height: availableHeight } = appState.canvasWrapInnerSize ?? measureCanvasWrapInnerSize()
-  if (availableWidth <= 0 || availableHeight <= 0) return
-  const width = canvasFitWidth(
-    availableWidth,
-    availableHeight,
-    appState.canvasLogicalSize.width,
-    appState.canvasLogicalSize.height,
-  )
+  const { width: logicalWidth, height: logicalHeight } = appState.canvasLogicalSize
+  let width = logicalWidth
+  if (appState.previewFit) {
+    const available = appState.canvasWrapInnerSize ?? measureCanvasWrapInnerSize()
+    width = canvasFitWidth(available.width, available.height, logicalWidth, logicalHeight)
+    if (!width) return
+  }
   const renderedWidth = width * (layerViewport?.zoom ?? appState.previewZoom)
   const scale = renderedWidth / appState.canvasLogicalSize.width
   const panelViewportHeight = Math.round(appState.canvasLogicalSize.panelHeight * scale)
@@ -559,6 +558,14 @@ export function applyPreviewZoom(value: number): void {
   }
 }
 
+export function resetPreviewViewport(fit = false): void {
+  if (!layerViewport) appState.previewFit = fit
+  finishPreviewPan()
+  setPreviewPan(0, 0)
+  applyPreviewZoom(1)
+  canvasWrap.scrollTo(0, 0)
+}
+
 export function scheduleFitCanvasPreview(): void {
   if (appState.canvasFitFrozen) return
   clearTimeout(appState.fitCanvasDebounce)
@@ -630,15 +637,21 @@ export function updatePanelTools(
     states.push(selectedState)
     states.sort((a, b) => a - b)
   }
-  skinState.replaceChildren(
-    new Option("默认", ""),
-    ...states.map((state) => new Option(skinStateLabel(state), String(state))),
-  )
-  skinState.value = selectedState !== undefined && states.includes(selectedState) ? selected : ""
-  skinStateValue.textContent = skinState.value ? `S${Number(skinState.value)}` : "默认"
+  const inputActions = document.createElement("optgroup")
+  inputActions.label = "输入场景"
+  const otherStates: HTMLOptionElement[] = []
+  for (const state of states) {
+    const action = skinStateFallbackText(state)
+    if (action && previewStateImpact(appState.layoutDocument, state).resolved) {
+      inputActions.append(new Option(`${action}（S${state}）`, String(state)))
+    } else {
+      otherStates.push(new Option(skinStateLabel(state), String(state)))
+    }
+  }
+  skinState.replaceChildren(new Option("默认", ""), ...(inputActions.children.length ? [inputActions] : []), ...otherStates)
   skinStateControl.hidden = states.length === 0
   mobilePreviewState.hidden = states.length === 0
-  applySkinState(skinState.value ? Number(skinState.value) : undefined)
+  applySkinState(selectedState !== undefined && states.includes(selectedState) ? selectedState : undefined)
   requestAnimationFrame(() => {
     if (currentDeviceValue() === "canvas") return
     const bounds = ($("#preview") as HTMLCanvasElement).getBoundingClientRect()

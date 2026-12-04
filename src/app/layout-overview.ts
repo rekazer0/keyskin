@@ -4,7 +4,7 @@ import { canvasWrap, candidateArea, candidateInput, deviceShell, editorCrosshair
 import { currentDeviceValue, preview, toolbarPreview } from "./canvas-interaction"
 import { applyPreviewZoom, keyboardInputRowShown, keyboardSnapshot, setPreviewPan } from "./preview-render"
 import { selectChoice } from "./mobile-layout"
-import { previewLayoutRows } from "./sidebar-layouts"
+import { previewLayoutRows, selectPreviewLayout } from "./sidebar-layouts"
 
 // 全局预览：概览里的每个布局按原分辨率截图，排成正方形网格，数量不足的格子留空。
 // 当前格子放的是真正的画布（按交互预览响应点击），其余格子是截图；空格进入当前布局。
@@ -135,7 +135,7 @@ async function goLive(state: Overview, index: number): Promise<void> {
   state.live.parentElement?.removeAttribute("data-live")
   frame.dataset.live = "pending"
   frame.append(state.live)
-  if (appState.layoutPath !== path) button.click()
+  if (appState.layoutPath !== path) selectPreviewLayout(button)
   await drawn()
   if (state.index !== index || !current(state) || state.capturing) return
   fitLiveKeyboard()
@@ -193,7 +193,7 @@ export function stepLayout(dx: number, dy: number): void {
   const buttons = previewLayoutRows()
   if (!buttons.length) return
   const index = buttons.findIndex((button) => button.dataset.path === appState.layoutPath)
-  buttons[(index + (dx || dy) + buttons.length) % buttons.length].click()
+  selectPreviewLayout(buttons[(index + (dx || dy) + buttons.length) % buttons.length])
 }
 
 export async function openLayoutOverview(): Promise<void> {
@@ -290,7 +290,7 @@ export async function openLayoutOverview(): Promise<void> {
     while (current(state) && performance.now() < state.idleAt) await pause(60)
     if (!current(state)) return
     const path = button.dataset.path ?? ""
-    button.click()
+    selectPreviewLayout(button)
     const snapshot = appState.layoutPath === path ? (await drawn(), keyboardSnapshot()) : undefined
     if (snapshot) cache.snapshots.set(path, snapshot)
     if (appState.layoutOverview !== state) return
@@ -311,7 +311,7 @@ function beginClose(state: Overview): string | undefined {
   state.capturing = false
   const path = cells()[state.index]?.dataset.path
   const button = previewLayoutRows().find((candidate) => candidate.dataset.path === path)
-  if (button && (appState.layoutPath !== path || rebuild)) button.click()
+  if (button && (appState.layoutPath !== path || rebuild)) selectPreviewLayout(button)
   return path
 }
 

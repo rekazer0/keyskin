@@ -53,15 +53,15 @@ export function wireMobileInspector(): void {
   done.dataset.mobileDockAction = "done"
   header.append(selectAll, done)
 
-  // 属性与对象源码共用停靠面板；全局源码由外壳独立处理。
+  // 属性和源码共用画布下方的停靠面板。
   const editor = inspectorPane.querySelector<HTMLElement>("#source-editor")!
   const syncView = () => {
     const view = !editor.hidden ? "source" : !quickInspector.hidden ? "properties" : "other"
     inspectorPane.dataset.mobileInspectorView = view
     const route = root.dataset
     const dock = mobilePortraitQuery.matches && route.mobilePane === "inspector" && route.mobilePage === "edit"
-      && route.mobileMode === "edit" && route.mobileWelcome === "false" && route.mobileResource !== "true"
-      && !root.hasAttribute("data-mobile-source") && view !== "other"
+      && (route.mobileMode === "edit" || root.hasAttribute("data-mobile-source"))
+      && route.mobileWelcome === "false" && route.mobileResource !== "true" && view !== "other"
     root.dataset.mobileDock = String(dock)
     if (dock && view === "source" && route.mobilePanel === "peek") resizeMobileInspector(50)
   }
