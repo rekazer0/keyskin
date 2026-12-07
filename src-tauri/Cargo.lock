@@ -1796,7 +1796,7 @@ dependencies = [
 
 [[package]]
 name = "keyskin"
-version = "2.5.94"
+version = "2.8.113"
 dependencies = [
  "base64 0.22.1",
  "objc2",

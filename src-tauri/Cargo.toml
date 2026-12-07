@@ -1,6 +1,6 @@
 [package]
 name = "keyskin"
-version = "2.5.94"
+version = "2.8.113"
 description = "百度、搜狗与手心输入法皮肤编辑器"
 edition = "2021"
 
