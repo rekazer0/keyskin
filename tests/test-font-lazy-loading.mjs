@@ -7,7 +7,7 @@ import { bdsFixture } from "../tests/helpers/baidu-fixture.mjs"
 
 const fixture = bdsFixture()
 const files = unzipSync(fixture)
-const font = readFileSync("public/fonts/inter-latin.woff2")
+const font = readFileSync("tests/fixtures/inter-latin.woff2")
 const css = "light/res/default.css"
 const rows = 180
 let styles = `[GLOBAL]\nFONT_PATH=Font-000.ttf\n${strFromU8(files[css])}`
@@ -58,7 +58,7 @@ try {
         if (mobile) {
           await page.locator(".mobile-preview-return").click()
           await page.locator('#mobile-navigation [data-mobile-page="resources"]').click()
-          await page.locator("#mobile-resource-category").selectOption("catalog:font")
+          await page.locator('[data-mobile-resource-choice="catalog:font"]').click()
         } else {
           await page.getByRole("button", { name: "编辑模式", exact: true }).click()
           await page.locator('[data-workspace-page="resources"]').click()

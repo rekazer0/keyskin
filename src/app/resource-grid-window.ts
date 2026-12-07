@@ -40,13 +40,14 @@ function windowPages(paths: string[], card: (index: number) => HTMLElement, extr
         nodes.push(node)
       }
     }
-    page.style.removeProperty("height")
     page.append(...nodes)
+    page.style.removeProperty("height")
   }
   function syncTabStop() {
     grid.tabIndex = grid.querySelector('.resource-item[tabindex="0"]') ? -1 : 0
   }
   const visibility = new IntersectionObserver(entries => {
+    const atEnd = grid.scrollTop + grid.clientHeight >= grid.scrollHeight - 1
     for (const entry of entries) {
       const page = entry.target as HTMLElement
       if (page.parentElement !== grid) continue
@@ -57,6 +58,8 @@ function windowPages(paths: string[], card: (index: number) => HTMLElement, extr
       }
     }
     syncTabStop()
+    // WebKit can clamp scrollTop while replacing offscreen rows, moving the last cards out of view.
+    if (atEnd) grid.scrollTop = grid.scrollHeight
   }, { root: grid, rootMargin: "300px 0px" })
   function releaseBlurredPage(event: FocusEvent) {
     const page = (event.target as Element).closest<HTMLElement>(".ui-resource-grid-page")

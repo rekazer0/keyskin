@@ -10,7 +10,7 @@
 // - labels in the TextStyle the key's FG_STYLE names, placed in FG_STYLE's LABEL_POSITION and, when
 //   MINOR_LABEL_VISIBLE is on, the nine-key digit in MINOR_LABEL_POSITION.
 
-import { AtlasResolver, canvasFontFamily, loadEmbeddedFont, pngBitmap, type Visual, type ToolbarVisual } from "../atlas.ts"
+import { AtlasResolver, canvasFontFamily, loadEmbeddedFont, skinImageBitmap, type Visual, type ToolbarVisual } from "../atlas.ts"
 import type { IniDocument } from "../ini.ts"
 import { argbColor, imageAt, sceneKey, tintedVisual, type NativeScene, type SceneKey, type SceneLayer, type SceneText } from "../native-scene.ts"
 import { offsetFromSection, parseOffset, parseRect, type Rect } from "../preview-items.ts"
@@ -56,7 +56,7 @@ export class SsfStyles {
 
   async file(name: string | undefined, stretch?: [number, number, number, number]): Promise<Visual | undefined> {
     const bytes = name ? this.pkg.file(this.theme, name) : undefined
-    const bitmap = bytes && await pngBitmap(bytes)
+    const bitmap = bytes && await skinImageBitmap(bytes)
     if (!bitmap) return
     // Sogou's four numbers are the stretchable band: left..right across, top..bottom down.
     const inner = stretch && stretch[1] <= bitmap.width && stretch[3] <= bitmap.height
@@ -140,7 +140,7 @@ export class SsfStyles {
   }
 }
 
-export function box(rect: Rect, fractions: number[] | undefined): Rect | undefined {
+function box(rect: Rect, fractions: number[] | undefined): Rect | undefined {
   if (fractions?.length !== 4 || !fractions.every(Number.isFinite)) return
   // Android RectF: left, top, right, bottom as shares of the key.
   const [left, top, right, bottom] = fractions
@@ -165,7 +165,7 @@ function fitted(visual: Visual, area: Rect): SceneLayer {
   return { kind: "image", visual, rect: { x: area.x + (area.width - width * scale) / 2, y: area.y + (area.height - height * scale) / 2, width: width * scale, height: height * scale } }
 }
 
-export function centre(rect: Rect): [number, number] {
+function centre(rect: Rect): [number, number] {
   return [rect.x + rect.width / 2, rect.y + rect.height / 2]
 }
 

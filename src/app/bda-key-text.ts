@@ -5,6 +5,7 @@ import { type BdaPanel, type BdaStyleRef, bdaStyleRef } from "../bda.ts"
 import { addBdaStyle, updateBdaStyle } from "../bda-encode.ts"
 import { element } from "../dom-element.ts"
 import { appState } from "./state"
+import { inspectorPreviewLayer } from "./canvas-interaction"
 import { effectiveKeySection } from "./config-context"
 import { currentBdaAppearance, refreshBdaLayout, refreshSelectedBdaSource, bdaAppearancePart } from "./bda-documents"
 import { selectedBdaKeyNames } from "./document-inspector"
@@ -19,7 +20,7 @@ function selectedBdaTextLayers(): { label: BdaStyleRef[]; hint: BdaStyleRef[] } 
   const layout = appState.layoutDocument
   const layers = { label: [] as BdaStyleRef[], hint: [] as BdaStyleRef[] }
   if (appState.archive?.format !== "bda" || !layout) return layers
-  const slot = foregroundSlot(appState.previewLayerSelection?.layer)
+  const slot = foregroundSlot(inspectorPreviewLayer())
   for (const section of appState.selectedKeySections) {
     const styles = (layout.get(effectiveKeySection(section), "FORE_STYLE") ?? "").split(",")
     const texts = (slot === undefined ? styles : styles.slice(slot, slot + 1))
@@ -43,7 +44,7 @@ function selectedPanel(): BdaPanel | undefined {
 /** Whether a text edit can give the selected keys a text layer they lack. */
 export function canCreateBdaKeyText(): boolean {
   const panel = selectedPanel()
-  return Boolean(!appState.previewLayerSelection && isEditing() && panel && bdaAppearancePart(appState.selectedPath)?.kind === "panel"
+  return Boolean(!inspectorPreviewLayer() && isEditing() && panel && bdaAppearancePart(appState.selectedPath)?.kind === "panel"
     && selectedBdaKeyNames().some((name) => panel.keys.has(name)))
 }
 

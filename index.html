@@ -147,24 +147,20 @@
             <h3 id="share-save-title">格式</h3>
             <div class="ui-share-formats" role="radiogroup" aria-labelledby="share-save-title">
               <label class="ui-list-item"><input type="radio" name="mobile-export-format" value="bdi" data-export-format="bdi" disabled><span data-icon="download" aria-hidden="true"></span><span class="ui-list-item-text"><span>百度 iOS</span><small>.bdi</small></span></label>
-              <label class="ui-list-item"><input type="radio" name="mobile-export-format" value="bds" data-export-format="bds" disabled><span data-icon="download" aria-hidden="true"></span><span class="ui-list-item-text"><span>百度 Android</span><small>.bds</small></span></label>
               <label class="ui-list-item"><input type="radio" name="mobile-export-format" value="bda:ios" data-export-format="bda" data-bda-platform="ios" disabled><span data-icon="file-down" aria-hidden="true"></span><span class="ui-list-item-text"><span>百度新版 iOS</span><small>.bda</small></span></label>
+              <label class="ui-list-item"><input type="radio" name="mobile-export-format" value="bds" data-export-format="bds" disabled><span data-icon="download" aria-hidden="true"></span><span class="ui-list-item-text"><span>百度 Android</span><small>.bds</small></span></label>
               <label class="ui-list-item"><input type="radio" name="mobile-export-format" value="bda:android" data-export-format="bda" data-bda-platform="android" disabled><span data-icon="file-down" aria-hidden="true"></span><span class="ui-list-item-text"><span>百度新版 Android</span><small>.bda</small></span></label>
               <label class="ui-list-item"><input type="radio" name="mobile-export-format" value="sxi" data-export-format="sxi" disabled><span data-icon="flask-conical" aria-hidden="true"></span><span class="ui-list-item-text"><span>手心输入法</span><small>.sxi</small></span><span class="ui-badge" data-variant="accent">实验</span></label>
               <label class="ui-list-item"><input type="radio" name="mobile-export-format" value="ssf" data-export-format="ssf" disabled><span data-icon="flask-conical" aria-hidden="true"></span><span class="ui-list-item-text"><span>搜狗输入法</span><small>.ssf</small></span><span class="ui-badge" data-variant="accent">实验</span></label>
             </div>
           </section>
           <section class="ui-share-section" aria-labelledby="share-actions-title">
-            <h3 id="share-actions-title">设备分享</h3>
+            <h3 id="share-actions-title">分享与导出方式</h3>
             <div class="ui-share-grid">
-              <div class="ui-share-action"><span data-icon="share" aria-hidden="true"></span><div class="ui-list-item-text"><strong id="share-target-label">分享到百度输入法</strong><small>通过系统分享导入皮肤</small></div><button id="mobile-share" data-toolbar-icon="share" class="ui-button" type="button" disabled aria-label="分享皮肤"><span>分享</span></button></div>
-              <div id="share-adb-action" class="ui-share-action"><span data-icon="plug" aria-hidden="true"></span><div class="ui-list-item-text"><strong>分享到 ADB</strong><small>连接 Android 设备，推送并安装</small></div><button id="adb-share" data-toolbar-icon="plug" class="ui-button" type="button" hidden disabled aria-label="分享到 ADB"><span>发送</span></button></div>
-            </div>
-          </section>
-          <section class="ui-share-section" aria-labelledby="share-design-title">
-            <h3 id="share-design-title">设计稿</h3>
-            <div class="ui-share-grid">
-              <div class="ui-share-action"><span data-icon="layers" aria-hidden="true"></span><div class="ui-list-item-text"><strong>PSD 设计稿</strong><small id="share-design-hint">原尺寸导出拼音 9 键、拼音 26 键、数字键盘和符号面板，可导入为 BDS</small></div><button id="share-export-psd" class="ui-button" type="button" disabled aria-label="导出 PSD 设计稿">导出</button></div>
+              <div class="ui-share-action"><span data-icon="share" aria-hidden="true"></span><div class="ui-list-item-text"><strong id="share-target-label">分享到百度输入法</strong><small>通过系统分享导入皮肤</small></div><button id="mobile-share" data-toolbar-icon="share" class="ui-button" data-variant="quiet" type="button" disabled aria-label="分享皮肤"><span>分享</span></button></div>
+              <div class="ui-share-action"><span data-icon="share-2" aria-hidden="true"></span><div class="ui-list-item-text"><strong>系统分享</strong><small>把「格式」里选中的文件交给系统分享面板</small></div><button id="system-share" class="ui-button" data-variant="quiet" type="button" disabled aria-label="系统分享"><span>选择应用</span></button></div>
+              <div id="share-adb-action" class="ui-share-action"><span data-icon="plug" aria-hidden="true"></span><div class="ui-list-item-text"><strong>分享到 ADB</strong><small>连接 Android 设备，推送并安装</small></div><button id="adb-share" data-toolbar-icon="plug" class="ui-button" data-variant="quiet" type="button" hidden disabled aria-label="分享到 ADB"><span>发送</span></button></div>
+              <div class="ui-share-action"><span data-icon="layers" aria-hidden="true"></span><div class="ui-list-item-text"><strong>PSD 设计稿</strong><small id="share-design-hint">原尺寸导出拼音 9 键、拼音 26 键、数字键盘和符号面板，可导入为 BDS</small></div><button id="share-export-psd" class="ui-button" data-variant="quiet" type="button" disabled aria-label="导出 PSD 设计稿">导出</button></div>
             </div>
           </section>
           <section id="share-resource-check" class="ui-share-resource-check" aria-labelledby="share-format-check-title"></section>
@@ -238,6 +234,7 @@
           <div class="preview-toolbar-end">
             <label id="skin-state-control" class="ui-input ui-select" hidden>
               <span class="skin-state-value" aria-hidden="true">默认</span>
+              <span class="mobile-select-chevron" data-icon="chevron-down" data-icon-size="12" aria-hidden="true"></span>
               <select id="skin-state" aria-label="皮肤 S 状态"><option value="">默认</option></select>
             </label>
             <select id="orientation" hidden><option value="port">竖屏</option><option value="land">横屏</option></select>
@@ -260,18 +257,35 @@
           </div>
         </div>
         <div class="canvas-wrap empty">
-          <button id="mobile-key-preview" class="ui-button" type="button" aria-label="按住预览按下态" hidden><span id="mobile-key-size"></span><canvas id="mobile-key-canvas" aria-label="所选按键预览"></canvas><small>按住对比按下态</small></button>
           <div class="empty-state">
             <span class="file-page-drag-region" data-tauri-drag-region="deep" aria-hidden="true"></span>
             <div class="welcome-main">
               <header class="mobile-welcome-hero">
                 <div><h1>键设</h1><p>键盘皮肤编辑器</p></div>
-                <span class="ui-badge" data-variant="pill" data-web-home>网页版</span>
+                <span class="ui-badge" data-variant="pill" id="mobile-web-edition" hidden><span data-icon="circle-check" aria-hidden="true"></span>网页版</span>
               </header>
               <header class="welcome-hero">
                 <div><h1>键盘皮肤工作台</h1><p>打开已有皮肤，或从内置模板开始。</p></div>
                 <button id="welcome-recent-open" class="ui-button" data-variant="primary" type="button"><span data-icon="folder-open" aria-hidden="true"></span>打开皮肤<kbd data-shortcut="O"></kbd></button>
               </header>
+              <div class="mobile-welcome-empty">
+                <div id="mobile-welcome-example" class="mobile-welcome-preview ui-checker" data-size="lg" hidden>
+                  <div class="mobile-welcome-preview-labels">
+                    <span class="ui-badge" data-variant="pill"><span data-icon="keyboard" aria-hidden="true"></span>小米统一圆角</span>
+                    <span class="ui-badge" data-variant="pill">BDS</span>
+                  </div>
+                  <span id="mobile-welcome-example-preview" class="ui-empty mobile-welcome-preview-image" aria-hidden="true"></span>
+                </div>
+                <button id="mobile-welcome-current" class="mobile-welcome-preview mobile-welcome-current ui-checker" data-size="lg" type="button" hidden>
+                  <span class="mobile-welcome-preview-labels">
+                    <span class="ui-badge" data-variant="pill"><span data-icon="keyboard" aria-hidden="true"></span><span id="mobile-welcome-current-name"></span></span>
+                    <span class="ui-badge" data-variant="pill" id="mobile-welcome-current-format"></span>
+                  </span>
+                  <span class="ui-empty mobile-welcome-preview-image" data-recent-preview aria-hidden="true"></span>
+                </button>
+                <h2>还没有最近打开的皮肤</h2>
+                <p>新建一款皮肤，或打开已有皮肤。</p>
+              </div>
               <section class="welcome-section welcome-recent">
                 <div class="welcome-section-head">
                   <h2 id="welcome-recent-title">我的皮肤</h2>
@@ -294,27 +308,16 @@
               </section>
               <section id="file-project-chooser" class="welcome-section" aria-label="新建项目"></section>
 
-              <div class="mobile-welcome-empty">
-                <div class="mobile-welcome-art" aria-hidden="true">
-                  <div class="mobile-welcome-art-labels">
-                    <span class="ui-badge" data-variant="pill"><span data-icon="keyboard"></span>BDS · 九键</span>
-                    <span class="ui-badge" data-variant="pill">1080 × 700</span>
-                  </div>
-                  <div class="mobile-welcome-keyboard">
-                    <div><span>A</span><span>D</span><span>G</span><span>J</span></div>
-                    <div><span>M</span><span>P</span><span>T</span><span>W</span></div>
-                    <div><span>中</span><span>123</span><span>空格</span><span data-icon="undo-2"></span></div>
-                  </div>
-                </div>
-                <h2>还没有最近打开的皮肤</h2>
-                <p>新建一款皮肤，或打开已有皮肤。</p>
+              <div class="mobile-welcome-actions">
+                <button id="mobile-welcome-new" class="ui-button" data-variant="primary" type="button"><span data-icon="plus" aria-hidden="true"></span>新建皮肤</button>
+                <button id="mobile-welcome-open" class="ui-button" type="button"><span data-icon="folder-open" aria-hidden="true"></span>打开皮肤</button>
               </div>
-              <section class="mobile-welcome-local" aria-labelledby="mobile-welcome-local-title">
-                <header><h2 id="mobile-welcome-local-title">本机工作区</h2><span class="ui-badge" data-variant="pill">无需账号</span></header>
+              <section id="mobile-home-local" hidden aria-labelledby="mobile-home-local-title">
+                <header><h2 id="mobile-home-local-title">本机工作区</h2><small>无需账号</small></header>
                 <ul>
                   <li class="ui-list-item"><span data-icon="shield-check" aria-hidden="true"></span><span class="ui-list-item-text"><strong>本机处理</strong><small>文件与修改不会上传到服务器</small></span></li>
-                  <li class="ui-list-item" data-web-home><span data-icon="history" aria-hidden="true"></span><span class="ui-list-item-text"><strong>不记录打开历史</strong><small>刷新页面后需要重新打开文件</small></span></li>
-                  <li class="ui-list-item"><span data-icon="file-archive" aria-hidden="true"></span><span class="ui-list-item-text"><strong>支持 5 种格式</strong><small>BDI · BDS · BDA · SSF · SXI</small></span></li>
+                  <li class="ui-list-item"><span data-icon="history" aria-hidden="true"></span><span class="ui-list-item-text"><strong>不记录打开历史</strong><small>刷新页面后需要重新打开文件</small></span></li>
+                  <li class="ui-list-item"><span data-icon="file-archive" aria-hidden="true"></span><span class="ui-list-item-text"><strong>可打开的皮肤格式</strong><small>BDI · BDS · BDA · SSF · SXI · IT · ITX</small></span></li>
                 </ul>
               </section>
               <div class="welcome-note">
@@ -322,10 +325,6 @@
                 <p>支持 .bdi、.bds、.bda、.ssf、.sxi 皮肤与键设导出的 .psd，也可拖入打开</p>
                 <button class="ui-button" data-variant="quiet" data-size="sm" type="button" data-start-tour><span data-icon="book-open" aria-hidden="true"></span>使用教程</button>
               </div>
-            </div>
-            <div class="mobile-welcome-actions">
-              <button id="mobile-welcome-new" class="ui-button" data-variant="primary" type="button"><span data-icon="plus" aria-hidden="true"></span>新建皮肤</button>
-              <button id="mobile-welcome-open" class="ui-button" type="button"><span data-icon="folder-open" aria-hidden="true"></span>打开皮肤</button>
             </div>
           </div>
           <div id="device-shell" class="device-shell canvas-only" data-device="canvas" data-orientation="port">
@@ -361,7 +360,7 @@
                   </div>
                   <div id="toolbar-strip" hidden title="在编辑模式下点击可打开工具栏配置"><canvas id="toolbar-preview" width="1125" height="133"></canvas></div>
                 </div>
-                <div id="panel-viewport"><canvas id="preview" tabindex="0" aria-label="键盘预览" aria-description="按 Tab 切换编辑图层，Shift+Tab 返回焦点导航" width="1125" height="650"></canvas></div>
+                <div id="panel-viewport"><canvas id="preview" tabindex="0" aria-label="键盘预览" aria-description="Esc 退出画布焦点。编辑模式下，Tab 切到下一图层，Shift+Tab 切到上一图层" width="1125" height="650"></canvas></div>
                 <div class="keyboard-accessories" aria-hidden="true">
                   <img class="keyboard-accessory-icon" src="/icons/phone-globe.png" alt="" />
                   <img class="keyboard-accessory-icon" src="/icons/phone-microphone.png" alt="" />
@@ -373,6 +372,7 @@
           <figure id="workspace-image-figure" hidden>
             <img id="workspace-image" alt="" />
             <canvas id="atlas-canvas" aria-label="皮肤图集切片画布"></canvas>
+            <div id="workspace-image-empty" class="ui-empty" role="img" aria-label="没有效果预览图" hidden><span data-icon="image-off" data-icon-size="20" aria-hidden="true"></span></div>
             <figcaption id="workspace-image-error" hidden>无法预览此 PNG</figcaption>
           </figure>
           <output id="preview-coordinates" aria-label="鼠标坐标" hidden><span class="preview-snap-guides" aria-hidden="true"></span><span class="preview-crosshair" aria-hidden="true"></span><span class="preview-coordinate-label">x: <span id="preview-coordinate-x">—</span>  y: <span id="preview-coordinate-y">—</span></span></output>
@@ -405,12 +405,7 @@
       <button id="mobile-inspector-resize" class="ui-button" type="button" role="slider" aria-label="调整画布与属性高度" aria-orientation="vertical" aria-valuemin="32" aria-valuemax="90" aria-valuenow="50"><span aria-hidden="true"></span></button>
       <section class="source">
         <div class="pane-heading source-heading">
-          <div class="inspector-context">
-            <h2>检查器</h2>
-            <span id="source-name">配置文本</span>
-            <strong id="mobile-inspector-selection"></strong>
-          </div>
-          <div class="ai-design-heading"><strong>AI 设计</strong><span>描述想法，一起完善皮肤</span></div>
+          <span id="source-name" hidden></span>
           <div class="inspector-view-controls">
             <div class="inspector-tabs ui-segmented" data-fill role="tablist" aria-label="检查器视图">
               <button type="button" role="tab" data-inspector-tab="properties" aria-label="属性" aria-selected="true"><span data-icon="sliders-horizontal" aria-hidden="true"></span><span>属性</span></button>
@@ -422,16 +417,6 @@
               <div class="ui-inspector-object-copy">
                 <div class="ui-inspector-object-name"><strong id="selected-key">选择画布中的按键</strong></div>
                 <span id="selected-key-context" class="ui-inspector-object-context"></span>
-              </div>
-              <div class="inspector-object-actions" aria-label="对象操作">
-                <details id="inspector-actions-more" class="toolbar-more inspector-actions-more">
-                  <summary class="ui-icon-button" data-variant="filled" title="更多对象操作" aria-label="更多对象操作" aria-haspopup="menu"><span class="system-symbol" data-icon="ellipsis" aria-hidden="true"></span></summary>
-                  <div class="ui-menu" role="menu" aria-label="更多对象操作">
-                    <button class="ui-list-item" type="button" role="menuitem" data-key-action-ref="copy"><span class="system-symbol" data-icon="copy" aria-hidden="true"></span><span>复制按键</span></button>
-                    <button class="ui-list-item" type="button" role="menuitem" data-key-action-ref="swap"><span class="system-symbol" data-icon="arrow-left-right" aria-hidden="true"></span><span>交换位置</span></button>
-                    <button class="ui-list-item" type="button" role="menuitem" data-key-action-ref="delete"><span class="system-symbol" data-icon="trash-2" aria-hidden="true"></span><span>删除按键</span></button>
-                  </div>
-                </details>
               </div>
               <button id="inspector-source-toggle" class="ui-icon-button ui-inspector-source-toggle" data-variant="filled" data-size="lg" type="button" title="查看源代码" aria-label="查看源代码" aria-controls="source-editor" aria-pressed="false" data-icon="code-xml" hidden></button>
             </div>
@@ -559,16 +544,17 @@
               </div></div>
             </div>
             <div class="mobile-key-layout-actions">
-              <h4 class="ui-typography-heading">方向微调</h4>
-              <div class="ui-segmented" role="group" aria-label="微调位置">
-                <button type="button" data-key-nudge="left" aria-label="向左移动 1 像素" data-icon="arrow-left"></button>
-                <button type="button" data-key-nudge="up" aria-label="向上移动 1 像素" data-icon="arrow-up"></button>
-                <button type="button" data-key-nudge="down" aria-label="向下移动 1 像素" data-icon="arrow-down"></button>
-                <button type="button" data-key-nudge="right" aria-label="向右移动 1 像素" data-icon="arrow-right"></button>
+              <h4 class="inspector-block-heading" id="mobile-key-nudge-heading">方向微调</h4>
+              <div class="mobile-key-commands">
+                <button id="mobile-key-copy" class="ui-button" type="button"><span data-icon="copy" aria-hidden="true"></span>复制按键</button>
+                <button id="mobile-key-delete" class="ui-button" data-variant="danger" type="button"><span data-icon="trash-2" aria-hidden="true"></span>删除按键</button>
               </div>
-              <div class="ui-field-pair">
-                <button class="ui-button" type="button" data-key-action-ref="copy"><span data-icon="copy" aria-hidden="true"></span>复制按键</button>
-                <button class="ui-button" data-variant="danger" type="button" data-key-action-ref="delete"><span data-icon="trash-2" aria-hidden="true"></span>删除按键</button>
+              <div id="mobile-key-nudge" class="ui-direction-pad" role="group" aria-labelledby="mobile-key-nudge-heading">
+                <button class="ui-icon-button" type="button" data-direction="up" aria-label="向上移动 1 像素" data-icon="arrow-up"></button>
+                <button class="ui-icon-button" type="button" data-direction="left" aria-label="向左移动 1 像素" data-icon="arrow-left"></button>
+                <button class="ui-icon-button" type="button" data-direction="center" aria-label="拖动微调位置，也可使用方向键" data-icon="move"></button>
+                <button class="ui-icon-button" type="button" data-direction="right" aria-label="向右移动 1 像素" data-icon="arrow-right"></button>
+                <button class="ui-icon-button" type="button" data-direction="down" aria-label="向下移动 1 像素" data-icon="arrow-down"></button>
               </div>
             </div>
           </section>
@@ -659,14 +645,14 @@
               <span class="ui-input ui-select" hidden><select id="resource-category" aria-label="样式分类"></select></span>
               <label class="ui-input ui-search"><span class="ui-input-affix" data-icon="search" aria-hidden="true"></span><input id="resource-search" type="text" role="searchbox" enterkeyhint="search" placeholder="搜索" aria-label="搜索图片" autocomplete="off" spellcheck="false"></label>
               <button id="mobile-resource-filters-toggle" class="ui-icon-button" data-variant="filled" type="button" aria-label="筛选和排序" title="筛选和排序" aria-controls="resource-filter-options" aria-expanded="false" data-icon="sliders-horizontal"></button>
-              <nav class="mobile-resource-categories ui-segmented" aria-label="资源分类">
-                <button type="button" data-mobile-resource-choice="style" aria-pressed="true">全部样式 <small data-resource-count="style"></small></button>
-                <button type="button" data-mobile-resource-choice="image" aria-pressed="false">图片 <small data-resource-count="image"></small></button>
-                <button type="button" data-mobile-resource-choice="catalog:font" aria-pressed="false">字体 <small data-resource-count="font"></small></button>
-                <button type="button" data-mobile-resource-choice="sound" aria-pressed="false">音效 <small data-resource-count="sound"></small></button>
+              <nav class="mobile-resource-categories ui-style-filters" data-variant="pill" aria-label="资源分类">
+                <button class="ui-button" type="button" data-mobile-resource-choice="style" aria-pressed="true">全部样式 <small data-resource-count="style"></small></button>
+                <button class="ui-button" type="button" data-mobile-resource-choice="image" aria-pressed="false">图片 <small data-resource-count="image"></small></button>
+                <button class="ui-button" type="button" data-mobile-resource-choice="catalog:font" aria-pressed="false">字体 <small data-resource-count="font"></small></button>
+                <button class="ui-button" type="button" data-mobile-resource-choice="sound" aria-pressed="false">音效 <small data-resource-count="sound"></small></button>
               </nav>
-              <span class="ui-input ui-select mobile-resource-classification"><select id="mobile-resource-category" aria-label="资源分类"></select></span>
               <div id="resource-filter-options" class="resource-filter-options" data-collapsed>
+                <span class="ui-input ui-select mobile-resource-classification"><select id="mobile-resource-category" aria-label="资源分类"></select></span>
                 <span class="ui-input ui-select" hidden><select id="resource-usage-filter" aria-label="使用情况"><option value="all">全部状态</option><option value="used">使用中</option><option value="unused">未使用</option></select></span>
                 <span id="resource-sort-field" class="ui-input ui-select"><select id="resource-sort" aria-label="资源排序"><option value="name">名称升序</option><option value="descending">名称降序</option></select></span>
               </div>
@@ -868,7 +854,7 @@
                 </div>
                 <div class="settings-row"><span>外观模式<small id="interface-theme-note" hidden>设计主题使用固定明暗配色</small></span><div class="ui-segmented settings-appearance-mode" role="group" aria-label="外观模式"><button type="button" data-setting-choice="app-theme" data-value="system" aria-label="跟随系统"><span class="system-symbol" data-icon="sun-moon" aria-hidden="true"></span><span class="settings-appearance-label">跟随系统</span></button><button type="button" data-setting-choice="app-theme" data-value="light" aria-label="浅色"><span class="system-symbol" data-icon="sun" aria-hidden="true"></span><span class="settings-appearance-label">浅色</span></button><button type="button" data-setting-choice="app-theme" data-value="dark" aria-label="深色"><span class="system-symbol" data-icon="moon" aria-hidden="true"></span><span class="settings-appearance-label">深色</span></button></div><select id="app-theme" aria-label="外观模式" hidden><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></div>
                 <label class="settings-row"><span>强调色</span><span class="ui-input ui-color settings-color"><input id="interface-accent" type="color" value="#3a6df0" aria-label="强调色"><output id="interface-accent-value" for="interface-accent">#3A6DF0</output></span></label>
-                <div class="settings-row"><span>界面密度</span><div class="ui-segmented" role="group" aria-label="界面密度"><button type="button" data-setting-choice="interface-density" data-value="standard">标准</button><button type="button" data-setting-choice="interface-density" data-value="compact">紧凑</button></div><select id="interface-density" aria-label="界面密度" hidden><option value="standard">标准</option><option value="compact">紧凑</option></select></div>
+                <div class="settings-row"><span>界面密度<small class="mobile-settings-subtitle">列表与检查器的间距</small></span><div class="ui-segmented" role="group" aria-label="界面密度"><button type="button" data-setting-choice="interface-density" data-value="standard">标准</button><button type="button" data-setting-choice="interface-density" data-value="compact">紧凑</button></div><label class="ui-input ui-select mobile-settings-density" hidden><select id="interface-density" aria-label="界面密度"><option value="standard">标准</option><option value="compact">紧凑</option></select></label></div>
                 <label class="settings-row"><span>减少动态效果<small>跟随系统或停用界面过渡</small></span><input id="reduce-interface-motion" class="ui-switch" type="checkbox" role="switch"></label>
               </section>
               <section class="settings-group" aria-labelledby="settings-material-title">
@@ -896,7 +882,7 @@
               <section class="settings-group" aria-labelledby="settings-guides-title">
                 <h3 id="settings-guides-title">编辑辅助</h3>
                 <label class="settings-row"><span>安全区边界</span><input id="safe-area-guides" class="ui-switch" type="checkbox" role="switch"></label>
-                <label class="settings-row"><span>布局辅助线</span><input id="settings-layout-guides" class="ui-switch" type="checkbox" role="switch"></label>
+                <label class="settings-row"><span>布局辅助线<small class="mobile-settings-subtitle">在画布上显示安全区与网格</small></span><input id="settings-layout-guides" class="ui-switch" type="checkbox" role="switch"></label>
                 <label class="settings-row"><span>编辑十字光标</span><input id="editor-crosshair" class="ui-switch" type="checkbox" role="switch" checked></label>
                 <label id="editor-coordinate-snap-setting" class="settings-row"><span>坐标轴吸附</span><input id="editor-coordinate-snap" class="ui-switch" type="checkbox" role="switch" checked></label>
               </section>
@@ -1000,7 +986,7 @@
                 <img src="./src-tauri/icons/128x128@2x.png" alt="" />
                 <h3>键设 KeySkin</h3>
                 <p class="settings-about-tagline">输入法皮肤编辑与格式转换</p>
-                <p class="settings-about-formats"><span class="ui-badge" data-variant="pill">v2.5.94</span><span>百度 BDI/BDS/BDA · 搜狗 SSF · 手心 SXI</span></p>
+                <p class="settings-about-formats"><span class="ui-badge" data-variant="pill">v2.5.94</span><span>百度 BDI/BDS/BDA · 搜狗 SSF · 手心 SXI · 讯飞 IT/ITX（仅导入）</span></p>
               </header>
               <section class="settings-group settings-about-support" aria-labelledby="about-support-title">
                 <h3 id="about-support-title">更新与支持</h3>
@@ -1024,7 +1010,7 @@
     </main>
 
 
-    <dialog id="new-project-dialog" class="ui-dialog new-project-dialog" data-size="lg" aria-labelledby="new-project-title">
+    <dialog id="new-project-dialog" class="ui-dialog new-project-dialog" data-size="lg" data-dismiss="back" aria-labelledby="new-project-title">
       <form id="new-project-form" method="dialog">
         <header>
           <h2 id="new-project-title">新建皮肤</h2>
@@ -1099,7 +1085,7 @@
       <iframe id="picker-frame" title="图片与样式选择"></iframe>
     </dialog>
 
-    <input id="browser-open" type="file" accept=".bdi,.bds,.bda,.ssf,.mssf,.sxi,.psd" hidden />
+    <input id="browser-open" type="file" accept=".bdi,.bds,.bda,.ssf,.mssf,.sxi,.it,.itx,.psd" hidden />
     <input id="skin-preview-open" type="file" accept=".png,image/png" hidden />
     <input id="image-open" type="file" accept=".png" hidden />
     <script type="module" src="/src/main.ts"></script>

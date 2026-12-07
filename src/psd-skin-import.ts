@@ -4,9 +4,23 @@ import { SkinArchive } from "./skin.ts"
 import { encodePng } from "./ssf/ssf-png.ts"
 import { crc32 } from "./zip-write.ts"
 import { psdAssetsGroup, psdKeyActions, psdPanelGroup, readPsdSkinMetadata, type PsdBox } from "./psd-skin-metadata.ts"
+import { designPixelBudget } from "./psd-design.ts"
 
 export function isPsdFile(bytes: Uint8Array): boolean {
   return bytes[0] === 0x38 && bytes[1] === 0x42 && bytes[2] === 0x50 && bytes[3] === 0x53
+}
+
+export function flattenLayerPsd(bytes: Uint8Array): Uint8Array {
+  if (!isPsdFile(bytes) || bytes.length < 26 || bytes.length > 200_000_000) throw new Error("PSD 文件无效或过大")
+  const header = new DataView(bytes.buffer, bytes.byteOffset, 26)
+  if (header.getUint16(4) !== 1 || header.getUint16(22) !== 8 || header.getUint16(24) !== ColorMode.RGB) {
+    throw new Error("请选择 8 位 RGB 的 PSD 文件")
+  }
+  designPixelBudget()(header.getUint32(14) * header.getUint32(18))
+  const { imageData } = readPsd(bytes, { useImageData: true, skipLayerImageData: true, skipThumbnail: true,
+    skipLinkedFilesData: true, totalMemoryLimit: 224_000_000 })
+  if (!imageData || imageData.data.BYTES_PER_ELEMENT !== 1) throw new Error("PSD 缺少合成图像，请启用兼容性后重新保存")
+  return encodePng({ width: imageData.width, height: imageData.height, data: new Uint8Array(imageData.data) })
 }
 
 function layerBounds(layer: Layer): PsdBox {

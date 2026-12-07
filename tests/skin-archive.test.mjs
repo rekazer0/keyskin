@@ -112,6 +112,23 @@ test('百度单外观新增深色后，保存和重开保留两套独立资源',
   }
 })
 
+test('BDS 单外观创建深色后，从源码工作区重开能识别两套外观', async () => {
+  const light = 'light/skin/port/def_9.ini'
+  const dark = 'dark/skin/port/def_9.ini'
+  const archive = SkinArchive.fromFiles(new Map([['port/def_9.ini', strToU8('light')]]))
+  archive.setText(dark, 'dark')
+  const reopened = SkinArchive.fromSourceFiles(archive.sourceFiles())
+  assert.deepEqual(reopened.names(), [dark, light])
+  assert.equal(reopened.sourcePath(dark), archive.sourcePath(dark))
+  assert.equal(reopened.canonicalSourcePath(reopened.sourcePath(dark)), dark)
+
+  reopened.setText(dark, 'edited dark')
+  const saved = SkinArchive.open(await reopened.toBytesAsync('bds'))
+  assert.equal(saved.sourcePath(dark), 'dark/port/def_9.ini')
+  assert.equal(saved.getText(dark), 'edited dark')
+  assert.equal(saved.getText(light), 'light')
+})
+
 test('opens a well formed archive', async () => {
   const archive = await SkinArchive.openAsync(sampleArchive())
   assert.deepEqual(archive.names(), [

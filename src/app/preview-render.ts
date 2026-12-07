@@ -168,7 +168,7 @@ export function refreshPreview(): void {
   const currentArchive = appState.archive
   const composing = refreshSimulationState()
   if (refreshPalmPreview()) return
-  if (refreshXunfeiPreview(updatePanelTools, applyDeviceKeyboardGeometry, devicePreviewTransparent)) return
+  if (refreshXunfeiPreview()) return
   const resolver = visualResolver()
   const context = keyboardContext()
   const toolbarSize = resolver ? refreshToolbarPreview(composing, resolver) : undefined

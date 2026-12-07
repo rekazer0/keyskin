@@ -5,12 +5,15 @@ import { LEGACY_ANIMATION_FIELDS } from "../legacy-animation.ts"
 import { visualResolver, isBdaLayoutPath, currentBdaAppearance, bdaAppearancePart, refreshBdaLayout, refreshSelectedBdaSource, textDocument } from "./bda-documents"
 import { documentFields, documentFieldsGroup, skinFields, toolbarFields, bdaConfigFields, bdaConfigFieldsGroup, theme, orientation } from "./dom"
 import { appState } from "./state"
-import { preview } from "./canvas-interaction"
+import { inspectorPreviewLayer, preview } from "./canvas-interaction"
 import { foregroundSlot, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
 import type { PreviewItem } from "../preview-items.ts"
 import { isListCell } from "../layout.ts"
 import { isToolbarPath, effectiveToolbarSections, isSkinInfoPath, setSourceValue, effectiveKeySection, currentSkinState, genConfigPath } from "./config-context"
 import { IniDocument } from "../ini.ts"
+import { candidateBarBackgroundStyle } from "../candidate-style.ts"
+import { resolvePanelBackgroundStyle } from "../keyboard.ts"
+import { cachedIniDocument } from "./style-document"
 import { commitTextChanges, commitText, updateDirty, isEditing, commitBytes } from "./edit-history"
 import { inputBarInKeyboard, refreshPreview } from "./preview-render"
 import { isStyleReferenceKey, openBdaStyleReferencePicker, layoutAnimationFields } from "./style-references"
@@ -288,7 +291,7 @@ export function populateDocumentInspector(layer?: PreviewLayer): void {
     documentFieldsGroup.hidden = false
     return
   }
-  const hasSelection = appState.selectedPath === appState.layoutPath && appState.selectedKeySections.length > 0
+  const hasSelection = layer !== "keyboard" && appState.selectedPath === appState.layoutPath && appState.selectedKeySections.length > 0
   const listSelected = hasSelection && appState.selectedKeySections.every(isListCell)
   if (appState.archive?.format === "bda" || !appState.selectedDocument || hasSelection && (!listSelected || layer) || !appState.archive?.isText(appState.selectedPath)) {
     documentFieldsGroup.hidden = true
@@ -299,7 +302,7 @@ export function populateDocumentInspector(layer?: PreviewLayer): void {
   if (isSkinInfoPath(appState.selectedPath)) {
     for (const field of skinFields) specialized.add(`\u0000${field.dataset.skinField ?? ""}`)
   }
-  if (isToolbarPath(appState.selectedPath)) {
+  if (!layer && isToolbarPath(appState.selectedPath)) {
     for (const field of toolbarFields) {
       const [section, key] = (field.dataset.toolbarField ?? "").split(".")
       specialized.add(`${key ? section : "CAND"}\u0000${key || section}`)
@@ -308,8 +311,11 @@ export function populateDocumentInspector(layer?: PreviewLayer): void {
   // 整体布局（选中当前布局、没选按键）不重复展开候选栏和输入区。
   const overallLayout = appState.selectedPath === appState.layoutPath && !listSelected
   const inputSelected = appState.selectedCandidate === "input"
+  const candidateBackground = layer === "keyboard" && appState.selectedCandidate === true
+  const panelBackground = overallLayout && !appState.selectedCandidate && (!layer || layer === "keyboard")
   const wholeToolbarSelected = isToolbarPath(appState.selectedPath) && !toolbarSections.size && !inputSelected
-  const general = inputSelected ? textDocument(genConfigPath()) : undefined
+  const general = inputSelected || candidateBackground ? textDocument(genConfigPath()) : undefined
+  const panelGeneral = panelBackground ? cachedIniDocument(genConfigPath()) : undefined
   const panelInputBackground = inputSelected && appState.archive?.format === "bds" && !inputBarInKeyboard()
     ? appState.layoutDocument?.get("INPUT", "BACK_STYLE")?.trim() : undefined
   // 候选栏覆盖全局配置；安卓布局定义的拼音栏背景优先。
@@ -330,13 +336,14 @@ export function populateDocumentInspector(layer?: PreviewLayer): void {
     (/\.pop$/i.test(appState.selectedPath) || !/^ICON\d+$/i.test(entry.section) || wholeToolbarSelected || toolbarSections.has(entry.section)) &&
     !isHiddenConfigEntry(entry.section, entry.key, isToolbarPath(appState.selectedPath)) &&
     (!toolbarSections.size || toolbarSections.has(entry.section)) &&
-    (!layer || (layer === "keyboard" ? /^PANEL\d*$/i.test(entry.section) && entry.key === "BACK_STYLE"
+    (!layer || (layer === "keyboard" ? (candidateBackground ? entry.section === "CAND" : /^PANEL\d*$/i.test(entry.section)) && entry.key === "BACK_STYLE"
       : layer === "background" ? /(BACK|BG)_STYLE$/.test(entry.key)
         : /FORE_|POS_TYPE|FONT_STYLE/.test(entry.key) && !layoutAnimationFields.has(entry.key))) &&
     !specialized.has(`${entry.section}\u0000${entry.key}`),
   )
   // 整条候选栏展示全部工具图标；F14 的原生图片与 SWITCH 的通用样式分别编辑。
   const document = appState.selectedDocument
+  if (panelBackground && !document.hasSection("PANEL")) entries.unshift({ section: "PANEL", key: "BACK_STYLE", value: "" })
   if (!layer && (wholeToolbarSelected || [...toolbarSections].some((name) => /^ICON\d+$/i.test(name) && document.get(name, "KEY")?.trim().toUpperCase() === "F14"))) {
     documentFields.append(toolbarIconSection())
     const existing = document.entries().filter((entry) => entry.section === "SWITCH" && !entries.some((item) => item.section === entry.section && item.key === entry.key))
@@ -347,13 +354,15 @@ export function populateDocumentInspector(layer?: PreviewLayer): void {
   documentFieldsGroup.hidden = entries.length === 0
   if (!entries.length) return
 
-  const update = (section: string, key: string, value: string, path: string): void => {
+  const update = (section: string, key: string, value: string | undefined, path: string): void => {
     if (!appState.selectedDocument || appState.selectedPath !== documentFieldsGroup.dataset.path || !isEditing()) return
     const document = path === appState.selectedPath ? appState.selectedDocument : textDocument(path)
     if (!document) return
     const before = document.toString()
-    if (document.get(section, key) === undefined && !value) return
-    if (!document.sections().includes(section)) {
+    if (value === undefined) {
+      if (!document.remove(section, key)) return
+    } else if (document.get(section, key) === undefined && !value) return
+    else if (!document.sections().includes(section)) {
       if (!value) return
       document.appendSection(section, [{ key, value }])
     } else if (!document.set(section, key, value)) return
@@ -361,12 +370,28 @@ export function populateDocumentInspector(layer?: PreviewLayer): void {
   }
   const renderEntry = (entry: typeof entries[number]): HTMLElement[] => {
     const label = translatedConfigLabel(entry.key)
+    if (panelBackground && entry.section === "PANEL" && entry.key === "BACK_STYLE") {
+      const path = appState.selectedPath
+      const local = resolvePanelBackgroundStyle(document)
+      const effective = resolvePanelBackgroundStyle(document, panelGeneral)
+      const fallback = panelGeneral && resolvePanelBackgroundStyle(panelGeneral)
+      return [field({
+        key: entry.key, label,
+        hint: !local && effective ? "继承自 gen.ini，替换后仅应用于当前布局" : undefined,
+        spec: { kind: "style", value: effective === "0" ? "" : effective, reference: entry.key },
+        rowKey: [path, entry.section, entry.key],
+        baseline: document.get(entry.section, entry.key),
+        commit: value => update(entry.section, entry.key, value || (fallback && fallback !== "0" ? "0" : ""), path),
+        reset: value => update(entry.section, entry.key, typeof value === "string" ? value : undefined, path),
+      })]
+    }
     const path = panelInputBackground && entry.section === "INPUT" && entry.key === "BACK_STYLE" ? appState.layoutPath
       : inputSelected && entry.section !== "CAND" && general && !appState.selectedDocument?.get(entry.section, entry.key)?.trim() ? genConfigPath() : appState.selectedPath
     const slot = foregroundSlot(layer)
     const separator = entry.key === "FORE_OFFSET" ? ";" : ["FORE_STYLE", "POS_TYPE"].includes(entry.key) ? "," : undefined
     const parts = slot === undefined || !separator ? undefined : entry.value.split(separator)
-    const value = parts ? parts[slot!] ?? "" : entry.value
+    const value = candidateBackground ? candidateBarBackgroundStyle(general, document)
+      : parts ? parts[slot!] ?? "" : entry.value
     const commit = (value: string) => {
       if (!parts || !separator || slot === undefined) { update(entry.section, entry.key, value, path); return }
       while (parts.length <= slot) parts.push("")
@@ -414,7 +439,7 @@ export function populateDocumentInspector(layer?: PreviewLayer): void {
     return [row({ kind: "text", value }, commit)]
   }
   if (layer) {
-    documentFields.append(section(previewLayerInfo(layer).label, entries.flatMap(renderEntry)))
+    documentFields.append(section(candidateBackground ? "候选栏背景" : previewLayerInfo(layer).label, entries.flatMap(renderEntry)))
     documentFieldsGroup.dataset.path = appState.selectedPath
     return
   }
@@ -490,7 +515,6 @@ function bdaKeyPlays(id: string, key: PreviewItem): boolean {
 }
 
 export function populateBdaConfigInspector(): void {
-  const layer = appState.previewLayerSelection?.layer
   bdaConfigFields.replaceChildren()
   if (!appState.archive || appState.archive.format !== "bda") {
     bdaConfigFieldsGroup.hidden = true
@@ -518,9 +542,14 @@ export function populateBdaConfigInspector(): void {
     return
   }
   if (bdaAppearancePart(appState.selectedPath)?.kind === "panel" && info) {
+    const layer = inspectorPreviewLayer()
     const panelName = appState.selectedPath.split("/").pop()?.replace(/\.ini$/i, "") ?? ""
     const panel = info.appearance.panels.get(panelName)
-    const keyNames = selectedBdaKeyNames()
+    const keyNames = layer === "keyboard" ? [] : selectedBdaKeyNames()
+    if (layer && layer !== "keyboard" && !keyNames.length) {
+      bdaConfigFieldsGroup.hidden = true
+      return
+    }
     const selectedKeys = keyNames.flatMap((name) => {
       const key = panel?.keys.get(name) ?? (layer && layer !== "keyboard" ? { foreStyles: [], foreStyleOffsets: [] } : undefined)
       return key ? [{ name, key }] : []
@@ -532,7 +561,7 @@ export function populateBdaConfigInspector(): void {
       keys: selectedKeys,
       layer,
       pressed: Boolean(layer && appState.previewLayerPressed),
-      scope: appState.selectedCandidate === "input" ? "input" : appState.selectedCandidate ? "candidate" : appState.selectedKeySections.some(isListCell) ? "list" : "panel",
+      scope: appState.selectedCandidate === "input" ? "input" : appState.selectedCandidate ? "candidate" : layer !== "keyboard" && appState.selectedKeySections.some(isListCell) ? "list" : "panel",
       resolver: visualResolver(),
       editable: isEditing(),
       onStyleChange: (ref, property, value) => { updateBdaRefs([ref], property, value) },

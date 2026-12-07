@@ -144,9 +144,10 @@ test('unchanged style thumbnails are not rebuilt on every selection', () => {
   // 不是引用输入框的列表跳过
   const other = { firstElementChild: {} }
   const refreshed = []
+  let layer = 'foreground'
   const globals = {
     HTMLInputElement, document: { querySelectorAll: () => [list, soundList, other] }, theme: { value: 'light' }, orientation: { value: 'port' },
-    archive: { revision: 1 }, styleReferenceKey: () => 'BACK_STYLE', visualResolver: () => ({}),
+    archive: { revision: 1 }, inspectorPreviewLayer: () => layer, styleReferenceKey: () => 'FORE_STYLE', visualResolver: () => ({}),
     refreshStyleReferenceThumbnail: (target) => refreshed.push(target),
   }
   const context = run(declarations('styleReferenceThumbnailInputs', 'refreshStyleReferenceThumbnails'), globals)
@@ -163,6 +164,11 @@ test('unchanged style thumbnails are not rebuilt on every selection', () => {
   context.archive = { revision: 2 }
   context.refreshStyleReferenceThumbnails()
   assert.equal(refreshed.length, 7, 'another archive redraws')
+  layer = 'foreground-2'
+  context.refreshStyleReferenceThumbnails()
+  assert.equal(refreshed.length, 9, 'changing the foreground layer updates the displayed style slot')
+  context.refreshStyleReferenceThumbnails()
+  assert.equal(refreshed.length, 9, 'the new layer is cached')
 })
 
 test('archive revision changes only when contents change', () => {

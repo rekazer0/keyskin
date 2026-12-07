@@ -76,7 +76,8 @@ try {
     if (mobile) {
       const dialog = page.locator('#new-project-dialog')
       await dialog.waitFor()
-      await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+      assert.equal(await dialog.getByRole('button').count(), 1, 'the chooser exposes only a back button')
+      await dialog.getByRole('button', { name: '返回上一页', exact: true }).click()
       await dialog.waitFor({ state: 'hidden' })
       assert.equal((await records()).length, 0, 'cancel does not create a template record')
       assert.equal(await editor.count(), 0, 'cancel does not create a document')

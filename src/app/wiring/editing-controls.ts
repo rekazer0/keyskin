@@ -5,9 +5,9 @@ import { searchField } from "../../dom-element.ts"
 import { closeDialog } from "../../motion.ts"
 import { type SourceEditorValueClick } from "../../lazy-source-editor.ts"
 import { openSourceColorPicker, openSourceStyleDefinition, openSourceStylePicker, scheduleSourceSearch, closeSourceFind, findSourceMatch, openSourceFind, syncSourceFindBarOffset, replaceSourceMatches, updateInspectorView, updateSourceHighlight, toggleInspectorSource } from "../source-panel"
-import { settingsWorkspace, sourceSearch, sourceSearchPrevious, sourceSearchNext, sourceFindToggle, sourceEditor, sourceReplaceToggle, sourceReplaceRow, sourceReplacement, sourceReplace, sourceReplaceAll, keyFields, toolbarFields, skinFields, gapFields, quickInspector, keyActionMenuItems, aiDesignPanel, aiDesignStatus, theme, orientation, mode, eventLog, modeChoiceButtons, mobileChoiceButtons, toggleGuides, mobilePreviewGuides, newTileButton, duplicateTileButton, deleteTileButton, resourceBackButton, resourceSearch, resourceCategory, bdaTileUsage, tileModeButtons, atlasCanvas, tileSourceFields, tileInnerFields, skinState, panelScaleButton, adaptIos26Button, panelCopySource, panelTargetWidth, panelTargetHeight, panelCopyTarget, panelScaleEnabled, panelScaleForm, panelScaleDialog, candidateArea, fontImportInput } from "../dom"
+import { settingsWorkspace, sourceSearch, sourceSearchPrevious, sourceSearchNext, sourceFindToggle, sourceEditor, sourceReplaceToggle, sourceReplaceRow, sourceReplacement, sourceReplace, sourceReplaceAll, keyFields, toolbarFields, skinFields, gapFields, quickInspector, mobileKeyCopy, mobileKeyDelete, aiDesignPanel, aiDesignStatus, theme, orientation, mode, eventLog, modeChoiceButtons, mobileChoiceButtons, toggleGuides, mobilePreviewGuides, newTileButton, duplicateTileButton, deleteTileButton, resourceBackButton, resourceSearch, resourceCategory, bdaTileUsage, tileModeButtons, atlasCanvas, tileSourceFields, tileInnerFields, skinState, panelScaleButton, adaptIos26Button, panelCopySource, panelTargetWidth, panelTargetHeight, panelCopyTarget, panelScaleEnabled, panelScaleForm, panelScaleDialog, candidateArea, fontImportInput } from "../dom"
 import { appState } from "../state"
-import { resourceSourceToggle } from "../dom"
+import { mobileKeyNudge, resourceSourceToggle } from "../dom"
 import { resizeMobileInspector } from "../mobile-inspector"
 import { updateSelectedKey, updateKeyboard, updateToolbar, updateSkinInfo, populateKeyInspector } from "../key-inspector"
 import { scrollSelectedSource } from "../config-context"
@@ -20,7 +20,7 @@ import { switchSsfPreviewLayout } from "../ssf-preview"
 import { preferredPalmBoard, switchPalmLayout } from "../sxi-documents"
 import { preferredPath, createMissingVariant, bdaAvailableLayoutPaths, bdaAppearanceStyleGroups, bdaAppearanceStylePath } from "../bda-documents"
 import { renderFiles } from "../file-tree"
-import { selectFile } from "../navigation"
+import { selectFile, selectPreviewBoard } from "../navigation"
 import { IniDocument } from "../../ini.ts"
 import { importFontFile } from "../skin-fonts"
 import { populateTileInspector, setDrawingTile, duplicateSelectedTile, deleteSelectedTile, drawAtlas, atlasPoint, atlasImageSize, scheduleAtlasDraw, commitTile, commitTiles, updateSelectedTile, nextSliceIndex, slicesEditable } from "../tile-editing"
@@ -34,6 +34,59 @@ import { openPanelCopyDialog, updatePanelCopyForm, copyPanel } from "../panel-co
 import { inspectorSourceToggle } from "../dom"
 import { layoutConversionButton, mobilePanelScaleMode } from "../dom"
 import { bindAtlasStretchGuides } from "../atlas-tile-preview"
+
+function bindMobileKeyNudge(): void {
+  const directions = { up: [0, -1], left: [-1, 0], right: [1, 0], down: [0, 1] } as const
+  const handle = mobileKeyNudge.querySelector<HTMLButtonElement>('[data-direction="center"]')!
+  for (const [direction, [x, y]] of Object.entries(directions)) {
+    mobileKeyNudge.querySelector(`[data-direction="${direction}"]`)!.addEventListener("click", () => moveSelectedKeys(x, y))
+  }
+  let drag: { id: number, x: number, y: number, sections: typeof appState.selectedKeySections, path: string } | undefined
+  const reset = () => {
+    drag = undefined
+    handle.style.removeProperty("translate")
+  }
+  handle.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || drag) return
+    handle.focus({ preventScroll: true })
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, sections: appState.selectedKeySections, path: appState.layoutPath }
+    handle.setPointerCapture(event.pointerId)
+  })
+  handle.addEventListener("pointermove", (event) => {
+    if (drag?.id !== event.pointerId) return
+    const x = event.clientX - drag.x, y = event.clientY - drag.y
+    const distance = Math.hypot(x, y)
+    const scale = distance ? Math.min(1, handle.offsetWidth / 2 / distance) : 1
+    handle.style.translate = `${x * scale}px ${y * scale}px`
+  })
+  handle.addEventListener("pointerup", (event) => {
+    if (drag?.id !== event.pointerId) return
+    const { x, y, sections, path } = drag
+    reset()
+    if (sections !== appState.selectedKeySections || path !== appState.layoutPath || !mobileKeyNudge.getClientRects().length) return
+    const pixelsPerStep = 4
+    const dx = Math.trunc((event.clientX - x) / pixelsPerStep), dy = Math.trunc((event.clientY - y) / pixelsPerStep)
+    if (dx || dy) moveSelectedKeys(dx, dy, sections)
+  })
+  for (const name of ["pointercancel", "lostpointercapture"] as const) {
+    handle.addEventListener(name, (event) => { if (drag?.id === event.pointerId) reset() })
+  }
+  handle.addEventListener("keydown", (event) => {
+    if (drag) {
+      if (event.key === "Escape") {
+        event.preventDefault()
+        reset()
+      }
+      return
+    }
+    const direction = event.key.slice(5).toLowerCase()
+    if (!event.key.startsWith("Arrow") || !Object.hasOwn(directions, direction)) return
+    event.preventDefault()
+    const [x, y] = directions[direction as keyof typeof directions]
+    const step = event.shiftKey ? 10 : 1
+    moveSelectedKeys(x * step, y * step, appState.selectedKeySections, event.repeat)
+  })
+}
 
 /** 源码编辑器、属性字段、主题与方向、资源与键盘图替换。只在启动时由 main.ts 按顺序调用一次。 */
 export function wireEditingControls(): void {
@@ -122,21 +175,9 @@ export function wireEditingControls(): void {
   for (const button of layoutActionButtons) {
     button.addEventListener("click", () => applyLayoutAction(button.dataset.layoutAction ?? ""))
   }
-  const directions = { left: [-1, 0], up: [0, -1], down: [0, 1], right: [1, 0] } as const
-  for (const button of quickInspector.querySelectorAll<HTMLButtonElement>("[data-key-nudge]")) {
-    button.addEventListener("click", () => {
-      if (!mobilePortraitQuery.matches) return
-      const [x, y] = directions[button.dataset.keyNudge as keyof typeof directions]
-      moveSelectedKeys(x, y)
-    })
-  }
-  for (const item of keyActionMenuItems) {
-    item.addEventListener("click", () => {
-      if (item.dataset.keyActionRef === "copy") duplicateSelectedKeys()
-      else if (item.dataset.keyActionRef === "swap") applyLayoutAction("swap")
-      else deleteSelectedKeys()
-    })
-  }
+  bindMobileKeyNudge()
+  mobileKeyCopy.addEventListener("click", () => duplicateSelectedKeys())
+  mobileKeyDelete.addEventListener("click", () => deleteSelectedKeys())
   for (const button of inspectorTabButtons) {
     button.addEventListener("click", () => {
       const tab = button.dataset.inspectorTab
@@ -199,7 +240,7 @@ export function wireEditingControls(): void {
       if (appState.archive?.format === "bda") {
         renderFiles()
         if (bdaAvailableLayoutPaths().includes(path)) {
-          selectFile(path)
+          selectPreviewBoard(path, true)
           selected = true
         }
       } else if (appState.archive?.names().includes(path)) {
@@ -208,7 +249,7 @@ export function wireEditingControls(): void {
         appState.selectedKeySections = []
         preview.setSelected([])
         renderFiles()
-        selectFile(path)
+        selectPreviewBoard(path, true)
         selected = true
       }
       updateDevicePreview()

@@ -1,4 +1,4 @@
-import { confirmDeletion } from "./ask"
+import { bindDialog, confirmDeletion } from "./ask"
 import { bindListboxKeys, element, emptyState, searchField } from "../dom-element.ts"
 import { createIcon } from "../icons.ts"
 import { closeDialog } from "../motion.ts"
@@ -6,7 +6,6 @@ import { pngSize } from "../ssf/ssf-png.ts"
 import { isSoundPath, soundMimeType, soundPathForFilename } from "../sounds.ts"
 import { styleCategory, styleTypeOptions } from "../style-card.ts"
 import { appState } from "./state"
-import { bindDialog } from "./ask"
 import { availableStyleIDs, canAddStyle, removeUnusedStyles, styleConfigDocument, styleKind, styleSoundFile } from "./style-picker"
 import { missingStyleReferences, openStyleReferenceEditor, styleUsages } from "./style-references"
 import { isEditing } from "./edit-history"
@@ -43,7 +42,8 @@ export function resourceInventoryItems(): InventoryItem[] {
   if (["bdi", "bds", "sxi", "bda"].includes(archive.format)) for (const id of ids) {
     const known = archive.format !== "bda"
     const usages = known ? styleUsages(id) : []
-    items.push({ id: `style:${id}`, title: `样式 ${id}`, detail: `${styleTypeOptions.find(([value]) => value === styleCategory(styleKind(id, styles)))?.[1] ?? "样式"}${known ? ` · ${usages.length ? `${usages.length} 处引用` : "未使用"}` : ""}`,
+    const category = styleCategory(styleKind(id, styles))
+    items.push({ id: `style:${id}`, title: `样式 ${id}`, detail: `${styleTypeOptions.find(([value]) => value === category)?.[1] ?? "样式"}${known ? ` · ${usages.length ? `${usages.length} 处引用` : "未使用"}` : ""}`,
       status: known ? usages.length ? "used" : "unused" : "file", icon: "palette", open: () => openStyleReferenceEditor(id) })
   }
   for (const { id, locations } of missingStyleReferences()) items.push({ id: `missing:${id}`, title: `缺失样式 ${id}`, detail: locations.join("；"), status: "missing", icon: "circle-alert" })

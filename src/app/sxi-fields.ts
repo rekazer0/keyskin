@@ -18,6 +18,7 @@ import { typographyRows } from "./typography"
 import { skinFontChoices } from "./skin-fonts"
 import { bindFieldReset, fieldCaption, fieldControl, numberParts, section } from "./property-rows"
 import { appState } from "./state"
+import { inspectorPreviewLayer } from "./canvas-interaction"
 import { decorateStyleReferenceInput } from "./style-references"
 import { openPalmSkin, refreshSxiDocument } from "./sxi-documents"
 import { keySoundSample } from "./style-card-preview"
@@ -438,7 +439,7 @@ function blockRows(block: SxiBlock, skin: JsonObject, showPreview?: boolean): { 
   const textStyle = block.targets[0].at(-1) === "s_1" && !models.some(model => model.for_back === true)
   const textKeys = { text: "text", font: "f_n", size: "f_s", weight: "f_w", color: "c_normal", pressed: "c_hl" } as const
   const used = new Set<string>()
-  if (textStyle && appState.previewLayerPressed && foregroundSlot(appState.previewLayerSelection?.layer) !== undefined) {
+  if (textStyle && appState.previewLayerPressed && foregroundSlot(inspectorPreviewLayer()) !== undefined) {
     used.add("c_normal")
     if (!paths.some(path => path[0] === "c_hl")) paths.push(["c_hl"])
   }

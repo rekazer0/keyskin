@@ -1,16 +1,12 @@
 import { iconButton } from "../dom-element"
-import { mobilePortraitQuery, preview } from "./canvas-interaction"
+import { mobilePortraitQuery } from "./canvas-interaction"
 import { appState } from "./state"
 import { mobileInspectorResize, quickInspector, inspectorPane } from "./dom"
-import { isEditing } from "./edit-history"
-import { visiblePreviewItems } from "../preview-items"
 import { cssTimeMs } from "../motion"
 import { wireGestureRecording } from "./gesture-recording"
 
 /** 同步停靠面板的选中对象，保留当前档位。 */
 export function syncMobileInspectorDock(): boolean {
-  const selected = appState.selectedKeySections.length > 0
-  inspectorPane.dataset.mobileKey = String(selected)
   const context = JSON.stringify([appState.selectedPath, appState.selectedKeySections, appState.selectedCandidate, appState.selectedToolbarSections])
   const changed = context !== appState.mobileInspectorContext
   if (changed) appState.mobileInspectorContext = context
@@ -31,27 +27,12 @@ export function wireMobileInspector(): void {
   wireGestureRecording(quickInspector)
   const root = document.documentElement
   const header = inspectorPane.querySelector<HTMLElement>(".key-inspector-title")!
-  const selectableKeys = () => [...new Set(visiblePreviewItems(preview.keys, preview.skinState)
-    .filter(key => key.editable && !key.section.startsWith("LIST")).flatMap(key => key.sections))]
-  const selectAll = iconButton("layers", "全选按键", () => {
-    if (!isEditing()) return
-    if (preview.selectionLayer) {
-      preview.mobileMultiSelect = true
-      if (preview.onLayerMultiSelect?.("all")) return
-    }
-    const sections = selectableKeys()
-    if (!sections.length) return
-    preview.setSelected(sections)
-    preview.mobileMultiSelect = true
-    preview.onSelect(sections)
-  })
-  selectAll.dataset.mobileDockAction = "select-all"
   const done = iconButton("chevron-down", "收起属性", () => {
     resizeMobileInspector(90)
     mobileInspectorResize.focus({ preventScroll: true })
   })
   done.dataset.mobileDockAction = "done"
-  header.append(selectAll, done)
+  header.append(done)
 
   // 属性和源码共用画布下方的停靠面板。
   const editor = inspectorPane.querySelector<HTMLElement>("#source-editor")!

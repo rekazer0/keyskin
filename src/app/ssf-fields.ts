@@ -1,7 +1,7 @@
 // Property rows for Sogou INI sections: image pairs drawn as style cards, colours, four-part rectangles
 // and plain values. Every row writes straight to its Sogou file and is one undo step.
 
-import { drawVisualPreview, pngBitmap, type Visual } from "../atlas.ts"
+import { drawVisualPreview, skinImageBitmap, type Visual } from "../atlas.ts"
 import { createIcon } from "../icons"
 import { initDisclosureReveal } from "../motion"
 import { IniDocument } from "../ini.ts"
@@ -28,7 +28,7 @@ import { bindFieldReset, fieldCaption, fieldControl, numberParts, section } from
 import { ssfMediaField } from "./ssf-media-fields"
 import { openSsfImageEditor } from "./ssf-image-editor"
 import { refreshNativeScenes } from "./native-preview"
-import { preview, previewDevicePixelWidth } from "./canvas-interaction"
+import { inspectorPreviewLayer, preview, previewDevicePixelWidth } from "./canvas-interaction"
 
 type SsfEntry = { key: string; value: string }
 
@@ -120,7 +120,7 @@ export function ssfEntries(path: string, section: string): SsfEntry[] {
 async function imageVisual(value: string | undefined): Promise<Visual | undefined> {
   const ref = parseSsfImage(value)
   const bytes = ref && ssfPackage()?.file(ssfTheme(), ref.file)
-  const image = bytes && await pngBitmap(bytes)
+  const image = bytes && await skinImageBitmap(bytes)
   return image ? { image, source: [0, 0, image.width, image.height] } : undefined
 }
 
@@ -177,7 +177,7 @@ type CardReference = { path: string; section: string; key: string }
 
 /** A Sogou field that names another image section: show the reference as a card, not a text input. */
 function referenceCard(label: string, reference: CardReference, target: SsfLocation): HTMLElement {
-  const pressed = appState.previewLayerPressed && Boolean(appState.previewLayerSelection)
+  const pressed = appState.previewLayerPressed && Boolean(inspectorPreviewLayer())
   const owner = ssfDocument(reference.path)
   const section = owner.get(reference.section, reference.key)?.split(",")[0] ?? ""
   const name = element("input", "ui-style-ref-name")
@@ -603,7 +603,7 @@ function markMixed(row: HTMLElement, targets: SsfLocation[], keys: string[]): vo
 
 /** Rows of one section: its image pairs as cards, then every other value. */
 function renderBlock(block: SsfBlock, showHeading: boolean): HTMLElement[] {
-  const pressedOnly = appState.previewLayerPressed && Boolean(appState.previewLayerSelection)
+  const pressedOnly = appState.previewLayerPressed && Boolean(inspectorPreviewLayer())
   const nodes: HTMLElement[] = []
   const exists = ssfDocument(block.path).sections().includes(block.section)
   if (!exists && !block.template && !block.expect) return nodes

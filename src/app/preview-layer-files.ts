@@ -1,10 +1,8 @@
-import { ColorMode, readPsd, writePsdUint8Array } from "ag-psd"
 import { iconButton } from "../dom-element.ts"
 import type { LayoutImageTarget } from "../layout-image.ts"
 import { paintPreview } from "../preview-paint.ts"
 import { foregroundSlot, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
 import { designPixelBudget, layoutRaster } from "../psd-design.ts"
-import { isPsdFile } from "../psd-skin-import.ts"
 import { encodePng, isPng } from "../ssf/ssf-png.ts"
 import { writeToChosenFile } from "./archive-io"
 import { candidateBackgroundPreview, preview, source } from "./canvas-interaction"
@@ -91,7 +89,7 @@ export function replaceLayerImage(layer: PreviewLayer, pressed: boolean, name: s
   void runFileOperation("替换图层素材", async () => {
     try {
       let bytes = await read()
-      if (/\.psd$/i.test(name)) bytes = flattenLayerPsd(bytes)
+      if (/\.psd$/i.test(name)) bytes = (await import("../psd-skin-import.ts")).flattenLayerPsd(bytes)
       else if (!isPng(bytes)) throw new Error("请选择有效的 PNG 图片")
       const image = await pngImage(bytes)
       const { width, height } = image
@@ -104,19 +102,6 @@ export function replaceLayerImage(layer: PreviewLayer, pressed: boolean, name: s
       throw error
     }
   })
-}
-
-export function flattenLayerPsd(bytes: Uint8Array): Uint8Array {
-  if (!isPsdFile(bytes) || bytes.length < 26 || bytes.length > 200_000_000) throw new Error("PSD 文件无效或过大")
-  const header = new DataView(bytes.buffer, bytes.byteOffset, 26)
-  if (header.getUint16(4) !== 1 || header.getUint16(22) !== 8 || header.getUint16(24) !== ColorMode.RGB) {
-    throw new Error("请选择 8 位 RGB 的 PSD 文件")
-  }
-  designPixelBudget()(header.getUint32(14) * header.getUint32(18))
-  const { imageData } = readPsd(bytes, { useImageData: true, skipLayerImageData: true, skipThumbnail: true,
-    skipLinkedFilesData: true, totalMemoryLimit: 224_000_000 })
-  if (!imageData || imageData.data.BYTES_PER_ELEMENT !== 1) throw new Error("PSD 缺少合成图像，请启用兼容性后重新保存")
-  return encodePng({ width: imageData.width, height: imageData.height, data: new Uint8Array(imageData.data) })
 }
 
 export function wirePreviewLayerFiles(): void {
@@ -133,7 +118,7 @@ export function wirePreviewLayerFiles(): void {
         try {
           await paintPreview(source, raster.surface(destination.label, 0, height), { layer: destination.layer, pressed: appState.previewLayerPressed })
           const { image, layers } = raster.finish()
-          bytes = format === "PSD" ? writePsdUint8Array({ width, height, imageData: image, children: layers }, { noBackground: true }) :
+          bytes = format === "PSD" ? (await import("ag-psd")).writePsdUint8Array({ width, height, imageData: image, children: layers }, { noBackground: true }) :
             encodePng({ width, height, data: new Uint8Array(image.data) })
         } finally { raster.dispose() }
         const name = documentName.textContent?.trim().replace(/\.[^.]+$/, "") || "皮肤"

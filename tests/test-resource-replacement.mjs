@@ -10,11 +10,11 @@ import { wav } from "./helpers/ssf-fixture.mjs"
 
 
 const png = value => encodePng({ width: 2, height: 2, data: new Uint8Array(16).fill(value) })
-const font = name => readFileSync(`public/fonts/${name}.woff2`)
+const inter = readFileSync("tests/fixtures/inter-latin.woff2")
 const files = unzipSync(bdsFixture())
 files["light/res/tap.wav"] = wav(800)
-files["light/res/Shared.ttf"] = font("inter-latin")
-files["dark/res/Shared.ttf"] = font("inter-latin")
+files["light/res/Shared.ttf"] = inter
+files["dark/res/Shared.ttf"] = inter
 files["light/res/default.css"] = strToU8("[GLOBAL]\nFONT_PATH=Shared.ttf\n[STYLE2]\nNM_IMG=btn,0\nPRESS_SOUND_PATH=tap.wav\n")
 const skin = Buffer.from(zipSync(files))
 const server = await createServer({ logLevel: "error", server: { host: "127.0.0.1", port: 0, hmr: false } })
@@ -52,9 +52,9 @@ try {
         for (const [category, filename, bytes] of [
           ["image", "btn.png", png(0xff)],
           ["sound", "tap.wav", wav(1600)],
-          ["font", "Shared.ttf", font("ibm-plex-mono-400")],
+          ["font", "Shared.ttf", readFileSync("public/fonts/ibm-plex-mono-400.woff2")],
         ]) {
-          if (mobile) await page.locator("#mobile-resource-category").selectOption(category === "font" ? "catalog:font" : category)
+          if (mobile) await page.locator(`[data-mobile-resource-choice="${category === "font" ? "catalog:font" : category}"]`).tap()
           else await page.locator(`[data-resource-${category === "font" ? "catalog" : "page"}="${category}"]`).click()
           const row = page.locator(`[role="option"][data-path$="/${filename}"], [role="option"][data-catalog-id$="/${filename}"]`)
           const path = (await row.getAttribute("data-path") ?? await row.getAttribute("data-catalog-id")).replace(/^file:/, "")

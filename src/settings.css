@@ -279,15 +279,16 @@
 
 .mobile-settings-back, .mobile-model-notice, .mobile-model-link, .mobile-model-unavailable, .mobile-settings-overview, .mobile-settings-subtitle { display: none; }
 @media (max-width: 760px) and (orientation: portrait) {
-  #settings-workspace .settings-header { min-height: auto; padding: calc(var(--safe-area-top) + var(--space-sm)) var(--mobile-page-gutter) var(--space-sm); }
+  #settings-workspace .settings-header { min-height: calc(var(--mobile-header-height) + var(--safe-area-top)); padding: calc(var(--safe-area-top) + var(--space-sm)) var(--mobile-page-right) var(--space-sm) var(--mobile-page-left); background: var(--window); }
   #settings-workspace .settings-category-header { display: none; }
   #settings-workspace .settings-header h2 { flex: 1; font-size: var(--font-size-page); }
   #settings-workspace .settings-header > div:first-of-type { flex: 1; min-width: 0; }
   #settings-workspace .settings-header .settings-footer-actions { gap: var(--space-xs); }
   #settings-workspace .settings-header .settings-footer-actions .ui-button { --_height: var(--mobile-control-height); min-width: var(--mobile-primary-height); }
-  #settings-workspace .mobile-settings-back { display: grid; }
+  #settings-workspace .mobile-settings-back { display: grid; --_height: var(--mobile-control-height); }
+  #settings-workspace[data-mobile-settings="detail"] .settings-header h2 { font-size: var(--font-size-title); }
   #settings-workspace .settings-layout { display: flex; flex: 1; flex-direction: column; }
-  #settings-workspace .settings-content { flex: 1; padding: var(--space-lg) var(--mobile-page-gutter); }
+  #settings-workspace .settings-content { flex: 1; padding: var(--space-lg) var(--mobile-page-right) var(--space-lg) var(--mobile-page-left); }
   #settings-workspace .settings-page:not([hidden]) { gap: var(--space-lg); }
   #settings-workspace[data-mobile-settings="index"] :is(.settings-content, .mobile-settings-back),
   #settings-workspace .settings-sidebar { display: none; }
@@ -297,7 +298,9 @@
   #settings-workspace .settings-row > .ui-segmented { width: auto; background: var(--line-soft); }
   #settings-workspace .settings-row > :is(.ui-select, input:not([type="checkbox"])) { flex-basis: auto; width: min(60%, 240px); }
   #settings-workspace .settings-footer { min-height: 0; padding-inline: var(--mobile-page-gutter); background: var(--window); }
-  #settings-workspace[data-mobile-settings="index"] .settings-footer { display: flex; }
+  #settings-workspace[data-mobile-settings="index"] { background: var(--window); }
+  #settings-workspace .settings-footer:has(#settings-save-state[data-dirty="false"]) { display: none; }
+  #settings-workspace .settings-header #settings-cancel { background: transparent; color: var(--secondary); min-width: var(--mobile-control-height); padding-inline: var(--space-xs); }
   #settings-workspace .mobile-model-notice { display: grid; gap: var(--space-sm); padding: var(--space-lg); margin-bottom: var(--space-xl); border-radius: var(--radius-lg); background: var(--accent-soft); }
   #settings-workspace .mobile-model-notice h3 { margin: 0; color: var(--accent); font-size: var(--font-size-md); }
   #settings-workspace [data-mobile-unavailable="true"] > :not(.mobile-model-notice, .mobile-model-unavailable) { display: none; }
@@ -305,7 +308,8 @@
 .mobile-accent-presets { display: none; }
 @media (max-width: 760px) and (orientation: portrait) {
   #settings-workspace .mobile-accent-presets { display: flex; width: auto; justify-content: space-between; gap: var(--space-2xs); }
-  #settings-workspace .mobile-accent-presets > button { width: var(--control-height-md); height: var(--mobile-control-height); padding: var(--space-xs); border: var(--space-sm) solid var(--panel); border-radius: var(--radius-full); }
+  #settings-workspace .mobile-accent-presets > button { flex: none; width: var(--control-height-sm); min-width: 0; height: var(--control-height-sm); padding: 0; border: var(--space-xs) solid var(--panel); border-radius: var(--radius-full); background-clip: padding-box; }
+  #settings-workspace .mobile-accent-presets > button[aria-pressed="true"] { outline: 1px solid var(--accent); outline-offset: calc(-1 * var(--space-2xs)); }
   #settings-workspace [data-accent="blue"] { background: var(--accent-preset-blue); }
   #settings-workspace [data-accent="green"] { background: var(--accent-preset-green); }
   #settings-workspace [data-accent="purple"] { background: var(--accent-preset-purple); }
@@ -328,27 +332,30 @@
 }
 
 @media (max-width: 760px) and (orientation: portrait) {
-  #settings-workspace[data-mobile-settings="index"] .mobile-settings-subtitle { display: block; margin: var(--space-xs) 0 0; }
-  #settings-workspace[data-mobile-settings="index"] .mobile-settings-overview { display: flex; flex: 1; flex-direction: column; gap: var(--space-xl); overflow-y: auto; padding: var(--space-lg) var(--mobile-page-padding); overscroll-behavior: contain; }
+  #settings-workspace[data-mobile-settings="index"] .mobile-settings-subtitle { display: block; margin: var(--space-2xs) 0 0; color: var(--secondary); font-size: var(--font-size-xs); }
+  #settings-workspace[data-mobile-settings="index"] .mobile-settings-overview { display: flex; flex: 1; flex-direction: column; gap: var(--space-lg); overflow-y: auto; padding: var(--space-sm) var(--mobile-page-right) var(--space-lg) var(--mobile-page-left); overscroll-behavior: contain; }
   .mobile-settings-group { flex: none; display: grid; gap: var(--space-sm); }
   .mobile-settings-group > h3 { display: flex; align-items: center; gap: var(--space-sm); margin: 0; color: var(--secondary); font-size: var(--font-size-xs); font-weight: 500; }
   .mobile-settings-group > h3 > .ui-icon { width: var(--icon-size-sm); height: var(--icon-size-sm); }
   .mobile-settings-rows { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
-  #settings-workspace .mobile-settings-rows > :is(.settings-row, .ui-list-item) { width: 100%; min-height: var(--mobile-primary-height); padding: var(--space-md); margin: 0; border: 0; position: relative; border-bottom: 1px solid transparent; border-radius: 0; font-size: var(--font-size-homeaction); }
+  #settings-workspace .mobile-settings-rows > :is(.settings-row, .ui-list-item) { width: 100%; min-height: var(--mobile-primary-height); padding: var(--space-sm) var(--space-md); margin: 0; border: 0; position: relative; border-bottom: 1px solid transparent; border-radius: 0; font-size: var(--font-size-md); }
   #settings-workspace .mobile-settings-rows > :last-child { border-bottom: 0; }
   .mobile-settings-rows > .ui-list-item > :first-child { flex: 1; }
   .mobile-settings-rows > .ui-list-item > small { color: var(--secondary); font-size: var(--font-size-xs); }
   #settings-workspace .mobile-settings-rows .mobile-settings-accent-row { gap: var(--space-xs); }
-  #settings-workspace .mobile-settings-rows .settings-row:has(.settings-range) { flex-wrap: wrap; }
-  #settings-workspace .mobile-settings-rows .settings-range { flex: 1 1 50%; width: auto; justify-content: flex-end; }
-  #settings-workspace .mobile-settings-rows .settings-range input { flex: 1; min-width: 0; height: var(--mobile-control-height); }
+  #settings-workspace .mobile-settings-rows .settings-row:has(.settings-range) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-xs); }
+  #settings-workspace .mobile-settings-rows .settings-range { display: contents; }
+  #settings-workspace .mobile-settings-rows .settings-range input { grid-area: 2 / 1 / 3 / -1; width: 100%; min-width: 0; height: var(--control-height-sm); }
+  #settings-workspace .mobile-settings-rows .settings-range output { grid-area: 1 / 2; }
+  #settings-workspace .mobile-settings-rows .settings-row > .ui-select { width: fit-content; max-width: 50%; min-width: 0; background: transparent; border-color: transparent; }
+  #settings-workspace .mobile-settings-rows .settings-row:has(.mobile-settings-density) > .ui-segmented { display: none; }
   #settings-workspace .mobile-settings-rows .ui-segmented > button { padding-inline: var(--space-sm); }
   #settings-workspace .settings-row > .settings-appearance-mode {
     flex-basis: 100%; height: auto; padding: var(--space-xs); gap: var(--space-xs);
     border-radius: var(--radius-lg); background: var(--content);
   }
   #settings-workspace .settings-appearance-mode > button {
-    min-height: var(--mobile-control-height); padding-inline: var(--space-2xs); border-radius: var(--radius-md); font-size: var(--font-size-md);
+    min-height: var(--mobile-control-height); padding-inline: var(--space-2xs); border-radius: var(--radius-md); font-size: var(--font-size-xs);
   }
   .settings-appearance-mode .ui-icon { flex: none; }
   #settings-workspace .settings-appearance-mode > :is(.ui-segment-thumb, button[aria-pressed="true"]) {
@@ -356,7 +363,6 @@
   }
   #settings-workspace .settings-appearance-mode[data-sliding] > button[aria-pressed="true"] { background: transparent; }
 
-  .mobile-settings-note { text-align: center; padding-block: var(--space-md); }
 }
 
 /* 弱分隔线独立绘制，不改变面板外形或控件尺寸。 */

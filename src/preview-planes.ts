@@ -39,10 +39,17 @@ type Surface = {
   anchor?: string
   touchMultiSelect?: boolean
 }
+/**
+ * A hit target whose DOM is written after the planes are drawn: canvas text ops force a style
+ * recalc, so the document has to stay clean while a paint walks the keys.
+ */
+type PendingTarget = { surface: Surface; target: Target; section: string; wireframe: boolean; selected: boolean; label: string }
 
 /** Each source draws into regions of the same planes, in panel coordinates. */
 export class PreviewPlanes {
   private readonly surfaces = new Map<PreviewLayer, Surface>()
+  private readonly pendingSurfaces: Surface[] = []
+  private readonly pendingTargets: PendingTarget[] = []
   private frame = 0
   private readonly preview: Preview
   private readonly name: string
@@ -50,7 +57,7 @@ export class PreviewPlanes {
   private readonly ready: () => void
   private readonly selected: () => PreviewLayerSelection | undefined
   private readonly onPick: (layer: PreviewLayer, sections: string[], panel: boolean) => void
-  private readonly sourceType: "candidate" | "keyboard"
+  readonly sourceType: "candidate" | "keyboard" | "toolbar"
   foregroundCount = 1
 
   constructor(
@@ -60,7 +67,7 @@ export class PreviewPlanes {
     ready: () => void,
     selected: () => PreviewLayerSelection | undefined,
     onPick: (layer: PreviewLayer, sections: string[], panel: boolean) => void,
-    sourceType: "candidate" | "keyboard",
+    sourceType: PreviewPlanes["sourceType"],
   ) {
     this.preview = preview
     this.name = name
@@ -71,6 +78,13 @@ export class PreviewPlanes {
     this.sourceType = sourceType
   }
 
+  paintToolbar(paint: (context: CanvasRenderingContext2D) => void): void {
+    const { context } = this.surface("foreground")
+    this.clearCanvas(context)
+    paint(context)
+    this.flushDom()
+  }
+
   paint(
     keys: PreviewItem[],
     paintPanel: ((context: CanvasRenderingContext2D) => void) | undefined,
@@ -79,10 +93,13 @@ export class PreviewPlanes {
     scene?: NativeScene,
   ): void {
     this.frame++
+    this.pendingSurfaces.length = 0
+    this.pendingTargets.length = 0
     const keyboard = this.surface("keyboard")
     if (this.sourceType === "candidate") {
       this.clearCanvas(keyboard.context)
       paintPanel?.(keyboard.context)
+      this.flushDom()
       return
     }
     const back = this.surface("background")
@@ -133,6 +150,7 @@ export class PreviewPlanes {
       }
       if (!selected.artwork) for (const key of selectionKeys) drawKeySelection(this.preview, context, key, scene)
     }
+    this.flushDom()
     for (const [layer, surface] of this.surfaces) {
       if ((foregroundSlot(layer) ?? -1) >= foregroundCount) {
         this.removeSurface(surface)
@@ -159,6 +177,8 @@ export class PreviewPlanes {
   clear(): void {
     for (const surface of this.surfaces.values()) this.removeSurface(surface)
     this.surfaces.clear()
+    this.pendingSurfaces.length = 0
+    this.pendingTargets.length = 0
     this.foregroundCount = 1
   }
 
@@ -184,15 +204,29 @@ export class PreviewPlanes {
     element.append(canvas)
     const created: Surface = { element, layer, context, targets: new Map() }
     this.surfaces.set(layer, created)
-    const plane = this.plane(layer)
-    if (layer === "keyboard" && this.sourceType === "keyboard") plane.prepend(element)
-    else plane.append(element)
     bindListboxKeys(element, (option, event) => {
       option.focus({ preventScroll: true })
       this.pick(created, option.dataset.section ?? "", event)
     })
-    this.ready()
+    this.pendingSurfaces.push(created)
     return created
+  }
+
+  /** Attach everything a paint queued, once its canvases are drawn. */
+  private flushDom(): void {
+    for (const surface of this.pendingSurfaces.splice(0)) {
+      const plane = this.plane(surface.layer)
+      if (this.sourceType === "keyboard") plane.prepend(surface.element)
+      else plane.append(surface.element)
+      this.ready()
+    }
+    for (const { surface, target, section, wireframe, selected, label } of this.pendingTargets.splice(0)) {
+      const { button } = target
+      if (!button.isConnected) surface.element.append(button)
+      button.ariaLabel = [label !== section && label, section].filter(Boolean).join(" · ")
+      button.toggleAttribute("data-wireframe", wireframe)
+      button.ariaSelected = String(selected)
+    }
   }
 
   private clearCanvas(context: CanvasRenderingContext2D): void {
@@ -215,7 +249,17 @@ export class PreviewPlanes {
   private target(surface: Surface, section: string, rect: Rect, wireframe: boolean, selected: boolean, label: string): void {
     let target = surface.targets.get(section)
     if (!target) {
-      const button = document.createElement("button")
+      target = { button: this.createTarget(surface, section), rect, frame: 0 }
+      surface.targets.set(section, target)
+    }
+    if (target.frame === this.frame) return
+    target.frame = this.frame
+    target.rect = rect
+    this.pendingTargets.push({ surface, target, section, wireframe, selected, label })
+  }
+
+  private createTarget(surface: Surface, section: string): HTMLButtonElement {
+    const button = document.createElement("button")
       button.type = "button"
       button.className = "ui-exploded-preview-key"
       button.setAttribute("role", "option")
@@ -259,17 +303,7 @@ export class PreviewPlanes {
         }
         this.pick(surface, section, event, touchMultiselect, Boolean(longPress))
       })
-      surface.element.append(button)
-      target = { button, rect, frame: 0 }
-      surface.targets.set(section, target)
-    }
-    if (target.frame === this.frame) return
-    target.frame = this.frame
-    target.rect = rect
-    const { button } = target
-    button.ariaLabel = [label !== section && label, section].filter(Boolean).join(" · ")
-    button.toggleAttribute("data-wireframe", wireframe)
-    button.ariaSelected = String(selected)
+    return button
   }
 
   private finishTargets(surface: Surface): void {

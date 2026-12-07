@@ -17,7 +17,7 @@
   --share-dialog-max-height: 840px;
   --share-operation-log-max-height: 280px;
   --share-operation-log-reserved-height: 320px;
-  --share-format-height: 56px;
+  --share-format-height: 40px;
   /* 字体 */
   --font-ui: system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans SC Variable", sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -248,9 +248,6 @@
   /* 图层预览用中性色，透出下方图层但不表示选中状态 */
   --layer-preview-fill: rgb(128 128 128 / 12%);
   --layer-preview-edge: rgb(128 128 128 / 58%);
-  --layer-preview-keyboard: rgb(114 190 162 / 35%);
-  --layer-preview-background: rgb(238 164 112 / 35%);
-  --layer-preview-foreground: rgb(203 142 198 / 35%);
   /* 代码高亮：GitHub Primer（prettylights）配色 */
   --source-background: #ffffff;
   --source-gutter-background: #f6f8fa;
@@ -301,8 +298,8 @@
   :root { --ai-chat-input-min-height: var(--control-height-lg); --ai-chat-input-max-height: 30vh; }
   :root[data-mobile-resource-list="true"] { --mobile-preview-height: 0px; }
   :root[data-mobile-dock="true"] {
-    --mobile-dock-grip-inset: var(--space-md);
-    --_mobile-dock-peek: calc(var(--space-xl) + var(--mobile-control-height) + var(--space-xs));
+    --mobile-dock-grip-inset: var(--space-xs);
+    --_mobile-dock-peek: calc(var(--mobile-dock-grip-inset) + var(--mobile-control-height) + var(--space-xs));
     --_mobile-dock-max-canvas: max(0px, calc(var(--mobile-workspace-height) - var(--_mobile-dock-peek)));
     --_mobile-dock-min-canvas: min(calc(var(--mobile-control-height) * 3 + var(--space-lg)), var(--_mobile-dock-max-canvas));
     --_mobile-dock-target: var(--mobile-inspector-split);
@@ -310,6 +307,12 @@
   }
   :root[data-mobile-dock="true"][data-mobile-panel="expanded"] { --_mobile-dock-target: calc(var(--mobile-workspace-height) * .32); }
   :root[data-mobile-dock="true"][data-mobile-panel="peek"] { --_mobile-dock-target: var(--_mobile-dock-max-canvas); }
+}
+
+@media (max-width: 760px) and (orientation: portrait) {
+  :root[data-mobile-page="edit"], :root.macos[data-mobile-page="edit"] {
+    --titlebar-height: calc(var(--control-height-lg) + var(--space-xs) + var(--safe-area-top));
+  }
 }
 
 /* Chromium 74 支持 calc，但不支持 min/max/clamp。 */
@@ -323,7 +326,6 @@
       --mobile-inspector-split: calc(var(--mobile-workspace-height) / 2);
     }
     :root[data-mobile-dock="true"] {
-      --mobile-dock-grip-inset: var(--space-xl);
       --_mobile-dock-max-canvas: calc(var(--mobile-workspace-height) - var(--_mobile-dock-peek));
       --_mobile-dock-min-canvas: calc(var(--mobile-control-height) * 2);
       --mobile-preview-height: var(--_mobile-dock-drag, var(--_mobile-dock-target));
@@ -500,17 +502,21 @@
     --font-size-homeaction: 14px;
     --radius-home: 20px;
     --radius-homepreview: 10px;
-    --mobile-home-gutter: 20px;
-    --mobile-home-art-height: 240px;
-    --mobile-home-keyboard-width: 228px;
-    --mobile-home-key-height: 22px;
-    --mobile-home-info-row-height: 56px;
+    --mobile-home-preview-height: 240px;
+    --mobile-design-checker-size: 48px;
+    --mobile-header-height: 60px;
+    --mobile-nav-capsule-height: calc(var(--mobile-control-height) + var(--space-xs) * 2);
+    --mobile-editor-rail-width: 52px;
+    --mobile-atlas-stage-height: 300px;
+    --mobile-atlas-result-height: 72px;
     --mobile-typography-preview-height: 148px;
     --about-logo-size: 56px;
     --font-size-page: 24px;
     --mobile-page-padding: 20px;
+    --mobile-page-left: max(var(--mobile-page-padding), var(--safe-area-left));
+    --mobile-page-right: max(var(--mobile-page-padding), var(--safe-area-right));
     --mobile-picker-height: 60%;
-    --mobile-navigation-height: calc(var(--mobile-primary-height) + var(--space-md) * 2 + var(--safe-area-bottom));
+    --mobile-navigation-height: calc(var(--mobile-nav-capsule-height) + var(--space-md) * 2 + var(--safe-area-bottom));
     --mobile-navigation-surface: var(--panel);
     --mobile-navigation-filter: blur(20px);
     --mobile-document-title-width: 180px;

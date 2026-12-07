@@ -275,7 +275,7 @@ export function initializeModelSettings(section: HTMLElement, options: {
       select.addEventListener("click", () => selectProfile(index))
       item.append(select)
       if (index > 0) item.append(iconButton("arrow-up", `将 ${label} 设为默认`, () => makeDefault(index)))
-      item.append(iconButton("trash", `删除 ${label}`, () => removeProfile(index)))
+      item.append(iconButton("trash-2", `删除 ${label}`, () => removeProfile(index)))
       return item
     }))
     if (!draft.length) {
@@ -621,7 +621,7 @@ export function initializeModelSettings(section: HTMLElement, options: {
     toggle.title = revealed ? "隐藏 API 密钥" : "显示 API 密钥"
     toggle.setAttribute("aria-label", toggle.title)
     toggle.setAttribute("aria-pressed", String(revealed))
-    toggle.replaceChildren(options.icon(revealed ? "eye.slash" : "eye"))
+    toggle.replaceChildren(options.icon(revealed ? "eye-off" : "eye"))
   }
   for (const [toggle, input] of [[toggleKey, apiKey], [toggleImageKey, imageApiKey]] as const) {
     toggle.addEventListener("click", () => {

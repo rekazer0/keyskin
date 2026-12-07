@@ -8,7 +8,7 @@ import { strToU8, unzipSync, zipSync } from "fflate"
 import { bdsFixture } from "../tests/helpers/baidu-fixture.mjs"
 
 const files = unzipSync(bdsFixture())
-const lightFont = readFileSync("public/fonts/inter-latin.woff2")
+const lightFont = readFileSync("tests/fixtures/inter-latin.woff2")
 const darkFont = readFileSync("public/fonts/ibm-plex-mono-400.woff2")
 for (const mode of ["light", "dark"]) {
   files[`${mode}/res/default.css`] = strToU8("[GLOBAL]\nFONT_PATH=Shared.ttf\n[STYLE1]\nFONT_NAME=Shared\nFONT_SIZE=40\n")
@@ -82,7 +82,7 @@ try {
       assert.equal(await page.locator("#orientation").inputValue(), "land", "switches to an existing layout rather than copying one")
       assert.equal(await page.locator("#resource-search").inputValue(), "dark-only")
       assert.equal(await images.count(), 1)
-      assert.equal(await page.locator('[data-resource-count="image"]').textContent(), "1")
+      assert.equal(await page.locator('#resource-page-sidebar [data-resource-count="image"]').textContent(), "1")
       await page.locator('[data-resource-catalog="font"]').click()
       assert.equal(await lightCard.count(), 0)
       await darkCard.click()

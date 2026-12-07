@@ -6,6 +6,7 @@
 import type { Visual } from "./atlas.ts"
 import { drawVisual, withTransform } from "./preview-draw.ts"
 import type { Rect } from "./preview-items.ts"
+import { decodeGifFrames } from "./gif-frames.ts"
 
 export type Pair = readonly [number, number]
 
@@ -144,7 +145,7 @@ export type Frame = { visual: Visual; duration: number }
 // Decoded once per file: a press refreshes the preview, which must not decode its clips again.
 const decoded = new WeakMap<Uint8Array, Promise<Frame[]>>()
 
-/** The frames of an animated image (WebP, GIF); a still image, or a browser without ImageDecoder, gives one. */
+/** Decodes animated WebP or GIF when supported, with a still-image fallback. */
 export function decodeFrames(bytes: Uint8Array, type: string): Promise<Frame[]> {
   let frames = decoded.get(bytes)
   if (!frames) decoded.set(bytes, frames = decode(bytes, type))
@@ -153,22 +154,31 @@ export function decodeFrames(bytes: Uint8Array, type: string): Promise<Frame[]> 
 
 async function decode(bytes: Uint8Array, type: string): Promise<Frame[]> {
   if (typeof ImageDecoder !== "undefined") {
+    let decoder: ImageDecoder | undefined
+    const frames: Frame[] = []
     try {
-      const decoder = new ImageDecoder({ data: bytes, type })
+      decoder = new ImageDecoder({ data: bytes, type })
       await decoder.tracks.ready
       const count = decoder.tracks.selectedTrack?.frameCount ?? 1
-      const frames: Frame[] = []
       for (let index = 0; index < count; index++) {
         const { image } = await decoder.decode({ frameIndex: index })
-        const bitmap = await createImageBitmap(image)
-        frames.push({ visual: { image: bitmap, source: [0, 0, bitmap.width, bitmap.height] }, duration: Math.max(1, (image.duration ?? 100_000) / 1000) })
-        image.close()
+        try {
+          const bitmap = await createImageBitmap(image)
+          frames.push({ visual: { image: bitmap, source: [0, 0, bitmap.width, bitmap.height] }, duration: Math.max(1, (image.duration ?? 100_000) / 1000) })
+        } finally {
+          image.close()
+        }
       }
-      decoder.close()
       if (frames.length) return frames
     } catch {
-      // Fall back to the first frame below.
+      for (const frame of frames) frame.visual.image?.close()
+    } finally {
+      decoder?.close()
     }
+  }
+  if (type === "image/gif") {
+    const frames = await decodeGifFrames(bytes).catch(() => [])
+    if (frames.length) return frames
   }
   const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type })).catch(() => undefined)
   return bitmap ? [{ visual: { image: bitmap, source: [0, 0, bitmap.width, bitmap.height] }, duration: 100 }] : []

@@ -1,7 +1,8 @@
 import { exportTargets, isAndroidTauri } from "./canvas-interaction"
-import { $, mobileExportOpen, mobileShareButton, shareDialog, mobileExportFormats, documentName, adbShareButton, saveButton, fileOperationDialog, fileOperationClose, shareTitle, shareDocumentName, shareDocumentFormat, shareAdbAction, shareExport, shareExportPsd, shareDesignHint, shareExportName, shareResourceCheck } from "./dom"
+import { $, mobileExportOpen, mobileShareButton, systemShareButton, shareDialog, mobileExportFormats, documentName, adbShareButton, saveButton, fileOperationDialog, fileOperationClose, shareTitle, shareDocumentName, shareDocumentFormat, shareAdbAction, shareExport, shareExportPsd, shareDesignHint, shareExportName, shareResourceCheck } from "./dom"
 import { currentExportFormat, saveArchive } from "./archive-io"
 import { runFileOperation } from "./file-operations"
+import { shareArchiveToMobile } from "./system-share"
 import { type ExportFormat, exportName } from "../export.ts"
 import { skinPlatform, type BdaPlatform } from "../bda-platform.ts"
 import { appState } from "./state"
@@ -38,6 +39,7 @@ function setupFormatCheck() {
   details.append(disclosure, list)
   const repair = Object.assign(element("button", "ui-button"), { type: "button", textContent: "一键修复", hidden: true })
   const inventory = Object.assign(element("button", "ui-button"), { type: "button", textContent: "查看资源清单" })
+  inventory.dataset.variant = "quiet"
   inventory.addEventListener("click", openResourceInventory)
   const header = element("div")
   header.append(title, status, resources)
@@ -135,6 +137,7 @@ function setupFormatCheck() {
 
 export function wireMobileExport(): void {
   const shareHint = mobileShareButton.closest(".ui-share-action")!.querySelector("small")!
+  const systemShareRow = systemShareButton.closest<HTMLElement>(".ui-share-action")!
   const supportedHint = shareHint.textContent
   const designHint = shareDesignHint.textContent
   const formatCheck = setupFormatCheck()
@@ -151,6 +154,7 @@ export function wireMobileExport(): void {
     exportDetails.hidden = !exporting
     submit.hidden = !shareDialog.open
     submit.disabled = saveButton.disabled || !!input?.disabled
+    systemShareButton.disabled = saveButton.disabled || !!input?.disabled
     if (exporting) submit.dataset.variant = "primary"
     else delete submit.dataset.variant
     shareExportName.textContent = exporting ? exportName(documentName.textContent ?? "皮肤", input.dataset.exportFormat as ExportFormat) : ""
@@ -188,10 +192,20 @@ export function wireMobileExport(): void {
   })
   mobileExportOpen.addEventListener("click", () => openShareDialog(true))
   $("#workspace-export").addEventListener("click", () => openShareDialog())
+  // 「系统分享」把「格式」里选中的格式交给系统分享面板，不做平台限制。
+  systemShareButton.addEventListener("click", () => {
+    if (systemShareButton.disabled) return
+    const input = selected()
+    const format = (input?.dataset.exportFormat as ExportFormat | undefined) ?? currentExportFormat()
+    const platform = input?.dataset.bdaPlatform as Exclude<BdaPlatform, "unknown"> | undefined
+    void runFileOperation("系统分享", () => shareArchiveToMobile(format, platform))
+  })
   new MutationObserver(() => {
     if (!shareDialog.open) { syncSelection(); return }
     mobileShareButton.hidden = !isAndroidTauri() && typeof navigator.share !== "function"
     shareHint.textContent = mobileShareButton.hidden ? "当前环境不支持系统分享，可使用保存或另存为。" : supportedHint
+    // 「系统分享」没有可替代的说明，环境不支持时整行隐藏。
+    systemShareRow.hidden = mobileShareButton.hidden
     bdaChoice = appState.archive?.format === "bda" ? `bda:${skinPlatform(appState.archive)}` : ""
     const current = currentChoice()
     for (const input of mobileExportFormats) input.checked = input.value === current

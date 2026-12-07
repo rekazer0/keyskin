@@ -12,13 +12,16 @@ import { appState } from "./state"
 const rectParts = ({ x, y, width, height }: Rect) => [x, y, width, height]
 
 export function syncKeyGeometryLayout(): void {
-  const geometry = keyLayoutFieldsGroup.querySelector(".ui-geometry-preview")
-  if (!geometry) return
   const fields = keyLayoutFieldsGroup.querySelector(".geometry-fields")!
+  const geometry = keyLayoutFieldsGroup.querySelector(".ui-geometry-preview")
+  const actions = keyLayoutFieldsGroup.querySelector(".mobile-key-layout-actions")!
   const padding = keyLayoutFieldsGroup.querySelector<HTMLElement>(".inspector-padding-section")!
-  if (mobilePortraitQuery.matches) fields.append(geometry, padding)
-  else {
-    fields.before(geometry)
+  if (mobilePortraitQuery.matches) {
+    if (actions.parentElement !== fields) fields.append(actions)
+    if (padding.previousElementSibling !== actions) actions.after(padding)
+  } else {
+    if (actions.parentElement === fields) fields.after(actions)
+    if (!geometry) return
     if (!padding.hidden) geometry.querySelector(".ui-geometry-box")!.append(padding)
   }
 }
@@ -44,8 +47,8 @@ export function renderKeyGeometry(hasSelection: boolean, showPadding: boolean, r
     const geometry = geometryPreview(editable ? editableRects : keys.map(key => key.rect), editable
       ? rects => resizeSelectedKeys(rects.map((rect, index) => ({ ...rect, section: editableRects[index].section }))) : undefined)
     fields.before(geometry)
-    syncKeyGeometryLayout()
   }
+  syncKeyGeometryLayout()
   if (key && appState.layoutDocument) renderTouchRect(key.section, key.rect, Boolean(key.touchRect), refresh)
 }
 

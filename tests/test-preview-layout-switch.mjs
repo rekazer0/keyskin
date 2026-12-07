@@ -3,6 +3,7 @@ import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { SkinArchive } from '../src/skin.ts'
 import { bdsFixture } from '../tests/helpers/baidu-fixture.mjs'
+import { dismissStartupDisclaimer } from './helpers/open-editor-template.mjs'
 
 const archive = SkinArchive.open(bdsFixture())
 const nine = 'light/skin/port/py_9.ini'
@@ -38,16 +39,18 @@ const checkSwitch = async (path, event, section) => {
 
 try {
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+  await dismissStartupDisclaimer(page)
   await page.locator('#browser-open').setInputFiles({ name: 'F3.bds', mimeType: 'application/octet-stream', buffer: Buffer.from(archive.toBytes('bds')) })
   await page.waitForFunction(() => !document.querySelector('#open').disabled && (!document.querySelector('#file-operation-dialog').open || !document.querySelector('#file-operation-close').disabled))
   const close = page.locator('#file-operation-dialog[open] #file-operation-close')
   if (await close.count()) await close.click()
   const mode = name => page.getByRole('button', { name, exact: true })
   if (await page.locator('#mode').inputValue() !== 'edit') await mode('编辑模式').click()
-  await page.getByRole('button', { name: '拼音 9 键', exact: false }).click()
+  await page.locator('#preview-layout').selectOption(nine)
   const p = await keyPoint('KEY15')
   await page.mouse.click(p.x, p.y)
   const before = await snapshot()
+  await page.locator('#mobile-inspector-groups').getByRole('button', { name: '手势', exact: true }).click()
   const gesture = page.locator('#quick-inspector .inspector-gesture[data-gesture="UP"]')
   assert.match(await gesture.textContent(), /切换 9 键 \/ 26 键/)
   await gesture.getByRole('button').click()
@@ -67,6 +70,13 @@ try {
   const end = await keyPoint('KEY1')
   await page.mouse.click(end.x, end.y)
   await checkSwitch(nine, 'KEY1 · CENTER · F3', 'KEY15')
+  const ai = page.locator('[data-workspace-page="ai"]')
+  await ai.click()
+  await page.locator('#preview-layout').selectOption(full)
+  const aiKey = await keyPoint('KEY1')
+  await page.mouse.click(aiKey.x, aiKey.y)
+  await checkSwitch(nine, 'KEY1 · CENTER · F3', 'KEY15')
+  assert.equal(await ai.getAttribute('aria-current'), 'page')
   assert.deepEqual(await snapshot(), before, 'preview switching does not modify source or undo history')
   assert.deepEqual(errors, [])
   console.log('F3: shared description, 9→26 swipe, 26→9 tap, and read-only preview passed')

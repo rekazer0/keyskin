@@ -23,8 +23,8 @@ try {
       const { appState } = await import("/src/app/state.ts")
       await (await import("/src/app/navigation.ts")).selectFile("light/skin/port/py_26.ini")
       // 字形测试复用仓库内浏览器字体字节，不导出这份合成皮肤。
-      for (const [name, source] of [["Inter.ttf", "inter-latin"], ["Mono.ttf", "ibm-plex-mono-400"]]) {
-        appState.archive.setBytes(`light/skin/res/${name}`, new Uint8Array(await (await fetch(`/fonts/${source}.woff2`)).arrayBuffer()))
+      for (const [name, source] of [["Inter.ttf", "/tests/fixtures/inter-latin.woff2"], ["Mono.ttf", "/fonts/ibm-plex-mono-400.woff2"]]) {
+        appState.archive.setBytes(`light/skin/res/${name}`, new Uint8Array(await (await fetch(source)).arrayBuffer()))
       }
       appState.archive.setBytes("light/skin/res/Broken.ttf", new Uint8Array([0, 1, 2]))
       appState.selectedKeySections = ["KEY11"]

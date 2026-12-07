@@ -2,10 +2,10 @@ import {
   createElement, type IconNode, CircleCheck, BookOpen, FileArchive, KeyRound, Component, SquareDashed, Ellipsis,
   LayoutGrid, Palette, Type, Zap, Images, PanelTop, PanelLeft, Clapperboard, Volume2,
   MousePointer2, Move, Copy, ArrowLeftRight, Trash2, ChevronDown, ChevronRight,
-  ArrowUp, ArrowDown, ArrowLeft, ArrowRight, CircleDot, Music, Play, Info,
+  ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Music, Play, Info,
   AlignStartVertical, AlignEndVertical, AlignStartHorizontal, AlignEndHorizontal, AlignHorizontalJustifyCenter, AlignVerticalJustifyCenter,
   ArrowUpDown, FoldHorizontal, FoldVertical, Layers, SquareStack, Ruler,
-  Search, Plus, X, Upload, Download, ImageDown, ChevronLeft, ChevronUp,
+  Search, Plus, X, Upload, Download, ChevronLeft, ChevronUp,
   Save, SquarePlus, CopyPlus, FileText, List, Keyboard, Image, Settings, PenLine, Asterisk,
   AppWindow, MessageSquare, Grid3x3, PenTool, PenOff, PencilLine, Brush, CaseLower, CaseUpper,
   ALargeSmall, ArrowBigUp, ArrowBigUpDash, Phone, Mail, Globe, Link, Calculator, Binary, Hash,
@@ -15,19 +15,19 @@ import {
   ListFilter, Smile, Laugh, SmilePlus, LayoutTemplate, PanelBottom, SquareDashedBottom,
   LayoutDashboard, Columns3, Table2, Box, Folder, FolderOpen, File,
   HardDrive, Smartphone, Crosshair, Moon, Sun, RectangleHorizontal, RectangleVertical, Scissors, ClipboardPaste,
-  Undo2, Redo2, RotateCw, Share, Menu, Eye, EyeOff, Wifi, Signal, BatteryFull, Lightbulb, SlidersHorizontal,
-  Paperclip, Sparkles, VolumeX, Check, ChevronsUpDown, CodeXml, FileDown, Minus, Scan, Paintbrush,
+  Undo2, Redo2, RotateCw, Share, Share2, Menu, Eye, EyeOff, Wifi, Signal, BatteryFull, Lightbulb, SlidersHorizontal,
+  Paperclip, Sparkles, VolumeX, Check, CodeXml, FileDown, Minus, Scan, Paintbrush,
   CircleAlert, FolderInput, Grid2x2, Maximize, Pointer, Timer, Frame, LayoutPanelTop, FlaskConical, History,
   UserRound, Plug, Gamepad2, ShieldCheck, Wrench, PanelsTopLeft, House,
-  Italic, Underline, Strikethrough, AlignLeft, AlignCenter, AlignRight,
+  Italic, Underline, Strikethrough,
   Shirt, Pause, Blend, Scaling, ListVideo, Route, Orbit, Waves, PartyPopper, Rabbit, Repeat, Snail,
-  SkipBack, Rotate3d, ArrowUpRight, Square, ImageOff, SunMoon, SearchX, ArrowUpLeft, ArrowDownLeft, ArrowDownRight,
+  SkipBack, Rotate3d, ArrowUpRight, Square, ImageOff, SunMoon, SearchX,
 } from "lucide"
 
 // Exact Lucide names from 属性检查器.pen, read through Pen MCP.
 const icons: Record<string, IconNode> = {
   "circle-check": CircleCheck, "book-open": BookOpen, "file-archive": FileArchive,
-  italic: Italic, underline: Underline, strikethrough: Strikethrough, "align-left": AlignLeft, "align-center": AlignCenter, "align-right": AlignRight,
+  italic: Italic, underline: Underline, strikethrough: Strikethrough,
   house: House, "folder-open": FolderOpen, wrench: Wrench, "panels-top-left": PanelsTopLeft,
   "shield-check": ShieldCheck, "key-round": KeyRound, component: Component, "square-dashed": SquareDashed,
   ellipsis: Ellipsis, "layout-grid": LayoutGrid, palette: Palette, type: Type,
@@ -36,14 +36,14 @@ const icons: Record<string, IconNode> = {
   "arrow-left-right": ArrowLeftRight, "trash-2": Trash2, "chevron-down": ChevronDown,
   "chevron-right": ChevronRight, "chevron-left": ChevronLeft, "chevron-up": ChevronUp,
   "arrow-up": ArrowUp, "arrow-down": ArrowDown, "arrow-left": ArrowLeft,
-  "arrow-right": ArrowRight, "circle-dot": CircleDot, music: Music, play: Play, pause: Pause,
+  "arrow-right": ArrowRight, music: Music, play: Play, pause: Pause,
   info: Info, "align-start-vertical": AlignStartVertical,
   "align-end-vertical": AlignEndVertical, "align-start-horizontal": AlignStartHorizontal,
   "align-end-horizontal": AlignEndHorizontal, "arrow-up-down": ArrowUpDown,
   "align-horizontal-justify-center": AlignHorizontalJustifyCenter, "align-vertical-justify-center": AlignVerticalJustifyCenter,
   "fold-horizontal": FoldHorizontal, "fold-vertical": FoldVertical, layers: Layers,
   "square-stack": SquareStack, ruler: Ruler, search: Search, "search-x": SearchX, plus: Plus, x: X,
-  upload: Upload, download: Download, "image-down": ImageDown,
+  upload: Upload, download: Download,
   save: Save, "square-plus": SquarePlus, "copy-plus": CopyPlus, "file-text": FileText, list: List,
   keyboard: Keyboard, image: Image, settings: Settings, "pen-line": PenLine, asterisk: Asterisk,
   "app-window": AppWindow, "message-square": MessageSquare,
@@ -67,10 +67,10 @@ const icons: Record<string, IconNode> = {
   // 工具栏、菜单与状态
   "hard-drive": HardDrive, smartphone: Smartphone, crosshair: Crosshair, moon: Moon, sun: Sun,
   "rectangle-horizontal": RectangleHorizontal, "rectangle-vertical": RectangleVertical, scissors: Scissors,
-  "clipboard-paste": ClipboardPaste, "undo-2": Undo2, "redo-2": Redo2, "rotate-cw": RotateCw, share: Share,
+  "clipboard-paste": ClipboardPaste, "undo-2": Undo2, "redo-2": Redo2, "rotate-cw": RotateCw, share: Share, "share-2": Share2,
   menu: Menu, eye: Eye, "eye-off": EyeOff, wifi: Wifi, signal: Signal, "battery-full": BatteryFull,
   lightbulb: Lightbulb, "sliders-horizontal": SlidersHorizontal, paperclip: Paperclip, sparkles: Sparkles,
-  "volume-x": VolumeX, check: Check, "chevrons-up-down": ChevronsUpDown, "code-xml": CodeXml,
+  "volume-x": VolumeX, check: Check, "code-xml": CodeXml,
   "file-down": FileDown, minus: Minus, scan: Scan, paintbrush: Paintbrush,
   "circle-alert": CircleAlert, "folder-input": FolderInput, "image-off": ImageOff, "sun-moon": SunMoon, "grid-2x2": Grid2x2, maximize: Maximize,
   pointer: Pointer, timer: Timer, frame: Frame, "layout-panel-top": LayoutPanelTop,
@@ -81,8 +81,6 @@ const icons: Record<string, IconNode> = {
   "party-popper": PartyPopper, rabbit: Rabbit, "rotate-3d": Rotate3d, repeat: Repeat, snail: Snail,
   // 跳到引用的样式或动画
   "arrow-up-right": ArrowUpRight, square: Square,
-  // 九宫格锚点
-  "arrow-up-left": ArrowUpLeft, "arrow-down-left": ArrowDownLeft, "arrow-down-right": ArrowDownRight,
   "skip-back": SkipBack,
   // AI 模型：订阅账号与 API 服务商
   "user-round": UserRound, plug: Plug, "gamepad-2": Gamepad2,
@@ -127,49 +125,12 @@ export function groupIcon(label: string): SVGElement {
   return createIcon(name, 16)
 }
 
-/**
- * 旧代码里的平台符号名（SF Symbols 风格）→ Lucide 名。只用于迁移期间解析遗留名称，
- * 新代码直接写 Lucide 名（DESIGN.md §5）。
- */
-const SYMBOL_ALIASES: Record<string, string> = {
-  magnifyingglass: "search", xmark: "x", trash: "trash-2", "arrow.up": "upload", "arrow.down": "download",
-  "arrow.right": "arrow-right", "chevron.left": "chevron-left", "chevron.up": "chevron-up",
-  "chevron.down": "chevron-down", "chevron.right": "chevron-right", "chevron.up.chevron.down": "chevrons-up-down",
-  cursorarrow: "mouse-pointer-2", "arrow.up.and.down.and.arrow.left.and.right": "move",
-  "arrow.left.and.right": "arrow-left-right", "arrow.left.arrow.right": "arrow-left-right",
-  "arrow.up.and.down": "arrow-up-down", "doc.on.doc": "copy", "doc.text": "file-text", doc: "file",
-  "square.grid.2x2": "layout-grid", "rectangle.3.group": "layout-grid", "plus.rectangle": "square-plus",
-  "plus.square.on.square": "copy-plus", "photo.badge.arrow.down": "image-down",
-  "align.horizontal.left": "align-start-vertical", "align.horizontal.right": "align-end-vertical",
-  "align.vertical.top": "align-start-horizontal", "align.vertical.bottom": "align-end-horizontal",
-  "arrow.left.and.right.righttriangle.left.righttriangle.right": "fold-horizontal",
-  "arrow.up.and.down.righttriangle.up.righttriangle.down": "fold-vertical",
-  "square.2.layers.3d": "square-stack", paintbrush: "paintbrush", paintpalette: "palette",
-  "rectangle.and.hand.point": "zap", "text.bubble": "message-square", sparkles: "sparkles",
-  "info.circle": "info", photo: "images", "list.bullet": "list", "speaker.wave.2": "volume-2",
-  "speaker.slash": "volume-x", "music.note": "music", "play.fill": "play", gearshape: "settings",
-  pencil: "pen-line", app: "app-window", externaldrive: "hard-drive", internaldrive: "hard-drive",
-  "square.and.arrow.down": "download", "square.and.arrow.down.badge.new": "file-down",
-  "square.and.arrow.up": "share", "iphone.gen3.badge.checkmark": "smartphone",
-  "arrow.uturn.backward": "undo-2", "arrow.uturn.forward": "redo-2", "arrow.uturn.left": "undo-2",
-  "arrow.uturn.right": "redo-2", "arrow.clockwise": "rotate-cw", "line.3.horizontal": "menu",
-  "sun.max": "sun", "slider.horizontal.3": "sliders-horizontal", "rectangle.portrait": "rectangle-vertical",
-  "rectangle.landscape": "rectangle-horizontal", "rectangle.dashed": "square-dashed", checkmark: "check",
-  cellularbars: "signal", "battery.100": "battery-full", "code.xml": "code-xml", "eye.slash": "eye-off",
-}
-
-/** 解析图标名：Lucide 名原样返回，旧平台符号名与 lucide- 前缀名转成 Lucide 名。 */
-function iconName(name: string): string {
-  const plain = name.replace(/^lucide-/, "")
-  return icons[plain] ? plain : SYMBOL_ALIASES[name] ?? "file"
-}
-
 /** 带 .system-symbol 外壳的图标（沿用原有尺寸规则）。 */
 export function symbolSpan(name: string, size = 16): HTMLSpanElement {
   const span = document.createElement("span")
   span.className = "system-symbol"
   span.setAttribute("aria-hidden", "true")
-  span.append(createIcon(iconName(name), size))
+  span.append(createIcon(icons[name] ? name : "file", size))
   return span
 }
 
@@ -187,6 +148,7 @@ export function iconMarkup(name: string, size = 14, strokeWidth = 1.5): string {
 export function hydrateIcons(root: ParentNode = document): void {
   for (const el of Array.from(root.querySelectorAll<HTMLElement>("[data-icon]"))) {
     if (el.querySelector(":scope > .ui-icon")) continue
-    el.prepend(createIcon(iconName(el.dataset.icon ?? ""), Number(el.dataset.iconSize) || 14))
+    const name = el.dataset.icon ?? ""
+    el.prepend(createIcon(icons[name] ? name : "file", Number(el.dataset.iconSize) || 14))
   }
 }

@@ -10,6 +10,10 @@ const [stretchWidth, stretchHeight] = tileStretchSample
 
 export function drawAtlasTilePreview(slice: TileSlice | undefined, image: CanvasImageSource | undefined, editable: boolean): void {
   tilePreviewWrap.hidden = !slice
+  const { clientWidth, clientHeight, height: previewHeight } = tilePreview
+  const mobile = tilePreviewWrap.closest("[data-mobile-atlas]")
+  const previewWidth = mobile && clientWidth && clientHeight ? Math.round(previewHeight * clientWidth / clientHeight) : previewHeight
+  if (tilePreview.width !== previewWidth) tilePreview.width = previewWidth
   const context = tilePreview.getContext("2d")
   context?.clearRect(0, 0, tilePreview.width, tilePreview.height)
   if (!context || !slice || !image || slice.source[2] <= 0 || slice.source[3] <= 0) {
@@ -20,7 +24,7 @@ export function drawAtlasTilePreview(slice: TileSlice | undefined, image: Canvas
   const { inner } = slice
   const margins = inner && tileStretchMargins(slice.source, inner)
   const stretch = inner && inner[2] > 0 && inner[3] > 0 && margins?.every(value => value >= 0)
-  const destination = tilePreviewDestination(stretch ? width * stretchWidth : width, stretch ? height * stretchHeight : height, tilePreview.width)
+  const destination = tilePreviewDestination(stretch ? width * stretchWidth : width, stretch ? height * stretchHeight : height, previewWidth, previewHeight)
   context.imageSmoothingEnabled = false
   const visual = { image, source: slice.source, inner: margins && inner && [margins[0], margins[1], inner[2], inner[3]] as TileRect }
   if (stretch) drawNineSliceImage(context, visual, destination, undefined, true)
@@ -31,10 +35,10 @@ export function drawAtlasTilePreview(slice: TileSlice | undefined, image: Canvas
 
   tilePreviewGuides.hidden = !stretch || !editable || !appState.atlasEdits
   if (tilePreviewGuides.hidden || !margins) return
-  const cssScale = Math.min(tilePreview.clientWidth, tilePreview.clientHeight) / tilePreview.width
+  const cssScale = Math.min(clientWidth / previewWidth, clientHeight / previewHeight)
   Object.assign(tilePreviewGuides.style, {
-    left: `${(tilePreview.clientWidth - destination.width * cssScale) / 2}px`,
-    top: `${(tilePreview.clientHeight - destination.height * cssScale) / 2}px`,
+    left: `${(clientWidth - destination.width * cssScale) / 2}px`,
+    top: `${(clientHeight - destination.height * cssScale) / 2}px`,
     width: `${destination.width * cssScale}px`, height: `${destination.height * cssScale}px`,
   })
   const [left, top, w, h] = nineSliceRegion(visual, destination, true)
@@ -131,6 +135,6 @@ export function bindAtlasStretchGuides({ schedule, draw, commit }: {
     tilePreviewGuides.append(guide)
   }
   new ResizeObserver(() => {
-    if (!tilePreviewGuides.hidden && tilePreviewWrap.closest("dialog[open]")) draw()
+    if (!tilePreviewWrap.hidden && tilePreviewWrap.closest("dialog[open]")) draw()
   }).observe(tilePreviewWrap)
 }

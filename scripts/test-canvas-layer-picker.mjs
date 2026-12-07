@@ -19,8 +19,9 @@ try {
     })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
     page.setDefaultTimeout(10000)
-    await openEditorTemplate(page, legacy ? 'official-android-bds' : 'default-android')
-    if (!mobile) await page.locator('#mode').selectOption('edit', { force: true })
+    await openEditorTemplate(page, legacy ? 'official-android-bds' : 'default-android', { preview: true })
+    const mode = page.locator('#mode')
+    const canvas = page.locator('#preview')
     const trigger = page.locator('.ui-canvas-layer-status')
     const picker = page.locator('dialog[data-variant="canvas-layers"]')
     const option = name => picker.getByRole('option', { name, exact: true })
@@ -33,6 +34,13 @@ try {
       if (dir) await page.screenshot({ path: join(dir, `${mobile ? 'mobile' : legacy ? 'narrow' : 'desktop'}-${state}.png`) })
     }
 
+    assert.equal(await trigger.evaluate(button => button.hidden), true, 'interactive preview hides the layer picker')
+    for (const key of ['Tab', 'Shift+Tab']) {
+      await canvas.press(key)
+      assert.equal(await canvas.evaluate(element => element === document.activeElement), false, 'Tab moves focus in interactive preview')
+    }
+    if (mobile) await page.getByRole('button', { name: '开始编辑', exact: true }).tap()
+    else await mode.selectOption('edit', { force: true })
     await trigger.waitFor()
     assert.equal(await picker.count(), 0, 'no modal before activating the trigger')
     assert.equal(await trigger.locator('strong').textContent(), '整体')
@@ -44,7 +52,7 @@ try {
     assert.equal(await picker.locator('.ui-dialog-footer').count(), 0)
     assert.equal(await option('整体').evaluate(button => button === document.activeElement), true)
     const names = await picker.getByRole('option').allTextContents()
-    assert.deepEqual(names.slice(0, 3), ['键盘背景', '按键背景', '整体'])
+    assert.deepEqual(names.slice(0, 3), ['整体', '键盘背景', '按键背景'])
     const next = `前景 ${names.filter(name => name.startsWith('前景 ')).length + 1}`
     await option('整体').locator('canvas').waitFor()
     assert.equal(await option('整体').locator('canvas').evaluate(canvas =>
@@ -66,8 +74,8 @@ try {
       await close()
       assert.equal(await trigger.locator('strong').textContent(), '整体')
     } else {
-      await option('整体').press('ArrowLeft')
-      assert.equal(await option('按键背景').getAttribute('aria-selected'), 'true')
+      await option('整体').press('ArrowRight')
+      assert.equal(await option('键盘背景').getAttribute('aria-selected'), 'true')
       assert.equal(await trigger.locator('strong').textContent(), '整体', 'changing cards stages the layer')
       await page.keyboard.press('Escape')
       await close()
@@ -81,8 +89,13 @@ try {
       await option('前景 1').click()
       await close()
       assert.equal(await trigger.locator('strong').textContent(), '按键前景 1')
+      await mode.selectOption('preview', { force: true })
+      assert.equal(await trigger.isVisible(), false)
+      assert.equal(await page.locator('.ui-canvas-layer-overlay[data-layer-focus]').count(), 0, 'interactive preview restores the complete artwork')
+      await mode.selectOption('edit', { force: true })
+      assert.equal(await trigger.locator('strong').textContent(), '按键前景 1', 'returning to edit mode restores the active layer')
       await trigger.click()
-      await option('前景 1').press('ArrowLeft')
+      await option('前景 1').press('Home')
       await page.keyboard.press('Enter')
       await close()
       assert.equal(await trigger.locator('strong').textContent(), '整体', 'Enter confirms the selected card')
@@ -125,6 +138,18 @@ try {
       assert.notDeepEqual(await layout(), before, await page.locator('#event-log').textContent())
       await page.evaluate(async () => (await import('/src/app/edit-history.ts')).undo())
       assert.deepEqual(await layout(), before)
+    }
+    if (!mobile && !legacy) {
+      await page.locator('#preview-mode-trigger').hover()
+      await page.locator('[data-preview-mode="3d"]').click()
+      const key = page.locator('#preview-layer-background [data-preview-source="preview"] [data-section]').first()
+      await key.waitFor()
+      await key.press('Enter')
+      assert.equal(await trigger.locator('strong').textContent(), '按键背景')
+      await mode.selectOption('preview', { force: true })
+      await key.press('Enter')
+      assert.equal(await page.locator('#preview-exploded [aria-selected="true"], #preview-exploded [data-layer-focus]').count(), 0,
+        '3D layers can only be selected in edit mode')
     }
     await page.close()
   }

@@ -41,9 +41,13 @@ function panelSize(document: IniDocument): [number | undefined, number | undefin
   return [positiveFiniteSize(width), positiveFiniteSize(height)]
 }
 
-function panelStyleID(document: IniDocument): string | undefined {
-  const id = document.get("PANEL", "BACK_STYLE")?.split(",")[0].trim()
+function panelStyleID(document: IniDocument | undefined): string | undefined {
+  const id = document?.get("PANEL", "BACK_STYLE")?.split(",")[0].trim()
   return id && /^\d+$/.test(id) ? id : undefined
+}
+
+export function resolvePanelBackgroundStyle(layout: IniDocument, general?: IniDocument): string {
+  return panelStyleID(layout) ?? panelStyleID(general) ?? ""
 }
 
 export function resolvePanelConfig(
@@ -53,7 +57,7 @@ export function resolvePanelConfig(
 ): KeyboardConfig {
   const [layoutWidth, layoutHeight] = panelSize(layout)
   const [generalWidth, generalHeight] = panelSize(gen)
-  const styleID = panelStyleID(layout) ?? panelStyleID(gen) ?? ""
+  const styleID = resolvePanelBackgroundStyle(layout, gen)
   const section = styleID ? `STYLE${styleID}` : ""
   return {
     width: layoutWidth ?? generalWidth ?? DEFAULT_PANEL_WIDTH,

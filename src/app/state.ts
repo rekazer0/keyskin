@@ -47,6 +47,8 @@ export const appState = {
   simulatedComposition: "",
   lastSimulationLanguage: undefined as "zh" | "en" | undefined,
   archive: undefined as SkinArchive | undefined,
+  /** 手机首页「上一个处理的皮肤」卡片当前显示的预览：皮肤换了才重新取图。 */
+  mobileHomeSkin: undefined as { archive: SkinArchive; preview?: HTMLCanvasElement | HTMLImageElement } | undefined,
   recentStyles: new WeakMap<SkinArchive, Map<string, string[]>>(),
   bdaBase: undefined as SkinArchive | undefined,
   ssfTemplates: undefined as SsfTemplates | undefined,
@@ -72,6 +74,7 @@ export const appState = {
   selectedDocument: undefined as IniDocument | undefined,
   layoutPath: "",
   layoutDocument: undefined as IniDocument | undefined,
+  openingAnimation: undefined as { frame: number } | undefined,
   selectedKeySections: [] as string[],
   previewLayerSelection: undefined as { source: Preview } & PreviewLayerSelection | undefined,
   previewLayerPressed: false,
@@ -159,8 +162,6 @@ export const appState = {
   animationKeys: [] as string[],
   /** 列表只看 animationKeys 播放的动画；切到「全部」可以挑一个应用到它们。 */
   animationKeyOnly: true,
-  /** BDI/BDS 引用面板的时机、部位与前景槽位；只影响绑定预览，不写入文件。 */
-  animationBindingChoice: { trigger: "PRESS_ANIM", part: "ANIM_STYLE" as "ANIM_STYLE" | "BACK_ANIM_STYLE" | "FORE_ANIM_STYLE", foreground: 0 },
   selectedStyleID: "",
   selectedSoundID: "",
   selectedBdaStyleGroup: "imageStyles" as BdaAppearanceStyleGroup,
@@ -232,7 +233,7 @@ export const appState = {
   canvasWrapInnerSize: undefined as { width: number; height: number } | undefined,
   fitCanvasDebounce: undefined as ReturnType<typeof setTimeout> | undefined,
   canvasFitFrozen: false,
-  previewFit: false,
+  previewFit: true,
   previewZoom: 1,
   /** 全局预览：网格的缩放与平移、当前格子（放着真正的画布）、打开前的模式与画布位置。 */
   layoutOverview: undefined as {

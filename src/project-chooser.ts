@@ -1,6 +1,6 @@
 import { builtInProjectTemplateExtension } from "./operations.ts"
 import { hydrateTemplateCardPreviews } from "./template-preview"
-import { bindListboxKeys, element, iconButton } from "./dom-element.ts"
+import { bindListboxKeys, element } from "./dom-element.ts"
 import { createIcon } from "./icons.ts"
 
 export function projectChoice(form: HTMLFormElement): string {
@@ -9,21 +9,18 @@ export function projectChoice(form: HTMLFormElement): string {
 
 export function initializeProjectChooser(form: HTMLFormElement): void {
   form.classList.add("project-chooser", "ui-form")
-  const heading = form.querySelector("h1, h2")!
-  heading.textContent = matchMedia("(max-width: 760px)").matches ? "新建皮肤" : "新建项目"
+  const heading = form.querySelector("h2")!
   const header = form.querySelector("header")!
   header.className = "ui-dialog-header"
   const title = element("div")
   const count = element("span", "project-template-count")
   title.append(heading, count, Object.assign(element("p"), { textContent: "社区模板仅供技术交流，请勿商用；如有侵权，请联系作者下架。" }))
-  header.replaceChildren(title, iconButton("upload", "上传文件", () => form.dispatchEvent(new Event("project-import"))))
+  header.replaceChildren(title)
 
   const body = element("div", "ui-dialog-body project-chooser-body")
-  const options = [...form.querySelectorAll<HTMLLabelElement>("label.project-template-option")]
-  const section = document.createElement("fieldset")
-  const legend = document.createElement("legend")
+  const section = form.querySelector("fieldset")!
+  const options = [...section.querySelectorAll<HTMLLabelElement>("label.project-template-option")]
   count.textContent = `${options.length} 个模板`
-  legend.textContent = "选择模板"
   const grid = element("div", "project-template-grid")
   grid.setAttribute("role", "listbox")
   grid.setAttribute("aria-label", "内置模板")
@@ -77,11 +74,8 @@ export function initializeProjectChooser(form: HTMLFormElement): void {
     option.scrollIntoView({ block: "nearest" })
   })
   syncSelection()
-  section.append(legend, grid)
+  section.replaceChildren(grid)
   body.append(section)
-  for (const section of [...form.children]) {
-    if (section !== header) section.remove()
-  }
   header.after(body)
   void hydrateTemplateCardPreviews(body, { lazy: true })
 }

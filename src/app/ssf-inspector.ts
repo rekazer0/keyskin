@@ -251,7 +251,7 @@ function imageBlocks(skinPath: string, skin: IniDocument, section: string, key: 
 }
 
 /** Only the selected board or candidate area contributes property groups. */
-function boardGroups(): Group[] {
+function boardGroups(keyboardOnly = false): Group[] {
   const skinPath = ssfSkinPath()
   if (!skinPath) return []
   const skin = ssfDocument(skinPath)
@@ -259,10 +259,17 @@ function boardGroups(): Group[] {
   const block = (section: string, extra: Partial<SsfBlock> = {}): SsfBlock => ({ path: skinPath, section, ...extra })
   const referenced = (section: string, key: string, title: string) => imageBlocks(skinPath, skin, section, key, title)
   const candidate = orientation.value === "land" && skin.sections().includes("CandidateViewLand") ? "CandidateViewLand" : "CandidateView"
+  const backgroundFields = ["BG_STYLE", "BG_COLOR"]
+  const candidateBackground = keyboardOnly && appState.selectedCandidate === true
   const groups: Array<[string, SsfBlock[]]> = [
     // Sogou skips RootView / CandidateView without BG_STYLE (frame/b0.java), so a new one starts with it.
     ["键盘背景", [block("RootView", { expect: ["BG_STYLE", "BG_IMAGE", "BG_COLOR", "BG_FUNCTION_COLOR"], create: [{ key: "BG_STYLE", value: "1" }] }), ...skin.sections().includes("WALLPAPER") ? [block("WALLPAPER")] : []]],
-    ["候选栏", [block(candidate, { omit: /\.\w+$/.test(firstValue(skin.get(candidate, "BG_IMAGE")) ?? "") ? [] : ["BG_IMAGE"], expect: ["BG_STYLE", "BG_COLOR", "MARGINS"], create: [{ key: "BG_STYLE", value: "1" }] }), ...referenced(candidate, "BG_IMAGE", "候选栏背景")]],
+    [candidateBackground ? "候选栏背景" : "候选栏", [block(candidate, {
+      omit: /\.\w+$/.test(firstValue(skin.get(candidate, "BG_IMAGE")) ?? "") ? [] : ["BG_IMAGE"],
+      only: candidateBackground ? [...backgroundFields, "BG_IMAGE"] : undefined,
+      expect: candidateBackground ? backgroundFields : [...backgroundFields, "MARGINS"],
+      create: [{ key: "BG_STYLE", value: "1" }],
+    }), ...referenced(candidate, "BG_IMAGE", "候选栏背景")]],
     ["候选字", [textBlock(skinPath, "TextStyle_Candidate", CANDIDATE_TEXT_KEYS), textBlock(skinPath, "TextStyle_Candidate_Highlight", ["TEXT_COLOR"])]],
     ["输入码", [block("ComposingView", { expect: ["BG_STYLE", "BG_COLOR"], create: [{ key: "BG_STYLE", value: "2" }] }), textBlock(skinPath, "TextStyle_Composing", CANDIDATE_TEXT_KEYS)]],
     ...nineKey ? [["符号列", [
@@ -274,7 +281,7 @@ function boardGroups(): Group[] {
     ]] as [string, SsfBlock[]]] : [],
   ]
   return groups
-    .filter(([label]) => appState.selectedCandidate === "input" ? label === "输入码" : appState.selectedCandidate
+    .filter(([label]) => keyboardOnly ? label === (candidateBackground ? "候选栏背景" : "键盘背景") : appState.selectedCandidate === "input" ? label === "输入码" : appState.selectedCandidate
       ? ["候选栏", "候选字", "输入码"].includes(label)
       : label === (appState.selectedKeySections.some(isListCell) ? "符号列" : "键盘背景"))
     .map(([label, blocks]) => renderGroup(label, blocks))
@@ -361,14 +368,15 @@ export function populateSsfInspector(container: HTMLElement, layer?: PreviewLaye
   let groups: Group[] = []
   if (isSsfBoardPath(path) && path === appState.layoutPath) {
     const bindings = ssfSelectedBindings()
-    groups = appState.selectedCandidate || !bindings.length
-      ? boardGroups()
+    groups = layer === "keyboard" || appState.selectedCandidate || !bindings.length
+      ? boardGroups(layer === "keyboard")
       : bindings.length > 1 ? commonKeyGroups(bindings.map(({ binding }) => keyGroups(binding))) : keyGroups(bindings[0].binding)
   } else if (appState.archive?.isText(path) && /\.ini$/i.test(path)) {
     groups = fileGroups(path)
   }
   if (layer) {
-    const labels = foregroundSlot(layer) !== undefined ? ["前景", "文字", "候选字"] : layer === "background" ? ["背景", "候选栏"] : [previewLayerInfo(layer).label]
+    const labels = foregroundSlot(layer) !== undefined ? ["前景", "文字", "候选字"] : layer === "background" ? ["背景", "候选栏"]
+      : [appState.selectedCandidate === true ? "候选栏背景" : previewLayerInfo(layer).label]
     groups = groups.filter(group => labels.includes(group.label))
   }
   container.append(...groups.flatMap(({ label, blocks, code, key }) => {

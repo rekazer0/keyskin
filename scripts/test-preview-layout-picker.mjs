@@ -123,6 +123,9 @@ try {
   const overview = page.locator('[data-workspace-page="overview"]')
   await source.click()
   assert.equal(await sidebar.locator(".raw-files").isVisible(), true)
+  await layouts.selectOption(nextLayout)
+  assert.deepEqual(await selection(), { layout: nextLayout, selected: nextLayout })
+  assert.equal(await source.getAttribute("aria-current"), "page")
   await overview.click()
   assert.equal(await sidebar.isVisible(), false)
   await layouts.selectOption(infoPath)
@@ -142,18 +145,71 @@ try {
   }
   await page.setViewportSize({ width: 390, height: 844 })
   assert.equal(await layouts.isVisible(), false, "mobile still uses the project drawer")
+  await page.locator('#mobile-navigation [data-mobile-page="edit"]').tap()
+  await toolbar.waitFor()
+  const mobileControls = ["#toggle-guides", "#skin-state-control", ".ui-canvas-layer-status", '.preview-choice[data-mobile-choice="orientation"]', '.preview-choice[data-mobile-choice="theme"]', "#mobile-canvas-options"]
+  for (const viewport of [{ width: 430, height: 932 }, { width: 320, height: 568 }]) {
+    await page.setViewportSize(viewport)
+    const titleBar = await page.locator(".titlebar").boundingBox()
+    const mobileBar = await toolbar.boundingBox()
+    assert.equal(titleBar.height, 48)
+    assert.equal(mobileBar.height, 32)
+    assert.equal(mobileBar.width, viewport.width)
+    const [leftPadding, rightPadding] = await toolbar.evaluate(node => {
+      const style = getComputedStyle(node)
+      return [parseFloat(style.paddingLeft), parseFloat(style.paddingRight)]
+    })
+    let right = mobileBar.x + leftPadding
+    for (const selector of mobileControls) {
+      const box = await toolbar.locator(selector).boundingBox()
+      assert.ok(box && box.y === mobileBar.y + 2 && box.height === 28 && box.x >= right, `${selector} fits in order on the same row`)
+      if (selector !== ".ui-canvas-layer-status") {
+        assert.equal(box.width, selector === "#skin-state-control" ? 56 : 28, `${selector} keeps its fixed width`)
+      }
+      if (selector === mobileControls[0]) assert.equal(box.x, right)
+      right = box.x + box.width
+    }
+    assert.ok(Math.abs(right - (mobileBar.x + mobileBar.width - rightPadding)) < 1, "mobile controls fill the whole row")
+  }
+  assert.equal(await device.isVisible(), false, "phone keeps the device picker in canvas options")
+  const guides = toolbar.locator("#toggle-guides")
+  const guidesBefore = await guides.getAttribute("aria-pressed")
+  await guides.tap()
+  assert.notEqual(await guides.getAttribute("aria-pressed"), guidesBefore)
+  await guides.tap()
+  await state.selectOption("")
+  await state.selectOption(stateValue)
+  await toolbar.locator(".ui-canvas-layer-status").tap()
+  const layers = page.locator('dialog[data-variant="canvas-layers"]')
+  await layers.waitFor()
+  await page.keyboard.press("Escape")
+  await layers.waitFor({ state: "hidden" })
+  for (const choice of ["orientation", "theme"]) {
+    const input = page.locator(`#${choice}`)
+    const button = toolbar.locator(`.preview-choice[data-mobile-choice="${choice}"]`)
+    const before = await input.inputValue()
+    await button.tap()
+    if (choice === "theme" && await input.inputValue() === before) {
+      await page.getByRole("button", { name: "创建并切换" }).tap()
+      await page.waitForFunction(value => document.querySelector("#theme").value !== value, before)
+    }
+    assert.notEqual(await input.inputValue(), before, `${choice} can be toggled directly`)
+    await button.tap()
+    assert.equal(await input.inputValue(), before)
+  }
+  await toolbar.locator("#mobile-canvas-options").tap()
+  const options = page.getByRole("dialog", { name: "画布选项" })
+  const background = options.getByRole("combobox", { name: "设备与画布背景" })
+  await background.selectOption("canvas-white")
+  assert.equal(await page.locator(".canvas-wrap").getAttribute("data-background"), "white")
+  await options.getByRole("button", { name: "关闭" }).tap()
+  await options.waitFor({ state: "detached" })
+  await page.setViewportSize({ width: 390, height: 844 })
   await page.locator("#mobile-project-toggle").tap()
   assert.equal(await sidebar.isVisible(), true)
   await sidebar.locator(".skin-card-info").tap()
   await sidebar.waitFor({ state: "hidden" })
   assert.deepEqual(await selection(), { layout: originalLayout, selected: infoPath })
-  const mobileEdit = page.locator(".mobile-preview-return")
-  if (await mobileEdit.isVisible()) await mobileEdit.tap()
-  await toolbar.waitFor()
-  assert.equal(await device.isVisible(), true, "device picker remains available in the mobile toolbar")
-  const stateBox = await state.boundingBox()
-  const deviceBox = await device.boundingBox()
-  assert.ok(stateBox.x + stateBox.width <= deviceBox.x, "phone keeps the S state before the device picker")
 
   await page.setViewportSize({ width: 1440, height: 900 })
   await layouts.selectOption(originalLayout)
@@ -174,7 +230,7 @@ try {
   assert.equal(await animationFilter("all").getAttribute("aria-pressed"), "true")
   assert.equal(await picker.evaluate(node => node === document.activeElement), true)
   await animationFilter("particle").click()
-  await layouts.selectOption(originalLayout)
+  await animationFilter("particle").press("Control+ArrowLeft")
   assert.deepEqual(await selection(), { layout: originalLayout, selected: animationPath })
   assert.equal(await animationFilter("particle").getAttribute("aria-pressed"), "true")
   assert.equal(await undoCount(), beforeSwitch, "animation layout switches do not write to the skin")
@@ -190,6 +246,12 @@ try {
   assert.deepEqual(await selection(), { layout: originalLayout, selected: infoPath })
   assert.equal(await overview.getAttribute("aria-current"), "page")
   await layouts.selectOption(originalLayout)
+  const resources = page.locator('[data-workspace-page="resources"]')
+  await resources.click()
+  const resourceSelection = await selection()
+  await resources.press("Control+ArrowRight")
+  assert.deepEqual(await selection(), resourceSelection)
+  assert.equal(await resources.getAttribute("aria-current"), "page")
   assert.deepEqual(errors, [])
   console.log("PASS shared overview and animation toolbar, skin information, and mobile drawer")
 } finally {

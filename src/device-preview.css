@@ -651,16 +651,12 @@
 }
 
 .device-shell.canvas-only #candidate-area {
-  height: auto;
+  height: var(--candidate-viewport-height, auto);
   grid-template-rows:
     0px
     0px
     minmax(0, var(--toolbar-viewport-height, 0px));
   overflow: visible;
-}
-
-.device-shell.canvas-only #candidate-area {
-  height: var(--candidate-viewport-height, auto);
 }
 
 /* 画布模式下屏幕只有键盘那么高；气泡层向上多留半屏，顶行按键的气泡不会在键盘顶边被截断。 */

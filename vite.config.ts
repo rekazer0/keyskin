@@ -32,14 +32,6 @@ export default defineConfig({
     },
     // 优化 chunk 大小
     chunkSizeWarningLimit: 1000,
-    // 压缩配置
-    terserOptions: {
-      compress: {
-        drop_console: false,
-        drop_debugger: true,
-        pure_funcs: ["console.debug"],
-      },
-    },
   },
   server: {
     host: "127.0.0.1",

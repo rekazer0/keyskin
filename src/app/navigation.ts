@@ -2,14 +2,14 @@ import { appState } from "./state"
 import { source, preview } from "./canvas-interaction"
 import { candidateComposition, canvasWrap, newTileButton, atlasCanvas, resourceListView, resourceDetail, sourceName, quickInspector, files } from "./dom"
 import { setGuidesVisible, refreshPreview, syncCandidateSelection } from "./preview-render"
-import { bdaAppearancePart, currentBdaAppearance, bdaBasePath, refreshBdaLayout, isBdaVirtualTextPath, isBdaLayoutPath, isBdaAppearancePartPath } from "./bda-documents"
+import { bdaAppearancePart, currentBdaAppearance, bdaBasePath, refreshBdaLayout, isBdaVirtualTextPath, isBdaLayoutPath, isBdaAppearancePartPath, textDocument } from "./bda-documents"
 import { clearResourceWindow } from "./resource-grid-window"
 import { hideImageWorkspace, renderResourceInspector } from "./resource-inspector"
 import { IniDocument } from "../ini.ts"
 import { previewItems } from "../preview-items.ts"
-import { setSourceValue, showsLayoutProperties } from "./config-context"
+import { isSkinInfoPath, setSourceValue, showsLayoutProperties } from "./config-context"
 import { decodedBdaAppearancePart, decodedBdaSource, decodedBdaEditorSource, bdaDecodedSourceEditable } from "../bda-source.ts"
-import { showImage } from "./file-operations"
+import { showImage, showWorkspaceImage } from "./file-operations"
 import { isListCell } from "../layout.ts"
 import { updateInspectorView, updateSourceSearchStatus } from "./source-panel"
 import { populateKeyInspector } from "./key-inspector"
@@ -17,10 +17,52 @@ import { isSsfBoardPath, sourceEditPath, ssfBoardDocument } from "./ssf-document
 import { isSxiBoardAddress, isSxiSourcePath, showSxiSource, sxiPointer } from "./sxi-documents"
 import { ensureSourcePathRendered, setRowSelected, setSidebarView, updateSourceFileActions } from "./source-files"
 import { syncPreviewLayoutSelection } from "./sidebar-layouts"
+import { dismissLayoutOverview } from "./layout-overview"
+import { syncAiDesignContext } from "./ai-panel"
+
+export function syncSkinInfoPreview(): boolean {
+  const { selectedPath, resourceConfigActive, animationDesignMode } = appState
+  if (resourceConfigActive || animationDesignMode !== "all" || !selectedPath || !(
+    isSkinInfoPath(selectedPath) || files.querySelector(`.skin-card-info[data-path="${CSS.escape(selectedPath)}"]`)
+  )) return false
+  const previewPath = files.querySelector<HTMLButtonElement>(".skin-card-preview[data-path]")?.dataset.path
+  dismissLayoutOverview()
+  showWorkspaceImage(appState.archive?.getBytes(previewPath ?? ""), "效果预览")
+  return true
+}
 
 export function currentNavigationMode(): string {
   if (appState.resourceConfigActive) return appState.resourceInspectorMode === "image" ? "resource" : appState.resourceInspectorMode
   return appState.animationDesignMode === "all" ? "document" : appState.animationDesignMode
+}
+
+/** 动画工作区切换画布布局时，继续显示正在编辑的动画文件。 */
+export function selectPreviewBoard(path: string, variantChanged = false): void {
+  const { animationDesignMode, selectedPath } = appState
+  if (animationDesignMode === "all") return selectFile(path)
+  let animationPath = selectedPath
+  if (variantChanged) {
+    const rows = [...files.querySelectorAll<HTMLElement>(`.sidebar-overview [data-nav-mode="${animationDesignMode}"]`)]
+    animationPath = (rows.find(row => row.dataset.path === selectedPath) ?? rows.find(row => row.dataset.path))?.dataset.path ?? ""
+    if (!animationPath) return selectFile(path)
+  }
+  if (isBdaLayoutPath(path)) {
+    if (!refreshBdaLayout(path)) return
+  } else if (isSxiBoardAddress(path)) {
+    appState.layoutPath = path
+    appState.layoutDocument = undefined
+  } else {
+    const board = textDocument(path)
+    if (!board) return
+    appState.layoutPath = path
+    appState.layoutDocument = board
+  }
+  appState.animationKeys = []
+  delete canvasWrap.dataset.animationComponent
+  preview.setSelected([])
+  refreshPreview()
+  if (animationPath !== selectedPath) selectFile(animationPath, appState.sidebarView, animationDesignMode)
+  else if (!quickInspector.hidden) populateKeyInspector()
 }
 
 export function selectFile(
@@ -91,7 +133,6 @@ export function selectFile(
   }
   const appearancePart = bdaAppearancePart(path)
   if (appearancePart) {
-    hideImageWorkspace()
     const info = currentBdaAppearance()
     if (!info) return
     const basePath = bdaBasePath(path)
@@ -112,7 +153,6 @@ export function selectFile(
     sourceName.textContent = `${info.path} · ${partName} · 解码源码`
     appState.inspectorTab = "properties"
   } else if (isBdaVirtualTextPath(path)) {
-    hideImageWorkspace()
     const panelName = path.split("/").pop()?.replace(/\.ini$/i, "") ?? path
     const base = IniDocument.parse(appState.bdaBase!.getText(bdaBasePath(path)))
     const previewLayout = isBdaLayoutPath(path) && previewItems(base).some((item) => item.editable)
@@ -131,7 +171,6 @@ export function selectFile(
     appState.inspectorTab = "properties"
   } else if (sxiPointer(path)) {
     // A part of a Palm skin.json: the source editor shows skin.json, the inspector the part itself.
-    hideImageWorkspace()
     appState.selectedDocument = undefined
     showSxiSource(path)
     if (isSxiBoardAddress(path)) {
@@ -149,7 +188,6 @@ export function selectFile(
     appState.selectedDocument = undefined
     showImage(path)
   } else if (appState.archive?.isText(path) || isSsfBoardPath(path)) {
-    hideImageWorkspace()
     // A Sogou board is a skeleton layout, not a file of the skin; its source is the skin's phoneSkin.ini.
     appState.selectedDocument = ssfBoardDocument(path) ?? IniDocument.parse(appState.archive!.getText(path))
     const sourcePath = sourceEditPath(path)
@@ -179,7 +217,6 @@ export function selectFile(
     }
     if (isSxiSourcePath(path)) showSxiSource(path)
   } else if (appState.archive?.isBdaConfig(path)) {
-    hideImageWorkspace()
     appState.selectedDocument = undefined
     setSourceValue(decodedBdaEditorSource(path, appState.archive.getBytes(path)!))
     source.disabled = !bdaDecodedSourceEditable(path)
@@ -188,6 +225,7 @@ export function selectFile(
   } else {
     return
   }
+  if (!appState.archive?.isImage(path) && !syncSkinInfoPreview()) hideImageWorkspace()
   if (path === appState.layoutPath && appState.selectedDocument) {
     appState.layoutDocument = appState.selectedDocument
     refreshPreview()
@@ -197,8 +235,8 @@ export function selectFile(
 ) && path !== appState.layoutPath && !showsLayoutProperties(path)) {
     appState.inspectorTab = "source"
   }
-  // 右侧停在源代码时，任何选择操作都不跳回属性面板。
-  if (preserveCurrentInspectorView || previousInspectorTab === "source") {
+  const keepAi = previousInspectorTab === "ai" && resourceMode === "document" && path === appState.layoutPath
+  if (preserveCurrentInspectorView || previousInspectorTab === "source" || keepAi) {
     appState.inspectorTab = previousInspectorTab
   }
   setRowSelected(appState.selectedFileButton, false)
@@ -216,6 +254,7 @@ export function selectFile(
   updateInspectorView()
   if (appState.resourceConfigActive) renderResourceInspector()
   if (!quickInspector.hidden) populateKeyInspector()
+  else if (appState.inspectorTab === "ai") syncAiDesignContext()
   setRowSelected(appState.selectedFileButton, true)
   updateSourceFileActions()
   updateSourceSearchStatus()

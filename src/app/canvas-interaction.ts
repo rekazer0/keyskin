@@ -8,7 +8,7 @@ import { Preview, type PreviewEvent } from "../preview.ts"
 import { previewStateImpact } from "../preview-items.ts"
 import { appState } from "./state"
 import { syncCandidateSelection, setPreviewPan, paintPreviewGesture, refreshSimulationPreview, simulationLanguage } from "./preview-render"
-import { selectFile } from "./navigation"
+import { selectFile, selectPreviewBoard } from "./navigation"
 import { setMobilePane, revealInspectorGroup } from "./mobile-layout"
 import { canEditKeyGeometry, moveSelectedKeys, selectParentObject } from "./key-editing"
 import { isEditing } from "./edit-history"
@@ -136,6 +136,17 @@ export const preview = new Preview(
   $("#hint-preview") as HTMLCanvasElement,
   canEditKeyGeometry,
 )
+
+export function inspectorPreviewLayer() {
+  const selection = appState.previewLayerSelection
+  if (appState.selectedCandidate === true && !appState.selectedToolbarSections.length && preview.selectionLayer === "keyboard") {
+    return preview.selectionLayer
+  }
+  if (appState.selectedPath === appState.layoutPath && !appState.selectedCandidate && appState.animationDesignMode === "all") {
+    return preview.selectionLayer
+  }
+  if (selection?.source !== preview) return selection?.layer
+}
 
 export function updatePointerCoordinates(
   event: Pick<PointerEvent, "clientX" | "clientY" | "pointerType">,
@@ -272,6 +283,7 @@ export function selectCandidateBar(inputRegion = false, sections: string[] = [],
   const path = ["bda", "ssf"].includes(appState.archive?.format ?? "") ? appState.layoutPath : toolbarStrip.dataset.path
   if (!path) return
   if (appState.selectedPath !== path) selectFile(path, appState.sidebarView, "document", true)
+  appState.previewLayerSelection = undefined
   appState.selectedCandidate = inputRegion ? "input" : sections.length && !joined ? "parts" : true
   appState.selectedKeySections = []
   appState.selectedToolbarSections = sections
@@ -303,6 +315,7 @@ export const candidateBackgroundPreview = new Preview(candidateBackgroundCanvas,
 export const previewRegions = [
   [preview, "按键", "keyboard"],
   [candidateBackgroundPreview, "候选栏", "candidate"],
+  [toolbarPreview, "工具栏图标", "toolbar"],
 ] as const
 
 export function measurePreviewRegions() {
@@ -545,7 +558,7 @@ function handlePreviewEvent(event: PreviewEvent): void {
         appState.previewReturnName = transition.returnName
         if (code === "F15" || code === "F16") setSimulatedComposition("")
         if (skinState.value === "38") activateSkinState(undefined)
-        selectFile(path)
+        selectPreviewBoard(path)
         eventLog.textContent += ` → 已切换预览到 ${target}`
         return
       }

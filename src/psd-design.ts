@@ -1,4 +1,4 @@
-import { writePsdUint8Array, type Layer } from "ag-psd"
+import type { Layer } from "ag-psd"
 import type { Rect } from "./preview-items.ts"
 import { psdAssetsGroup, writePsdSkinMetadata, type PsdSkinBoard } from "./psd-skin-metadata.ts"
 
@@ -123,8 +123,9 @@ export function imageAssetLayer(name: string, image: ImageBitmap, reserve: (pixe
   }
 }
 
-export function encodeDesignPsd(layouts: Array<DesignLayout & { design: PsdSkinBoard }>, assets: Layer[]): Uint8Array {
+export async function encodeDesignPsd(layouts: Array<DesignLayout & { design: PsdSkinBoard }>, assets: Layer[]): Promise<Uint8Array> {
   if (!layouts.length && !assets.length) throw new Error("当前皮肤没有可导出的布局或图片")
+  const { writePsdUint8Array } = await import("ag-psd")
   const gap = 24
   const target = Math.max(0, ...layouts.map(({ image }) => image.width),
     Math.ceil(Math.sqrt(layouts.reduce((area, { image }) => area + (image.width + gap) * (image.height + gap), 0))))

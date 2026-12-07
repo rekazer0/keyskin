@@ -55,7 +55,7 @@ try {
     if (modifier) await page.keyboard.up(modifier)
   }
   const initial = await state()
-  assert.equal(await page.locator(".key-inspector-title .inspector-object-actions :visible").count(), 0)
+  assert.equal(await page.locator(".mobile-key-layout-actions").isVisible(), false)
   await drag("KEY1")
   assert.deepEqual((await state()).keys, initial.keys, "unmodified drag only selects")
   await page.mouse.click(...await point("KEY1"))

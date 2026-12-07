@@ -12,10 +12,11 @@ import { appState } from "../state"
 import { isEditing, commitBatch, prepareDocumentReplacement, undo, redo, commitBytes, updateDirty, commitText } from "../edit-history"
 import { wireSourceFileSearch, sourceTargetFolder, sourceCopyPath, refreshAfterSourceMutation, setSourceTransfer, setSidebarView, revealSourceFile, setSourceDropTarget } from "../source-files"
 import { type Change } from "../../history.ts"
-import { preview, source, scheduleSelectionInspectorSync, isTauri, settingsNavItems, isAndroidTauri, isAndroidWeb, isIOSWeb, LAST_SOURCE_WORKSPACE_KEY, currentDeviceValue } from "../canvas-interaction"
+import { preview, source, scheduleSelectionInspectorSync, mobilePortraitQuery, isTauri, settingsNavItems, isAndroidTauri, isAndroidWeb, isIOSWeb, LAST_SOURCE_WORKSPACE_KEY, currentDeviceValue } from "../canvas-interaction"
 import { startNewDocument, wireNewProjectChooser } from "../new-document"
 import { runFileOperation, readBrowserSkinFile, showImage, showError, wireFileOperationLog } from "../file-operations"
-import { openNative, saveArchive, currentExportFormat, shareArchiveToMobile, writeToChosenFile, isSupportedSkinPath, loadDroppedFile, openSkinBytes, UNSUPPORTED_SKIN_MESSAGE } from "../archive-io"
+import { openNative, saveArchive, currentExportFormat, writeToChosenFile, isSupportedSkinPath, loadDroppedFile, openSkinBytes, UNSUPPORTED_SKIN_MESSAGE } from "../archive-io"
+import { shareArchiveToMobile } from "../system-share"
 import { renderRecentFiles, wireRecentPage } from "../recent-files"
 import { dismissLayoutOverview } from "../layout-overview"
 import { refreshUpdateStatus, settingsController, showSettingsPage, nativeSettings, savedDefaultDevice, applyCanvasBackground, initialCanvasBackground, applyEditorCrosshairSetting, applyAppTheme, systemTheme, savedSourceFontSize, applySourceFontSize, saveSourceFontSize, initializeWindowMaterial, handleWindowMaterialError, applyWindowMaterialWithRetry, currentWindowMaterialOpacity, applyWindowMaterialOpacity, startWindowsWindowDrag, restoreWindowMaterialAfterDrag, applySourceEditorFeatures } from "../preferences"
@@ -234,7 +235,8 @@ export function wireFilesAndSettings(): void {
     if (settingsWorkspace.hidden || document.querySelector("dialog[open]") || event.isComposing || event.defaultPrevented) return
     if (event.key === "Escape") {
       event.preventDefault()
-      void leaveSettings()
+      if (mobilePortraitQuery.matches && settingsWorkspace.dataset.mobileSettings === "detail") $(".mobile-settings-back").click()
+      else void leaveSettings()
     }
   })
   for (const nav of [$("#workspace-navigation"), $("#mobile-navigation")]) nav.addEventListener("click", (event) => {

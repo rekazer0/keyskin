@@ -528,7 +528,7 @@ async function run() {
     const id = savedLayout.match(/^FORE_STYLE=[^,]+,(\d+)/m)[1]
     assert.match(saved.styles, new RegExp(`\\[STYLE${id}\\][^\\[]*NM_IMG=marker,2`))
     assert.match(saved.styles, new RegExp(`\\[STYLE${id}\\][^\\[]*HL_IMG=marker,1`), 'the pressed state preserves its original image')
-    await page.locator('#mobile-inspector-groups').getByRole('button', { name: '样式', exact: true }).click()
+    await page.locator('#mobile-inspector-groups').getByRole('button', { name: '前景 2', exact: true }).click()
     await page.locator('#quick-inspector .ui-style-ref:visible').filter({
       has: page.locator('input[data-key-field="FORE_STYLE"][data-style-reference-index="1"]'),
     }).getByRole('button', { name: '编辑正常图片', exact: true }).first().click()
@@ -696,7 +696,15 @@ async function run() {
 
   if (batchOnly) {
     const initialRevision = (await state()).revision
+    await preview.press('Escape')
+    assert.equal(await page.locator('#preview-mode-trigger').evaluate(button => button === document.activeElement), true)
     await preview.focus()
+    await page.keyboard.press('Shift+Tab')
+    assert.equal(await layerName.textContent(), '按键前景 4', 'Shift+Tab wraps to the last foreground layer')
+    await page.keyboard.press('Shift+Tab')
+    assert.equal(await layerName.textContent(), '按键前景 3', 'Shift+Tab moves to the previous foreground layer')
+    await tab('按键前景 4')
+    await tab('整体')
     for (const label of ['键盘背景', '按键背景', '按键前景 1', '按键前景 2']) await tab(label)
     await edit.nth(1).waitFor()
     assert.deepEqual((await state()).styles.map(([section]) => section), ['KEY1', 'KEY2'], 'Tab selects both visible styles')

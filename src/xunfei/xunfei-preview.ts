@@ -11,13 +11,13 @@
  */
 
 import type { StyleDefinition, FontDefinition, ColorDefinition } from "../xunfei-theme"
-import type { IniConfig } from "./xunfei-parser"
+type IniConfig = { sections: Map<string, Map<string, string>> }
 
 // ============================================================================
 // Configuration & Types
 // ============================================================================
 
-export interface XunfeiConfig {
+interface XunfeiConfig {
   offset: IniConfig
   style: IniConfig
   image: IniConfig
@@ -25,7 +25,7 @@ export interface XunfeiConfig {
   resources: Map<string, Uint8Array>
 }
 
-export interface KeyDefinition {
+interface KeyDefinition {
   keyId: number | string
   x: number
   y: number
@@ -35,19 +35,19 @@ export interface KeyDefinition {
   label?: string
 }
 
-export enum KeyboardState {
+enum KeyboardState {
   Idle = "idle",
   Pressed = "pressed",
   LongPressed = "long_pressed",
 }
 
-export interface KeyState {
+interface KeyState {
   keyId: string | number
   state: KeyboardState
   startTime: number
 }
 
-export interface AnimationFrame {
+interface AnimationFrame {
   time: number
   opacity?: number
   translateX?: number
@@ -57,7 +57,7 @@ export interface AnimationFrame {
   rotate?: number
 }
 
-export interface AnimationDefinition {
+interface AnimationDefinition {
   id: string
   frames: AnimationFrame[]
   loop?: boolean
@@ -109,9 +109,6 @@ export class XunfeiCanvasPreview {
 
     // Parse style.ini to cache style definitions
     this.parseStyleIni()
-
-    // Parse image.ini to cache image metadata
-    this.parseImageIni()
 
     // Parse animation.ini if present
     if (this.config.animation) {
@@ -185,19 +182,6 @@ export class XunfeiCanvasPreview {
         }
 
         this.styleCache.set(styleId, def)
-      }
-    }
-  }
-
-  /**
-   * Parse image.ini to extract 9-patch definitions.
-   */
-  private parseImageIni(): void {
-    // Store image metadata for later lookup during rendering
-    // Format: [IMG_<id>] with sourceFile, sourceRect, innerRect
-    for (const [section] of this.config.image.sections) {
-      if (section.startsWith("IMG_")) {
-        // Image metadata is stored but not actively used in phase 1
       }
     }
   }
@@ -545,101 +529,4 @@ export class XunfeiCanvasPreview {
     this.keyStates.clear()
     this.animations.clear()
   }
-}
-
-/**
- * Create a preview renderer for a Xunfei theme on canvas.
- * Returns the preview instance for further manipulation.
- */
-export async function createPreview(
-  config: XunfeiConfig,
-  canvas: HTMLCanvasElement | OffscreenCanvas
-): Promise<XunfeiCanvasPreview> {
-  const preview = new XunfeiCanvasPreview(config, canvas)
-  await preview.preloadImages()
-  return preview
-}
-
-/**
- * Render portrait (1920x1080) and return ImageData.
- */
-export async function renderPortrait(config: XunfeiConfig): Promise<ImageData> {
-  const canvas = new OffscreenCanvas(1920, 1080)
-  const preview = await createPreview(config, canvas)
-  const imageData = await preview.renderPortrait()
-  preview.dispose()
-  return imageData
-}
-
-/**
- * Render landscape (1080x1920) and return ImageData.
- */
-export async function renderLandscape(config: XunfeiConfig): Promise<ImageData> {
-  const canvas = new OffscreenCanvas(1080, 1920)
-  const preview = await createPreview(config, canvas)
-  const imageData = await preview.renderLandscape()
-  preview.dispose()
-  return imageData
-}
-
-/**
- * Render a key in a specific state and return ImageData.
- */
-export async function renderKeyState(
-  config: XunfeiConfig,
-  keyId: number | string,
-  state: "normal" | "pressed" | "disabled"
-): Promise<ImageData> {
-  const canvas = new OffscreenCanvas(100, 100)
-  const preview = await createPreview(config, canvas)
-  const imageData = await preview.renderKeyState(keyId, state)
-  preview.dispose()
-  return imageData
-}
-
-/**
- * Capture canvas frame as ImageData for diff validation.
- */
-export function captureCanvasFrame(canvas: HTMLCanvasElement | OffscreenCanvas): ImageData {
-  const ctx = canvas.getContext("2d")
-  if (!ctx) {
-    throw new Error("Failed to get 2D context")
-  }
-  const width = canvas instanceof HTMLCanvasElement ? canvas.width : (canvas as OffscreenCanvas).width
-  const height = canvas instanceof HTMLCanvasElement ? canvas.height : (canvas as OffscreenCanvas).height
-  const ctx2d = ctx as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
-  return ctx2d.getImageData(0, 0, width, height)
-}
-
-/**
- * Compare two ImageData frames: return pixel-level diff and similarity %.
- */
-export function compareFrames(frame1: ImageData, frame2: ImageData): { similarity: number; diffPixels: number } {
-  if (frame1.width !== frame2.width || frame1.height !== frame2.height) {
-    return { similarity: 0, diffPixels: frame1.width * frame1.height }
-  }
-
-  const data1 = frame1.data
-  const data2 = frame2.data
-  let diffPixels = 0
-
-  for (let i = 0; i < data1.length; i += 4) {
-    const r1 = data1[i],
-      g1 = data1[i + 1],
-      b1 = data1[i + 2],
-      a1 = data1[i + 3]
-    const r2 = data2[i],
-      g2 = data2[i + 1],
-      b2 = data2[i + 2],
-      a2 = data2[i + 3]
-
-    if (r1 !== r2 || g1 !== g2 || b1 !== b2 || a1 !== a2) {
-      diffPixels++
-    }
-  }
-
-  const totalPixels = frame1.width * frame1.height
-  const similarity = ((totalPixels - diffPixels) / totalPixels) * 100
-
-  return { similarity, diffPixels }
 }

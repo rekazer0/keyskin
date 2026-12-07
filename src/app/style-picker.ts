@@ -16,7 +16,7 @@ import { bdaImageResourceID } from "./tile-editing"
 import { theme, orientation } from "./dom"
 import { openImageSlicePicker, applyImageSliceSelection, imageDataURL, showPickerWindow, closePickerWindow, emitToPicker, clearImageSlicePicker } from "./image-pickers"
 import { type Visual, type VisualResolver } from "../atlas.ts"
-import { afterNextPaint, mobilePortraitQuery } from "./canvas-interaction"
+import { afterNextPaint, inspectorPreviewLayer, mobilePortraitQuery } from "./canvas-interaction"
 import { WHOLE_IMAGE_INDEX } from "../slice-picker-canvas"
 import { selectFile } from "./navigation"
 import { renderResourceInspector } from "./resource-inspector"
@@ -545,13 +545,14 @@ const styleReferenceThumbnailInputs = new WeakMap<HTMLElement, { archive: SkinAr
 
 export function refreshStyleReferenceThumbnails(): void {
   let resolver: VisualResolver | undefined
+  const layer = inspectorPreviewLayer()
   for (const list of Array.from(document.querySelectorAll<HTMLElement>(".ui-style-ref-list"))) {
     // 列表的第一个子元素是隐藏的引用输入框（decorateStyleReferenceInput），卡片按它的值重建。
     const input = list.firstElementChild
     if (!(input instanceof HTMLInputElement)) continue
     const key = styleReferenceKey(input)
     if (appState.archive) {
-      const signature = `${appState.archive.revision}|${theme.value}|${orientation.value}|${key}|${input.value}|${input.disabled}|${appState.previewLayerPressed}|${appState.previewLayerSelection?.layer}`
+      const signature = `${appState.archive.revision}|${theme.value}|${orientation.value}|${key}|${input.value}|${input.disabled}|${appState.previewLayerPressed}|${layer}`
       const previous = styleReferenceThumbnailInputs.get(list)
       if (previous?.archive === appState.archive && previous.signature === signature) continue
       styleReferenceThumbnailInputs.set(list, { archive: appState.archive, signature })

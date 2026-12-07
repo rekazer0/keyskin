@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { strToU8, unzipSync } from 'fflate'
 import { SkinArchive } from '../src/skin.ts'
+import { exportFormatFromPath } from '../src/export.ts'
 import { declarations, run } from './helpers/app-source.mjs'
 import { consumeSourceWriteSnapshot, prefixedSourcePath, sourcePathLookup, writePendingSourcePaths } from '../src/source-tree.ts'
 import { ssfFixture } from './helpers/ssf-fixture.mjs'
 
 function workspaceContext(files, loadArchive) {
   return run(declarations('loadSourceWorkspace', 'themeFolderPrefix', 'decodeBase64Archive', 'sourceArchiveFromFiles'), {
-    SkinArchive, Uint8Array, TextDecoder, atob, prefixedSourcePath,
+    SkinArchive, Uint8Array, TextDecoder, atob, prefixedSourcePath, exportFormatFromPath,
     isAndroidTauri: () => false,
     showSkinLoadProgress: () => false,
     invoke: async (command) => command === 'skin_file_size' ? 1 : files,
@@ -17,6 +18,18 @@ function workspaceContext(files, loadArchive) {
 }
 
 const encoded = (files) => Object.entries(files).map(([path, data]) => ({ path, data: Buffer.from(data).toString('base64') }))
+
+test('reopening named IT and ITX source workspaces preserves their format and resource paths', async () => {
+  const files = encoded({ 'offset.ini': strToU8('[PANEL]\nW=120\nH=60'), 'res/key.png': Uint8Array.of(1, 2, 3) })
+  for (const format of ['it', 'itx']) {
+    const context = workspaceContext(files, async archive => {
+      assert.equal(archive.format, format)
+      assert.deepEqual([...archive.getBytes('res/key.png')], [1, 2, 3])
+    })
+    await context.loadSourceWorkspace('/source', `/皮肤.${format}`)
+    await context.loadSourceWorkspace(`/source/皮肤.${format}`)
+  }
+})
 
 test('reopening SSF source keeps workspace edits and binary resources through saving', async () => {
   const files = unzipSync(ssfFixture())

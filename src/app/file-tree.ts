@@ -1,8 +1,8 @@
 import { appState } from "./state"
 import { isBdaVirtualTextPath, isBdaAppearancePartPath, bdaBasePath } from "./bda-documents"
 import { createIcon, symbolSpan } from "../icons"
-import { files, theme, orientation, documentName, skinPreviewOpen, previewLayout, previewLayoutControl } from "./dom"
-import { selectFile, overviewGroupState, currentNavigationMode } from "./navigation"
+import { files, theme, orientation, documentName, skinPreviewOpen, previewLayoutControl } from "./dom"
+import { selectFile, overviewGroupState, currentNavigationMode, syncSkinInfoPreview } from "./navigation"
 import { isSsfBoardPath, ssfThemeFolder, SSF_SOUNDS_PATH } from "./ssf-documents"
 import { mobilePortraitQuery, sourceThumbnail } from "./canvas-interaction"
 import { requestEditMode, setMobilePane } from "./mobile-layout"
@@ -20,7 +20,8 @@ import { isSoundPath, soundMimeType } from "../sounds.ts"
 import { commitBytes, isEditing, updateDirty } from "./edit-history"
 import { runFileOperation } from "./file-operations"
 import { askToCreateAnimationConfig, canCreateAnimationConfig } from "./animation-resource"
-import { decorateLayoutGroup, previewLayoutRows, previewSkinInfoRow, selectLayoutFile, syncPreviewLayoutSelection } from "./sidebar-layouts"
+import { decorateLayoutGroup, renderPreviewLayoutOptions, selectLayoutFile } from "./sidebar-layouts"
+import { OPENING_ANIMATION_LABEL } from "./opening-animation"
 import { releaseOnRemove } from "../dom-lifecycle"
 import { openResourceInventory } from "./resource-inventory"
 import { prepareResourceImage } from "./resource-inspector"
@@ -32,7 +33,7 @@ function addNavButton(
   label: string,
   path: string,
   className: string,
-  icon?: string,
+  icon: string,
   navMode: NonNullable<NavEntry["navMode"]> = className === "nav-resource" ? "resource" : "document",
   meta = path.split("/").pop() ?? path,
 ): HTMLButtonElement | undefined {
@@ -43,16 +44,7 @@ function addNavButton(
   button.className = `ui-list-item nav-item ${className}`
   button.dataset.path = path
   button.dataset.navMode = navMode
-  const navigationSystemSymbols: Record<string, string> = {
-    "nav-overview": "info.circle",
-    "nav-layout": "keyboard",
-    "nav-component": "square.grid.2x2",
-    "nav-style": "paintpalette",
-    "nav-resource": "photo",
-  }
-  // 概览与检查器分类轨共用同一套 Lucide 图标（16px、1.5 描边），平台符号只作兜底。
-  const symbolName = icon ?? navigationSystemSymbols[className] ?? "doc"
-  button.append(symbolSpan(symbolName))
+  button.append(symbolSpan(icon))
   const labelNode = document.createElement("span")
   labelNode.className = "nav-label"
   labelNode.textContent = label
@@ -443,6 +435,16 @@ export function renderFiles(): void {
     addSkinPreviewUpload(skinCard, demoPath)
   }
   if (skinCard.childElementCount) overview.append(skinCard)
+  if (format === "bdi" || format === "bds") {
+    const opening = document.createElement("button")
+    opening.type = "button"
+    opening.className = "ui-list-item nav-item"
+    opening.dataset.openingAnimation = ""
+    opening.hidden = true
+    opening.append(symbolSpan("play"), OPENING_ANIMATION_LABEL)
+    overview.append(opening)
+  }
+  syncSkinInfoPreview()
   const groups = appState.archive.format === "bda"
     ? ["键盘布局", "数字与符号", "手写与选择", "键盘组件", "扩展布局", "资源配置", "按键音效", "轻量动画", "开关配置", "贴纸配置", "场景配置"]
     : ["键盘布局", "数字与符号", "手写与语音", "手写与选择", "键盘组件", "扩展配置", "扩展布局", "资源配置"]
@@ -488,14 +490,7 @@ export function renderFiles(): void {
     }
     if (layoutGroups.includes(group)) decorateLayoutGroup(body)
   }
-  const options = previewLayoutRows().map(row => new Option(row.querySelector(".nav-label")?.textContent ?? row.title, row.dataset.path))
-  const skinInfo = previewSkinInfoRow()
-  if (skinInfo) options.unshift(new Option("皮肤信息", skinInfo.dataset.path))
-  const placeholder = new Option("选择布局", "")
-  placeholder.disabled = true
-  previewLayout.replaceChildren(placeholder, ...options)
-  syncPreviewLayoutSelection()
-  previewLayoutControl.hidden = !options.length
+  renderPreviewLayoutOptions()
   const sourceFiles = document.createElement("div")
   sourceFiles.className = "raw-files"
   sourceFiles.setAttribute("role", "tree")
@@ -605,10 +600,10 @@ export function renderFiles(): void {
       button.setAttribute("role", "treeitem")
       button.tabIndex = -1
       const symbolName = appState.archive?.isText(path) || appState.archive?.isBdaConfig(path)
-        ? "doc.text"
+        ? "file-text"
         : appState.archive?.isImage(path)
           ? "image"
-          : "doc"
+          : "file"
       const symbol = symbolSpan(symbolName)
       if (symbolName === "image") {
         symbol.dataset.thumbnailPath = path
@@ -678,7 +673,7 @@ export function renderFiles(): void {
   const rootChildren = document.createElement("div")
   rootChildren.className = "source-tree-group source-root-group"
   rootChildren.setAttribute("role", "group")
-  rootSummary.append(rootDisclosure, symbolSpan("doc.text"), rootTitle, rootCount)
+  rootSummary.append(rootDisclosure, symbolSpan("file-text"), rootTitle, rootCount)
   rootFolder.append(rootSummary, rootChildren)
   rootDisclosure.addEventListener("click", (event) => {
     event.preventDefault()

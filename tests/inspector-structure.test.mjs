@@ -17,12 +17,12 @@ test("pane header: segmented mode switch above the object header", () => {
   for (const tab of ["properties", "source", "ai"]) assert.match(pane, new RegExp(`data-inspector-tab="${tab}"`))
 })
 
-test("the object header keeps the source toggle and mobile touch actions without desktop key buttons", () => {
-  const actions = pane.slice(pane.indexOf("inspector-object-actions"), pane.indexOf('<div id="quick-inspector"'))
-  assert.doesNotMatch(actions, /data-key-action=/)
-  assert.match(actions, /id="inspector-source-toggle"/)
-  const menu = actions.slice(actions.indexOf('id="inspector-actions-more"'), actions.indexOf('</details>'))
-  for (const action of ["copy", "swap", "delete"]) assert.match(menu, new RegExp(`data-key-action-ref="${action}"`))
+test("the object header keeps the source toggle and puts key commands in group bodies", () => {
+  const heading = pane.slice(pane.indexOf("key-inspector-title"), pane.indexOf('<div id="quick-inspector"'))
+  assert.doesNotMatch(heading, /<details|data-key-action/)
+  assert.match(heading, /id="inspector-source-toggle"/)
+  assert.match(pane, /class="mobile-key-layout-actions"[\s\S]*?id="mobile-key-copy"[\s\S]*?id="mobile-key-delete"/)
+  assert.match(pane, /data-layout-pair[\s\S]*?data-layout-action="swap"/)
   assert.doesNotMatch(html, /data-key-mode=/)
 })
 
@@ -47,8 +47,7 @@ test("grouped display is a checked switch in appearance settings", () => {
 
 test("sections are not collapsible; edits can be reset from the rail", () => {
   assert.doesNotMatch(shell, /collapse|chevron/)
-  // 属性分组不折叠；唯一的 <details> 是手机上的对象操作菜单（.toolbar-more，与预览「更多」同一套）
-  assert.doesNotMatch(pane.replace(/<details[^>]*class="[^"]*toolbar-more[^"]*"[\s\S]*?<\/details>/g, ""), /<details|<summary/)
+  assert.doesNotMatch(pane, /<details|<summary/)
   assert.match(shell, /function resetAll/)
   assert.match(shell, /export function setInspectorKind/)
   assert.match(main, /setInspectorKind\(appState\.archive\?\.format === "bda" \? "bda" : appState\.archive \? "bds" : ""\)/)

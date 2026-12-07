@@ -1,7 +1,7 @@
 import { alphaMask, detectGridCells } from "../layout-scan.ts"
 import { designPixelBudget } from "../psd-design.ts"
 import { isPng } from "../ssf/ssf-png.ts"
-import { paintPreview } from "../preview-paint.ts"
+import { paintPreview, inkExtent } from "../preview-paint.ts"
 import { constrainedCanvasSize, nineSliceRegion } from "../preview-draw.ts"
 import { foregroundSlot, type PreviewLayer } from "../preview-planes.ts"
 import { privatePanelStateSection } from "../panel-tools.ts"
@@ -15,7 +15,6 @@ import { currentSkinState, effectiveKeyValue, styleConfigPath } from "./config-c
 import { commitTextChanges, isEditing } from "./edit-history"
 import { composePng, pngImage, showStatus } from "./file-operations"
 import { replaceLayoutImage, type LayerStretch, type LayoutImageInput } from "./layout-image-replace"
-import { flattenLayerPsd } from "./preview-layer-files"
 import { appState } from "./state"
 import { styleConfigDocument } from "./style-picker"
 import type { TextResize } from "./canvas-text-resize"
@@ -157,18 +156,49 @@ export async function captureClipboardArtwork(target: LayerArtworkTarget, frame:
   return { normal, highlight, style }
 }
 
-function inkBounds(ctx: CanvasRenderingContext2D, frame: Rect): Rect | undefined {
+/**
+ * 不透明像素的外接矩形。给出 `extent` 时只读回并扫描这一块（外扩一圈，容纳描边和九宫格出血）；
+ * 墨迹顶到窗口边缘就沿该方向扩到画布边界再扫一次，素材画到范围之外也不会被裁掉。
+ */
+function inkBounds(ctx: CanvasRenderingContext2D, frame: Rect, extent?: Rect): Rect | undefined {
   const { width, height } = ctx.canvas
-  const pixels = ctx.getImageData(0, 0, width, height).data
-  let left = width, top = height, right = -1, bottom = -1
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    if (!pixels[(y * width + x) * 4 + 3]) continue
-    left = Math.min(x, left); right = Math.max(x, right)
-    top = Math.min(y, top); bottom = Math.max(y, bottom)
+  const scaleX = width / frame.width, scaleY = height / frame.height
+  // 返回像素坐标的外接框，右下为开区间。
+  const scan = (left: number, top: number, right: number, bottom: number) => {
+    const boxWidth = right - left, boxHeight = bottom - top
+    if (boxWidth <= 0 || boxHeight <= 0) return
+    const pixels = ctx.getImageData(left, top, boxWidth, boxHeight).data
+    let minX = boxWidth, minY = boxHeight, maxX = -1, maxY = -1
+    for (let y = 0; y < boxHeight; y++) {
+      const row = y * boxWidth * 4 + 3
+      let first = -1, last = -1
+      for (let x = 0; x < boxWidth; x++) if (pixels[row + x * 4]) { if (first < 0) first = x; last = x }
+      if (first < 0) continue
+      if (first < minX) minX = first
+      if (last > maxX) maxX = last
+      if (y < minY) minY = y
+      maxY = y
+    }
+    return maxX < 0 ? undefined : { left: left + minX, top: top + minY, right: left + maxX + 1, bottom: top + maxY + 1 }
   }
-  if (right < left) return
-  return { x: frame.x + left * frame.width / width, y: frame.y + top * frame.height / height,
-    width: (right - left + 1) * frame.width / width, height: (bottom - top + 1) * frame.height / height }
+  const measure = (box: { left: number; top: number; right: number; bottom: number }) => ({
+    x: frame.x + box.left / scaleX, y: frame.y + box.top / scaleY,
+    width: (box.right - box.left) / scaleX, height: (box.bottom - box.top) / scaleY,
+  })
+  if (!extent) { const whole = scan(0, 0, width, height); return whole && measure(whole) }
+  const pad = Math.max(8, extent.width * 0.1, extent.height * 0.1)
+  const left = Math.max(0, Math.floor((extent.x - pad - frame.x) * scaleX))
+  const top = Math.max(0, Math.floor((extent.y - pad - frame.y) * scaleY))
+  const right = Math.min(width, Math.ceil((extent.x + extent.width + pad - frame.x) * scaleX))
+  const bottom = Math.min(height, Math.ceil((extent.y + extent.height + pad - frame.y) * scaleY))
+  const near = scan(left, top, right, bottom)
+  if (!near) return
+  const west = near.left === left && left > 0, east = near.right === right && right < width
+  const north = near.top === top && top > 0, south = near.bottom === bottom && bottom < height
+  const box = west || east || north || south
+    ? scan(west ? 0 : left, north ? 0 : top, east ? width : right, south ? height : bottom)
+    : near
+  return box && measure(box)
 }
 
 export async function captureLayerSelection(layer: PreviewLayer): Promise<Map<string, Rect>> {
@@ -178,13 +208,25 @@ export async function captureLayerSelection(layer: PreviewLayer): Promise<Map<st
   const canvas = artworkCanvas({ ...frame, ...size })
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!
   const items = new Map<string, Rect>()
+  const anchors: { x: number; y: number }[] = []
+  let strayText = false
   await paintPreview(preview, () => ctx, { layer, pressed: appState.previewLayerPressed, includeText: true,
-    item: (section, draw) => {
+    text: point => { if (point) anchors.push(point); else strayText = true },
+    item: (section, draw, rects) => {
       ctx.resetTransform()
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.scale(canvas.width / frame.width, canvas.height / frame.height)
+      anchors.length = 0
+      strayText = false
       draw(ctx)
-      const bounds = inkBounds(ctx, frame)
+      const drawn = rects?.()
+      if (drawn === null) return
+      // 文字只报锚点，取一块够大的窗口；锚点未知（固定前景区、回退文字）或矩形不可靠就整幅扫描。
+      const reach = 64
+      const window = drawn && !strayText
+        ? inkExtent([...drawn, ...anchors.map(({ x, y }) => ({ x: x - reach, y: y - reach, width: reach * 2, height: reach * 2 }))])
+        : undefined
+      const bounds = inkBounds(ctx, frame, window)
       if (bounds) items.set(section, bounds)
     },
   })
@@ -230,7 +272,7 @@ export function artworkGuard(): () => void {
 
 export async function loadLayerArtwork(name: string, read: () => Promise<Uint8Array>): Promise<ImageBitmap> {
   const source = await read()
-  const bytes = /\.psd$/i.test(name) ? flattenLayerPsd(source) : source
+  const bytes = /\.psd$/i.test(name) ? (await import("../psd-skin-import.ts")).flattenLayerPsd(source) : source
   if (!isPng(bytes) || bytes.length < 24) throw new Error("请选择有效的 PNG 或 PSD 图片")
   const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   designPixelBudget()(header.getUint32(16) * header.getUint32(20))

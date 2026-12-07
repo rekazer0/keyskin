@@ -21,7 +21,8 @@ type PackageLayout =
   | "bda-single"
   | "ssf"
   | "sxi"
-  | "xunfei"
+  | "it"
+  | "itx"
   | "legacy-ios"
 
 type BdaTheme = "light" | "dark"
@@ -76,7 +77,7 @@ function packageInfo(files: Map<string, Uint8Array>, formatHint?: ExportFormat):
   if (bdaRoots) return { layout: bdaRoots.size > 1 ? "bda-dual" : "bda-single", bdaRoots }
 
   // Check for Xunfei format (.it/.itx)
-  if (formatHint === "it" || formatHint === "itx") return { layout: "xunfei" }
+  if (formatHint === "it" || formatHint === "itx") return { layout: formatHint }
 
   // A Sogou phone skin keeps its own folder layout, so its paths are used as they are. Without a
   // file name (Android content:// URIs) its phoneTheme.ini identifies it.
@@ -94,7 +95,7 @@ function packageInfo(files: Map<string, Uint8Array>, formatHint?: ExportFormat):
 }
 
 function canonicalPath(path: string, layout: PackageLayout, bdaRoots?: Map<BdaTheme, string>): string {
-  if (layout === "ssf") return path
+  if (layout === "ssf" || layout === "it" || layout === "itx") return path
   // Hand-made packages ship info.txt / INFO.TXT; the IME only reads Info.txt, so conversions must rename it.
   path = path.replace(/(^|\/)info\.txt$/i, "$1Info.txt")
   if (layout === "bdi-dual") {
@@ -131,7 +132,8 @@ function canonicalPath(path: string, layout: PackageLayout, bdaRoots?: Map<BdaTh
     }
   }
   if (layout === "bds-single") {
-    if (path === "Info.txt" || path === "demo.png") return path
+    // A source workspace keeps the original flat light paths and writes newly created dark files under dark/skin/.
+    if (path === "Info.txt" || path === "demo.png" || path.startsWith("dark/skin/")) return path
     return `light/skin/${path}`
   }
   return path
@@ -273,7 +275,7 @@ export class SkinArchive {
   get format(): ExportFormat {
     if (this.layout === "ssf") return "ssf"
     if (this.layout === "sxi") return "sxi"
-    if (this.layout === "xunfei") return "it"
+    if (this.layout === "it" || this.layout === "itx") return this.layout
     if (this.layout.startsWith("bda")) return "bda"
     return this.layout.startsWith("bds") ? "bds" : "bdi"
   }
@@ -350,8 +352,8 @@ export class SkinArchive {
     return new SkinArchive(files, sourceBytes, formatHint)
   }
 
-  static fromSourceFiles(files: Array<{ path: string; data: Uint8Array }>): SkinArchive {
-    return SkinArchive.fromFiles(new Map(files.map(({ path, data }) => [path, data])))
+  static fromSourceFiles(files: Array<{ path: string; data: Uint8Array }>, formatHint?: ExportFormat): SkinArchive {
+    return SkinArchive.fromFiles(new Map(files.map(({ path, data }) => [path, data])), formatHint)
   }
 
   /** 转换器已经持有文件时直接建档，避免为了创建对象先压缩、再整包解压。 */

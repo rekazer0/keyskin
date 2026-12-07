@@ -201,24 +201,26 @@ export function populateSxiInspector(container: HTMLElement, layer?: PreviewLaye
     container.dataset.path = appState.selectedPath
     return container.childElementCount > 0
   }
-  const groups = selected.kind === "keys"
-    ? palmKeyGroups(skin, selected.models, layer)
-    : selected.kind === "board"
-      ? layer === "keyboard" ? [renderSxiGroup(previewLayerInfo("keyboard").label, [{ targets: [[...selected.board, "board"]], only: ["b.base_b"], expect: ["b.base_b"] }])]
-        : modelGroups(selected.board, asObject(sxiValue(skin, selected.board)) ?? {}, "键盘", [
+  const candidateBackground = layer === "keyboard" && appState.selectedCandidate === true && selected.kind === "part" && selected.pointer[2] === "c"
+  const groups = candidateBackground
+    ? [renderSxiGroup("候选栏背景", [{ targets: [selected.pointer], only: ["b.base_b"], expect: ["b.base_b"] }])]
+    : layer === "keyboard" && selected.kind !== "part"
+    ? [renderSxiGroup(previewLayerInfo("keyboard").label, [{ targets: [[...selected.board, "board"]], only: ["b.base_b"], expect: ["b.base_b"] }])]
+    : selected.kind === "keys" ? palmKeyGroups(skin, selected.models, layer)
+      : selected.kind === "board" ? modelGroups(selected.board, asObject(sxiValue(skin, selected.board)) ?? {}, "键盘", [
         "keys", "type", "more",
         ...selected.board[3] === "defaultGlobal" ? [] : [
           "comm", "input", "cand", "hint", "emoji", "top_cand", "logo", "key_fix", "offset", "force", "list", "seg",
         ],
       ])
-      : modelGroups(selected.pointer, asObject(sxiValue(skin, selected.pointer)) ?? {}, partTitle(selected.pointer))
+        : modelGroups(selected.pointer, asObject(sxiValue(skin, selected.pointer)) ?? {}, partTitle(selected.pointer))
   if (selected.kind === "part" && selected.pointer[2] === "h") {
     const icons = asObject(sxiValue(skin, [...selected.pointer, "icon_info"])) ?? {}
     const text = textBlocks(skin, Object.keys(icons).map((id) => [...selected.pointer, "icon_info", id]))
     if (text.length) groups.push(renderSxiGroup("气泡文字", text))
   }
   container.append(...groups.filter((group): group is HTMLElement => Boolean(group)))
-  if (selected.kind === "part" && selected.pointer[2] === "c") container.append(toolbarIconSection())
+  if (!candidateBackground && selected.kind === "part" && selected.pointer[2] === "c") container.append(toolbarIconSection())
   container.dataset.path = appState.selectedPath
   return container.childElementCount > 0
 }

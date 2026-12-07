@@ -83,7 +83,8 @@ try {
     document.querySelector('[data-inspector-tab="ai"]').hidden = false
   })
   assert.equal(thinkingRequests.length, 0, 'opening a skin does not load model thinking catalogs')
-  await page.locator('[data-inspector-tab="ai"]').dispatchEvent("click")
+  const aiPage = page.locator('[data-workspace-page="ai"]')
+  await aiPage.click()
   await page.locator('#ai-design-chat .ai-resize').waitFor()
   await page.waitForFunction(() => !document.querySelector('#ai-design-thinking').disabled)
   assert.equal(thinkingRequests.length, 1, 'opening AI loads the catalog once')
@@ -116,6 +117,48 @@ try {
   await samples.first().click()
   assert.equal(await page.locator('#ai-design-chat #text-input').innerText(), await samples.first().getAttribute('data-ai-prompt'))
   assert.equal(await page.locator('#ai-design-chat .ai-run').count(), 0)
+
+  const layouts = page.locator('#preview-layout')
+  const originalLayout = await layouts.inputValue()
+  const alternateLayout = await layouts.locator('option[value$="/py_26.ini"]').getAttribute('value')
+  const prompt = await page.locator('#ai-design-chat #text-input').innerText()
+  const layoutSelection = () => page.evaluate(async () => {
+    const { appState } = await import('/src/app/state.ts')
+    return [appState.layoutPath, appState.selectedPath, appState.undoStack.length]
+  })
+  const [, , undoCount] = await layoutSelection()
+  await page.setViewportSize({ width: 1024, height: 900 })
+  await layouts.selectOption(alternateLayout)
+  assert.deepEqual(await layoutSelection(), [alternateLayout, alternateLayout, undoCount])
+  assert.equal(await aiPage.getAttribute('aria-current'), 'page')
+  await aiPage.press('Control+ArrowLeft')
+  assert.deepEqual(await layoutSelection(), [originalLayout, originalLayout, undoCount])
+  assert.equal(await aiPage.getAttribute('aria-current'), 'page')
+  const orientation = page.locator('[data-mobile-choice="orientation"]')
+  await orientation.click()
+  assert.match((await layoutSelection())[0], /\/land\//)
+  assert.equal(await aiPage.getAttribute('aria-current'), 'page')
+  await orientation.click()
+  assert.equal(await layouts.inputValue(), originalLayout)
+  await page.locator('[data-mode-choice="edit"]').click()
+  const keyPoint = await page.evaluate(async () => {
+    const { preview } = await import('/src/app/canvas-interaction.ts')
+    await preview.whenDrawn()
+    const { rect } = preview.keys.find(key => key.editable && key.rect.width && key.rect.height)
+    const box = preview.canvas.getBoundingClientRect()
+    return {
+      x: box.left + (rect.x + rect.width / 2) * box.width / preview.panelWidth,
+      y: box.top + (rect.y + rect.height / 2) * box.height / preview.surfaceHeight,
+    }
+  })
+  const keyContext = page.locator('#ai-context-key')
+  await page.mouse.click(keyPoint.x, keyPoint.y)
+  await keyContext.waitFor()
+  await page.locator('.canvas-wrap').click({ position: { x: 5, y: 5 } })
+  await keyContext.waitFor({ state: 'hidden' })
+  assert.equal(await aiPage.getAttribute('aria-current'), 'page')
+  assert.equal(await page.locator('#ai-design-chat #text-input').innerText(), prompt)
+  await page.setViewportSize({ width: 1440, height: 1000 })
 
   // Run the real panel request with a model result that proposes a file change.
   const archiveBefore = await page.evaluate(async () => {

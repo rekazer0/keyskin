@@ -43,6 +43,7 @@ function stage(layer?: PreviewLayer): HTMLElement | null {
 
 export function wireCanvasLayers(): void {
   let scope: Scope = "overall"
+  let scopeBeforePlanePick: Scope | undefined
   let projectedMove: { id: number; surface: HTMLElement } | undefined
   let busy = false
   const frames = new Map<string, LayerEditFrame>()
@@ -76,7 +77,7 @@ export function wireCanvasLayers(): void {
   dropPreview.className = "ui-canvas-layer-overlay"
   dropPreview.dataset.drop = ""
   dropPreview.setAttribute("aria-hidden", "true")
-  const actualLayer = () => scope === "overall" ? undefined : scope
+  const actualLayer = () => scope === "overall" || !isEditing() ? undefined : scope
   const foregroundCount = () => preview.planes?.foregroundCount ?? Math.max(preview.foregroundCount, emptySlots)
   const scopes = (): Scope[] => [...baseScopes, ...Array.from({ length: foregroundCount() }, (_, slot) => foregroundLayer(slot))]
   const selectedStyles = () => appState.previewLayerSelection?.layer === actualLayer() ? appState.previewLayerSelection : undefined
@@ -133,21 +134,34 @@ export function wireCanvasLayers(): void {
   function refresh(): void {
     if (projectedMove && (!preview.planes || !projectedMove.surface.isConnected || !available())) finish()
     if (gesture) return
+    if (scopeBeforePlanePick !== undefined && !canvasWrap.hasAttribute("data-exploded-preview")) {
+      scope = scopeBeforePlanePick
+      scopeBeforePlanePick = undefined
+    }
     const layoutChanged = statusArchive !== appState.archive || statusPath !== appState.layoutPath
     if (layoutChanged || (!preview.planes && preview.foregroundCount >= emptySlots)) emptySlots = 0
-    if (!scopes().includes(scope)) scope = "foreground"
-    const visible = available()
+    if (!scopes().includes(scope)) scope = foregroundCount() ? "foreground" : "overall"
+    const editing = isEditing()
+    const visible = editing && available()
     status.hidden = !visible
     const name = scopeName(scope)
-    if (name !== activeName.textContent) activeName.textContent = name
+    if (name !== activeName.textContent) {
+      activeName.textContent = name
+      status.ariaLabel = `图层 ${name}`
+    }
     statusArchive = appState.archive
     statusPath = appState.layoutPath
     if (!visible || layoutChanged || flash && (flash.scope !== scope || flash.cue.parentElement !== stage(actualLayer()))) clearFlash()
-    preview.selectionLayer = visible ? actualLayer() : undefined
-    refreshFocus(preview.selectionLayer)
-    const layer = actualLayer()
-    const editable = visible && isEditing()
-    refreshFrames(layer, editable ? stage(layer) : null, editable ? currentSections() : [], layoutChanged)
+    const activeLayer = visible ? actualLayer() : undefined
+    const previousSelection = editing ? undefined : appState.previewLayerSelection
+    if (previousSelection) appState.previewLayerSelection = undefined
+    if (preview.selectionLayer !== activeLayer || previousSelection) {
+      preview.selectionLayer = activeLayer
+      scheduleSelectionInspectorSync(previousSelection?.source ?? preview)
+    }
+    refreshFocus(activeLayer)
+    refreshFrames(activeLayer, visible ? stage(activeLayer) : null, visible ? currentSections() : [], layoutChanged)
+    previousSelection?.source.draw()
   }
 
   function refreshFocus(layer?: PreviewLayer): void {
@@ -199,21 +213,27 @@ export function wireCanvasLayers(): void {
   function syncLayerSelection(): void {
     const previous = appState.previewLayerSelection?.source
     const layer = actualLayer()
-    if (!preview.planes) return void (appState.previewLayerSelection?.artwork && selectParentObject())
+    if (appState.selectedCandidate || appState.selectedPath !== appState.layoutPath) {
+      preview.setSelected([])
+      preview.onSelect([])
+    }
+    if (!preview.planes && appState.previewLayerSelection?.artwork) selectParentObject()
     const sections = layer === "keyboard" ? [] : appState.selectedKeySections
-    appState.previewLayerSelection = layer && (layer === "keyboard" || sections.length) ? { source: preview, layer, sections } : undefined
+    appState.previewLayerSelection = preview.planes && layer && (layer === "keyboard" || sections.length)
+      ? { source: preview, layer, sections } : undefined
     if (previous && previous !== preview) previous.draw()
     preview.draw()
     scheduleSelectionInspectorSync(preview)
   }
 
   function selectScope(next: Scope): void {
+    scopeBeforePlanePick = undefined
     if (scope === next) return
     scope = next
+    refresh()
     syncLayerSelection()
     pulse()
-    refresh()
-    if (next !== "overall" && foregroundSlot(next) !== undefined && isEditing()) selectLayerItems("all", false)
+    if (next !== "overall" && foregroundSlot(next) !== undefined) selectLayerItems("all", false)
   }
 
   function stepScope(direction: 1 | -1): void {
@@ -264,12 +284,11 @@ export function wireCanvasLayers(): void {
   }, true)
 
   status.addEventListener("click", () => {
-    if (!interactive() || gesture || projectedMove || busy) return
+    if (!isEditing() || !interactive() || gesture || projectedMove || busy) return
     const { archive, layoutPath, previewLayerPressed } = appState
     const canAdd = !canvasWrap.hasAttribute("data-exploded-preview") && archive?.format !== "ssf" && artworkKeys().length > 0
-    const ordered: Scope[] = ["keyboard", "background", "overall", ...scopes().slice(baseScopes.length)]
-    openCanvasLayerPicker(status, ordered, scope, previewLayerPressed, canAdd ? foregroundCount() : undefined, (next, count) => {
-      if (!available() || archive !== appState.archive || layoutPath !== appState.layoutPath) return
+    openCanvasLayerPicker(status, scopes(), scope, previewLayerPressed, canAdd ? foregroundCount() : undefined, (next, count) => {
+      if (!isEditing() || !available() || archive !== appState.archive || layoutPath !== appState.layoutPath) return
       if (count !== undefined) emptySlots = count
       selectScope(next)
     })
@@ -385,10 +404,9 @@ export function wireCanvasLayers(): void {
   }, true)
 
   window.addEventListener("keydown", event => {
-    if (event.defaultPrevented || event.isComposing || !interactive()) return
+    if (event.defaultPrevented || event.isComposing || !isEditing() || !interactive()) return
     const target = event.target instanceof Element ? event.target : null
     const onCanvas = onLayerCanvas(target)
-    if (!isEditing() && event.key !== "Tab") return
     if (event.key === "Escape" && (gesture || projectedMove || (onCanvas || target === document.body) && !isTextField(target) && selectedStyles()?.artwork)) {
       if (gesture || projectedMove) finish()
       else selectParentObject()
@@ -396,11 +414,11 @@ export function wireCanvasLayers(): void {
       event.stopPropagation()
       return
     }
-    if (event.key === "Tab" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && !event.repeat &&
+    if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey && !event.repeat &&
       (target === document.body || onCanvas && !target?.closest(".ui-canvas-layer-grip, .ui-exploded-preview-label"))) {
       if (busy || gesture || projectedMove) return
       event.preventDefault()
-      stepScope(1)
+      stepScope(event.shiftKey ? -1 : 1)
       return
     }
     if (projectedMove || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.repeat) return
@@ -765,6 +783,7 @@ export function wireCanvasLayers(): void {
   canvasWrap.addEventListener("canvas-layer-pick", event => {
     const layer = (event as CustomEvent<PreviewLayer>).detail
     const changed = scope !== layer
+    if (changed) scopeBeforePlanePick ??= scope
     scope = layer
     if (changed && available()) pulse()
     refresh()

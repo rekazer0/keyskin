@@ -15,7 +15,7 @@ import { selectedAnimationSourceID } from "./animation-resource"
 import { IniDocument } from "../ini.ts"
 import { bdaAppearancePart, bdaBasePath, textDocument, currentBdaAppearance } from "./bda-documents"
 import { firstExistingPath } from "../resources.ts"
-import { parseColor, pngBitmap, type Visual, type VisualResolver } from "../atlas.ts"
+import { parseColor, skinImageBitmap, type Visual, type VisualResolver } from "../atlas.ts"
 import { isConfiguredSymbolLayout } from "../actions.ts"
 import { resolveCandidateRect, resolveCandidateInputStyle, candidateInputBackgroundStyle, candidateBarBackgroundStyle, candidateInlineBackgroundStyle, inputBarBox, type InputBarMetrics } from "../candidate-style.ts"
 import { drawInputBarBackground, setCanvasSize } from "../preview-draw.ts"
@@ -408,7 +408,7 @@ export function refreshToolbarPreview(
     : inputBackgroundStyle
   showCandidateInputBar(resolver, { ...inputStyle, height: inputHeight, fullWidth: Boolean(ssfInput) }, width, inputBackground, sharedInput)
   const inputBar = appState.candidateInputBar
-  if (ssfInput) void pngBitmap(ssfInput.bytes).then((image) => {
+  if (ssfInput) void skinImageBitmap(ssfInput.bytes).then((image) => {
     if (!inputBar || appState.candidateInputBar !== inputBar || !image) return
     inputBar.visual = { image, source: [0, 0, image.width, image.height] }
     fitCandidateInputBar()

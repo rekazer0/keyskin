@@ -22,9 +22,9 @@ import { SXI_SKIN_PATH, encodeSkinJson, parseSkinJson } from "../palm/sxi-json.t
 import { editSxi } from "./sxi-fields"
 import { palmTileSlices, removePalmTile, setPalmTile, setPalmTiles } from "../palm/palm-style-edit.ts"
 import { openPalmSkin, refreshSxiDocument } from "./sxi-documents"
-import { renderResourceInspector } from "./resource-inspector"
+import { prepareResourceImage, renderResourceInspector } from "./resource-inspector"
 import { drawAtlasTilePreview } from "./atlas-tile-preview"
-import { restoreAtlasDraft, stageAtlasChanges } from "./atlas-draft"
+import { decodeAtlasDraftCanvas, restoreAtlasDraft, stageAtlasChanges } from "./atlas-draft"
 
 function bdaTileUsageKey(usage: BdaTileUsage | undefined): string {
   return usage ? `${usage.ref.key}:${usage.highlighted ? "highlight" : "normal"}` : ""
@@ -203,6 +203,30 @@ function expandedAtlasCanvas(): HTMLCanvasElement | undefined {
   if (expanded && expanded.bytes === tileImageBytes()) return expanded.canvas
 }
 
+export async function uploadAtlasImage(file: File): Promise<string | undefined> {
+  const { atlasEdits, archive, selectedResourcePath: path } = appState
+  if (!atlasEdits || !archive || !slicesEditable() || !/\.png$/i.test(path) || !isEditing()) return
+  let change: Awaited<ReturnType<typeof prepareResourceImage>>
+  let canvas: HTMLCanvasElement
+  try {
+    change = await prepareResourceImage(file, path)
+    if (appState.archive !== archive || appState.atlasEdits !== atlasEdits || appState.selectedResourcePath !== path || !isEditing()) return
+    const [width, height] = pngPixelSize(change.after) ?? [0, 0]
+    if (width > 8192 || height > 8192 || width * height > 16e6) return "图片不能超过 8192 像素（单边）或 1600 万像素（总计）"
+    if (appState.slices.some(({ source: [x, y, w, h] }) => x < 0 || y < 0 || x + w > width || y + h > height)) {
+      return "图片太小，无法容纳现有切片"
+    }
+    canvas = decodeAtlasDraftCanvas(change.after)
+  } catch (error) {
+    return error instanceof Error && !(error instanceof DOMException) ? error.message : "无法读取 PNG 图片"
+  }
+  stageAtlasChanges([{ ...change, before: tileImageBytes(path) }])
+  const draft = atlasEdits.get(path)
+  if (draft?.kind !== "bytes") appState.expandedAtlasImage = undefined
+  else if (draft.after === change.after) appState.expandedAtlasImage = { bytes: change.after, canvas }
+  drawAtlas()
+}
+
 export function atlasImageSize(): [number, number] {
   const expanded = expandedAtlasCanvas()
   return expanded ? [expanded.width, expanded.height] : [workspaceImage.naturalWidth, workspaceImage.naturalHeight]
@@ -222,6 +246,7 @@ export function syncAtlasWorkspace(): void {
     path: appState.selectedResourcePath,
     width, height,
     slices: appState.slices, selected: slice, editable: isEditing(), bda: appState.archive?.format === "bda",
+    canUpload: slicesEditable() && /\.png$/i.test(appState.selectedResourcePath),
     artwork: expandedAtlasCanvas() ?? (workspaceImage.complete && workspaceImage.naturalWidth ? workspaceImage : undefined),
     selectSlice: appState.bdaSliceReturn ? undefined : selectAtlasSlice,
     guides: appState.atlasGuidesVisible, dirty: Boolean(appState.atlasEdits?.size), feedback: appState.atlasFeedback,

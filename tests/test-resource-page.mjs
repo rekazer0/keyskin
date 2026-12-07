@@ -69,11 +69,18 @@ try {
       await page.locator("#resource-search").fill("soft.wav")
       assert.equal(await optionCount(cards), 1)
       await page.locator("#resource-search").fill("")
+      await page.locator("#resource-usage-filter").selectOption("used")
+      await page.locator("#resource-gallery").getByText("没有符合筛选条件的样式", { exact: true }).waitFor()
+      await page.locator("#resource-usage-filter").selectOption("all")
+      await page.locator('[data-resource-style-type="anim"]').click()
+      const empty = page.locator("#resource-gallery > .ui-empty")
+      await empty.getByText("暂无动画样式", { exact: true }).waitFor()
+      assert.equal(await empty.evaluate(node => node.clientWidth === node.parentElement.clientWidth), true, "空状态在资源栏内居中")
       await page.locator('[data-resource-page="style"]').click()
     }
     if (format !== "ssf") {
       await page.locator('#resource-gallery [role="option"]').first().waitFor()
-      assert.equal(await optionCount(page.locator('#resource-gallery [role="option"]')), Number(await page.locator('[data-resource-count="style"]').textContent()), "全部样式展示所有类型")
+      assert.equal(await optionCount(page.locator('#resource-gallery [role="option"]')), Number(await page.locator('#resource-page-sidebar [data-resource-count="style"]').textContent()), "全部样式展示所有类型")
       assert.equal(await page.locator('[data-resource-style-type="color"]').count(), 0)
       assert.equal(await page.locator('#mobile-resource-category option[value="style:color"]').count(), 0)
       for (const type of ["image", "text"]) {
@@ -107,15 +114,18 @@ try {
       }
       await page.locator('[data-resource-page="style"]').click()
       await page.locator("#resource-search").fill("no-matching-resource")
+      const noResults = page.locator("#resource-gallery").getByText("无搜索结果", { exact: true })
+      await noResults.waitFor()
       await page.keyboard.press("Escape")
       assert.equal(await page.locator("#resource-search").inputValue(), "")
+      assert.equal(await noResults.count(), 0)
     }
     await page.screenshot({ path: `.ui-current/resource-page-${format}-${colorScheme}.png` })
     const total = Number((await page.locator('[data-resource-count="all"]').textContent()).replace(/\D/g, ""))
     await page.locator('[data-resource-catalog="all"]').click()
     assert.equal(await page.locator('#resource-catalog [role="option"]').count(), total, "全部资源与分类总数使用相同范围")
     await page.locator('[data-resource-catalog="font"]').click()
-    assert.equal(await page.locator('#resource-catalog [role="option"]').count(), Number(await page.locator('[data-resource-count="font"]').textContent()))
+    assert.equal(await page.locator('#resource-catalog [role="option"]').count(), Number(await page.locator('#resource-page-sidebar [data-resource-count="font"]').textContent()))
     await page.locator('[data-resource-page="image"]').click()
     await page.locator(".workspace #resource-gallery .ui-image-card").first().waitFor()
     assert.equal(await page.locator("#resource-create-style").textContent(), "上传")
@@ -134,16 +144,23 @@ try {
     await page.setViewportSize({ width: format === "bds" ? 320 : 390, height: 844 })
     await page.locator('#mobile-navigation [data-mobile-page="resources"]').click()
     const mobileCategory = page.getByRole("combobox", { name: "资源分类" })
-    assert.ok((await mobileCategory.boundingBox()).height >= 44, "分类保留 44px 触控高度")
+    const toggle = page.getByRole("button", { name: "筛选和排序" })
+    const filters = page.locator('.resource-filter-options select:visible')
+    assert.equal(await mobileCategory.isVisible(), false, "细分类默认收起")
+    await toggle.click()
+    assert.ok((await mobileCategory.boundingBox()).height >= 44, "细分类保留 44px 触控高度")
     assert.equal(await page.getByRole("group", { name: "资源类型", exact: true }).count(), 0, "手机不重复显示资源类型标签")
     assert.equal(await mobileCategory.locator('option[value="style"]').isDisabled(), format === "ssf")
+    if (format === "bds") {
+      await mobileCategory.selectOption("style:anim")
+      await page.locator("#resource-gallery").getByText("暂无动画样式", { exact: true }).waitFor()
+    }
     if (format !== "ssf") {
       await mobileCategory.selectOption("style:image")
       await page.locator('#resource-gallery .ui-style-card[data-style-kind="image"]').first().waitFor()
       assert.equal(await page.locator('#resource-gallery .ui-style-card:not([data-style-kind="image"])').count(), 0)
       assert.equal(await page.locator('[data-resource-style-type="image"]').getAttribute("aria-pressed"), "true")
-      const toggle = page.getByRole("button", { name: "筛选和排序" })
-      const filters = page.locator('.resource-filter-options select:visible')
+      await toggle.click()
       assert.equal(await filters.count(), 0, "手机默认折叠次要筛选")
       const compactTop = (await page.locator("#resource-gallery").boundingBox()).y
       await toggle.click()
@@ -159,6 +176,7 @@ try {
       await toggle.click()
       if (format === "bds") await page.screenshot({ path: `.ui-current/resource-page-mobile-${colorScheme}.png` })
     }
+    if (!await mobileCategory.isVisible()) await toggle.click()
     await mobileCategory.selectOption("catalog:all")
     await page.locator('#resource-catalog[aria-label="全部资源"]').waitFor()
     await mobileCategory.selectOption("catalog:font")
@@ -174,9 +192,9 @@ try {
       const confirm = page.getByRole("dialog", { name: "创建深色目录？" })
       const heading = await page.locator(".mobile-resource-heading").boundingBox()
       const appearance = await page.getByRole("group", { name: "皮肤外观" }).boundingBox()
-      assert.ok(appearance.y >= heading.y + heading.height && appearance.y + appearance.height <= (await mobileCategory.boundingBox()).y)
-      assert.equal(appearance.width, heading.width, "手机皮肤外观独占标题下方一行")
-      assert.ok((await dark.boundingBox()).height >= 44, "外观保留 44px 触控高度")
+      assert.ok(appearance.x >= heading.x && appearance.x + appearance.width <= heading.x + heading.width)
+      assert.ok(appearance.y >= heading.y && appearance.y + appearance.height <= heading.y + heading.height, "手机皮肤外观与标题同行")
+      assert.ok((await dark.boundingBox()).height >= 28, "图标分段保留紧凑档控件高度")
       const snapshot = () => page.evaluate(async () => {
         const { appState } = await import("/src/app/state.ts")
         const { archive, undoStack } = appState
@@ -220,8 +238,7 @@ try {
 
       await page.setViewportSize({ width: 390, height: 844 })
       await page.locator('#mobile-navigation [data-mobile-page="edit"]').click()
-      await page.locator("#mobile-app-more > summary").click()
-      await page.locator('[data-mobile-action="mobile-canvas-options"]').click()
+      await page.locator("#mobile-canvas-options").click()
       const options = page.getByRole("group", { name: "外观", exact: true })
       await options.getByRole("button", { name: "深色" }).click()
       await confirm.getByRole("button", { name: "取消" }).click()

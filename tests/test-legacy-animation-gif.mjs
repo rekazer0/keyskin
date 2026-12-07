@@ -46,11 +46,11 @@ try {
   await page.locator('#animation-library [data-animation-id="ANIM2"]').click()
   const preview = page.locator('#animation-stage')
   await preview.getByText('未找到 GIF 102.gif', { exact: true }).waitFor()
+  await page.locator('.inspector-rail').getByRole('button', { name: '帧动效', exact: true }).click()
   const upload = page.locator('.ui-style-state[role="button"][aria-label="上传 GIF…"]')
   const chooseGif = async buffer => {
-    const chooser = page.waitForEvent('filechooser')
-    await upload.click()
-    await (await chooser).setFiles({ name: 'original.gif', mimeType: 'image/gif', buffer })
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), upload.click()])
+    await chooser.setFiles({ name: 'original.gif', mimeType: 'image/gif', buffer })
   }
   await chooseGif(Buffer.from('GIF89a'))
   await page.locator('#file-operation-result').filter({ hasText: '请选择可解码的 GIF 文件' }).waitFor()

@@ -107,7 +107,7 @@ try {
 
   const targets = await page.evaluate(() => [...document.querySelectorAll("[data-export-format]")]
     .map((button) => `${button.dataset.exportFormat}${button.dataset.bdaPlatform ? `-${button.dataset.bdaPlatform}` : ""}:${button.hidden ? "hidden" : "shown"}`))
-  assert.deepEqual(targets, ["bdi:shown", "bds:shown", "bda-ios:shown", "bda-android:shown", "sxi:shown", "ssf:shown"])
+  assert.deepEqual(targets, ["bdi:shown", "bda-ios:shown", "bds:shown", "bda-android:shown", "sxi:shown", "ssf:shown"])
 
   const source = new Map()
   for (const [theme, orientation, path] of views) {

@@ -41,6 +41,9 @@ export async function completeBdsPackage(archive: SkinArchive, compose: ComposeA
   }
   // default.css 的 [GLOBAL] 不在开头时能启用，但键盘一片空白。
   for (const path of skinStylePaths(archive.names())) update(path, globalFirst(archive.getText(path)))
+  for (const path of archive.names()) {
+    if (/^(?:light|dark)\/skin\/.*\.til$/i.test(path)) update(path, withoutRedundantNinePatches(archive.getText(path)))
+  }
 
   for (const theme of ["light", "dark"]) {
     for (const orientation of ["port", "land"]) {
@@ -61,6 +64,22 @@ export async function completeBdsPackage(archive: SkinArchive, compose: ComposeA
     }
     await packImages(archive, theme, compose)
   }
+}
+
+function withoutRedundantNinePatches(text: string): string {
+  const tiles = IniDocument.parse(text)
+  for (const section of tiles.sections()) {
+    if (!/^IMG\d+$/i.test(section)) continue
+    const source = rectOf(tiles.get(section, "SOURCE_RECT"))
+    const inner = rectOf(tiles.get(section, "INNER_RECT"))
+    const scale = tiles.get(section, "SCALE")?.replace(/\s/g, "")
+    if (!source || !inner || source[2] <= 0 || source[3] <= 0 || !source.every((value, i) => value === inner[i])) continue
+    if (scale !== undefined && scale !== "1,1,1,1,1") continue
+    // 四边都为零且采用默认缩放时，直接缩放整片即可，避开百度安卓的 NinePatch 位图回收崩溃。
+    tiles.remove(section, "INNER_RECT")
+    tiles.remove(section, "SCALE")
+  }
+  return tiles.toString()
 }
 
 // The editor accepts inline offsets, but BDS uses POS_TYPE indexes in the orientation's gen.ini.

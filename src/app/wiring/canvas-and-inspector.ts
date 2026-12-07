@@ -10,7 +10,8 @@ import { settingsWorkspace, sidebarProjectName, documentName, aiDesignThinking, 
 import { appState } from "../state"
 import { hydrateIcons } from "../../icons"
 import { hydrateShortcuts } from "../../dom-element"
-import { syncSinglePageInspectorGroup, setMobilePane, syncMobileInspectorGroups, syncMobileInspectorHeader } from "../mobile-layout"
+import { syncSinglePageInspectorGroup, setMobilePane, syncMobileInspectorGroups } from "../mobile-layout"
+import { syncMobileKeyPreview } from "../mobile-key-preview"
 import { fitCandidateInputBar, scrollSelectedSource } from "../config-context"
 import { measureCanvasWrapInnerSize, scheduleFitCanvasPreview, applyPreviewZoom, resetPreviewViewport, setPreviewPanLocked, finishPreviewPan, schedulePreviewPan, schedulePreviewGesture } from "../preview-render"
 import { isEditing } from "../edit-history"
@@ -24,22 +25,23 @@ import { populateKeyInspector, renameDocumentTitle } from "../key-inspector"
 import { syncKeyGeometryLayout } from "../key-geometry"
 import { rememberAiDesignModel, setAiDesignScope } from "../ai-panel"
 import { wireWindowControls } from "../window-controls"
-import { initDisclosureReveal, initSegmentSlide } from "../../motion"
-import { syncMobileKeyPreview } from "../mobile-key-preview"
+import { closeDialog, initDisclosureReveal, initSegmentSlide } from "../../motion"
 import { wireMobileInspector } from "../mobile-inspector"
-import { previewLayoutRows, previewSkinInfoRow, selectPreviewLayout, syncPreviewLayoutSelection } from "../sidebar-layouts"
-import { mobileKeyPreview, mobileAppMore, mobileMoreActions, mobileModeLabel, mobileSkinThemeLabel, mobileFilesClose, animationObjectHeading } from "../dom"
+import { previewLayoutRows, previewSkinInfoRow, selectLayoutFile, syncPreviewLayoutSelection } from "../sidebar-layouts"
+import { mobileAppMore, mobileMoreActions, mobileModeLabel, mobileSkinThemeLabel, mobileFilesClose, animationObjectHeading, mobileProjectDialog } from "../dom"
 
 /** 启动环境、全局指针、画布预览、检查器与缩放。只在启动时由 main.ts 按顺序调用一次。 */
 import { wireCanvasLayers } from "../canvas-layers"
 import { wirePreviewModes } from "../exploded-preview"
 import { wireAnimationDrop } from "../animation-drop"
 import { selectFile } from "../navigation"
+import { OPENING_ANIMATION, playOpeningAnimation, stopOpeningAnimation } from "../opening-animation"
 
 export function wireCanvasAndInspector(): void {
   wireAnimationDrop()
   const closeLayers = wirePreviewModes()
   canvasWrap.addEventListener("preview-document-reset", closeLayers)
+  canvasWrap.addEventListener("preview-document-reset", stopOpeningAnimation)
   wireCanvasLayers()
   bindFieldServices({
     editing: isEditing,
@@ -63,21 +65,31 @@ export function wireCanvasAndInspector(): void {
   wireWindowControls()
   initSegmentSlide()
   initDisclosureReveal(files)
+  const playOpening = () => {
+    dismissLayoutOverview()
+    closeLayers()
+    if (deviceShell.hidden && appState.layoutPath) selectFile(appState.layoutPath, appState.sidebarView)
+    const ready = mobileProjectDialog.open ? closeDialog(mobileProjectDialog) : undefined
+    if (ready) setMobilePane("canvas")
+    void playOpeningAnimation(ready)
+  }
+  files.addEventListener("click", event => {
+    if ((event.target as Element).closest("[data-opening-animation]")) playOpening()
+  })
   previewLayout.addEventListener("change", () => {
     const path = previewLayout.value
+    if (path === OPENING_ANIMATION) {
+      syncPreviewLayoutSelection()
+      playOpening()
+      return
+    }
+    stopOpeningAnimation()
     dismissLayoutOverview()
     const skinInfo = previewSkinInfoRow()
-    const row = skinInfo?.dataset.path === path ? skinInfo : previewLayoutRows().find(row => row.dataset.path === path)
-    if (row) {
-      const animationMode = row === skinInfo ? "all" : appState.animationDesignMode
-      const animationPath = appState.selectedPath
-      const showAll = appState.animationWorkspace?.hosts?.allTypes
-      selectPreviewLayout(row)
-      if (animationMode !== "all") {
-        selectFile(animationPath, "overview", animationMode)
-        if (showAll) appState.animationWorkspace?.showAll()
-        previewLayout.focus()
-      }
+    if (skinInfo?.dataset.path === path) selectFile(path)
+    else if (previewLayoutRows().some(row => row.dataset.path === path)) {
+      selectLayoutFile(path)
+      previewLayout.focus()
     }
     syncPreviewLayoutSelection()
   })
@@ -228,26 +240,14 @@ export function wireCanvasAndInspector(): void {
   }
   wireMobileInspector()
   setMobilePane("canvas")
-  mobileKeyPreview.addEventListener("pointerdown", (event) => {
-    mobileKeyPreview.setPointerCapture(event.pointerId)
-    syncMobileKeyPreview(true)
-  })
-  for (const event of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
-    mobileKeyPreview.addEventListener(event, () => syncMobileKeyPreview())
-  }
-  mobileKeyPreview.addEventListener("keydown", (event) => {
-    if (event.key === " " || event.key === "Enter") { event.preventDefault(); syncMobileKeyPreview(true) }
-  })
-  mobileKeyPreview.addEventListener("keyup", () => syncMobileKeyPreview())
-  mobileKeyPreview.addEventListener("blur", () => syncMobileKeyPreview())
-  syncMobileInspectorHeader()
+  syncMobileKeyPreview()
   mobileFilesClose.addEventListener("click", () => setMobilePane("inspector"))
   mobilePortraitQuery.addEventListener("change", () => {
     const pane = document.documentElement.dataset.mobilePane
     setMobilePane(pane === "inspector" || pane === "layout" ? pane : "canvas")
     syncKeyGeometryLayout()
     syncMobileInspectorGroups()
-    syncMobileInspectorHeader()
+    syncMobileKeyPreview()
     updateSourceFindVisibility()
   })
   mobileAppMore.addEventListener("click", (event) => {
@@ -391,7 +391,15 @@ export function wireCanvasAndInspector(): void {
       !appState.selectedToolbarSections.length && !toolbarMenus.some((menu) => menu.open) && previewModeTrigger.offsetParent !== null
     ) {
       void openLayoutOverview()
-    } else if (step && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && appState.archive && !typing) {
+    } else if (event.key === "Escape" && target === previewCanvas && !appState.selectedKeySections.length &&
+      !toolbarMenus.some(menu => menu.open)) {
+      const control = previewModeTrigger.offsetParent === null
+        ? document.querySelector<HTMLButtonElement>(".mobile-preview-return") : previewModeTrigger
+      if (!control?.offsetParent) return
+      control.focus({ preventScroll: true })
+    } else if (step && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && !typing &&
+      appState.archive && !appState.resourceConfigActive && !canvasWrap.classList.contains("empty") &&
+      canvasWrap.offsetParent !== null && getComputedStyle(canvasWrap).visibility === "visible") {
       stepLayout(...step)
     } else if (
       event.code === "Space" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey &&

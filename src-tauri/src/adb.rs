@@ -157,7 +157,7 @@ fn network_endpoint(host: &str, port: &str) -> Result<String, String> {
 const ADB_TIMEOUT: Duration = Duration::from_secs(60);
 
 fn run_adb(executable: &str, args: &[&str]) -> Result<String, String> {
-    run_adb_input(executable, args, None, ADB_TIMEOUT)
+    run_adb_input(executable, args, None, ADB_TIMEOUT, None)
 }
 
 fn run_adb_input(
@@ -165,6 +165,7 @@ fn run_adb_input(
     args: &[&str],
     input: Option<&str>,
     timeout: Duration,
+    cancel: Option<&AtomicBool>,
 ) -> Result<String, String> {
     let mut command = Command::new(executable);
     command
@@ -202,6 +203,11 @@ fn run_adb_input(
     let started = Instant::now();
     let mut interval = Duration::from_millis(2);
     let status = loop {
+        if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("已取消分享到 ADB".into());
+        }
         match child.try_wait() {
             Ok(Some(status)) => break Ok(status),
             Ok(None) if started.elapsed() < timeout => {
@@ -336,6 +342,7 @@ fn pair(settings: &AdbSettings, port: &str, code: &str) -> Result<(), String> {
         &["pair", &target],
         Some(&format!("{code}\n")),
         ADB_TIMEOUT,
+        None,
     )
     .map_err(|error| error.replace(code, "[已隐藏]"))?;
     if !output.contains("Successfully paired to ") {
@@ -446,11 +453,17 @@ fn dump_ui(adb: &impl Fn(&[&str]) -> Result<String, String>) -> Result<String, S
     let legacy = "/sdcard/keyskin-window.xml";
     let _ = adb(&["shell", "rm", "-f", preferred, legacy])?;
     let output = adb(&["shell", "uiautomator", "dump", preferred])?;
+    if output.lines().any(|line| line.trim().starts_with("ERROR:")) {
+        return Err(format!("读取设备界面失败：{}", output.trim()));
+    }
     let path = ui_dump_path(&output).unwrap_or(preferred);
     match adb(&["shell", "cat", path]) {
         Ok(xml) => Ok(xml),
         Err(_) if path != legacy => {
             let output = adb(&["shell", "uiautomator", "dump", legacy])?;
+            if output.lines().any(|line| line.trim().starts_with("ERROR:")) {
+                return Err(format!("读取设备界面失败：{}", output.trim()));
+            }
             let path = ui_dump_path(&output).unwrap_or(legacy);
             adb(&["shell", "cat", path])
         }
@@ -551,12 +564,12 @@ fn apply_sogou_skin(
         return Err("搜狗皮肤详情页没有「立即启用」，请重试".into());
     }
     // 带音效的皮肤会额外询问是否开启播放；没有弹窗就直接继续。
-    for _ in 0..6 {
+    for _ in 0..3 {
         let xml = dump_ui(adb)?;
         if tap_ui_text(adb, &xml, "确定")? {
             break;
         }
-        std::thread::sleep(Duration::from_millis(400));
+        std::thread::sleep(Duration::from_millis(350));
     }
     Ok(())
 }
@@ -578,6 +591,48 @@ pub fn cancel_adb_share() {
         if let Some(cancel) = active.as_ref() {
             cancel.store(true, Ordering::SeqCst);
         }
+    }
+}
+
+const BAIDU_IMPORT_TIMEOUT: Duration = Duration::from_secs(45);
+const BAIDU_POLL_INTERVAL: Duration = Duration::from_millis(150);
+
+fn is_activity_importing(activities: &str, package: &str, import_activity: &str) -> bool {
+    let matches_target = |line: &str| {
+        line.contains(package) && (import_activity.is_empty() || line.contains(import_activity))
+    };
+    // Android 10+ 以 topResumedActivity 为准，避免分屏或后台任务的 mResumedActivity 残留拖住等待。
+    let mut top_resumed = activities
+        .lines()
+        .filter(|line| line.contains("topResumedActivity"))
+        .peekable();
+    if top_resumed.peek().is_some() {
+        return top_resumed.any(matches_target);
+    }
+    activities
+        .lines()
+        .filter(|line| line.contains("mResumedActivity"))
+        .any(matches_target)
+}
+
+fn wait_for_baidu_import(
+    adb: &impl Fn(&[&str]) -> Result<String, String>,
+    package: &str,
+    import_activity: &str,
+    target_name: &str,
+) -> Result<(), String> {
+    let started = Instant::now();
+    loop {
+        let activities = adb(&["shell", "dumpsys", "activity", "activities"])?;
+        if !is_activity_importing(&activities, package, import_activity) {
+            return Ok(());
+        }
+        if started.elapsed() > BAIDU_IMPORT_TIMEOUT {
+            return Err(format!(
+                "皮肤已推送，{target_name}仍停留在导入页；请在设备上处理兼容性/权限提示后重新分享"
+            ));
+        }
+        std::thread::sleep(BAIDU_POLL_INTERVAL);
     }
 }
 
@@ -611,12 +666,13 @@ fn share(
     }
     ensure_not_cancelled(cancel)?;
     let serial = connect(&settings)?;
-    let adb = |args: &[&str]| {
+    let adb_with_timeout = |timeout: Duration, args: &[&str]| {
         ensure_not_cancelled(cancel)?;
         let mut all = vec!["-s", serial.as_str()];
         all.extend_from_slice(args);
-        run_adb(&settings.executable, &all)
+        run_adb_input(&settings.executable, &all, None, timeout, Some(cancel))
     };
+    let adb = |args: &[&str]| adb_with_timeout(ADB_TIMEOUT, args);
     let selected = adb(&["shell", "settings", "get", "secure", "default_input_method"])?;
     if selected.trim().split('/').next() != Some(settings.package.as_str()) {
         return Err(format!(
@@ -704,38 +760,8 @@ fn share(
                 "等待{}完成导入；请在设备上查看兼容性或权限提示",
                 target.name()
             ));
-            let started = Instant::now();
-            loop {
-                let activities = adb(&["shell", "dumpsys", "activity", "activities"])?;
-                let importing = activities
-                    .lines()
-                    .filter(|line| {
-                        line.contains("topResumedActivity") || line.contains("mResumedActivity")
-                    })
-                    .any(|line| {
-                        line.contains(&settings.package)
-                            && (import_activity.is_empty() || line.contains(import_activity))
-                    });
-                if !importing {
-                    break;
-                }
-                // 兼容性/权限提示会挡住导入页，点掉后再等它退出。
-                if let Ok(xml) = dump_ui(&adb) {
-                    for label in ["确定", "继续"] {
-                        if let Some((x, y)) = ui_bounds_for_label(&xml, label) {
-                            adb(&["shell", "input", "tap", &x.to_string(), &y.to_string()])?;
-                            break;
-                        }
-                    }
-                }
-                if started.elapsed() > Duration::from_secs(45) {
-                    return Err(format!(
-                        "皮肤已推送，{}仍停留在导入页；请在设备上处理兼容性/权限提示后重新分享",
-                        target.name()
-                    ));
-                }
-                std::thread::sleep(Duration::from_millis(300));
-            }
+            let adb_fast = |args: &[&str]| adb_with_timeout(Duration::from_secs(10), args);
+            wait_for_baidu_import(&adb_fast, &settings.package, import_activity, target.name())?;
         }
         if let Some(xml) = sogou_ui {
             progress("正在搜狗「我的皮肤」里启用刚推送的皮肤…");
@@ -798,11 +824,15 @@ pub async fn share_skin_adb(
             },
         )?;
         Ok(executable.and_then(|path| {
+            if cancel.load(Ordering::SeqCst) {
+                return None;
+            }
             let output = run_adb_input(
                 &path,
                 &["-s", &serial, "shell", "wm", "size"],
                 None,
                 Duration::from_secs(3),
+                Some(&cancel),
             )
             .ok()?;
             adb_screen_size(&output)
@@ -1363,6 +1393,110 @@ mod tests {
             ui_dump_path("UI hierarchy dumped to: /data/local/tmp/keyskin-window.xml"),
             Some("/data/local/tmp/keyskin-window.xml")
         );
+    }
+
+    #[test]
+    fn importing_check_prefers_top_resumed_over_stale_resumed_tasks() {
+        let multi_window = "\
+            topResumedActivity=ActivityRecord{111 u0 com.android.launcher3/.Launcher t1}\n\
+            mResumedActivity: ActivityRecord{222 u0 com.baidu.input/.ImeUpdateActivity t2}\n";
+        assert!(!is_activity_importing(
+            multi_window,
+            "com.baidu.input",
+            ".ImeUpdateActivity"
+        ));
+
+        let active =
+            "topResumedActivity=ActivityRecord{222 u0 com.baidu.input/.ImeUpdateActivity t2}\n";
+        assert!(is_activity_importing(
+            active,
+            "com.baidu.input",
+            ".ImeUpdateActivity"
+        ));
+
+        let legacy_android =
+            "mResumedActivity: ActivityRecord{222 u0 com.baidu.input/.ImeUpdateActivity t2}\n";
+        assert!(is_activity_importing(
+            legacy_android,
+            "com.baidu.input",
+            ".ImeUpdateActivity"
+        ));
+    }
+
+    #[test]
+    fn baidu_wait_polls_until_the_import_page_closes() {
+        let dumpsys_calls = std::cell::Cell::new(0);
+        let adb = |args: &[&str]| -> Result<String, String> {
+            match args {
+                ["shell", "dumpsys", "activity", "activities"] => {
+                    let count = dumpsys_calls.get() + 1;
+                    dumpsys_calls.set(count);
+                    Ok(if count < 3 {
+                        "topResumedActivity=ActivityRecord{1 u0 com.baidu.input/.ImeUpdateActivity t1}\n"
+                    } else {
+                        "topResumedActivity=ActivityRecord{2 u0 com.android.launcher3/.Launcher t2}\n"
+                    }
+                    .into())
+                }
+                _ => panic!("等待导入时只允许查询前台页面"),
+            }
+        };
+        wait_for_baidu_import(&adb, "com.baidu.input", ".ImeUpdateActivity", "百度输入法").unwrap();
+        assert_eq!(dumpsys_calls.get(), 3);
+    }
+
+    #[test]
+    fn dump_ui_does_not_retry_legacy_path_when_uiautomator_reports_error() {
+        let dump_calls = std::cell::Cell::new(0);
+        let adb = |args: &[&str]| -> Result<String, String> {
+            match args {
+                ["shell", "uiautomator", "dump", _] => {
+                    dump_calls.set(dump_calls.get() + 1);
+                    Ok("ERROR: could not get idle state.\n".into())
+                }
+                ["shell", "cat", _] => panic!("ERROR 时不应继续读取或二次 dump"),
+                _ => Ok(String::new()),
+            }
+        };
+        let error = dump_ui(&adb).unwrap_err();
+        assert!(error.contains("ERROR:"));
+        assert_eq!(dump_calls.get(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancel_interrupts_running_adb_command_immediately() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!(
+            "keyskin-cancel-running-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&root).unwrap();
+        let executable = root.join("adb");
+        fs::write(&executable, "#!/bin/sh\nsleep 10\n").unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let trigger = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            trigger.store(true, Ordering::SeqCst);
+        });
+        let started = Instant::now();
+        let error = run_adb_input(
+            executable.to_str().unwrap(),
+            &[],
+            None,
+            Duration::from_secs(10),
+            Some(&cancel),
+        )
+        .unwrap_err();
+        assert!(error.contains("已取消"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(2));
+        fs::remove_dir_all(root).unwrap();
     }
     #[test]
     #[ignore]

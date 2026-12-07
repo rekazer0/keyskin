@@ -11,7 +11,9 @@ import { decodeBdaAppearance } from '../src/bda-decode.ts'
 const template = (name) => SkinArchive.open(new Uint8Array(readFileSync(new URL(`../public/${name}`, import.meta.url))))
 
 test('S0 layering never activates its TIP, while voice, layout and explicit states still resolve', () => {
-  for (const state of [undefined, 0, 4, 27]) assert.equal(stateTipSection('S0_1', state), undefined)
+  for (const marker of ['S0', 'S0_1']) for (const state of [undefined, 0, 4, 27]) {
+    assert.equal(stateTipSection(marker, state), undefined)
+  }
   assert.equal(stateTipSection('S0_1|S36_2', undefined), 2)
   assert.equal(stateTipSection('S0_1|S67_3', 0), 3)
   assert.equal(stateTipSection('S0_1|S27_4', 27), 4)

@@ -125,6 +125,7 @@ export class Preview {
   private persistentOnly = false
   animation?: BdaAnimation
   animationVisual?: { key: PreviewItem; visual: Visual }
+  openingSprites?: import("./native-motion.ts").SceneSprite[]
   animationTimer?: number
   animationPlayback = 0
   bdaAnimationState?: { key: PreviewItem; startedAt: number }
@@ -135,8 +136,7 @@ export class Preview {
   shortHint?: LegacyHint
   longHint?: LegacyHint
   bdaHints = false
-  /** 手机键盘的 pt 宽：iOS 按 @3x 图的 pt 尺寸画工具栏图标，不随面板缩放。 */
-  devicePointWidth?: number
+  devicePointWidth?: number // iOS @3x 工具栏图标按此逻辑宽度缩放。
   /** Android nine-slice key borders keep their source size in device pixels. */
   devicePixelWidth?: number
   readonly legacyAnimationStates = new Map<string, { key: PreviewItem; startedAt: number; duration: number }>()
@@ -648,7 +648,7 @@ export class Preview {
         this.mode,
         this.panelWidth,
         this.panelHeight,
-        this.skinState,
+        this.skinState, this.resolver?.androidKeyLayers,
       )
       : previewHitItem(
         this.keys,

@@ -9,9 +9,9 @@ const layoutPath = 'light/skin/port/py_26.ini'
 const marker = new Uint8Array(16 * 16 * 4)
 for (let i = 0; i < marker.length; i += 4) marker.set([240, 20, 140, 255], i)
 const skin = zipSync({
-  'skin/port/gen.ini': strToU8('[PANEL]\nSIZE=420,200\n'),
+  'skin/port/gen.ini': strToU8('[PANEL]\nBACK_STYLE=5\nSIZE=420,200\n'),
   'skin/port/py_26.ini': strToU8('[PANEL]\nBACK_STYLE=4\nKEY_NUM=1\n[KEY1]\nVIEW_RECT=20,20,160,160\nCENTER=q\nBACK_STYLE=1\nFORE_STYLE=2,3,0,3\nFORE_OFFSET=-50,25;-50,-20;0,-20;50,-20\n'),
-  'skin/port/py_9.ini': strToU8('[PANEL]\nBACK_STYLE=5\nKEY_NUM=1\n[KEY1]\nVIEW_RECT=20,20,160,160\nCENTER=q\nBACK_STYLE=1\n'),
+  'skin/port/py_9.ini': strToU8('[PANEL]\nKEY_NUM=1\n[KEY1]\nVIEW_RECT=20,20,160,160\nCENTER=q\nBACK_STYLE=1\n'),
   'skin/res/default.css': strToU8('[STYLE1]\nNM_COLOR=2277BB\nHL_COLOR=AA2233\n[STYLE2]\nSHOW=Q\nFONT_SIZE=20\n[STYLE3]\nNM_IMG=marker,1\n[STYLE4]\nNM_COLOR=007733\n[STYLE5]\nNM_COLOR=770033\n'),
   'skin/res/marker.til': strToU8('[IMG1]\nSOURCE_RECT=0,0,16,16\n'),
   'skin/res/marker.png': encodePng({ width: 16, height: 16, data: marker }),
@@ -77,6 +77,37 @@ try {
   assert.equal(await page.locator('.canvas-wrap[data-exploded-preview]').count(), 0)
   if (process.env.PANEL_LAYER_SCREENSHOT) await page.screenshot({ path: process.env.PANEL_LAYER_SCREENSHOT })
 
+  const preview = page.locator('#preview')
+  const currentLayer = page.locator('.ui-canvas-layer-status strong')
+  const switchLayer = async (shortcut, name) => {
+    await preview.press(shortcut)
+    await currentLayer.filter({ hasText: name }).waitFor()
+  }
+  const assertOnlyLayer = async name => {
+    await layersTab.waitFor()
+    if (!await group.isVisible()) await layersTab.click()
+    await page.waitForFunction(expected => {
+      const labels = document.querySelectorAll('#panel-layer-styles .ui-layer-preview-row > span')
+      return labels.length === 1 && labels[0].textContent === expected
+    }, name)
+  }
+  await switchLayer('Tab', '键盘背景')
+  await assertOnlyLayer('键盘背景')
+  await switchLayer('Tab', '按键背景')
+  await assertOnlyLayer('按键背景')
+  await switchLayer('Tab', '按键前景 1')
+  await assertOnlyLayer('前景 1')
+  await switchLayer('Tab', '按键前景 2')
+  await assertOnlyLayer('前景 2')
+  await switchLayer('Shift+Tab', '按键前景 1')
+  await switchLayer('Shift+Tab', '按键背景')
+  await switchLayer('Shift+Tab', '键盘背景')
+  await switchLayer('Shift+Tab', '整体')
+  if (!await group.isVisible()) await layersTab.click()
+  await normalCanvases.nth(4).waitFor()
+  assert.deepEqual(await captions(), ['键盘背景', '按键背景', '前景 1', '前景 2', '前景 4'])
+  assert.deepEqual(await history(), before, 'switching inspector layers does not edit the skin')
+
   await waitPressedPixel([170, 34, 51, 255])
   await normal.focus()
   await page.keyboard.press('Tab')
@@ -134,12 +165,75 @@ try {
   assert.deepEqual(await captions(), ['键盘背景', '按键背景', '前景 1'])
   assert.deepEqual(await pixel(0, 90, 90), [119, 0, 51, 255])
   await rail.getByRole('button', { name: '面板', exact: true }).click()
+  const panelStyle = page.locator('#document-fields [data-inspector-group-label="面板"] [data-document-key="BACK_STYLE"]')
+  assert.equal(await panelStyle.getByRole('textbox').inputValue(), '5')
+  await switchLayer('Tab', '键盘背景')
+  await rail.getByRole('button', { name: '键盘背景', exact: true }).click()
+  const background = page.locator('#document-fields [data-inspector-group-label="键盘背景"] [data-document-key="BACK_STYLE"]')
+  const reference = background.getByRole('textbox')
+  const panelReferences = () => page.evaluate(async () => {
+    const { appState } = await import('/src/app/state.ts')
+    const { genConfigPath } = await import('/src/app/config-context.ts')
+    return [
+      appState.layoutDocument.get('PANEL', 'BACK_STYLE') ?? null,
+      appState.archive.readIni(genConfigPath()).get('PANEL', 'BACK_STYLE'),
+    ]
+  })
+  const inherited = await history()
+  assert.equal(await reference.inputValue(), '5')
+  assert.deepEqual(await panelReferences(), [null, '5'])
+  assert.deepEqual(await history(), inherited)
+  await reference.fill('4')
+  await reference.press('Tab')
+  assert.deepEqual(await panelReferences(), ['4', '5'])
+  await page.locator('#desktop-undo').click()
+  assert.equal(await reference.inputValue(), '5')
+  assert.deepEqual(await panelReferences(), [null, '5'])
+  await background.hover()
+  await background.getByRole('button', { name: '移除', exact: true }).click()
+  assert.deepEqual(await panelReferences(), ['0', '5'])
+  await page.locator('.inspector-reset').click()
+  assert.equal(await reference.inputValue(), '5')
+  assert.deepEqual(await panelReferences(), [null, '5'])
+  await switchLayer('Shift+Tab', '整体')
   await page.getByRole('button', { name: '筛选属性', exact: true }).click()
   await page.getByRole('searchbox', { name: '筛选属性' }).fill('图层样式')
   await group.waitFor()
   assert.equal(await page.locator('#quick-inspector .inspector-filter-empty').isVisible(), false)
   await page.getByRole('searchbox', { name: '筛选属性' }).press('Escape')
   await selectLayout(layoutPath)
+  const bounds = await preview.boundingBox()
+  await preview.click({ position: { x: bounds.width * 90 / 420, y: bounds.height * 90 / 200 } })
+  await page.locator('#selected-key').filter({ hasText: /^按键 1$/ }).waitFor()
+  await switchLayer('Tab', '键盘背景')
+  await switchLayer('Tab', '按键背景')
+  const backgroundTab = rail.getByRole('button', { name: '按键背景', exact: true })
+  await backgroundTab.click()
+  const keyStyles = page.locator('#quick-inspector .key-appearance-fields')
+  await keyStyles.waitFor()
+  await keyStyles.locator('.style-ref-row:visible').filter({ has: page.locator('input[data-key-field="BACK_STYLE"]') }).waitFor()
+  assert.equal(await keyStyles.locator('.style-ref-row:visible').count(), 1)
+  assert.equal(await rail.getByRole('button', { name: '布局', exact: true }).count(), 0)
+  await switchLayer('Shift+Tab', '键盘背景')
+  await switchLayer('Shift+Tab', '整体')
+  const setPreviewMode = async mode => {
+    await page.locator('#preview-mode-trigger').hover()
+    await page.locator(`#preview-modes [data-preview-mode="${mode}"]`).click()
+  }
+  await setPreviewMode('flat')
+  await page.locator('#preview-layer-foreground-2 [data-preview-source="preview"] [data-section="KEY1"]').click()
+  await currentLayer.filter({ hasText: /^按键前景 2$/ }).waitFor()
+  await rail.getByRole('button', { name: '前景 2', exact: true }).waitFor()
+  assert.deepEqual(await rail.locator('.inspector-group-label').allTextContents(), ['前景 2'])
+  await keyStyles.locator('input[data-style-reference-index="1"]').waitFor()
+  assert.deepEqual(await keyStyles.locator('.ui-style-ref input[data-style-reference-index]').evaluateAll(inputs =>
+    inputs.filter(input => input.getClientRects().length).map(input => input.dataset.styleReferenceIndex)), ['1'])
+  await setPreviewMode('default')
+  await currentLayer.filter({ hasText: /^整体$/ }).waitFor()
+  await rail.getByRole('button', { name: '布局', exact: true }).waitFor()
+  await page.locator('#selected-key').filter({ hasText: /^按键 1$/ }).waitFor()
+
+  await preview.press('Escape')
   await page.setViewportSize({ width: 393, height: 852 })
   const handle = page.locator('#mobile-inspector-resize')
   await handle.press('Home')
@@ -156,8 +250,40 @@ try {
   if (process.env.PANEL_LAYER_SCREENSHOT) await page.screenshot({ path: process.env.PANEL_LAYER_SCREENSHOT.replace('.png', '-mobile.png') })
   await closeButton.click()
   await mobileDialog.waitFor({ state: 'detached' })
+  await page.locator('.ui-canvas-layer-status').click()
+  await page.locator('dialog[data-variant="canvas-layers"]').getByRole('option', { name: '前景 2', exact: true }).click()
+  await assertOnlyLayer('前景 2')
   assert.deepEqual(errors, [])
-  console.log('Panel layer previews, state isolation, replacement, undo, download and mobile dialog passed')
+
+  const bda = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
+  await bda.addInitScript(() => {
+    localStorage.setItem('onboarding-tour-v1', 'done')
+    localStorage.setItem('keyskin-disclaimer-shown', '1')
+  })
+  await bda.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+  await bda.locator('#browser-open').setInputFiles({ name: '文字层.bda', mimeType: 'application/octet-stream',
+    buffer: await readFile(new URL('../public/default-template.bda', import.meta.url)) })
+  await bda.waitForFunction(() => !document.querySelector('#open').disabled && !document.querySelector('.canvas-wrap').classList.contains('empty'))
+  const closeBda = bda.locator('#file-operation-dialog[open] #file-operation-close')
+  if (await closeBda.isVisible()) await closeBda.click()
+  await bda.locator('#mode').selectOption('edit', { force: true })
+  const { section, slot, text } = await bda.evaluate(async () => {
+    const { preview } = await import('/src/app/canvas-interaction.ts')
+    const { appearance } = (await import('/src/app/bda-documents.ts')).currentBdaAppearance()
+    const fore = appearance.panels.get('py_9').keys.get('KEY_B').foreStyles
+    const slot = fore.findLastIndex(ref => ref.type === 'text')
+    return { section: preview.keys.find(key => key.center === 'b').section, slot, text: appearance.textStyles.get(fore[slot].key).contentText }
+  })
+  await bda.locator('#preview-mode-trigger').hover()
+  await bda.locator('[data-preview-mode="flat"]').click()
+  await bda.locator(`#preview-layer-foreground-${slot + 1} [data-preview-source="preview"] [data-section="${section}"]`).click()
+  const bdaRail = bda.locator('#mobile-inspector-groups')
+  await bdaRail.getByRole('button', { name: '文字', exact: true }).click()
+  const content = bda.locator('.key-typography-fields [data-style-field="CONTENT_TEXT"]')
+  await content.waitFor()
+  assert.equal(await content.inputValue(), text)
+  assert.deepEqual(await bdaRail.locator('.inspector-group-label').allTextContents(), [`前景 ${slot + 1}`, '文字'])
+  console.log('Panel layer previews, BDA foreground text, state isolation, replacement, undo, download and mobile dialog passed')
 } finally {
   await browser.close()
   await server.close()

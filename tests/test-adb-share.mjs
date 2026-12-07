@@ -47,6 +47,7 @@ try {
           if (cmd === 'share_skin_adb') {
             window.adbProgress({ index: 0, message: '等待百度输入法完成导入；请在设备上查看兼容性或权限提示' })
             await new Promise((resolve, reject) => { window.finishAdbShare = resolve; window.rejectAdbShare = reject })
+            return args.format === 'bds' ? [1080, 2400] : null
           }
           if (cmd === 'cancel_adb_share') {
             window.rejectAdbShare?.(new Error('已取消分享到 ADB'))
@@ -167,6 +168,7 @@ try {
       const log = page.locator('#file-operation-log')
       await log.locator('summary').click()
       assert.match(await log.textContent(), /分享方式：ADB[\s\S]*等待百度输入法完成导入[\s\S]*ADB 推送及导入流程已返回/)
+      assert.match(await log.textContent(), /目标屏幕：1080 × 2400/)
       assert.doesNotMatch(await log.textContent(), /saved-device|192\.0\.2\.10/)
       await log.getByRole('button', { name: '导出日志', exact: true }).click()
       await log.getByText('日志已保存。').waitFor()

@@ -14,9 +14,8 @@ const layout = 'light/port/py_26.ini', styles = 'light/res/default.css'
 files[layout] = strToU8(strFromU8(files[layout])
   .replace('FORE_STYLE=3,4', 'FORE_STYLE=3,4,7\nSHOW=6\nANIM_STYLE=5')
   .replace('[KEY2]\nBACK_STYLE=2\n', '$&FORE_STYLE=8\n'))
-for (const [name, source] of [['Inter', 'inter-latin'], ['Mono', 'ibm-plex-mono-400']]) {
-  files[`light/res/${name}.ttf`] = readFileSync(new URL(`../public/fonts/${source}.woff2`, import.meta.url))
-}
+files['light/res/Inter.ttf'] = readFileSync(new URL('../tests/fixtures/inter-latin.woff2', import.meta.url))
+files['light/res/Mono.ttf'] = readFileSync(new URL('../public/fonts/ibm-plex-mono-400.woff2', import.meta.url))
 const atlasPixels = new Uint8Array(24 * 12 * 4).fill(128)
 for (let i = 0; i < atlasPixels.length; i += 4) atlasPixels[i] = (i / 4 % 24) * 11
 files['light/res/btn.png'] = encodePng({ width: 24, height: 12, data: atlasPixels })

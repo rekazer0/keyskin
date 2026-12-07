@@ -4,12 +4,12 @@ import { showSkinLoadProgress, showFileOperationProgress, showFileOperationResul
 import { flushSourceAutosave, activateSourceWorkspace, sourceFilesPayload, decodeBase64Archive, sourceArchiveFromFiles } from "./source-workspace"
 import { ask } from "./ask.ts"
 import { appState } from "./state"
-import { releaseKeySound, keySoundBuffers, sourceDirectoryEnabledBySettings, isTauri, isAndroidTauri, exportTargets, LAST_SOURCE_WORKSPACE_KEY, isIOSWeb, isAndroidWeb, syncMobileShareLabel, mobileLayoutQuery, mobilePortraitQuery } from "./canvas-interaction"
+import { releaseKeySound, keySoundBuffers, sourceDirectoryEnabledBySettings, isTauri, isAndroidTauri, exportTargets, LAST_SOURCE_WORKSPACE_KEY, isIOSWeb, isAndroidWeb, syncMobileShareLabel, mobilePortraitQuery } from "./canvas-interaction"
 import { SkinArchive } from "../skin.ts"
 import { releaseEmbeddedFonts } from "../atlas.ts"
 import { prefixedSourcePath } from "../source-tree.ts"
 import { exportFormatFromPath, exportName, skinFileName, summarizeWarnings, type ExportFormat } from "../export.ts"
-import { bdaCompatibilityWarnings, bdaPlatform, type BdaPlatform, convertBdaPlatform } from "../bda-platform.ts"
+import { bdaCompatibilityWarnings, type BdaPlatform, convertBdaPlatform } from "../bda-platform.ts"
 import { releaseImagePreviewURL } from "../image-preview.ts"
 import { clearImageSlicePicker } from "./image-pickers"
 import { aiDesignStatus, aiDesignPanel, aiSessions, aiNewSession, theme, mode, device, canvasBackground, canvasWrap, documentName, saveButton, layout } from "./dom"
@@ -125,7 +125,7 @@ export async function loadArchive(
   const preferredDevice = localStorage.getItem("default-device")
   const initialDevice = preferredDevice === "canvas" ? canvasDeviceValue(canvasBackground.value as CanvasBackground) : preferredDevice
   if (initialDevice && Array.from(device.options).some((option) => option.value === initialDevice)) device.value = initialDevice
-  resetPreviewViewport(mobileLayoutQuery.matches)
+  resetPreviewViewport(true)
   if (mobilePortraitQuery.matches) mode.value = "preview"
   canvasWrap.classList.remove("empty")
   appState.currentPath = path
@@ -260,7 +260,7 @@ export async function loadSourceWorkspace(path: string, skinPath = "", template?
       data: typeof file.data === "string" ? decodeBase64Archive(file.data) : file.data,
     }))
   if (!sourceFiles.length) throw new Error("源码文件夹为空")
-  const sourceArchive = sourceArchiveFromFiles(sourceFiles)
+  const sourceArchive = sourceArchiveFromFiles(sourceFiles, exportFormatFromPath(skinPath || name))
   const connected = !template || sourceDirectoryEnabledBySettings()
   await loadArchive(sourceArchive, skinPath, Boolean(template), connected ? path : "", skinPath || template ? "" : name, sourcePrefix)
   if (template) {
@@ -595,6 +595,7 @@ export async function writeToChosenFile(
   filename: string,
   bytes: Uint8Array,
   description = "文件",
+  downloadPrompt?: string,
 ): Promise<string | undefined> {
   logShareExport(`输出文件：${filename} · ${bytes.byteLength} bytes`)
   const extension = filename.match(/\.([^.\\/]+)$/)?.[1]
@@ -624,15 +625,15 @@ export async function writeToChosenFile(
     }) => Promise<BrowserSaveFileHandle>
   }).showSaveFilePicker
   const downloadBytes = async (retry = false) => {
-    updateFileOperationProgress(90, "正在准备下载…")
+    updateFileOperationProgress(downloadPrompt ? 92 : 90, "正在准备下载…")
     logShareExport("输出方式：浏览器下载")
     const link = document.createElement("a")
     const url = URL.createObjectURL(new Blob([bytes.slice().buffer], { type: "application/octet-stream" }))
     link.href = url
     link.download = filename
-    if (mobileWeb) {
+    if (mobileWeb || downloadPrompt) {
       link.textContent = "下载"
-      const tapped = await waitForTap(`${filename} 已生成，请点按下载。若内置浏览器不支持下载，请改用 Chrome、Safari 或键设客户端。`, link)
+      const tapped = await waitForTap(downloadPrompt ?? `${filename} 已生成，请点按下载。若内置浏览器不支持下载，请改用 Chrome、Safari 或键设客户端。`, link)
       if (!tapped) {
         URL.revokeObjectURL(url)
         return
@@ -661,7 +662,7 @@ export async function writeToChosenFile(
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
     return filename
   }
-  if (!picker) return downloadBytes()
+  if (!picker || downloadPrompt) return downloadBytes()
   let file: BrowserSaveFileHandle | undefined
   const pick = async () => {
     logShareExport("正在打开浏览器文件选择器（showSaveFilePicker）")
@@ -742,57 +743,4 @@ export async function saveArchive(
   return isTauri()
     ? saveNative(saveAs, format, suggestedName)
     : downloadArchive(format, suggestedName)
-}
-
-export async function shareArchiveToMobile(): Promise<boolean> {
-  if (!appState.archive) return false
-  const ios = isIOSWeb()
-  logShareExport(`分享方式：${isAndroidTauri() ? "Android 系统分享" : "Web Share API"}`)
-  if (!isAndroidTauri()) {
-    showFileOperationProgress()
-    if (!navigator.share) {
-      throw new Error("当前浏览器不支持系统文件分享")
-    }
-  }
-  // .ssf and .sxi go to the Sogou and Palm apps in their own format; Baidu on iOS reads .bdi and iOS .bda.
-  const ownFormat = appState.archive.format === "ssf" || appState.archive.format === "sxi"
-  if (ios && !ownFormat && appState.archive.format !== "bdi" && (appState.archive.format !== "bda" || bdaPlatform(appState.archive) !== "ios")) {
-    throw new Error("当前格式不支持 iOS，请先打开 .bdi 或 iOS 版 .bda 皮肤")
-  }
-  const format = mobileShareFormat()
-  const exported = await exportArchive(format, format === "bda" ? (isIOSWeb() ? "ios" : "android") : undefined)
-  if (!exported) return false
-  const currentName = documentName.textContent?.trim() || "皮肤"
-  const name = exportName(currentName, format)
-  logShareExport(`分享文件：${name} · ${exported.bytes.byteLength} bytes`)
-  if (isAndroidTauri()) {
-    updateFileOperationProgress(92, "正在交给系统分享…")
-    await invoke("share_file", { name, data: exported.bytes })
-    logShareExport("系统已接收分享请求")
-    return true
-  }
-  // WebKit shares the file under its name and types it by extension (WKShareSheet), so the .bdi/.bda/.ssf/.sxi
-  // suffix decides which input method iOS offers; Baidu declares com.baidu.inputMethod.skinFile for bdt/bdi/bds/bda.
-  const file = new File([new Uint8Array(exported.bytes).buffer], name, { type: "application/octet-stream" })
-  if (!navigator.share || navigator.canShare && !navigator.canShare({ files: [file] })) {
-    throw new Error("当前设备不支持系统文件分享")
-  }
-  // Only the file: with no URL or text, WebKit adds the title as a string item ahead of the files, and iOS then
-  // hides "copy to app" targets such as the input methods, which accept the skin file alone.
-  const share = async () => {
-    updateFileOperationProgress(92, "正在交给系统分享…")
-    try { await navigator.share!({ files: [file] }) }
-    catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") return false
-      throw error
-    }
-    logShareExport("系统已接收分享请求")
-    return true
-  }
-  // Packaging has already awaited asynchronous work. Older iOS versions do not
-  // expose userActivation, so always get a fresh tap there before calling share.
-  if (ios || navigator.userActivation && !navigator.userActivation.isActive) {
-    return waitForTap(`${name} 已生成，轻点“分享”继续`, "分享", share)
-  }
-  return share()
 }

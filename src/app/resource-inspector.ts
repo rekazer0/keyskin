@@ -38,7 +38,7 @@ import { field, section as sectionNode } from "./property-rows"
 import { renderSoundLibrary } from "./sound-library"
 import { baiduTypographyRows } from "./text-styles"
 import { keySoundSample } from "./style-card-preview"
-import { imageResourceCard, styleAddCard, styleCard, styleCategory, styleMatches, textStylePreview, textStyleSample } from "../style-card"
+import { imageResourceCard, styleAddCard, styleCard, styleCategory, styleMatches, styleTypeOptions, textStylePreview, textStyleSample } from "../style-card"
 import { isStyleAnimationField, STYLE_ANIM_FIELDS } from "../legacy-animation.ts"
 import { bindListActionKeys, emptyState, listToolbar } from "../dom-element.ts"
 import { releaseOnRemove } from "../dom-lifecycle.ts"
@@ -337,6 +337,14 @@ function usesResourceStyleCategories(): boolean {
   return browsingResources() || mobilePortraitQuery.matches
 }
 
+function styleGalleryEmptyState(category: string, query: string): HTMLElement {
+  if (appState.resourcePageStatistics?.types[category]) {
+    return query ? emptyState("search-x", "无搜索结果") : emptyState("search-x", "没有符合筛选条件的样式")
+  }
+  const type = category === "all" ? "" : styleTypeOptions.find(([value]) => value === category)?.[1] ?? ""
+  return emptyState("layers", `暂无${type}样式`)
+}
+
 function sameTextPreview(resolver: VisualResolver, id: string): boolean {
   return JSON.stringify(resolver.resolveText(id, false)) === JSON.stringify(resolver.resolveText(id, true))
 }
@@ -423,7 +431,7 @@ async function renderStyleResourceGallery(galleryCanvas: ReturnType<typeof thumb
     const id = addStyle()
     if (id) showStyle(id)
   }) : undefined)
-  if (!styleIDs.length) resourceGallery.prepend(emptyState(query ? "search-x" : "layers"))
+  if (!styleIDs.length) resourceGallery.prepend(styleGalleryEmptyState(category, query))
   syncResourceSelection()
   if (!appState.selectedStyleID && document.body.classList.contains("style-workspace") && styleIDs.length) selectStyleResource(styleIDs[0])
 }
@@ -466,6 +474,7 @@ async function renderBdaStyleResourceGallery(galleryCanvas: ReturnType<typeof th
   const definition = definitions[part.group]
   const sharedCategories = usesResourceStyleCategories()
   const group = styleCategory(definition.type)
+  const category = sharedCategories ? appState.resourceStyleType : group
   renderStyleFilters(group)
   resourceCategory.dataset.styleCategories = "bda"
   resourceCategory.replaceChildren(...bdaAppearanceStyleGroups.map(([value, label]) => new Option(label, value)))
@@ -473,7 +482,7 @@ async function renderBdaStyleResourceGallery(galleryCanvas: ReturnType<typeof th
   const query = resourceSearch.value.trim().toLowerCase()
   const categories = appState.styleUsageFilter !== "all" ? styleLibraryCategories() : undefined
   const entries = sortResources((sharedCategories ? Object.values(definitions) : Object.values(definitions).filter(({ type }) => styleCategory(type) === group)).flatMap(({ type, styles }) =>
-    [...styles.keys()].map(key => ({ type, key }))).filter(ref => styleMatches({ kind: ref.type, categories: categories?.get(bdaStyleID(ref)) ?? [], search: String(ref.key) }, sharedCategories ? appState.resourceStyleType : "all", appState.styleUsageFilter, query)), ref => String(ref.key))
+    [...styles.keys()].map(key => ({ type, key }))).filter(ref => styleMatches({ kind: ref.type, categories: categories?.get(bdaStyleID(ref)) ?? [], search: String(ref.key) }, category, appState.styleUsageFilter, query)), ref => String(ref.key))
   listHeader("样式", entries.length)
   resourceUploadButton.hidden = true
   resourceGallery.setAttribute("role", "listbox")
@@ -515,7 +524,7 @@ async function renderBdaStyleResourceGallery(galleryCanvas: ReturnType<typeof th
     })
     return button
   })
-  if (!entries.length) resourceGallery.append(emptyState(query ? "search-x" : "layers"))
+  if (!entries.length) resourceGallery.append(styleGalleryEmptyState(category, query))
   syncResourceSelection()
   if (!appState.selectedStyleID && document.body.classList.contains("style-workspace") && entries.length) choose(entries[0])
 }
@@ -574,6 +583,7 @@ export function renderResourceInspector(): void {
   styleListToolbar.hidden = true
   resourceRenameButton.hidden = appState.resourceInspectorMode !== "image"
   if (appState.resourceInspectorMode === "style") {
+    resourceGallery.dataset.kind = "style"
     void renderStyleResourceGallery(galleryCanvas)
     return
   }

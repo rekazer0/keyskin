@@ -132,7 +132,6 @@ export function selectParentObject(): void {
   appState.selectedCandidate = false
   preview.setSelected([])
   toolbarPreview.setSelected([])
-  if (appState.inspectorTab !== "source") appState.inspectorTab = "properties"
   syncCandidateSelection()
   updateInspectorView()
   populateKeyInspector()

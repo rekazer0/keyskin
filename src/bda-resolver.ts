@@ -1,5 +1,5 @@
 import { decodeBdaAppearance } from "./bda-decode.ts"
-import { type VisualResolver, type Visual, type TextVisual, type StyleTextVisual, pngBitmap } from "./atlas.ts"
+import { type VisualResolver, type Visual, type TextVisual, type StyleTextVisual, skinImageBitmap } from "./atlas.ts"
 import { type BdaAppearance, bdaStyleRef } from "./bda.ts"
 import { SkinArchive } from "./skin.ts"
 import { pngSize } from "./ssf/ssf-png.ts"
@@ -83,7 +83,7 @@ export class BdaResolver implements VisualResolver {
   }
 
   private bitmap(archive: SkinArchive, path: string): Promise<ImageBitmap | undefined> {
-    return pngBitmap(archive.getBytes(path)!)
+    return skinImageBitmap(archive.getBytes(path)!)
   }
 
   sourceSize(styleID: string, highlighted: boolean): { width: number; height: number } | undefined {

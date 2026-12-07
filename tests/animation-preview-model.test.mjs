@@ -2,12 +2,42 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { IniDocument } from '../src/ini.ts'
 import { bdaPreviewClip, iniPreviewClip } from '../src/animation-preview-model.ts'
-import { motionAt } from '../src/native-motion.ts'
+import { decodeFrames, motionAt } from '../src/native-motion.ts'
 import { animationTable } from './helpers/sxi-animation-fixture.mjs'
 import { animationsIni } from '../src/palm/sxi-style.ts'
 import { palmPreviewClip } from '../src/palm/palm-preview-clip.ts'
 
 const size = { width: 100, height: 50 }
+
+test('partially decoded animations release every owned frame before falling back to a still image', async t => {
+  const closed = []
+  const bitmap = name => ({ width: 1, height: 1, close: () => closed.push(name) })
+  class Decoder {
+    tracks = { ready: Promise.resolve(), selectedTrack: { frameCount: 2 } }
+    async decode({ frameIndex }) {
+      return { image: { frameIndex, close: () => closed.push(`frame-${frameIndex}`) } }
+    }
+    close() { closed.push('decoder') }
+  }
+  const still = bitmap('still')
+  for (const [name, value] of Object.entries({
+    ImageDecoder: Decoder,
+    createImageBitmap: async source => {
+      if (source instanceof Blob) return still
+      if (source.frameIndex === 1) throw new Error('bad frame')
+      return bitmap('partial')
+    },
+  })) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name)
+    Object.defineProperty(globalThis, name, { configurable: true, value })
+    t.after(() => { if (previous) Object.defineProperty(globalThis, name, previous); else delete globalThis[name] })
+  }
+  const bytes = Uint8Array.of(0)
+  const frames = await decodeFrames(bytes, 'image/webp')
+  assert.deepEqual(frames, [{ visual: { image: still, source: [0, 0, 1, 1] }, duration: 100 }])
+  assert.equal(await decodeFrames(bytes, 'image/webp'), frames)
+  assert.deepEqual(closed, ['frame-0', 'frame-1', 'partial', 'decoder'])
+})
 const document = IniDocument.parse('[ANIM1]\nCATEGORY=0\nTYPE=2\nDURATION=100\nDELAY=20\nFROM=0,0\nTO=100,100\nREPEAT_CNT=2\nREPEAT_MODE=1\n[ANIM2]\nCATEGORY=0\nTYPE=0\nDURATION=80\nFROM=255\nTO=0\n[ANIM3]\nCATEGORY=1\nBUILD_LIST=1,2\nBUILD_METHOD=1\n')
 
 test('inspector samples full repeats, reverse, delay and relative translation without rewriting INI', () => {

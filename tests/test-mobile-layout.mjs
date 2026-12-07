@@ -1,4 +1,4 @@
-import { openEditorTemplate } from "../tests/helpers/open-editor-template.mjs"
+import { dismissStartupDisclaimer, openEditorTemplate } from "../tests/helpers/open-editor-template.mjs"
 // Mobile layout regression test.
 // Run: node scripts/test-mobile-layout.mjs
 // Starts a Vite dev server and drives Chromium through Playwright (a local or global
@@ -8,7 +8,6 @@ import { execSync } from "node:child_process"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { createServer } from "vite"
-import { acceptAskDialogs } from "../tests/helpers/ask-dialogs.mjs"
 
 async function loadPlaywright() {
   const candidates = [process.env.PLAYWRIGHT_MODULE, "playwright"]
@@ -46,12 +45,12 @@ async function withPage(viewport, run, { mobile = true, storage = {}, colorSchem
   const page = await context.newPage()
   const errors = []
   page.on("pageerror", (error) => errors.push(error.message))
-  await acceptAskDialogs(page)
   await page.addInitScript((entries) => {
     for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value)
   }, storage)
   await page.goto(baseURL)
   await page.waitForSelector(".template-card", { state: "attached" })
+  await dismissStartupDisclaimer(page)
   try {
     await run(page)
     assert.deepEqual(errors, [], "page errors")
@@ -143,21 +142,34 @@ const portraitPhones = [
 async function assertPreviewToolbar(page) {
   const toolbar = await rect(page, '.preview-toolbar')
   const canvas = await rect(page, '.canvas-wrap')
-  assert.ok(toolbar.visible && Math.abs(toolbar.bottom - canvas.y) <= 1, 'toolbar sits above the canvas without covering it')
+  assert.ok(toolbar.visible && toolbar.height === 32 && Math.abs(toolbar.bottom - canvas.y) <= 1, 'compact toolbar sits above the canvas without covering it')
   let right = toolbar.x
-  for (const selector of ['#toggle-guides', '#skin-state-control:not([hidden])', '#device-control', '[data-mobile-choice="orientation"]', '[data-mobile-choice="theme"]']) {
-    if (!await page.locator(selector).count()) continue
+  for (const selector of ['#toggle-guides', '#skin-state-control', '.preview-toolbar .ui-canvas-layer-status', '.preview-choice[data-mobile-choice="orientation"]', '.preview-choice[data-mobile-choice="theme"]', '#mobile-canvas-options']) {
+    if (selector === '#skin-state-control' && await page.locator(selector).isHidden()) continue
     const control = await rect(page, selector)
-    assert.ok(control.visible && control.height >= 44 && control.width >= 44, `${selector} has a full-size touch target`)
+    assert.ok(control.visible && control.height === 28 && control.width >= 28, `${selector} uses the compact control size`)
     assert.ok(control.x >= right && control.right <= toolbar.right, `${selector} fits in order on the toolbar`)
     right = control.right
+  }
+  for (const selector of ['#device-control', '#preview-layer-press', '#mobile-zoom-fit', '.preview-zoom-control', '.canvas-wrap .ui-canvas-layer-status']) {
+    assert.equal(await page.locator(`${selector}:visible`).count(), 0, `${selector} is no longer a separate canvas control`)
   }
 }
 
 async function assertPreviewSecondaryMenu(page) {
   await page.locator('#mobile-app-more > summary').click()
-  await page.locator('#mobile-app-more [data-mobile-action=mobile-canvas-options]').click()
+  for (const action of ['mobile-canvas-options', 'canvas-gestures']) {
+    assert.equal(await page.locator(`#mobile-app-more [data-mobile-action=${action}]`).isVisible(), false, `${action} is not repeated in the more menu while editing`)
+  }
+  for (const action of ['preview-zoom-reset', 'preview-zoom-fit']) {
+    assert.equal(await page.locator(`#mobile-app-more [data-mobile-action=${action}]`).isVisible(), true, `${action} is available in the more menu`)
+  }
+  await page.keyboard.press('Escape')
+  await page.locator('#mobile-canvas-options').click()
   const options = page.getByRole('dialog', { name: '画布选项', exact: true })
+  await options.evaluate(dialog => Promise.all(dialog.getAnimations().map(animation => animation.finished)))
+  assert.equal(await options.locator('.ui-segmented[aria-label="预览模式"] button').count(), 4, 'preview modes share the canvas options sheet')
+  await options.getByRole('switch', { name: '单指拖动平移' }).waitFor()
   const device = options.getByRole('combobox', { name: '设备' })
   const deviceBox = await device.boundingBox()
   assert.ok(deviceBox.height >= 44, 'device select has a full-size touch target')
@@ -172,6 +184,11 @@ async function assertPreviewSecondaryMenu(page) {
     assert.ok((await selected.boundingBox()).height >= 44, `${label} has a full-size touch target`)
     assert.ok(Math.abs((await choices.boundingBox()).x - (await options.locator(".ui-select").boundingBox()).x) <= 1, `${label} aligns with device select`)
     await choices.locator('[aria-pressed="false"]').first().click()
+    if (selector === '#theme') {
+      const confirm = page.getByRole('dialog', { name: '创建深色目录？', exact: true })
+      await confirm.getByRole('button', { name: '取消', exact: true }).click()
+      await confirm.waitFor({ state: 'detached' })
+    }
     const actualLabel = await page.locator(selector).evaluate(select => select.selectedOptions[0].textContent)
     assert.equal(await selected.textContent(), actualLabel, 'sheet reflects the actual variant, including rejected unavailable variants')
     await selected.waitFor()
@@ -183,7 +200,7 @@ async function assertPreviewSecondaryMenu(page) {
   assert.equal(await page.locator('#toggle-guides').getAttribute('aria-pressed'), String(!before))
   await page.keyboard.press('Escape')
   await options.waitFor({state:'hidden'})
-  assert.equal(await page.locator('#mobile-app-more > summary:focus').count(), 1)
+  assert.equal(await page.locator('#mobile-canvas-options:focus').count(), 1)
 }
 
 async function openFiles(page) {
@@ -222,7 +239,7 @@ for (const viewport of portraitPhones) {
     assert.equal(await page.locator('.mobile-welcome-hero h1').textContent(), '键设')
     const navigation = await rect(page, '#mobile-navigation')
     assert.equal(navigation.visible, true, 'welcome keeps its home navigation')
-    assert.equal(navigation.height, 56, 'home uses the same floating capsule as editing')
+    assert.equal(navigation.height, 52, 'home uses the compact floating capsule')
     assert.ok(navigation.bottom <= viewport.height && navigation.y >= workspace.bottom - 1, 'welcome navigation sits below the page')
     assert.equal(await page.locator('#mobile-navigation [aria-current="page"]').textContent(), '首页')
     assert.deepEqual(await page.locator('#mobile-navigation button:visible').allTextContents(), ['首页', '编辑', '资源', '设置'])
@@ -242,7 +259,7 @@ for (const viewport of portraitPhones) {
     assert.ok(workspace.height >= 180 && inspector.height >= 72)
     assert.equal((await rect(page, '.titlebar')).height, 48, 'compact header preserves the workspace')
     const navigation = await rect(page, '#mobile-navigation')
-    assert.equal(navigation.height, 56, 'floating capsule follows the reference height')
+    assert.equal(navigation.height, 52, 'editing uses the same compact capsule as home')
     assert.ok(navigation.x >= 12 && navigation.right <= viewport.width - 12, 'capsule leaves symmetric side gutters')
     assert.deepEqual(await page.locator('#mobile-navigation button:visible').allTextContents(), ['首页', '编辑', '资源', '设置'])
     assert.equal(await page.locator('#mobile-preview-summary, #mobile-canvas-mode, .mobile-canvas-options, #mobile-share-page, .titlebar #recent-files').count(), 0, 'marked controls are removed')
@@ -379,11 +396,12 @@ await check('geometry, undo and selection survive navigation with the PC inspect
   await openTemplate(page, 'official-android-bds')
   await setEditMode(page)
   await selectKey(page)
+  await page.locator('#mobile-inspector-resize').press('ArrowUp')
   const rail = page.getByRole('group', { name: '属性导航' })
   const position = page.locator('#quick-inspector [data-key-field="x"]')
   const positionY = page.locator('#quick-inspector [data-key-field="y"]')
   const x = await position.boundingBox(), y = await positionY.boundingBox(), nav = await rail.boundingBox()
-  assert.ok(x.x + x.width <= y.x && x.y === y.y && y.x + y.width <= nav.x, 'X/Y are side by side to the left of the rail')
+  assert.ok(x.x + x.width <= y.x && x.y === y.y && y.x + y.width <= nav.x, 'X/Y are side by side to the left of the category rail')
   assert.equal(await page.getByRole('slider', { name: 'X 位置滑块', exact: true }).count(), 0)
   await rail.getByRole('button', { name: '样式', exact: true }).tap()
   assert.equal(await rail.getByRole('button', { name: '样式', exact: true }).getAttribute('aria-pressed'), 'true')
@@ -395,7 +413,7 @@ await check('geometry, undo and selection survive navigation with the PC inspect
   await filter.press('Escape')
   await rail.getByRole('button', { name: '布局', exact: true }).tap()
   await assertPreviewToolbar(page)
-  assert.equal(await page.locator('[data-key-action-ref="copy"]').isHidden(), true)
+  assert.equal(await page.getByRole('button', { name: '更多对象操作' }).count(), 0)
   const summaryX = Number(await position.inputValue())
   const editPosition = async (value) => {
     await position.fill(String(value))
@@ -424,13 +442,12 @@ await check('geometry, undo and selection survive navigation with the PC inspect
   }
   await page.locator('#mobile-inspector-resize').dblclick()
   assert.equal(await page.locator('#mobile-inspector-resize').getAttribute('aria-valuenow'),'32')
-  await page.locator('#inspector-actions-more > summary').click()
-  assert.equal(await page.locator('#inspector-actions-more [data-key-action-ref="copy"]').isVisible(), true)
-  await page.locator('#inspector-actions-more [data-key-action-ref="delete"]').click()
+  assert.equal(await page.locator('#mobile-key-copy').isVisible(), true)
+  await page.locator('#mobile-key-delete').click()
   assert.equal(await page.locator('dialog[open][data-delete-confirmation]').count(), 0)
   await page.waitForFunction(selected => document.querySelector('#selected-key').textContent !== selected, selected)
   await page.locator('#mobile-undo').tap()
-  await assertNoPageOverflow(page, 'geometry and object menu')
+  await assertNoPageOverflow(page, 'geometry and key commands')
 }))
 
 for (const colorScheme of ['light','dark']) {
@@ -449,7 +466,7 @@ for (const colorScheme of ['light','dark']) {
       const style = getComputedStyle(node)
       return [style.paddingBottom, style.scrollPaddingBottom]
     })
-    assert.deepEqual(inset, ['114px', '114px'], 'the property scroll area clears the navigation and safe area once')
+    assert.deepEqual(inset, ['110px', '110px'], 'the property scroll area clears the navigation and safe area once')
     const accent = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim())
     assert.equal(accent.toLowerCase(), colorScheme === 'dark' ? '#7a9bff' : '#3a6df0')
     await openFiles(page)
@@ -506,6 +523,11 @@ await check('more drops from the titlebar and scrolls on a short phone', () => w
   const [panel, titlebar, navigation] = await Promise.all([menu.boundingBox(), rect(page, '.titlebar'), rect(page, '.ui-mobile-navigation')])
   assert.ok(panel.y >= titlebar.bottom, 'the menu starts below the titlebar')
   assert.ok(panel.x > 0 && panel.x + panel.width < 320 && panel.y + panel.height < navigation.y, 'the menu stays within the workspace')
+  // 编辑模式的菜单已经短到不用滚动，滚动行为改在菜单更长的交互预览里验证。
+  await page.locator('#mobile-app-more [data-mobile-action=mode]').click()
+  await page.waitForFunction(() => document.querySelector('#mode').value === 'preview')
+  assert.equal(await page.locator('#mobile-app-more').getAttribute('open'), null, 'switching the mode closes the menu')
+  await trigger.click()
   const closeBeforeScroll = await close.boundingBox()
   await trigger.press('End')
   assert.ok(await menu.evaluate(element => element.scrollTop > 0), 'keyboard can reach the final item in the scrollable menu')
@@ -567,6 +589,10 @@ for (const viewport of [{width:740,height:360},{width:1280,height:800}]) {
     await assertNoPageOverflow(page,'desktop')
     assert.equal(await page.locator('.mobile-workspace-tabs').count(),0)
     assert.equal((await rect(page,'#mobile-app-more')).visible,false)
+    if (viewport.width > 760) {
+      assert.equal((await rect(page,'main > aside')).visible,false, 'desktop overview gives the project sidebar space to the canvas')
+      await page.locator('#workspace-navigation [data-workspace-page="source"]').click()
+    }
     assert.equal((await rect(page,'main > aside')).visible,true)
     assert.equal((await rect(page,'main > .source')).visible,true)
     assert.equal((await rect(page,'main > .workspace')).visible,true)

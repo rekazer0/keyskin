@@ -60,6 +60,10 @@ function readRecentFiles(): RecentFile[] {
   }
 }
 
+export function latestRecentFile(): RecentFile | undefined {
+  return readRecentFiles()[0]
+}
+
 export function recentSourceForPath(path: string): string | undefined {
   return readRecentFiles().find(item => item.path === path)?.source
 }
@@ -99,18 +103,23 @@ function formatRecentTime(at: number): string {
   return new Date(at).toLocaleDateString("zh-CN")
 }
 
-function openRecentFile(item: RecentFile): void {
+/** 回到内存里还没关闭的当前文档：回到首页后再点它，不重新加载、不丢未保存修改。 */
+export function resumeCurrentDocument(): void {
+  canvasWrap.classList.remove("empty")
+  if (mobilePortraitQuery.matches) {
+    if (appState.layoutPath && (appState.selectedPath !== appState.layoutPath || appState.resourceConfigActive)) selectFile(appState.layoutPath)
+    selectChoice(mode, "preview")
+  }
+}
+
+export function openRecentFile(item: RecentFile): void {
   if (appState.fileOperationRunning || appState.recentDeleting) return
   const template = recentTemplateId(item.path)
   // 当前皮肤直接重用内存中的文档，不重新加载、不丢未保存修改。
   if (appState.archive && (template !== undefined
     ? item.path === appState.currentTemplatePath
     : !appState.unsavedNew && item.path === appState.currentPath)) {
-    canvasWrap.classList.remove("empty")
-    if (mobilePortraitQuery.matches) {
-      if (appState.layoutPath && (appState.selectedPath !== appState.layoutPath || appState.resourceConfigActive)) selectFile(appState.layoutPath)
-      selectChoice(mode, "preview")
-    }
+    resumeCurrentDocument()
     return
   }
   void runFileOperation("打开", async () => {
@@ -127,8 +136,11 @@ function recentFolderLabel(path: string): string {
   return folder.length > 2 ? `…/${folder.slice(-2).join("/")}` : folder.join("/")
 }
 
-function recentFormatLabel(path: string): string {
-  return path.match(/\.(bdi|bds|bda|m?ssf|sxi|it|itx)$/i)?.[0]?.toLowerCase() ?? "皮肤"
+export function recentFileExtension(item: RecentFile): string {
+  const template = recentTemplateId(item.path)
+  if (template !== undefined) return builtInProjectTemplateExtension(template)
+  const name = item.path.startsWith("content://") ? item.name : item.path
+  return name.match(/\.(bdi|bds|bda|m?ssf|sxi|it|itx)$/i)?.[0]?.toLowerCase() ?? ""
 }
 
 function recentCard(item: RecentFile): HTMLButtonElement {
@@ -141,6 +153,7 @@ function recentCard(item: RecentFile): HTMLButtonElement {
   if (template === undefined || item.source) card.title = `打开 ${item.name}${template === undefined ? `\n${item.path}` : ""}${item.source ? `\n源码目录：${item.source}` : ""}`
   const preview = document.createElement("span")
   preview.className = "template-preview"
+  preview.dataset.recentPreview = ""
   preview.ariaHidden = "true"
   const foot = document.createElement("span")
   foot.className = "template-foot"
@@ -149,13 +162,13 @@ function recentCard(item: RecentFile): HTMLButtonElement {
   const name = document.createElement("span")
   name.className = "template-name"
   name.textContent = item.name
-  const go = symbolSpan("arrow.right")
+  const go = symbolSpan("arrow-right")
   go.classList.add("icon", "template-go")
   nameRow.append(name, go)
   const meta = document.createElement("span")
   meta.className = "template-meta"
   const format = document.createElement("em")
-  format.textContent = template === undefined ? recentFormatLabel(item.path.startsWith("content://") ? item.name : item.path) : builtInProjectTemplateExtension(template)
+  format.textContent = recentFileExtension(item) || "皮肤"
   const time = document.createElement("span")
   time.textContent = formatRecentTime(item.at)
   meta.append(time)
@@ -276,9 +289,9 @@ async function drainRecentPreviews(): Promise<void> {
       }
       if (!card.isConnected) continue
       const path = card.dataset.recent
-      const host = card.querySelector<HTMLElement>(".template-preview")
-      // data-preview：rendered 已画好，failed 已放弃，两种都不再重画。
+      const host = card.querySelector<HTMLElement>("[data-recent-preview]")
       if (!path || !host || host.dataset.preview) continue
+      host.dataset.preview = "loading"
       const template = recentTemplateId(path)
       try {
         let stamp = ""
@@ -303,6 +316,8 @@ async function drainRecentPreviews(): Promise<void> {
         else releaseArchivePreview(image)
       } catch {
         showMissingPreview(host)
+      } finally {
+        host.removeAttribute("aria-busy")
       }
     }
   } finally {
@@ -311,7 +326,7 @@ async function drainRecentPreviews(): Promise<void> {
   }
 }
 
-function queueRecentPreview(card: HTMLButtonElement): void {
+export function queueRecentPreview(card: HTMLButtonElement): void {
   if (recentPreviewQueued.has(card)) return
   recentPreviewQueued.add(card)
   recentPreviewQueue.push(card)
@@ -332,7 +347,7 @@ function observeRecentPreviews(): void {
   if (!welcomeVisible()) return
   recentPreviewObserver?.disconnect()
   const pending = [...document.querySelectorAll<HTMLButtonElement>(".recent-card[data-recent]")].filter((card) => {
-    const host = card.querySelector<HTMLElement>(".template-preview")
+    const host = card.querySelector<HTMLElement>("[data-recent-preview]")
     return Boolean(host) && !host!.dataset.preview
   })
   for (const card of pending) {

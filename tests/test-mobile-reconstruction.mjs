@@ -104,7 +104,7 @@ try {
     const undo = async () => {
       await page.locator('#mobile-undo').tap()
     }
-    assert.equal(await page.locator('[data-key-action-ref="copy"]').isHidden(), true)
+    assert.equal(await page.getByRole('button', { name: '更多对象操作' }).count(), 0)
     const size = page.locator('[data-key-field="width"]')
     const slider = page.getByRole("slider", { name: "W 宽度滑块", exact: true })
     const oldWidth = Number(await size.inputValue())

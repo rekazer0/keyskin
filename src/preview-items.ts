@@ -48,6 +48,10 @@ function foregroundAnimationStyles(value: string | undefined): string[] {
   return value ? value.split(",").map((token) => token.trim() || "0") : []
 }
 
+export function isLayeredKey(item: PreviewItem): boolean {
+  return /^KEY\d+$/i.test(item.section) && /(?:^|\|)\s*S0(?:_\d+)?\s*(?=\||$)/.test(item.statStyle)
+}
+
 function duplicateKeySignature(item: PreviewItem): string | undefined {
   if (!item.editable || !/^KEY\d+$/i.test(item.section)) return
   const actions = [item.show, item.center, item.up, item.down, item.left, item.right, item.hold]
@@ -63,32 +67,22 @@ export function visiblePreviewItems(
   const groups = new Map<string, PreviewItem[]>()
   for (const item of items) {
     const signature = duplicateKeySignature(item)
-    if (signature) groups.set(signature, [...(groups.get(signature) ?? []), item])
+    if (!signature) continue
+    const group = groups.get(signature)
+    if (group) group.push(item)
+    else groups.set(signature, [item])
   }
-  const handled = new Set<PreviewItem>()
-  const visible: PreviewItem[] = []
-  for (const item of items) {
-    if (handled.has(item)) continue
-    const signature = duplicateKeySignature(item)
-    const group = signature ? groups.get(signature) ?? [item] : [item]
-    const stateGroup = group.filter((candidate) => candidate.statStyle)
-    const fallbackGroup = group.filter((candidate) => !candidate.statStyle)
-    const stacked = separateLayers && stateGroup.some(({ statStyle }) => /(?:^|\|)\s*S0_\d+\s*(?=\||$)/.test(statStyle))
-    if (!stacked && stateGroup.length && fallbackGroup.length) {
-      group.forEach((candidate) => handled.add(candidate))
-      const selected = stateGroup.find((candidate) =>
-        stateTipSection(candidate.statStyle, state) !== undefined
-      ) ?? fallbackGroup[0] ?? stateGroup[0]
-      visible.push({
-        ...selected,
-        sections: group.flatMap((candidate) => candidate.sections),
-      })
-    } else {
-      handled.add(item)
-      visible.push(item)
-    }
+  const merged = new Map<PreviewItem, PreviewItem>()
+  const hidden = new Set<PreviewItem>()
+  for (const group of groups.values()) {
+    if (group.length < 2 || separateLayers && group.some(isLayeredKey)) continue
+    const fallback = group.find(candidate => !candidate.statStyle)
+    if (!fallback || !group.some(candidate => candidate.statStyle)) continue
+    const selected = group.find(candidate => candidate.statStyle && stateTipSection(candidate.statStyle, state) !== undefined) ?? fallback
+    merged.set(group[0], { ...selected, sections: group.flatMap(candidate => candidate.sections) })
+    for (let i = 1; i < group.length; i++) hidden.add(group[i])
   }
-  return visible
+  return items.filter(item => !hidden.has(item)).map(item => merged.get(item) ?? item)
 }
 
 export function effectivePreviewItem(
@@ -207,9 +201,15 @@ export function previewDrawOrder(
   android = false,
 ): PreviewItem[] {
   if (android) {
-    const layer = (item: PreviewItem) => item.section === topSection ? Infinity
-      : Number(item.section.match(/^KEY(\d+)$/i)?.[1] ?? Number.MAX_SAFE_INTEGER)
-    return [...items].sort((left, right) => layer(left) - layer(right))
+    // S0 layouts paint state layers above the ordinary keys. A TIP mapping alone switches artwork.
+    const stacked = items.some(isLayeredKey)
+    return items.map(item => {
+      const key = item.section.match(/^KEY(\d+)$/i)
+      const number = Number(key?.[1] ?? 0)
+      const stateful = stacked && Boolean(item.statStyle.trim())
+      const layer = item.section === topSection ? 3 : !key ? 2 : stateful ? 1 : 0
+      return { item, layer, order: stateful ? -number : number }
+    }).sort((left, right) => left.layer - right.layer || left.order - right.order).map(({ item }) => item)
   }
   const layer = (item: PreviewItem) => item.section === topSection
     ? 2
@@ -233,11 +233,14 @@ export function previewHitItem(
   panelWidth: number,
   panelHeight: number,
   state?: number,
+  android = false,
 ): PreviewItem | undefined {
   let best: PreviewItem | undefined
   let bestArea = Infinity
   let fallback: PreviewItem | undefined
-  for (const item of [...visiblePreviewItems(items, state)].reverse()) {
+  const visible = visiblePreviewItems(items, state, android)
+  const ordered = android ? previewDrawOrder(visible, panelWidth, panelHeight, undefined, android) : visible
+  for (const item of ordered.reverse()) {
     if (!item.editable) continue
     const target = previewHitRect(item, mode)
     if (!target) continue
@@ -269,8 +272,9 @@ export function effectivePreviewHitItem(
   panelWidth: number,
   panelHeight: number,
   state?: number,
+  android = false,
 ): PreviewItem | undefined {
-  const item = previewHitItem(items, point, mode, panelWidth, panelHeight, state)
+  const item = previewHitItem(items, point, mode, panelWidth, panelHeight, state, android)
   if (!item || mode === "edit") return item
   return effectivePreviewItem(document, item, state)
 }

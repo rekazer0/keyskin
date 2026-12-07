@@ -51,9 +51,9 @@ try {
     assert.equal(await share.locator('#share-adb-action').isVisible(), false, 'web hides unsupported ADB')
     assert.equal(await share.locator('#share-target-label').textContent(), '分享到百度输入法')
     assert.equal(await share.locator('input:checked').inputValue(), 'bds')
-    assert.deepEqual(await share.locator('label:visible input').evaluateAll(inputs => inputs.map(input => input.value)), ['bdi', 'bds', 'bda:ios', 'bda:android', 'sxi', 'ssf'])
+    assert.deepEqual(await share.locator('label:visible input').evaluateAll(inputs => inputs.map(input => input.value)), ['bdi', 'bda:ios', 'bds', 'bda:android', 'sxi', 'ssf'])
     assert.equal(await share.locator('input:disabled').count(), 0)
-    const actions = share.getByRole('region', { name: '设备分享', exact: true })
+    const actions = share.getByRole('region', { name: '分享与导出方式', exact: true })
     const formatsRegion = share.getByRole('region', { name: '格式', exact: true })
     const footer = share.locator('.ui-share-export-footer')
     assert.equal(await actions.locator('#save').count(), 0)
@@ -67,7 +67,7 @@ try {
     assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width && box.y + box.height <= viewport.height, JSON.stringify(box))
     assert.equal(await page.evaluate(() => document.body.scrollWidth > innerWidth), false)
     await share.evaluate(node => Promise.all(node.getAnimations({ subtree: true }).map(animation => animation.finished)))
-    const shareAction = await actions.locator('.ui-share-action:visible').boundingBox()
+    const shareAction = await actions.locator('.ui-share-action:visible').first().boundingBox()
     const formats = await formatsRegion.locator('label').evaluateAll(labels => labels.map(label => label.getBoundingClientRect().toJSON()))
     assert.equal(formats[0].x, shareAction.x, 'formats and device sharing align')
     assert.ok(formats.at(-1).y < shareAction.y, 'formats come first')
@@ -81,9 +81,13 @@ try {
     assert.deepEqual(await footer.boundingBox(), footerBox, 'footer stays visible when the dialog body scrolls')
     assert.ok(box.y + box.height - footerBox.y - footerBox.height < 32, 'footer anchors to the bottom edge')
     await body.evaluate(node => { node.scrollTop = 0 })
-    for (let i = 0; i < formats.length; i += 2) {
-      const [left, right] = formats.slice(i, i + 2)
-      assert.ok(left.x < right.x && left.y === right.y && Math.abs(left.width - right.width) < 1 && left.height === right.height, 'every format pair aligns in two equal columns')
+    // 格式按平台分列：桌面与横屏三列（iOS / Android / 第三方输入法），手机竖屏两列。
+    const columnCount = viewport.width === 390 ? 2 : 3
+    const rows = [...formats].sort((a, b) => a.y - b.y || a.x - b.x)
+    for (let i = 0; i < rows.length; i += columnCount) {
+      const row = rows.slice(i, i + columnCount)
+      assert.ok(row.every(item => item.y === row[0].y && item.height === row[0].height && Math.abs(item.width - row[0].width) < 1)
+        && row.every((item, index) => index === 0 || item.x > row[index - 1].x), `every format row aligns in ${columnCount} equal columns`)
     }
     await page.screenshot({ path: `.ui-current/share-page-${viewport.width}-${colorScheme}.png` })
     await share.getByRole('button', { name: '关闭', exact: true }).click()
@@ -107,6 +111,9 @@ try {
     }
     const selected = share.locator('input[value="bds"]')
     await selected.focus()
+    // 格式按平台分列，键盘顺序跟随列：百度 Android 上一项是百度新版 iOS，再上一项才是百度 iOS。
+    await page.keyboard.press('ArrowLeft')
+    assert.equal(await share.locator('input:checked').inputValue(), 'bda:ios')
     await page.keyboard.press('ArrowLeft')
     assert.equal(await share.locator('input:checked').inputValue(), 'bdi')
     assert.equal(await footer.locator('#save').isHidden(), true)

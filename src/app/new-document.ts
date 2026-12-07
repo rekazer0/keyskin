@@ -3,7 +3,7 @@ import { appState } from "./state"
 import { initializeProjectChooser, projectChoice } from "../project-chooser"
 import { bindDialog } from "./ask.ts"
 import { closeDialog } from "../motion.ts"
-import { newProjectForm, newProjectDialog, openButton, $ } from "./dom"
+import { newProjectForm, newProjectDialog, $ } from "./dom"
 import { prepareDocumentReplacement } from "./edit-history"
 import { loadArchive, startSourceWorkspace } from "./archive-io"
 import { loadBuiltInProjectTemplate } from "../operations.ts"
@@ -16,11 +16,7 @@ function chooseProjectTemplate(): Promise<string | undefined> {
   return new Promise((resolve) => {
     newProjectDialog.addEventListener(
       "close",
-      () => {
-        const templateID = projectChoice(newProjectForm)
-        if (newProjectDialog.returnValue === "import") { resolve("__import__"); return }
-        resolve(newProjectDialog.returnValue === "create" ? templateID : undefined)
-      },
+      () => resolve(newProjectDialog.returnValue === "create" ? projectChoice(newProjectForm) : undefined),
       { once: true },
     )
   })
@@ -38,10 +34,6 @@ export function wireNewProjectChooser(): void {
   }
   placeForm()
   mobileLayoutQuery.addEventListener("change", placeForm)
-  newProjectForm.addEventListener("project-import", () => {
-    if (newProjectDialog.open) void closeDialog(newProjectDialog, "import")
-    else openButton.click()
-  })
   newProjectForm.addEventListener("submit", event => {
     event.preventDefault()
     if (newProjectDialog.open) void closeDialog(newProjectDialog, "create")
@@ -71,7 +63,6 @@ export async function startNewDocument(): Promise<void> {
     return
   }
   const templateID = await chooseProjectTemplate()
-  if (templateID === "__import__") { openButton.click(); return }
   if (!templateID) {
     showStatus("新建皮肤已取消")
     return

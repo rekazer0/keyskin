@@ -8,7 +8,7 @@ import { bdaBindingEffects } from "./preview-animation.ts"
 import { bdaParticleEmitter } from "./preview-animation.ts"
 import { legacyPreviewHint, resolvePreviewHint } from "./preview-hint-paint.ts"
 import { previewDrawOrder } from "./preview-items.ts"
-import { visiblePreviewItems } from "./preview-items.ts"
+import { isLayeredKey, visiblePreviewItems } from "./preview-items.ts"
 import { effectivePreviewItem } from "./preview-items.ts"
 import { isTransparentColor, type Visual } from "./atlas.ts"
 import { foregroundLayer, foregroundSlot, type KeyPlane, type PreviewLayer } from "./preview-planes.ts"
@@ -35,10 +35,19 @@ import { drawSceneLayer, type SceneLayer, type NativeScene } from "./native-scen
 import { toolbarImageRect } from "./preview-draw.ts"
 
 type PreviewLayerCapture = (name: string, bounds?: Rect) => CanvasRenderingContext2D
-type CaptureItem = (section: string, draw: (context: CanvasRenderingContext2D) => void) => void
+/** 逐项测量回调：`rects` 给出这一项各部件画过的矩形，null 表示什么都没画，undefined 表示矩形不可靠。 */
+type CaptureItem = (section: string, draw: (context: CanvasRenderingContext2D) => void, rects?: () => readonly Rect[] | null | undefined) => void
 type PreviewLayerSurfaces = { pressed: boolean; layer: (layer: PreviewLayer) => CanvasRenderingContext2D }
 
-export async function paintPreview(self: Preview, capture?: PreviewLayerCapture | PreviewLayerSurfaces,
+/** 矩形并集，测量落墨范围时只需扫描这一块。 */
+export function inkExtent(rects: readonly Rect[]): Rect | undefined {
+  if (!rects.length) return
+  const left = Math.min(...rects.map(rect => rect.x)), top = Math.min(...rects.map(rect => rect.y))
+  const right = Math.max(...rects.map(rect => rect.x + rect.width)), bottom = Math.max(...rects.map(rect => rect.y + rect.height))
+  return { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+export async function paintPreview(self: Preview, capture?: PreviewLayerCapture | PreviewLayerSurfaces | { toolbar: CanvasRenderingContext2D; pressed: boolean },
   material?: { layer: PreviewLayer; pressed: boolean; section?: string; includeText?: boolean; text?: (anchor?: { x: number; y: number }) => void; item?: CaptureItem; image?: (visual: Visual, rect: Rect) => void }): Promise<void> {
   const drawID = capture ? self.drawID : ++self.drawID
   const drafts = !capture ? self.layerDraft : undefined
@@ -104,33 +113,26 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   const particleStyleIDs = [...new Set(allParticleFrames.map((frame) => frame.styleID))]
   const active = capture ? undefined : self.active
   const hint = active && legacyPreviewHint(self, active.key, active.direction)
-  const surfaces = typeof capture === "object" ? capture : undefined
-  const visibleKeys = (separateLayers: boolean) => {
-    const items = visiblePreviewItems(self.keys, self.skinState, separateLayers)
-    return keyResize ? items.map(key => {
-      const rect = key.sections.map(section => keyResize.get(section)).find(Boolean)
-      return rect ? { ...key, rect } : key
-    }) : items
-  }
-  const visible = visibleKeys(Boolean(surfaces || material?.item && self.planes))
+  const surfaces = typeof capture === "object" && "layer" in capture ? capture : undefined
+  const toolbarCapture = typeof capture === "object" && "toolbar" in capture ? capture : undefined
   const stateDocument = self.stateDocument
   const android = self.resolver?.androidKeyLayers
+  const separateLayers = Boolean(surfaces || material?.item && self.planes || android)
+  const visible = visiblePreviewItems(self.keys, self.skinState, separateLayers).map(key => {
+    const rect = keyResize && key.sections.map(section => keyResize.get(section)).find(Boolean)
+    const sized = rect ? { ...key, rect } : key
+    return stateDocument ? effectivePreviewItem(stateDocument, sized, self.skinState) : sized
+  })
   const nineSlicePixelScale = android && self.devicePixelWidth ? self.devicePixelWidth / self.panelWidth : 1
   const lifted = moves && [...moves].find(([, draft]) => draft.clip)?.[0]
-  const keys = previewDrawOrder(
-    stateDocument ? visible.map((key) => effectivePreviewItem(stateDocument, key, self.skinState ?? 0)) : visible,
-    self.panelWidth, self.panelHeight, lifted ?? (capture ? undefined : self.legacyAnimationState?.key.section), android,
-  )
-
-  const layered = !capture && self.planes && previewDrawOrder(
-    visibleKeys(true).map((key) =>
-      stateDocument ? effectivePreviewItem(stateDocument, key, self.skinState ?? 0) : key),
-    self.panelWidth, self.panelHeight, undefined, android,
-  )
-  const flatSections = new Set(layered ? keys.map(({ section }) => section) : [])
+  // Keep the native stack order during press animations on BDS S0 layouts.
+  const animated = capture || (android && visible.some(isLayeredKey)) ? undefined : self.legacyAnimationState?.key.section
+  const top = lifted ?? animated
+  const keys = previewDrawOrder(visible, self.panelWidth, self.panelHeight, top, android)
+  const layered = !capture && self.planes && (top === undefined ? keys :
+    previewDrawOrder(visible, self.panelWidth, self.panelHeight, undefined, android))
   const capturedKeys = material?.section ? keys.filter(key => key.section === material.section) : keys
-  const resolveKeys = layered ? [...keys, ...layered.filter(({ section }) => !flatSections.has(section))] : capturedKeys
-  const layerPressed = material?.pressed ?? surfaces?.pressed ?? (!capture && self.pressPreview)
+  const layerPressed = material?.pressed ?? toolbarCapture?.pressed ?? surfaces?.pressed ?? (!capture && self.pressPreview)
 
   // 拖拽时优先使用缓存的视觉数据，避免重复异步解析
   let panel: Visual | undefined
@@ -151,7 +153,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     try {
       [panel, visuals, toolbarImages] = await Promise.all([
         self.resolver?.resolve(self.panelStyle, layerPressed).catch(() => undefined),
-        Promise.all(resolveKeys.map(async (key) => {
+        Promise.all(capturedKeys.map(async (key) => {
           const draft = !capture && self.draftVisual && key.sections.includes(self.draftVisual.section) ? self.draftVisual : undefined
           const foreStyles = [...key.foreStyles]
           if (draft?.foreground) foreStyles[draft.layer] = draft.styleID ?? ""
@@ -186,7 +188,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
               styleTexts: [],
             }
           }
-        })).then((resolved) => new Map(resolveKeys.map((key, index) => [key.section, resolved[index]]))),
+        })).then((resolved) => new Map(capturedKeys.map((key, index) => [key.section, resolved[index]]))),
         self.resolveToolbar().catch(() => []),
       ])
       // 按键按下动画会改变绘制顺序，缓存必须按 section 匹配。
@@ -442,6 +444,15 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
         drawVisual(context, visual, destination, true)
       })
     } : undefined
+  const paintToolbarForeground = (context: CanvasRenderingContext2D, items: PreviewItem[]) => {
+    paintPanel(context)
+    for (const key of items) paintKey(key, undefined, undefined, { slot: 1, part: () => context })
+    paintToolbar?.(context)
+  }
+  if (toolbarCapture) {
+    paintToolbarForeground(toolbarCapture.toolbar, capturedKeys)
+    return
+  }
   if (surfaces) {
     const captureLayer = surfaces.layer
     paintPanel(captureLayer("keyboard"))
@@ -462,8 +473,13 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     }
     if (material?.layer !== "keyboard") for (const key of capturedKeys) {
       if (material && !key.editable) continue
-      if (material?.item) material.item(key.section, context => paintKey(key, undefined, () => context))
-      else paintKey(key, undefined, (slot, rect) => capture(`${key.section} · ${slot ? `前景 ${slot}` : "背景"}`, rect))
+      if (material?.item) {
+        const rects: Rect[] = []
+        let parts = 0
+        material.item(key.section, context => paintKey(key, undefined, (_slot, rect) => { parts++; if (rect) rects.push(rect); return context }),
+          // 场景层的矩形是场景坐标，不能当作落墨范围；一个部件都没画就不必扫描。
+          () => scene ? undefined : parts ? rects : null)
+      } else paintKey(key, undefined, (slot, rect) => capture(`${key.section} · ${slot ? `前景 ${slot}` : "背景"}`, rect))
     }
     if (!material && paintToolbar) paintToolbar(capture("工具栏图标"))
     return
@@ -571,10 +587,17 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   }
 
   paintToolbar?.(context)
+  for (const sprite of self.openingSprites ?? []) drawSprite(context, sprite)
   if (focusContext && focusSlot === 1) paintToolbar?.(focusContext)
   const hasPanel = scene ? scene.panelUnderlay || sceneBackground.length : panel?.image || panel?.borderColor || panel?.color && !isTransparentColor(panel.color)
-  if (layered) self.planes?.paint(layered, hasPanel || drafts?.has("") ? paintPanel : undefined,
-    (key, part) => paintKey(key, context, part), paintToolbar, scene)
+  if (layered && self.planes) {
+    if (self.planes.sourceType === "toolbar") {
+      self.planes.paintToolbar(context => paintToolbarForeground(context, keys))
+    } else {
+      self.planes.paint(layered, hasPanel || drafts?.has("") ? paintPanel : undefined,
+        (key, part) => paintKey(key, context, part), paintToolbar, scene)
+    }
+  }
 
   if (self.marquee?.rect) {
     const { x, y, width, height } = self.marquee.rect

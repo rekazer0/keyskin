@@ -106,10 +106,14 @@ try {
       ;(await import("/src/app/mobile-layout.ts")).setMobilePane("inspector")
       ;(await import("/src/app/mobile-inspector.ts")).resizeMobileInspector(50)
     })
-    if (await page.locator('.mobile-geometry-detail > summary').isVisible()) await page.locator('.mobile-geometry-detail > summary').click()
-    await geometry.scrollIntoViewIfNeeded()
+    await page.locator('.source .key-inspector-title').waitFor()
+    assert.equal(await geometry.count(), 0, 'mobile inspector omits the duplicate geometry diagram')
+    if (["bds", "bdi"].includes(format)) {
+      const mobilePadding = page.locator('.geometry-fields > .inspector-padding-section [data-key-field="PADDING.1"]')
+      await mobilePadding.scrollIntoViewIfNeeded()
+      assert.equal(await mobilePadding.inputValue(), '0')
+    }
     assert.equal(await page.locator('.ui-measurements').count(), 0, 'mobile canvas does not show width and height buttons')
-    assert.equal(await geometry.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true)
     await page.screenshot({ path: `${output}${format}-mobile.png` })
     await page.close()
     console.log(`${format}: geometry drag, padding and undo passed`)

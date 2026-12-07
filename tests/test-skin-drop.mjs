@@ -10,7 +10,7 @@ await server.listen()
 const url = `http://127.0.0.1:${server.httpServer.address().port}/`
 const bytes = [...bdsFixture()]
 const artwork = [...encodePng({ width: 2, height: 2, data: new Uint8Array(16).fill(255) })]
-const fontBytes = [...readFileSync(new URL("../public/fonts/inter-latin.woff2", import.meta.url))]
+const fontBytes = [...readFileSync(new URL("./fixtures/inter-latin.woff2", import.meta.url))]
 try {
   for (const [engine, platform] of [[chromium], [webkit], [webkit, "Macintosh"], [chromium, "Windows"]]) {
     const native = Boolean(platform)

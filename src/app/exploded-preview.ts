@@ -8,6 +8,7 @@ import { selectParentObject } from "./key-editing"
 import { highlightPreviewLayer, wirePreviewLayerFiles } from "./preview-layer-files"
 import { appState } from "./state"
 import { beginLayerViewport } from "./preview-render"
+import { isEditing } from "./edit-history"
 
 type LayerMode = "flat" | "3d"
 const dragDegreesPerPixel = 0.5
@@ -75,6 +76,7 @@ export function wirePreviewModes(): () => void {
   const regions = previewRegions.map(([source, name, type]) => ({ source, planes: new PreviewPlanes(source, name, plane,
     scheduleLayout,
     () => {
+      if (!isEditing()) return
       const selection = appState.previewLayerSelection
       if (selection) return selection.source === source ? selection : undefined
       // In the overall view each key is represented by its outline on the background plane.
@@ -83,6 +85,7 @@ export function wirePreviewModes(): () => void {
       }
     },
     (layer, sections, panel) => {
+      if (!isEditing()) return
       const previous = appState.previewLayerSelection?.source
       if (panel) {
         selectParentObject()
@@ -99,7 +102,7 @@ export function wirePreviewModes(): () => void {
   function setPressed(pressed: boolean): void {
     appState.previewLayerPressed = pressed
     previewLayerPress.ariaPressed = String(pressed)
-    for (const source of [...regions.map(region => region.source), toolbarPreview]) {
+    for (const { source } of regions) {
       source.pressPreview = pressed
       source.lastRenderCache = undefined
       void source.draw()
@@ -211,7 +214,10 @@ export function wirePreviewModes(): () => void {
       const dx = bounds.left + centerX + (x - centerX) * zoom + previewPanX - left
       const dy = bounds.top + centerY + (y - centerY) * zoom + previewPanY - top
       const translation = `translate(${dx}px, ${dy}px)`
-      control.style.setProperty("--_exploded-transform", translation)
+      if (mode === "3d") {
+        const anchor = view.transformPoint({ x: 0, y: height / 2 })
+        control.style.setProperty("--_exploded-transform", `translate(${dx + anchor.x * scale * zoom}px, ${dy + anchor.y * scale * zoom}px)`)
+      } else control.style.setProperty("--_exploded-transform", translation)
       element.style.setProperty("--_exploded-transform", `${translation} scale(${scale * zoom}) ${camera}`)
       if (measuring) {
         const anchor = { left: `${left - bounds.left}px`, top: `${top - bounds.top}px` }
@@ -232,7 +238,7 @@ export function wirePreviewModes(): () => void {
       view = initialOrientation()
       previewExploded.tabIndex = 0
       previewExploded.ariaLabel = "3D 图层视角"
-      previewExploded.ariaDescription = "拖动或用方向键翻转，Ctrl 加左右拖动或用 [、] 顺逆时针旋转，Home 恢复默认视角"
+      previewExploded.ariaDescription = "拖动或用方向键翻转，Ctrl 加左右拖动或用 [、] 顺逆时针旋转，Home 恢复默认视角。Esc 退出图层预览。编辑模式下，Tab 切到下一图层，Shift+Tab 切到上一图层"
     } else {
       previewExploded.removeAttribute("data-back-facing")
       previewExploded.removeAttribute("tabindex")
@@ -382,6 +388,7 @@ export function wirePreviewModes(): () => void {
   mutations.observe(deviceShell, { attributes: true, attributeFilter: ["hidden", "style", "class"] })
   mutations.observe(candidateArea, { attributes: true, attributeFilter: ["hidden", "style"] })
   mutations.observe(candidateBackgroundPreview.canvas, { attributes: true, attributeFilter: ["hidden"] })
+  mutations.observe(toolbarPreview.canvas.parentElement!, { attributes: true, attributeFilter: ["hidden"] })
   const resize = new ResizeObserver(scheduleLayout)
   resize.observe(canvasWrap)
   regions.forEach(({ source }) => resize.observe(source.canvas))

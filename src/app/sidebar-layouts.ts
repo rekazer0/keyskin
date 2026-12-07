@@ -1,9 +1,10 @@
 import { iconButton } from "../dom-element"
-import { files, layout, panelScaleButton, previewLayout } from "./dom"
+import { files, layout, panelScaleButton, previewLayout, previewLayoutControl } from "./dom"
 import { isEditing } from "./edit-history"
 import { requestEditMode } from "./mobile-layout"
 import { appState } from "./state"
-import { selectFile } from "./navigation"
+import { selectFile, selectPreviewBoard } from "./navigation"
+import { hasOpeningAnimation, OPENING_ANIMATION, OPENING_ANIMATION_LABEL } from "./opening-animation"
 
 export function previewLayoutRows(): HTMLButtonElement[] {
   return Array.from(files.querySelectorAll<HTMLButtonElement>(
@@ -16,21 +17,37 @@ export function previewSkinInfoRow(): HTMLButtonElement | undefined {
   return files.querySelector<HTMLButtonElement>(".skin-card > .skin-card-info:last-child") ?? undefined
 }
 
-export function selectLayoutFile(path: string, view: typeof appState.sidebarView): void {
+export function renderPreviewLayoutOptions(): void {
+  const options = previewLayoutRows().map(row => new Option(row.querySelector(".nav-label")?.textContent ?? row.title, row.dataset.path))
+  const skinInfo = previewSkinInfoRow()
+  if (skinInfo) options.unshift(new Option("皮肤信息", skinInfo.dataset.path))
+  const placeholder = new Option("选择布局", "")
+  placeholder.disabled = true
+  previewLayout.replaceChildren(placeholder, ...options)
+  syncPreviewLayoutSelection()
+}
+
+export function selectLayoutFile(path: string, view?: typeof appState.sidebarView): void {
   if (path.endsWith("py_9.ini") || path.endsWith("py_26.ini")) {
     layout.value = path.endsWith("_9.ini") ? "py_9.ini" : "py_26.ini"
     appState.previewReturnName = layout.value
   }
-  selectFile(path, view)
-}
-
-export function selectPreviewLayout(row: HTMLButtonElement): void {
-  if (appState.sidebarView === "source" && row.dataset.path) selectLayoutFile(row.dataset.path, "source")
-  else row.click()
+  if (view) selectFile(path, view)
+  else selectPreviewBoard(path)
 }
 
 export function syncPreviewLayoutSelection(): void {
   const skinInfoPath = previewSkinInfoRow()?.dataset.path
+  const option = previewLayout.querySelector(`option[value="${OPENING_ANIMATION}"]`)
+  const available = hasOpeningAnimation()
+  if (available && !option) {
+    const info = Array.from(previewLayout.options).find(item => item.value === skinInfoPath)
+    const anchor = info ?? previewLayout.options[0]
+    anchor?.after(new Option(OPENING_ANIMATION_LABEL, OPENING_ANIMATION))
+  } else if (!available) option?.remove()
+  const command = files.querySelector<HTMLButtonElement>("[data-opening-animation]")
+  if (command) command.hidden = !available
+  previewLayoutControl.hidden = previewLayout.options.length <= 1
   previewLayout.value = appState.selectedPath === skinInfoPath ? skinInfoPath : appState.layoutPath
   if (previewLayout.selectedIndex < 0) previewLayout.value = ""
 }

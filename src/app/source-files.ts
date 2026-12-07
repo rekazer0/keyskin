@@ -39,7 +39,7 @@ function sourceRowSelection(row: HTMLElement): { path: string; folder: boolean }
   return path ? { path, folder: !row.dataset.path } : undefined
 }
 
-export function sourceSelections(): { path: string; folder: boolean }[] {
+function sourceSelections(): { path: string; folder: boolean }[] {
   return [...files.querySelectorAll<HTMLElement>('.raw-files [aria-selected="true"]')]
     .filter(row => row.getClientRects().length > 0)
     .flatMap(row => sourceRowSelection(row) ?? [])

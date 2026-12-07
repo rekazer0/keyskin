@@ -1,11 +1,11 @@
-export const psdBoardNames = ["py_9", "py_26", "num_9", "symbol"] as const
+const psdBoardNames = ["py_9", "py_26", "num_9", "symbol"] as const
 export const psdKeyActions = ["center", "up", "down", "left", "right", "hold", "holdSymbols"] as const
 export const psdAssetsGroup = "原始图片素材"
 export const psdPanelGroup = "键盘面板"
 const namespace = "urn:keyskin:psd:1"
 
 export type PsdBox = [x: number, y: number, width: number, height: number]
-export type PsdSkinKey = { section: string; rect: PsdBox; touch?: PsdBox; actions: string[] }
+type PsdSkinKey = { section: string; rect: PsdBox; touch?: PsdBox; actions: string[] }
 export type PsdSkinBoard = {
   name: string
   board: typeof psdBoardNames[number]

@@ -6,16 +6,13 @@
  * - Pixel-by-pixel RGBA comparison with anti-aliasing tolerance (±5% per channel)
  * - Morphological filtering to remove noise (dilate/erode)
  * - Hotspot clustering for region-level impact analysis
- * - Visual heatmap overlay: red=high diff, yellow=medium, green=low
- * - Regional similarity analysis for specific areas
- * - PNG export for visual inspection via canvas
  */
 
 // ============================================================================
 // Types & Constants
 // ============================================================================
 
-export interface DiffReport {
+interface DiffReport {
   /** Similarity score 0-100 (100 = identical) */
   similarity: number
   /** Number of pixels exceeding tolerance threshold */
@@ -33,7 +30,7 @@ export interface DiffReport {
   hotspots: Hotspot[]
 }
 
-export interface Hotspot {
+interface Hotspot {
   x: number
   y: number
   width: number
@@ -42,17 +39,6 @@ export interface Hotspot {
   severity: number
   /** Number of differing pixels in this hotspot */
   pixelCount: number
-}
-
-export interface RegionalDiff {
-  /** Similarity within the region 0-100 */
-  similarity: number
-  /** Number of differing pixels in region */
-  diffPixelCount: number
-  /** Total pixels in region */
-  totalPixels: number
-  /** Local MSE */
-  mse: number
 }
 
 /** Tolerance per RGB channel (5% = 12.75/255) */
@@ -170,117 +156,6 @@ export function compareScreenshots(
     mse: Math.round(mse * 100) / 100,
     ssim: Math.round(ssim * 10000) / 10000,
     hotspots,
-  }
-}
-
-/**
- * Generate a full visual diff overlay combining checkerboard and heatmap.
- * Returns ImageData suitable for canvas display or PNG export.
- */
-export function generateDiffOverlay(
-  expected: ImageData,
-  actual: ImageData
-): ImageData {
-  const report = compareScreenshots(expected, actual)
-
-  // Create overlay combining checkerboard background with heatmap
-  const overlayData = new Uint8ClampedArray(report.width * report.height * 4)
-
-  const squareSize = 8
-  for (let y = 0; y < report.height; y++) {
-    for (let x = 0; x < report.width; x++) {
-      const pixelIdx = y * report.width + x
-      const idx = pixelIdx * 4
-
-      // Checkerboard background
-      const isWhite = ((Math.floor(x / squareSize) + Math.floor(y / squareSize)) % 2 === 0)
-      const bgColor = isWhite ? 255 : 204
-
-      // Blend heatmap on top
-      const heatR = report.heatmap[idx]
-      const alpha = heatR / 255
-
-      overlayData[idx] = Math.round(bgColor * (1 - alpha) + heatR * alpha)
-      overlayData[idx + 1] = Math.round(bgColor * (1 - alpha))
-      overlayData[idx + 2] = Math.round(bgColor * (1 - alpha))
-      overlayData[idx + 3] = 255
-    }
-  }
-
-  return new ImageData(overlayData, report.width, report.height)
-}
-
-/**
- * Analyze similarity within a specific rectangular region.
- * Returns regional metrics without full image comparison.
- */
-export function analyzeRegion(
-  expected: ImageData,
-  actual: ImageData,
-  x: number,
-  y: number,
-  width: number,
-  height: number
-): RegionalDiff {
-  if (expected.width !== actual.width || expected.height !== actual.height) {
-    throw new Error('Image dimensions mismatch')
-  }
-
-  // Clamp region to image bounds
-  const x0 = Math.max(0, x)
-  const y0 = Math.max(0, y)
-  const x1 = Math.min(expected.width, x + width)
-  const y1 = Math.min(expected.height, y + height)
-
-  const dataExpected = expected.data
-  const dataActual = actual.data
-  const imgWidth = expected.width
-
-  let diffPixelCount = 0
-  let mseSum = 0
-  let totalPixels = 0
-
-  for (let py = y0; py < y1; py++) {
-    for (let px = x0; px < x1; px++) {
-      const idx = (py * imgWidth + px) * 4
-      totalPixels++
-
-      const r1 = dataExpected[idx]
-      const g1 = dataExpected[idx + 1]
-      const b1 = dataExpected[idx + 2]
-      const a1 = dataExpected[idx + 3]
-
-      const r2 = dataActual[idx]
-      const g2 = dataActual[idx + 1]
-      const b2 = dataActual[idx + 2]
-      const a2 = dataActual[idx + 3]
-
-      const alphaDiff = Math.abs(a1 - a2)
-      const rDiff = Math.abs(r1 - r2)
-      const gDiff = Math.abs(g1 - g2)
-      const bDiff = Math.abs(b1 - b2)
-
-      if (
-        rDiff > TOLERANCE_PER_CHANNEL ||
-        gDiff > TOLERANCE_PER_CHANNEL ||
-        bDiff > TOLERANCE_PER_CHANNEL ||
-        alphaDiff > 0
-      ) {
-        diffPixelCount++
-      }
-
-      mseSum += (rDiff * rDiff + gDiff * gDiff + bDiff * bDiff + alphaDiff * alphaDiff) / 4
-    }
-  }
-
-  const mse = totalPixels > 0 ? mseSum / totalPixels : 0
-  const similarity = Math.max(0, 100 - mse / 2.55)
-
-  return {
-    similarity: Math.round(similarity * 100) / 100,
-    diffPixelCount,
-    totalPixels,
-    mse: Math.round(mse * 100) / 100,
   }
 }
 
@@ -582,130 +457,4 @@ function boundingBoxToHotspot(
     severity,
     pixelCount: component.length,
   }
-}
-
-// ============================================================================
-// PNG Export
-// ============================================================================
-
-/**
- * Save diff report as PNG file using canvas rendering.
- * Red heatmap overlaid on checkerboard background for transparency.
- */
-export async function saveDiffPNG(
-  report: DiffReport,
-  path: string
-): Promise<void> {
-  const canvas = getCanvas()
-  if (!canvas) {
-    throw new Error('Canvas not available in this environment')
-  }
-
-  canvas.width = report.width
-  canvas.height = report.height
-
-  const ctx = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null
-  if (!ctx) {
-    throw new Error('Failed to get 2D context')
-  }
-
-  // Render checkerboard background
-  renderCheckerboard(ctx, report.width, report.height)
-
-  // Render heatmap as semi-transparent overlay
-  const imageData = ctx.createImageData(report.width, report.height)
-  imageData.data.set(report.heatmap)
-  ctx.putImageData(imageData, 0, 0)
-
-  // Draw hotspots as bounding boxes
-  ctx.strokeStyle = 'rgba(255, 0, 0, 0.7)'
-  ctx.lineWidth = 2
-  for (const hotspot of report.hotspots) {
-    ctx.strokeRect(hotspot.x, hotspot.y, hotspot.width, hotspot.height)
-  }
-
-  // Save as PNG
-  await savePNG(canvas, path)
-}
-
-/**
- * Render transparent checkerboard pattern.
- */
-function renderCheckerboard(
-  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
-  width: number,
-  height: number
-): void {
-  const squareSize = 8
-  ctx.fillStyle = '#cccccc'
-  ctx.fillRect(0, 0, width, height)
-
-  ctx.fillStyle = '#ffffff'
-  for (let y = 0; y < height; y += squareSize) {
-    for (let x = 0; x < width; x += squareSize) {
-      if (((x / squareSize) + (y / squareSize)) % 2 === 0) {
-        ctx.fillRect(x, y, squareSize, squareSize)
-      }
-    }
-  }
-}
-
-/**
- * Get canvas object (browser or Node.js).
- */
-function getCanvas(): HTMLCanvasElement | OffscreenCanvas | null {
-  if (typeof document !== 'undefined') {
-    // Browser
-    return document.createElement('canvas')
-  }
-
-  if (typeof OffscreenCanvas !== 'undefined') {
-    // Worker/Node.js with OffscreenCanvas
-    return new OffscreenCanvas(0, 0)
-  }
-
-  return null
-}
-
-/**
- * Save canvas as PNG file.
- * Browser: use Blob; Node.js: use canvas.toBuffer() if available.
- */
-async function savePNG(canvas: any, path: string): Promise<void> {
-  // Browser environment
-  if (typeof Blob !== 'undefined' && canvas.toBlob) {
-    return new Promise((resolve, reject) => {
-      canvas.toBlob(
-        async (blob: Blob) => {
-          try {
-            const buffer = await blob.arrayBuffer()
-            const uint8Array = new Uint8Array(buffer)
-
-            // Write to file (requires fs API or fetch to server)
-            if (typeof require !== 'undefined') {
-              const fs = require('fs')
-              fs.writeFileSync(path, uint8Array)
-            } else {
-              throw new Error('No fs module available')
-            }
-
-            resolve()
-          } catch (err) {
-            reject(err)
-          }
-        },
-        'image/png'
-      )
-    })
-  }
-
-  // Node.js with canvas library
-  if (canvas.toBuffer) {
-    const { writeFile } = await import('fs/promises')
-    const buffer = canvas.toBuffer('image/png')
-    await writeFile(path, buffer)
-    return
-  }
-
-  throw new Error('PNG export not supported in this environment')
 }

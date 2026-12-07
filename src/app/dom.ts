@@ -18,6 +18,8 @@ export const saveButton = $("#save") as HTMLButtonElement
 
 export const mobileShareButton = $("#mobile-share") as HTMLButtonElement
 
+export const systemShareButton = $("#system-share") as HTMLButtonElement
+
 export const adbShareButton = $("#adb-share") as HTMLButtonElement
 
 export const settingsAdbNav = $("#settings-adb-nav") as HTMLButtonElement
@@ -200,13 +202,8 @@ export const sidebarPane = $("#project-sidebar")
 
 export const inspectorPane = $("section.source")
 
-export const sourceHeading = $(".source-heading")
 
-export const mobileInspectorSelection = $("#mobile-inspector-selection")
 
-export const mobileKeyPreview = $("#mobile-key-preview") as HTMLButtonElement
-export const mobileKeyCanvas = $("#mobile-key-canvas") as HTMLCanvasElement
-export const mobileKeySize = $("#mobile-key-size")
 
 export const asset = $("#asset")
 
@@ -396,7 +393,9 @@ export const keyTypographyFieldsGroup = $(".key-typography-fields")
 
 export const gapFields = Array.from(document.querySelectorAll<HTMLInputElement>("[data-gap-field]"))
 
-export const keyActionMenuItems = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-key-action-ref]"))
+export const mobileKeyNudge = $("#mobile-key-nudge")
+export const mobileKeyCopy = $("#mobile-key-copy")
+export const mobileKeyDelete = $("#mobile-key-delete")
 
 
 export const inspectorTabs = $(".inspector-tabs")
@@ -486,6 +485,7 @@ export const workspaceImage = $("#workspace-image") as HTMLImageElement
 export const atlasCanvas = $("#atlas-canvas") as HTMLCanvasElement
 
 export const workspaceImageError = $("#workspace-image-error")
+export const workspaceImageEmpty = $("#workspace-image-empty")
 
 export const resourceInspector = $("#resource-inspector")
 

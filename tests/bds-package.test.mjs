@@ -44,6 +44,32 @@ test('用拼音九键生成符号面板：列表、底行、删除键照搬，�
   assert.ok(['INPUT', 'CAND', 'MORE'].every((section) => symbol.sections().includes(section)))
 })
 
+test('BDS 导出省略零边距的默认九宫格，保留固定边和自定义缩放', async () => {
+  const tiles = [
+    '[GLOBAL]', 'TILE_NUM=4',
+    '[IMG1]', 'SOURCE_RECT=10,20,30,40', 'INNER_RECT=10, 20, 30, 40', 'SCALE=1,1,1,1,1',
+    '[IMG2]', 'SOURCE_RECT=10,20,30,40', 'INNER_RECT=10,20,30,40',
+    '[IMG3]', 'SOURCE_RECT=10,20,30,40', 'INNER_RECT=11,20,29,40', 'SCALE=1,1,1,1,1',
+    '[IMG4]', 'SOURCE_RECT=10,20,30,40', 'INNER_RECT=10,20,30,40', 'SCALE=1,0,1,0,1',
+  ].join('\r\n')
+  const paths = ['light/res/keys.til', 'dark/port/res/keys.til']
+  const files = Object.fromEntries(paths.map(path => [path, strToU8(tiles)]))
+  const exported = unzipSync(await completeBdsBytes(zipSync(files), () => assert.fail('只调整切片配置')))
+  for (const path of paths) {
+    const document = IniDocument.parse(strFromU8(exported[path]))
+    assert.equal(document.get('GLOBAL', 'TILE_NUM'), '4')
+    for (const section of ['IMG1', 'IMG2']) {
+      assert.equal(document.get(section, 'SOURCE_RECT'), '10,20,30,40')
+      assert.equal(document.get(section, 'INNER_RECT'), undefined)
+      assert.equal(document.get(section, 'SCALE'), undefined)
+    }
+    assert.equal(document.get('IMG3', 'INNER_RECT'), '11,20,29,40')
+    assert.equal(document.get('IMG3', 'SCALE'), '1,1,1,1,1')
+    assert.equal(document.get('IMG4', 'INNER_RECT'), '10,20,30,40')
+    assert.equal(document.get('IMG4', 'SCALE'), '1,0,1,0,1')
+  }
+})
+
 test('整包修复：CRLF Info、补 symbol.ini，图片超过上限时合成图集并改写引用', async () => {
   const png = encodePng({ width: 4, height: 2, data: new Uint8Array(32).fill(0x80) })
   const files = {

@@ -13,16 +13,17 @@ import { commitBytes, updateDirty, isEditing, commitText } from "./edit-history"
 import { refreshPreview } from "./preview-render"
 import { showError, showStatus } from "./file-operations"
 import { refreshBdaStyleReferenceField } from "../bda-editor.ts"
-import { actionFieldNames, preview, keyboardFields, layoutActionButtons, actionMeaningNodes } from "./canvas-interaction"
+import { actionFieldNames, inspectorPreviewLayer, preview, keyboardFields, layoutActionButtons, actionMeaningNodes } from "./canvas-interaction"
 import { actionDescription } from "../actions.ts"
-import { keyFields, documentFieldsGroup, skinFieldsGroup, toolbarFieldsGroup, keyboardFieldsGroup, keyOnlyGroups, textStyleGroup, keyGestureFieldsGroup, ssfGestureNote, keyTypographyFieldsGroup, selectedKeyName, selectedKeyPreview, selectedKeyContext, animationObjectHeading, quickInspector, skinFields, toolbarFields, keyTextLayerSwitch, $, keyLayoutFieldsGroup, keyActionMenuItems, gapFields, mode, theme } from "./dom"
+import { keyFields, documentFieldsGroup, skinFieldsGroup, toolbarFieldsGroup, keyboardFieldsGroup, keyOnlyGroups, textStyleGroup, keyGestureFieldsGroup, ssfGestureNote, keyTypographyFieldsGroup, selectedKeyName, selectedKeyPreview, selectedKeyContext, animationObjectHeading, quickInspector, skinFields, toolbarFields, keyTextLayerSwitch, $, keyLayoutFieldsGroup, gapFields, mode, theme } from "./dom"
 import { deferNumberInputRefresh } from "../number-input-wheel.ts"
 import { effectivePanelSection } from "../panel-tools.ts"
 import { createIcon } from "../icons"
 import { syncAiDesignContext } from "./ai-panel"
 import { setInspectorKind, syncInspectorRows } from "../inspector-shell.ts"
 import { syncPanelLayerStyles } from "./panel-layer-styles"
-import { syncMobileInspectorHeader, syncMobileInspectorGroups, revealSinglePageInspectorGroup, applyModeState } from "./mobile-layout"
+import { syncMobileInspectorGroups, revealSinglePageInspectorGroup, applyModeState } from "./mobile-layout"
+import { syncMobileKeyPreview } from "./mobile-key-preview"
 import { keyboardConfig, setKeyboardHeight } from "../keyboard.ts"
 import { soundStyleForKey } from "../sounds.ts"
 import { selectedRects } from "./key-editing"
@@ -212,9 +213,10 @@ export function populateKeyInspector(): void {
   const document = appState.layoutDocument
   const sections = appState.selectedKeySections
   // A Palm board has no layout document; its keys are read from skin.json.
-  const hasSelection = Boolean((document || appState.archive?.format === "sxi") && sections.length && appState.selectedPath === appState.layoutPath)
-  const layer = appState.previewLayerSelection?.layer
-  const styles = appState.previewLayerSelection?.artwork
+  const layer = inspectorPreviewLayer()
+  const hasSelection = layer !== "keyboard" && Boolean((document || appState.archive?.format === "sxi") && sections.length && appState.selectedPath === appState.layoutPath)
+  const layerSelection = appState.previewLayerSelection
+  const styles = layer && layerSelection?.layer === layer ? layerSelection.artwork : undefined
   const slot = foregroundSlot(layer)
   const foregroundOnly = slot !== undefined
   const backgroundOnly = layer === "background"
@@ -251,7 +253,7 @@ export function populateKeyInspector(): void {
     const availableForBda = group === keyTypographyFieldsGroup || group === keyGestureFieldsGroup || group === keyLayoutFieldsGroup
     const nativeHidden = nativeSelected && !(ssfSelected && (group === keyGestureFieldsGroup || group === keyLayoutFieldsGroup))
     const matchesLayer = !layer || (foregroundOnly || backgroundOnly) && group === appearance ||
-      foregroundOnly && group === keyTypographyFieldsGroup || group.dataset.inspectorGroupLabel === previewLayerInfo(layer).label
+      foregroundOnly && group === keyTypographyFieldsGroup
     group.hidden = group === keyTypographyFieldsGroup && !bdaSelected || !matchesLayer || skinSelected || bdaConfigSelected || !hasSelection || nativeHidden || (bdaSelected || listSelected) && !availableForBda
   }
   ssfGestureNote.hidden = !ssfSelected && !bdaSelected
@@ -272,7 +274,7 @@ export function populateKeyInspector(): void {
       ? appState.selectedPath.split("/").pop() ?? "文档配置"
       : "整体布局"
   const animationView = !hasSelection && appState.animationDesignMode !== "all"
-  selectedKeyPreview.replaceChildren(createIcon(styles ? "layers" : hasSelection ? bdaSelected ? "component" : sections.length > 1 ? "layers" : "key-round"
+  selectedKeyPreview.replaceChildren(createIcon(layer ? previewLayerInfo(layer).icon : hasSelection ? bdaSelected ? "component" : sections.length > 1 ? "layers" : "key-round"
     : animationView ? appState.animationDesignMode === "particle" ? "wand-sparkles" : "film" : "layout-panel-top", 16))
   selectedKeyPreview.hidden = false
   selectedKeyContext.textContent = styles && layer ? `${appState.selectedPath.split("/").pop()} · ${appearanceLabel}` : hasSelection
@@ -286,7 +288,7 @@ export function populateKeyInspector(): void {
       : bdaConfigSelected && /animationConfig$/i.test(appState.selectedPath)
         ? { name: animationModeTitle(appState.animationDesignMode), context: appState.selectedPath }
         : legacyAnimationInspectorTitle()
-  if (nativeTitle && !styles) {
+  if (nativeTitle && (!layer || hasSelection)) {
     selectedKeyName.textContent = nativeTitle.name
     selectedKeyContext.textContent = nativeTitle.context
     selectedKeyContext.title = nativeTitle.context
@@ -295,12 +297,14 @@ export function populateKeyInspector(): void {
     selectedKeyName.textContent = `工具按钮 · ${appState.selectedToolbarSections.join("、")}`
   }
   if (appState.selectedCandidate === "input") selectedKeyName.textContent = "拼音栏"
+  if (layer && hasSelection) selectedKeyContext.textContent += " · " + previewLayerInfo(layer).label
+  if (layer && !hasSelection && !styles) selectedKeyName.textContent = appState.selectedCandidate === true ? "候选栏" : previewLayerInfo(layer).label
   selectedKeyName.title = selectedKeyName.textContent ?? ""
   syncAiDesignContext()
   quickInspector.dataset.selectionCount = String(hasSelection ? sections.length : 0)
   quickInspector.dataset.selectionNames = JSON.stringify(hasSelection ? sections : [])
   setInspectorKind(appState.archive?.format === "bda" ? "bda" : appState.archive ? "bds" : "")
-  syncMobileInspectorHeader()
+  syncMobileKeyPreview()
   if (!skinFieldsGroup.hidden) {
     for (const field of skinFields) {
       field.type = "text"
@@ -407,7 +411,6 @@ export function populateKeyInspector(): void {
   }
   renderForeLayerFields($("#fore-layer-fields"), slot)
   $("#fore-layer-fields").hidden = backgroundOnly
-  $(".typography-content-fields").hidden = foregroundOnly
   const bdaTextCreatable = bdaSelected && hasSelection && canCreateBdaKeyText()
   if (bdaSelected && hasSelection) renderBdaTextLayerSwitch()
   else keyTextLayerSwitch.hidden = true
@@ -431,10 +434,6 @@ export function populateKeyInspector(): void {
   const keyToolsAvailable = !layer && hasSelection && isEditing() && !bdaSelected && !ssfSelected && !listSelected
   const mobileLayoutActions = keyLayoutFieldsGroup.querySelector<HTMLElement>(".mobile-key-layout-actions")!
   mobileLayoutActions.hidden = !keyToolsAvailable
-  for (const item of keyActionMenuItems) {
-    item.hidden = !keyToolsAvailable
-    item.disabled = item.hidden || item.dataset.keyActionRef === "swap" && appState.selectedKeySections.length !== 2
-  }
   for (const button of layoutActionButtons) {
     button.disabled = bdaSelected || ssfSelected || listSelected || (
       button.dataset.layoutAction === "swap" || button.dataset.layoutAction === "merge"
@@ -475,12 +474,12 @@ export function populateKeyInspector(): void {
   }
   void updateStylePreviews()
   animationObjectHeading.replaceChildren()
-  if (styles) documentFieldsGroup.hidden = true
+  if (layer && layer !== "keyboard" && !hasSelection) documentFieldsGroup.hidden = true
   else populateDocumentInspector(layer)
   populateBdaConfigInspector()
   if (!layer) populateAnimationStyleInspector(syncSelectionRows)
   syncPanelLayerStyles(Boolean(appState.archive && appState.layoutPath && appState.selectedPath === appState.layoutPath &&
-    !hasSelection && !layer && !appState.selectedCandidate && !skinSelected && !toolbarSelected && !bdaConfigSelected))
+    !hasSelection && !appState.selectedCandidate && !skinSelected && !toolbarSelected && !bdaConfigSelected), layer)
   syncMobileInspectorGroups()
   revealSinglePageInspectorGroup(JSON.stringify([appState.selectedPath, appState.selectedKeySections, appState.selectedCandidate, layer]))
   applyModeState()
@@ -489,7 +488,7 @@ export function populateKeyInspector(): void {
 
 function syncSelectionRows(): void {
   syncInspectorRows(JSON.stringify([appState.selectedPath, appState.selectedKeySections, appState.selectedCandidate,
-    appState.selectedToolbarSections, appState.previewLayerSelection?.layer, appState.previewLayerSelection?.artwork && appState.previewLayerSelection.sections, appState.previewLayerPressed, currentSkinState(), theme.value, appState.bdaTextLayer, mode.value, animationSelectionContext()]), appState.archive)
+    appState.selectedToolbarSections, inspectorPreviewLayer(), appState.previewLayerSelection?.artwork && appState.previewLayerSelection.sections, appState.previewLayerPressed, currentSkinState(), theme.value, appState.bdaTextLayer, mode.value, animationSelectionContext()]), appState.archive)
 }
 
 export function updateSkinInfo(field: HTMLInputElement): void {
@@ -618,7 +617,7 @@ export function updateToolbar(field: HTMLInputElement): void {
 
 export function updateSelectedKey(field: HTMLInputElement, delta?: number): void {
   const normalName = field.dataset.keyField ?? ""
-  const name = normalName === "BACK_STYLE" && appState.previewLayerPressed && appState.previewLayerSelection?.layer === "background"
+  const name = normalName === "BACK_STYLE" && appState.previewLayerPressed && inspectorPreviewLayer() === "background"
     ? "HL_BACK_STYLE" : normalName
   if (appState.archive?.format === "bda" || appState.archive?.format === "ssf") return
   if (!appState.archive || !appState.layoutDocument || !appState.selectedKeySections.length) return

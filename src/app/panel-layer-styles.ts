@@ -152,7 +152,11 @@ function createGroup(): HTMLElement {
     if (!visible || group.hidden || rendered === revision) return
     const frame = rendered = revision
     try {
-      const [normal, pressed] = await Promise.all([renderLayerStyles(false, 640, 480), renderLayerStyles(true, 640, 480)])
+      const only = group.dataset.previewLayer as PreviewLayer | undefined
+      const [normal, pressed] = await Promise.all([
+        renderLayerStyles(false, 640, 480, only),
+        only === "keyboard" ? new Map<PreviewLayer, CanvasRenderingContext2D>() : renderLayerStyles(true, 640, 480, only),
+      ])
       if (frame !== revision) return
       const layers = [...new Set([...normal.keys(), ...pressed.keys()])]
         .sort((a, b) => (foregroundSlot(a) ?? -1) - (foregroundSlot(b) ?? -1))
@@ -200,11 +204,20 @@ function createGroup(): HTMLElement {
   })
   observer.observe(group)
   canvasWrap.addEventListener("canvas-layer-refresh", refresh)
+  group.addEventListener("canvas-layer-refresh", () => {
+    grid.replaceChildren()
+    refresh()
+  })
   quickInspector.append(group)
   return group
 }
 
-export function syncPanelLayerStyles(available: boolean): void {
+export function syncPanelLayerStyles(available: boolean, layer?: PreviewLayer): void {
   const group = quickInspector.querySelector<HTMLElement>("#panel-layer-styles") ?? (available ? createGroup() : undefined)
-  if (group) group.hidden = !available
+  if (!group) return
+  group.hidden = !available
+  if (group.dataset.previewLayer === layer) return
+  if (layer) group.dataset.previewLayer = layer
+  else delete group.dataset.previewLayer
+  group.dispatchEvent(new Event("canvas-layer-refresh"))
 }

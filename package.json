@@ -35,6 +35,7 @@
     "ag-psd": "^34.2.3",
     "deep-chat": "^2.5.1",
     "fflate": "^0.8.2",
+    "gifuct-js": "^2.1.2",
     "lucide": "^1.45.0",
     "wasm-media-encoders": "^0.7.0"
   },

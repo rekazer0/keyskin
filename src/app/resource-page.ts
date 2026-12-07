@@ -154,6 +154,7 @@ export function updateResourcePage(title: string, count: number, fontCatalog = f
   const key = `${archive?.revision}|${theme.value}|${orientation.value}|${appState.selectedPath}`
   if (archive && (appState.resourcePageStatistics?.archive !== archive || appState.resourcePageStatistics.key !== key)) {
     const types: Record<string, number> = Object.fromEntries(styleTypeOptions.map(([type]) => [type, 0]))
+    types.all = ids.length
     const styles = styleConfigDocument()
     for (const id of ids) {
       types[styleCategory(styleKind(id, styles))]++
@@ -396,6 +397,12 @@ export function wireResourcePage(): void {
     const expanded = filterOptions.hasAttribute("data-collapsed")
     filterOptions.toggleAttribute("data-collapsed", !expanded)
     filterToggle.setAttribute("aria-expanded", String(expanded))
+  })
+  filterToggle.parentElement!.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !mobilePortraitQuery.matches || filterToggle.ariaExpanded !== "true") return
+    event.preventDefault()
+    filterToggle.click()
+    filterToggle.focus({ preventScroll: true })
   })
   const redraw = () => { if (appState.resourceCatalog) renderCatalog(); else renderResourceInspector() }
   $("#resource-create-style").addEventListener("click", () => {

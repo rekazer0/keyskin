@@ -189,5 +189,5 @@ export async function exportDesignPsd(): Promise<boolean> {
   logShareExport(`PSD 图层来源：${layouts.length} 个布局 · ${assets.length} 张原始图片（复用 ${paths.length - assets.length} 张）· 原始尺寸`)
   updateFileOperationProgress(85, "正在生成 PSD…")
   await waitForInterfacePaint()
-  return Boolean(await writeToChosenFile(filename, encodeDesignPsd(layouts, assets), "Photoshop 设计稿"))
+  return Boolean(await writeToChosenFile(filename, await encodeDesignPsd(layouts, assets), "Photoshop 设计稿"))
 }

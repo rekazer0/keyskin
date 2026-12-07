@@ -18,6 +18,7 @@ import { field, section, type FieldSpec } from "./property-rows"
 import { decodeFrames } from "../native-motion.ts"
 import { element } from "../dom-element.ts"
 import { normalizeArchivePath } from "../font-files.ts"
+import { readLegacyAnimationFile } from "./legacy-animation-files"
 import { MAX_ARCHIVE_BYTES, safePath } from "../skin-zip.ts"
 import { createIcon } from "../icons.ts"
 import {
@@ -191,7 +192,7 @@ function uploadMissingGif(path: string): void {
 function animPathSpec(value: string): FieldSpec {
   const config = appState.selectedPath
   const folder = config.replace(/[^/]*$/, "")
-  const bytes = readSkinFile(value, config)
+  const bytes = readLegacyAnimationFile(value, config)
   const target = !bytes && safePath(value) ? normalizeArchivePath(folder, value) : undefined
   return {
     kind: "image",
@@ -330,17 +331,6 @@ function listItem(entry: LegacyAnimationEntry, byIndex: ReadonlyMap<string, Lega
     problem: problem(entry, byIndex),
   }
 }
-/** ANIM_PATH 相对 anim.ini 所在目录；找不到时再试皮肤的 res 目录。 */
-function readSkinFile(path: string, config: string): Uint8Array | undefined {
-  const archive = appState.archive
-  if (!archive || !path) return
-  for (const folder of [config.replace(/[^/]*$/, ""), styleConfigPath().replace(/[^/]*$/, ""), ""]) {
-    const candidate = normalizeArchivePath(folder, path)
-    const bytes = candidate ? archive.getBytes(candidate) : undefined
-    if (bytes) return bytes
-  }
-}
-
 /** Styles whose PRESS_ANIM plays `entry`, directly or through a combination that lists it: the keyboard canvas plays these. */
 function pressStyles(entry: LegacyAnimationEntry, entries: readonly LegacyAnimationEntry[], references: readonly LegacyAnimationReference[]): Set<string> {
   const players = new Set([entry.index, ...entries.filter((candidate) => candidate.kind === "combination"
@@ -352,7 +342,7 @@ function pressStyles(entry: LegacyAnimationEntry, entries: readonly LegacyAnimat
 function legacyPlayerArtwork(styles: ReadonlySet<string>, config: string) {
   return {
     resolver: visualResolver(),
-    readFile: (file: string) => readSkinFile(file, config),
+    readFile: (file: string) => readLegacyAnimationFile(file, config),
     sample: () => animationKeySample(styles),
   }
 }
@@ -532,7 +522,7 @@ export function styleAnimationSources(styleID: string, styles: IniDocument) {
   const clips = entries.map(entry => iniPreviewClip(document, entry.section, { fillBefore: true }))
   const files: Record<string, number[]> = {}
   for (const file of new Set(clips.flatMap(clip => clip.images.flatMap(item => item.file ? [item.file] : [])))) {
-    const bytes = readSkinFile(file, path)
+    const bytes = readLegacyAnimationFile(file, path)
     if (bytes) files[file] = Array.from(bytes)
   }
   return { text, sections: entries.map(entry => entry.section), files,

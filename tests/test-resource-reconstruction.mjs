@@ -1,3 +1,4 @@
+import { dismissStartupDisclaimer } from "./helpers/open-editor-template.mjs"
 import assert from "node:assert/strict"
 import { readFileSync, mkdirSync } from "node:fs"
 import { chromium, webkit } from "playwright"
@@ -8,7 +9,7 @@ import { confirmDeletion } from "../tests/helpers/ask-dialogs.mjs"
 
 const files = unzipSync(bdsFixture())
 files["light/res/default.css"] = strToU8(strFromU8(files["light/res/default.css"]) + "\n[STYLE900]\nINFO=未使用样式\nNM_COLOR=FF101010\n")
-files["light/res/sample.ttf"] = readFileSync("public/fonts/inter-latin.woff2")
+files["light/res/sample.ttf"] = readFileSync("tests/fixtures/inter-latin.woff2")
 const fixture = Buffer.from(zipSync(files))
 const server = await createServer({ logLevel: "error", server: { host: "127.0.0.1", port: 41921, strictPort: false, hmr: false } })
 await server.listen()
@@ -21,6 +22,7 @@ try {
       const errors = []
       page.on("pageerror", error => errors.push(error.message))
       await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+      await dismissStartupDisclaimer(page)
       await page.locator("#browser-open").setInputFiles({ name: "资源重构.bds", mimeType: "application/octet-stream", buffer: fixture })
       await page.waitForFunction(() => !document.querySelector("#open").disabled && (!document.querySelector("#file-operation-dialog").open || !document.querySelector("#file-operation-close").disabled))
       const close = page.locator("#file-operation-dialog[open] #file-operation-close")

@@ -1,43 +1,61 @@
 /* 文件页与手机新建对话框共用同一份模板表单。 */
-#new-project-dialog { --_width: 920px; height: min(620px, calc(var(--viewport-height) - var(--space-2xl))); overflow: hidden; }
-.project-chooser { height: 100%; min-height: 0; box-sizing: border-box; grid-template-rows: auto minmax(0, 1fr); }
+#new-project-dialog { height: calc(var(--viewport-height) - var(--space-2xl)); overflow: hidden; background: var(--window); }
 #file-project-chooser:empty { display: none; }
 #file-project-chooser { min-height: 0; }
-#file-project-chooser .project-chooser { display: grid; height: auto; gap: var(--space-xl); grid-template-rows: auto auto; }
+#file-project-chooser .project-chooser { display: grid; gap: var(--space-xl); }
 #file-project-chooser .ui-dialog-header { padding: 0; }
 #file-project-chooser .ui-dialog-header > div { display: grid; grid-template-columns: 1fr auto; gap: var(--space-sm); }
 #file-project-chooser .ui-dialog-header h2 { margin: 0; font-size: var(--font-size-xl); }
 #file-project-chooser .ui-dialog-header p { grid-column: 1 / -1; color: var(--tertiary); font-size: var(--font-size-md); }
 #file-project-chooser .ui-dialog-header > .ui-icon-button { display: none; }
-#file-project-chooser .project-chooser-body { padding: 0; overflow: visible; }
-#file-project-chooser .project-chooser legend { display: none; }
+#file-project-chooser .project-chooser-body { display: flex; flex-direction: column; gap: var(--space-lg); }
 #file-project-chooser .project-template-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--home-card-width)), 1fr)); gap: var(--space-lg); }
-#file-project-chooser .project-template-card .template-preview { height: var(--home-preview-height); }
 .project-template-count { align-self: center; color: var(--tertiary); font-size: var(--font-size-sm); white-space: nowrap; }
-.project-chooser-body { display: flex; flex-direction: column; gap: var(--space-lg); overflow: auto; min-height: 0; }
-.project-chooser-body > * { flex-shrink: 0; }
 .project-chooser fieldset { display: block; margin: 0; padding: 0; border: 0; min-width: 0; }
-.project-chooser legend { margin-bottom: var(--space-md); padding: 0; font-size: var(--font-size-md); font-weight: 600; }
-.project-template-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(0, var(--project-template-card-width))); gap: var(--space-md); }
-.project-chooser .project-template-card { outline: 0; box-shadow: none; animation: none; }
-.project-chooser .template-preview { height: calc(var(--project-template-card-width) / 2); }
+.project-template-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); }
 .project-chooser .project-template-card > span:not(.template-preview) { display: grid; gap: var(--space-xs); min-width: 0; }
 .project-template-name { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
 .project-chooser .project-template-card strong { flex: 1; min-width: 0; color: var(--text); font-size: var(--font-size-homecard); font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
 .project-chooser .project-template-card small { min-width: 0; overflow: hidden; color: var(--tertiary); font-size: var(--font-size-xs); line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
 .project-template-check { flex: none; color: var(--accent); visibility: hidden; }
 .project-template-card[aria-selected="true"] .project-template-check { visibility: visible; }
-@media(max-width: 760px) {
-  .project-template-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+
+#new-project-dialog > .project-chooser { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; gap: 0; padding: 0; }
+#new-project-dialog .ui-dialog-header {
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: calc(var(--control-height-lg) + var(--space-sm));
+  padding: var(--space-xs) var(--space-md);
+  border-bottom: 1px solid var(--line-soft);
 }
+#new-project-dialog .ui-dialog-header > .ui-icon-button,
+#new-project-dialog .ui-dialog-header h2 { margin: 0; }
+#new-project-dialog .ui-dialog-header h2 { font-size: var(--font-size-xl); }
+#new-project-dialog :is(.project-template-count, .ui-dialog-header p) { display: none; }
+#new-project-dialog .project-chooser-body {
+  align-content: start;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-md);
+}
+#new-project-dialog .project-template-card { padding: var(--space-sm); }
+#new-project-dialog .template-preview {
+  box-sizing: border-box;
+  height: auto;
+  max-height: calc(var(--project-template-card-width) * 2 / 3);
+  aspect-ratio: 3 / 2;
+  padding: var(--space-xs);
+  border-radius: var(--radius-md);
+}
+#new-project-dialog .project-template-card strong { font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); }
+#new-project-dialog .template-meta { flex-wrap: nowrap; gap: var(--space-xs); }
+#new-project-dialog .template-meta > em { padding-inline: var(--space-xs); }
+#new-project-dialog .project-template-card small { color: var(--secondary); white-space: normal; overflow-wrap: anywhere; }
+
 @media (max-width: 760px) and (orientation: portrait) {
-  #new-project-dialog { height: var(--viewport-height); }
-  .project-chooser .project-template-count,
-  .project-chooser .ui-dialog-header p { display: none; }
-  .project-chooser .project-template-card { gap: var(--space-sm); padding: var(--space-sm); border: 0; background: var(--panel); }
-  .project-chooser .template-preview { height: 80px; }
-  .project-chooser fieldset { margin-bottom: var(--space-md); }
-  .project-chooser legend { display: none; }
-  .project-chooser .project-template-card strong { font-size: var(--font-size-xs); }
-  .project-chooser .project-template-card small { font-size: var(--font-size-xs); }
+  #new-project-dialog { height: var(--viewport-height); padding: var(--safe-area-top) 0 0; }
+  #new-project-dialog :is(.ui-dialog-header, .project-chooser-body) {
+    padding-inline: max(var(--space-md), var(--safe-area-left)) max(var(--space-md), var(--safe-area-right));
+  }
+  #new-project-dialog .project-chooser-body { padding-bottom: calc(var(--space-md) + var(--safe-area-bottom)); }
 }

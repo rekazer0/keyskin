@@ -1,4 +1,4 @@
-import { element } from "../dom-element"
+import { element, iconButton } from "../dom-element"
 import { createIcon } from "../icons"
 import { $, settingsWorkspace } from "./dom"
 import { ask } from "./ask"
@@ -9,6 +9,8 @@ import { mobilePortraitQuery } from "./canvas-interaction"
 export function wireMobileSettings(): void {
   const overview = element("div", "mobile-settings-overview")
   const placements: { row: HTMLElement; placeholder: Comment; host: HTMLElement }[] = []
+  let returnLink: HTMLButtonElement | undefined
+  let overviewScroll = 0
   const group = (title: string, icon: string) => {
     const section = element("section", "mobile-settings-group")
     const heading = element("h3")
@@ -24,37 +26,43 @@ export function wireMobileSettings(): void {
     row.before(placeholder)
     placements.push({ row, placeholder, host })
   }
-  const link = (host: HTMLElement, label: string, action: () => void, value = "") => {
+  const link = (host: HTMLElement, label: string, action: () => void, detail = "") => {
     const button = element("button", "ui-list-item")
     button.type = "button"
-    button.append(Object.assign(element("span"), { textContent: label }))
-    if (value) button.append(Object.assign(element("small"), { textContent: value }))
-    button.append(createIcon("chevron-right"))
-    button.addEventListener("click", action)
+    const copy = element("span", "ui-list-item-text")
+    copy.append(Object.assign(element("strong"), { textContent: label }))
+    if (detail) copy.append(Object.assign(element("small"), { textContent: detail }))
+    button.append(copy, createIcon("chevron-right"))
+    button.addEventListener("click", () => {
+      const scrollTop = overview.scrollTop
+      action()
+      if (settingsWorkspace.dataset.mobileSettings === "detail") {
+        returnLink = button
+        overviewScroll = scrollTop
+      }
+    })
     host.append(button)
     return button
   }
   const open = (page: string) => settingsWorkspace.querySelector<HTMLButtonElement>(`[data-settings-page="${page}"]`)!.click()
   const appearance = group("外观", "paintbrush")
   for (const id of ["#app-theme", "#interface-accent", "#window-material-opacity", "#settings-layout-guides"]) move(id, appearance)
-  link(appearance, "更多外观设置", () => open("appearance"))
   const editing = group("编辑", "sliders-horizontal")
-  for (const id of ["#default-device", "#interface-density", "#editor-coordinate-snap", "#reduce-interface-motion"]) move(id, editing)
-  link(editing, "预览与画布", () => open("canvas"))
-  link(editing, "源代码", () => open("source"))
-  if (!$("#settings-adb-nav").hidden) link(editing, "ADB 预览", () => open("adb"))
-  link(editing, "AI 模型", () => $(".mobile-model-link").click())
+  for (const id of ["#default-device", "#interface-density", "#reduce-interface-motion"]) move(id, editing)
   const data = group("数据", "hard-drive")
-  const storage = element("div", "ui-list-item")
-  const storageLabel = element("span", "ui-list-item-text")
-  storageLabel.append(Object.assign(element("strong"), { textContent: "本地存储用量" }), Object.assign(element("small"), { textContent: "本站占用的存储空间（估算）" }))
-  const size = Object.assign(element("small"), { textContent: "由浏览器管理" })
-  storage.append(storageLabel, size)
-  data.append(storage)
+  const storage = link(data, "本地存储", () => open("files"), "由浏览器管理")
+  const size = storage.querySelector("small")!
+  const about = group("关于", "info")
+  link(about, "关于键设", () => open("about"), `版本 ${$("#about-update").dataset.currentVersion} · 文件仅在本机处理`)
+  const more = group("更多设置", "settings")
+  link(more, "更多外观设置", () => open("appearance"))
+  link(more, "预览与画布", () => open("canvas"))
+  link(more, "源代码", () => open("source"))
+  if (!$("#settings-adb-nav").hidden) link(more, "ADB 预览", () => open("adb"))
+  link(more, "AI 模型", () => $(".mobile-model-link").click())
   if (nativeSettings) {
-    link(data, "文件", () => open("files"))
     const clear = $("#recent-clear")
-    const action = link(data, "清除记录", async () => {
+    const action = link(more, "清除记录", async () => {
       const result = await ask({ title: "清除最近打开记录？", detail: "只移除记录，不删除皮肤文件。此操作不可撤销。", deletion: true,
         actions: [{ value: "cancel", label: "取消" }, { value: "clear", label: "清除记录", variant: "danger" }],
       })
@@ -64,30 +72,24 @@ export function wireMobileSettings(): void {
     new MutationObserver(syncClear).observe(clear, { attributes: true, attributeFilter: ["hidden"] })
     syncClear()
   }
-  const about = group("关于", "info")
-  link(about, "版本", () => open("about"), $("#about-update").dataset.currentVersion)
-  const project = Object.assign(element("a", "ui-list-item"), { href: "https://github.com/rekazer0/keyskin", target: "_blank", rel: "noreferrer" })
-  project.append(Object.assign(element("span"), { textContent: "项目主页（GitHub）" }), createIcon("arrow-up-right"))
-  about.append(project)
-  link(about, "帮助与反馈", () => open("about"))
   const disclaimerTitle = $("#about-disclaimer-title")
-  link(about, disclaimerTitle.textContent!, () => {
+  link(more, disclaimerTitle.textContent!, () => {
     open("about")
     disclaimerTitle.focus({ preventScroll: true })
     disclaimerTitle.scrollIntoView({ block: "start" })
   })
-  const footer = element("p", "ui-field-note mobile-settings-note")
-  footer.textContent = `键设 KeySkin ${$("#about-update").dataset.currentVersion}`
-  overview.append(footer)
   $(".settings-layout").prepend(overview)
   const subtitle = Object.assign(element("p", "ui-field-note mobile-settings-subtitle"), { textContent: "键设 KeySkin · 键盘皮肤编辑器" })
   $("#settings-title").after(subtitle)
+  const density = $(".mobile-settings-density")
   const actions = $(".settings-footer-actions")
   const footerHome = actions.parentElement!
   const header = $(".settings-header")
   const sync = () => {
-    const index = !settingsWorkspace.hidden && mobilePortraitQuery.matches && settingsWorkspace.dataset.mobileSettings === "index"
-    const actionHost = index ? header : footerHome
+    const mobile = !settingsWorkspace.hidden && mobilePortraitQuery.matches
+    const index = mobile && settingsWorkspace.dataset.mobileSettings === "index"
+    density.hidden = !index
+    const actionHost = mobile ? header : footerHome
     if (actions.parentElement !== actionHost) actionHost.append(actions)
     for (const { row, placeholder, host } of [...placements].reverse()) {
       if (index && row.parentElement !== host) host.prepend(row)
@@ -95,11 +97,35 @@ export function wireMobileSettings(): void {
     }
   }
   new MutationObserver(sync).observe(settingsWorkspace, { attributes: true, attributeFilter: ["hidden", "data-mobile-settings"] })
-  mobilePortraitQuery.addEventListener("change", sync)
+  const showIndex = () => {
+    settingsWorkspace.dataset.mobileSettings = "index"
+    $("#settings-title").textContent = "设置"
+    sync()
+  }
+  const back = iconButton("arrow-left", "返回设置", () => {
+    showIndex()
+    overview.scrollTop = overviewScroll
+    const target = returnLink ?? $("#settings-title")
+    target.focus({ preventScroll: true })
+  })
+  back.classList.add("mobile-settings-back")
+  header.prepend(back)
+  mobilePortraitQuery.addEventListener("change", () => {
+    returnLink = undefined
+    overviewScroll = 0
+    showIndex()
+  })
   sync()
   settingsWorkspace.addEventListener("settings-enter", () => {
+    if (mobilePortraitQuery.matches) {
+      returnLink = undefined
+      overviewScroll = 0
+      showIndex()
+      overview.scrollTop = 0
+    }
     void navigator.storage?.estimate().then(estimate => {
-      if (estimate.usage !== undefined) size.textContent = `${(estimate.usage / 1024 / 1024).toFixed(1)} MB`
+      if (estimate.usage === undefined) return
+      size.textContent = estimate.usage < 1024 ? `${estimate.usage} B` : `${(estimate.usage / 1024 / 1024).toFixed(1)} MB`
     }).catch(() => {})
   })
 }

@@ -2,6 +2,7 @@ import { appState } from "./state"
 import { sourcePathLookup, type SourceWriteSnapshot, writePendingSourcePaths, consumeSourceWriteSnapshot } from "../source-tree.ts"
 import { sourceWriteSnapshots, pendingSourcePaths, pendingSourceWatchPaths, isAndroidTauri, isTauri, LAST_SOURCE_WORKSPACE_KEY, sourceDirectoryEnabledBySettings } from "./canvas-interaction"
 import { SkinArchive } from "../skin.ts"
+import type { ExportFormat } from "../export.ts"
 import { type SourceFilePayload, type SourceChangePayload } from "./types"
 import { decodedBdaSource, applyDecodedBdaSource } from "../bda-source.ts"
 import { discardAiDesignDraft } from "./ai-panel"
@@ -70,7 +71,7 @@ function bdaWorkspaceData(path: string, bytes: Uint8Array): Uint8Array {
   return new TextEncoder().encode(JSON.stringify(source, null, 2))
 }
 
-export function sourceArchiveFromFiles(files: Array<{ path: string; data: Uint8Array }>): SkinArchive {
+export function sourceArchiveFromFiles(files: Array<{ path: string; data: Uint8Array }>, formatHint?: ExportFormat): SkinArchive {
   const decoder = new TextDecoder()
   return SkinArchive.fromSourceFiles(files.map((file) => {
     if (!/\/\d*(?:appearance|animation|lightAnimation|sound|switch|sticker|scene)Config$/i.test(`/${file.path}`)) return file
@@ -79,7 +80,7 @@ export function sourceArchiveFromFiles(files: Array<{ path: string; data: Uint8A
     const raw = (JSON.parse(text) as Record<string, unknown>).$keyskinRaw
     if (typeof raw !== "string") throw new Error(`BDA 解码源码缺少 $keyskinRaw：${file.path}`)
     return { path: file.path, data: applyDecodedBdaSource(file.path, decodeBase64Archive(raw), text) }
-  }))
+  }), formatHint)
 }
 
 export async function flushSourceAutosave(force = true): Promise<void> {

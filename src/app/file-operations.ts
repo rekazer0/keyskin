@@ -1,7 +1,7 @@
 import { fileOperationLog, fileOperationLogLines, fileOperationLogExport, fileOperationLogStatus, adbShareButton, shareDialog, shareOperation } from "./dom"
 import { IniDocument } from "../ini.ts"
 import { appState } from "./state"
-import { newButton, openButton, saveButton, mobileShareButton, eventLog, fileOperationDialog, fileOperationProgress, fileOperationPercent, fileOperationDetail, fileOperationTitle, fileOperationIcon, fileOperationResult, fileOperationClose, fileOperationCancel, workspaceImage, assetImage, deviceShell, workspaceImageFigure, sourceEditor, asset, sourceName, assetBackButton } from "./dom"
+import { newButton, openButton, saveButton, mobileShareButton, systemShareButton, eventLog, fileOperationDialog, fileOperationProgress, fileOperationPercent, fileOperationDetail, fileOperationTitle, fileOperationIcon, fileOperationResult, fileOperationClose, fileOperationCancel, workspaceImage, assetImage, deviceShell, workspaceImageFigure, sourceEditor, asset, sourceName, assetBackButton } from "./dom"
 import { alphaMask } from "../layout-scan.ts"
 import { updatePanelToolButtons } from "./mobile-layout"
 import { renderFiles } from "./file-tree"
@@ -30,6 +30,7 @@ import { replaceImagePreviewURL } from "../image-preview.ts"
 import { clearImagePreviewError } from "./resource-inspector"
 import { createIcon } from "../icons.ts"
 import { type TileRect } from "../tiles.ts"
+import { atlasCanvas, workspaceImageEmpty, workspaceImageError } from "./dom"
 
 export async function resizePng(bytes: Uint8Array, xRatio: number, yRatio: number): Promise<Uint8Array> {
   const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes).buffer], { type: "image/png" }))
@@ -94,6 +95,7 @@ function setFileOperationBusy(busy: boolean): void {
   openButton.disabled = busy
   saveButton.disabled = busy || !appState.archive
   mobileShareButton.disabled = busy || !appState.archive
+  systemShareButton.disabled = busy || !appState.archive
   adbShareButton.disabled = busy || !appState.archive
   updatePanelToolButtons()
   updateSourceFileActions()
@@ -357,7 +359,7 @@ export async function runFileOperation(
     showStatus(`正在${appState.currentFileOperation}，请稍后再${action}`, "progress")
     return
   }
-  const returnToEditor = ["保存", "另存为", "分享皮肤", "分享到 ADB"].includes(action)
+  const returnToEditor = ["保存", "另存为", "分享皮肤", "系统分享", "分享到 ADB"].includes(action)
   const keepResult = action === "导出"
   const logged = keepResult || returnToEditor
   const inline = shareDialog.open && logged
@@ -481,19 +483,33 @@ export async function runFileOperation(
 
 let shownImageBytes: Uint8Array | undefined
 
-export function showImage(path: string): void {
-  const bytes = appState.archive?.getBytes(path)
-  if (!bytes) return
+export function showWorkspaceImage(bytes: Uint8Array | undefined, label = "皮肤图集切片画布"): void {
+  deviceShell.hidden = true
+  workspaceImageFigure.hidden = false
+  atlasCanvas.ariaLabel = label
+  workspaceImageEmpty.hidden = Boolean(bytes)
+  if (!bytes) {
+    workspaceImage.removeAttribute("src")
+    workspaceImageError.hidden = true
+    atlasCanvas.hidden = true
+    return
+  }
   // 同一份字节不换 URL：重新解码期间切片画布会空白一帧。
   if (bytes !== shownImageBytes || !appState.assetURL) {
     shownImageBytes = bytes
     appState.assetURL = replaceImagePreviewURL(appState.assetURL, bytes)
+  }
+  if (workspaceImage.src !== appState.assetURL) {
     clearImagePreviewError()
     workspaceImage.src = appState.assetURL
     assetImage.src = appState.assetURL
   }
-  deviceShell.hidden = true
-  workspaceImageFigure.hidden = false
+}
+
+export function showImage(path: string): void {
+  const bytes = appState.archive?.getBytes(path)
+  if (!bytes) return
+  showWorkspaceImage(bytes)
   sourceEditor.hidden = true
   asset.hidden = appState.resourceConfigActive
   sourceName.textContent = path

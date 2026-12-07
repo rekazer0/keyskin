@@ -37,7 +37,7 @@ try {
           if (!inClick) return Promise.reject(new DOMException('A fresh tap is required', 'NotAllowedError'))
           globalThis.shareCalls.push(data.files[0])
           return globalThis.shareOutcome === 'success' ? Promise.resolve()
-            : Promise.reject(new DOMException('Share failed', globalThis.shareOutcome))
+            : Promise.reject(new DOMException(globalThis.shareOutcome === 'NotAllowedError' ? 'Permission denied' : 'Share failed', globalThis.shareOutcome))
         } })
       }, activation)
       await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
@@ -79,7 +79,46 @@ try {
       const shared = await page.evaluate(async () => ({ name: shareCalls[0].name, bytes: [...new Uint8Array(await shareCalls[0].arrayBuffer())] }))
       assert.equal(shared.name, '分享回归.bdi')
       assert.equal(SkinArchive.open(Uint8Array.from(shared.bytes), 'bdi').format, 'bdi', 'share a real BDI archive')
-      for (const outcome of ['AbortError', 'NotAllowedError']) {
+      // 「系统分享」把「格式」里选中的格式交给系统分享面板：这里选 BDS，平台默认的 BDI 不再生效。
+      await openShare()
+      await page.locator('#share-dialog input[value="bds"]').check()
+      await page.locator('#system-share').click()
+      const confirm = page.locator('#file-operation-dialog[open] button', { hasText: /^确认并继续$/ })
+      await Promise.race([tap.waitFor({ state: 'visible' }), confirm.waitFor({ state: 'visible' })])
+      if (await confirm.isVisible()) {
+        await confirm.click()
+        await tap.waitFor({ state: 'visible' })
+      }
+      assert.equal(await page.evaluate(() => shareCalls.length), 1, 'system share waits for the tap as well')
+      await tap.click()
+      await page.locator('#share-dialog').waitFor({ state: 'hidden' })
+      assert.equal(await page.locator('#event-log').textContent(), '系统分享完成')
+      const systemShared = await page.evaluate(async () => {
+        const file = shareCalls.at(-1)
+        return { name: file.name, bytes: [...new Uint8Array(await file.arrayBuffer())] }
+      })
+      assert.equal(systemShared.name, '分享回归.bds')
+      assert.equal(SkinArchive.open(Uint8Array.from(systemShared.bytes), 'bds').format, 'bds', 'system share follows the selected format')
+      await page.evaluate(() => { globalThis.shareOutcome = 'NotAllowedError' })
+      await openShare()
+      await page.locator('#share-dialog input[value="bds"]').check()
+      await page.locator('#system-share').click()
+      await confirm.or(tap).first().waitFor({ state: 'visible' })
+      if (await confirm.isVisible()) await confirm.click()
+      await tap.tap()
+      const fallback = page.locator('#file-operation-dialog').getByRole('link', { name: '下载', exact: true })
+      await fallback.waitFor()
+      assert.equal(await tap.count(), 0)
+      assert.match(await log.textContent(), /\[WARN\] 浏览器拒绝分享[\s\S]*NotAllowedError: Permission denied/)
+      const deniedBytes = await page.evaluate(async () => [...new Uint8Array(await shareCalls.at(-1).arrayBuffer())])
+      const fallbackEvent = page.waitForEvent('download')
+      await fallback.tap()
+      const fallbackFile = await fallbackEvent
+      assert.equal(fallbackFile.suggestedFilename(), '分享回归.bds')
+      assert.deepEqual(readFileSync(await fallbackFile.path()), Buffer.from(deniedBytes))
+      await page.locator('#share-dialog').waitFor({ state: 'hidden' })
+      assert.equal(await page.locator('#event-log').textContent(), '已发起下载')
+      for (const outcome of ['AbortError', 'DataError']) {
         await page.evaluate((outcome) => { globalThis.shareOutcome = outcome }, outcome)
         await share()
         await tap.waitFor({ state: 'visible' })
@@ -93,7 +132,7 @@ try {
         await page.waitForSelector('#file-operation-dialog[data-outcome="error"]')
         assert.equal(await tap.count(), 0, 'remove the completed action button')
         assert.equal(await log.evaluate(el => el.open), true)
-        assert.match(await log.textContent(), /\[ERROR\] NotAllowedError: Share failed/)
+        assert.match(await log.textContent(), /\[ERROR\] DataError: Share failed/)
         await close.click()
       }
       await page.locator('#share-dialog').getByRole('button', { name: '关闭', exact: true }).click()
@@ -101,6 +140,7 @@ try {
       await page.evaluate(() => { Object.defineProperty(navigator, 'share', { value: undefined }); window.showSaveFilePicker = undefined })
       await openShare()
       assert.equal(await page.locator('#mobile-share').isHidden(), true)
+      assert.equal(await page.locator('#system-share').isHidden(), true, 'system share row hides without the share sheet')
       assert.ok(await page.getByText('当前环境不支持系统分享，可使用保存或另存为。').isVisible())
       const download = page.waitForEvent('download')
       await page.locator('#share-dialog #save').click()
@@ -109,7 +149,7 @@ try {
       assert.equal(file.suggestedFilename(), '分享回归.bdi')
       assert.equal(SkinArchive.open(readFileSync(await file.path()), 'bdi').format, 'bdi')
       assert.deepEqual(errors, [])
-      console.log(`PASS: iOS activation=${activation}: fresh tap, valid BDI, cancellation, rejection, verified download without system sharing`)
+      console.log(`PASS: iOS activation=${activation}: fresh tap, valid BDI and BDS, permission-denied download, cancellation, other share errors`)
     } finally {
       await context.close()
     }

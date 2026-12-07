@@ -310,16 +310,16 @@ function resolveVisualSpec(
   }
 }
 
-// 编辑任一文件都会新建解析器；按字节对象共享位图，未改动的 PNG 不重复解码，
+// 编辑任一文件都会新建解析器；按字节对象共享位图，未改动的图片不重复解码，
 // 否则旧位图只能等 GC，而 WebKit 不把位图显存计入 GC 压力，长时间编辑后显存涨到数百 MB。
-const pngBitmaps = new WeakMap<Uint8Array, Promise<ImageBitmap | undefined>>()
+const skinBitmaps = new WeakMap<Uint8Array, Promise<ImageBitmap | undefined>>()
 
-export function pngBitmap(bytes: Uint8Array): Promise<ImageBitmap | undefined> {
-  let image = pngBitmaps.get(bytes)
+export function skinImageBitmap(bytes: Uint8Array): Promise<ImageBitmap | undefined> {
+  let image = skinBitmaps.get(bytes)
   if (!image) {
-    // 损坏的 PNG 按缺图处理（回退到样式颜色），不抛出未处理的解码错误。
-    image = createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" })).catch(() => undefined)
-    pngBitmaps.set(bytes, image)
+    // 损坏的图片按缺图处理（回退到样式颜色），不抛出未处理的解码错误。
+    image = createImageBitmap(new Blob([new Uint8Array(bytes)])).catch(() => undefined)
+    skinBitmaps.set(bytes, image)
   }
   return image
 }
@@ -445,7 +445,7 @@ export class AtlasResolver {
 
   private bitmap(path: string): Promise<ImageBitmap | undefined> | undefined {
     const bytes = this.archive.getBytes(path)
-    return bytes && pngBitmap(bytes)
+    return bytes && skinImageBitmap(bytes)
   }
 
   private tileSection(tiles: IniDocument, index: number): string | undefined {

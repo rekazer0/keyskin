@@ -4,7 +4,7 @@ import { legacyAnimationConfigPath, styleConfigPath } from "./config-context"
 import { IniDocument } from "../ini.ts"
 import { soundPathForFilename, soundResourcePaths } from "../sounds.ts"
 import { theme, orientation, keyFields, toolbarFields, quickInspector } from "./dom"
-import { keyboardFields } from "./canvas-interaction"
+import { inspectorPreviewLayer, keyboardFields } from "./canvas-interaction"
 import { createImageStyleReference, editStyleConfig, refreshStyleReferenceThumbnails, openStylePicker, styleConfigDocument, styleKind, availableStyleIDs, styleSoundFile } from "./style-picker"
 import { openPalmSkin, palmOrientation, palmTheme, sxiPointer } from "./sxi-documents"
 import { drawVisualPreview } from "../atlas.ts"
@@ -79,7 +79,7 @@ export function decorateStyleReferenceInput(input: HTMLInputElement, key = style
  */
 export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInputElement, key: string, resolver = visualResolver()): void {
   const animationReference = layoutAnimationFields.has(key)
-  const layer = appState.previewLayerSelection?.layer
+  const layer = inspectorPreviewLayer()
   const inInspector = quickInspector.contains(list)
   const slot = inInspector && input.dataset.keyField === "FORE_STYLE" ? foregroundSlot(layer) : undefined
   const pressed = appState.previewLayerPressed && inInspector && !animationReference && key !== "SOUND_STYLE" && Boolean(layer)

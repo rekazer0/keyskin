@@ -141,6 +141,7 @@ async function renderPickerLayers(pressed: boolean, limit?: number) {
   const regions = measurePreviewRegions()
   const panel = regions.find(({ type }) => type === "keyboard")?.box
   const candidate = regions.find(({ type }) => type === "candidate")
+  const toolbar = regions.find(({ type }) => type === "toolbar")
   const rendered = await renderLayerStyles(pressed, limit, limit)
   const layers = new Map<CanvasLayerScope, HTMLCanvasElement>()
   for (const [layer, { canvas }] of rendered) layers.set(layer, canvas)
@@ -160,16 +161,20 @@ async function renderPickerLayers(pressed: boolean, limit?: number) {
   const overall = Object.assign(element("canvas"), size)
   const context = overall.getContext("2d")!
   context.drawImage(keyboard, ...panelRect)
-  if (candidate) {
-    const { source, box } = candidate
+  async function paintRegion(context: CanvasRenderingContext2D, region: NonNullable<typeof candidate>) {
+    const { source, box, type } = region
     context.save()
     context.translate((box.left - left) * sx, (box.top - top) * sy)
     context.scale(box.width * sx / source.panelWidth, box.height * sy / source.surfaceHeight)
     context.beginPath()
     context.rect(0, 0, source.panelWidth, source.surfaceHeight)
     context.clip()
-    await paintPreview(source, () => context, { layer: "keyboard", pressed })
+    if (type === "toolbar") await paintPreview(source, { toolbar: context, pressed })
+    else await paintPreview(source, () => context, { layer: "keyboard", pressed })
     context.restore()
+  }
+  if (candidate) {
+    await paintRegion(context, candidate)
     const merged = Object.assign(element("canvas"), size)
     merged.getContext("2d")!.drawImage(overall, 0, 0)
     layers.set("keyboard", merged)
@@ -177,6 +182,16 @@ async function renderPickerLayers(pressed: boolean, limit?: number) {
   const slot = (layer: PreviewLayer) => foregroundSlot(layer) ?? -1
   for (const [layer, { canvas }] of [...rendered].sort(([a], [b]) => slot(a) - slot(b))) {
     if (layer !== "keyboard") context.drawImage(canvas, ...panelRect)
+  }
+  if (toolbar) {
+    const foreground = Object.assign(element("canvas"), size)
+    const foregroundContext = foreground.getContext("2d")!
+    foregroundContext.drawImage(rendered.get("foreground")!.canvas, ...panelRect)
+    const iconContext = Object.assign(element("canvas"), size).getContext("2d")!
+    await paintRegion(iconContext, toolbar)
+    context.drawImage(iconContext.canvas, 0, 0)
+    foregroundContext.drawImage(iconContext.canvas, 0, 0)
+    layers.set("foreground", foreground)
   }
   layers.set("overall", overall)
   return layers

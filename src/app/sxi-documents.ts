@@ -10,7 +10,7 @@ import { commitText, isEditing, updateDirty } from "./edit-history"
 import { showError, showStatus } from "./file-operations"
 import { refreshPreview, updateDevicePreview } from "./preview-render"
 import { renderFiles } from "./file-tree"
-import { selectFile } from "./navigation"
+import { selectPreviewBoard } from "./navigation"
 import { showMissingThemeLayout, syncSegmentedControls } from "./mobile-layout"
 import { renderResourceInspector, renderStyleResourceDetail } from "./resource-inspector"
 import { boardTypeFromIniFileName } from "../palm/palm-board-types.ts"
@@ -89,7 +89,7 @@ export function switchPalmLayout(keepBoard = false): void {
   const board = keepBoard && shown && !palmBoardTypes().includes(shown[3]) ? undefined : preferredPalmBoard(shown?.[3])
   if (board) {
     renderFiles()
-    selectFile(board)
+    selectPreviewBoard(board, true)
   } else {
     const target = theme.value
     if (shown) {

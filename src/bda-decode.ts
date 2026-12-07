@@ -44,11 +44,11 @@ export function fields(bytes: Uint8Array): ProtoField[] {
   return result
 }
 
-export function message(field: ProtoField | undefined): ProtoField[] {
+function message(field: ProtoField | undefined): ProtoField[] {
   return field?.bytes ? fields(field.bytes) : []
 }
 
-export function string(field: ProtoField | undefined): string {
+function string(field: ProtoField | undefined): string {
   if (!field?.bytes) return ""
   try {
     return decoder.decode(field.bytes)
@@ -57,7 +57,7 @@ export function string(field: ProtoField | undefined): string {
   }
 }
 
-export function first(items: ProtoField[], number: number): ProtoField | undefined {
+function first(items: ProtoField[], number: number): ProtoField | undefined {
   return items.find((field) => field.number === number)
 }
 
@@ -67,7 +67,7 @@ function mapEntries(items: ProtoField[], number: number): ProtoField[][] {
     .map(message)
 }
 
-export function resource(field: ProtoField | undefined): BdaResource | undefined {
+function resource(field: ProtoField | undefined): BdaResource | undefined {
   const value = message(field)
   if (!value.length) return
   return {
@@ -76,7 +76,7 @@ export function resource(field: ProtoField | undefined): BdaResource | undefined
   }
 }
 
-export function styleRef(field: ProtoField | undefined): BdaStyleRef | undefined {
+function styleRef(field: ProtoField | undefined): BdaStyleRef | undefined {
   const value = message(field)
   if (!value.length) return
   const types = ["image", "color", "text"] as const
@@ -90,24 +90,24 @@ function styleRefs(value: ProtoField[], number: number): BdaStyleRef[] {
   })
 }
 
-export function float(value: ProtoField[], number: number): number {
+function float(value: ProtoField[], number: number): number {
   return first(value, number)?.fixed32 ?? 0
 }
 
-export function scaledOffset(field: ProtoField | undefined): BdaScaledOffset | undefined {
+function scaledOffset(field: ProtoField | undefined): BdaScaledOffset | undefined {
   if (!field) return
   const value = message(field)
   return { x: float(value, 1), y: float(value, 2) }
 }
 
-export function stringMap<T>(value: ProtoField[], number: number, decode: (field: ProtoField | undefined) => T): Map<string, T> {
+function stringMap<T>(value: ProtoField[], number: number, decode: (field: ProtoField | undefined) => T): Map<string, T> {
   return new Map(mapEntries(value, number).map((entry) => [
     string(first(entry, 1)),
     decode(first(entry, 2)),
   ]))
 }
 
-export function rect(field: ProtoField | undefined): BdaRect | undefined {
+function rect(field: ProtoField | undefined): BdaRect | undefined {
   const value = message(field)
   if (!value.length) return
   const original = message(first(value, 1))
@@ -120,7 +120,7 @@ export function rect(field: ProtoField | undefined): BdaRect | undefined {
   }
 }
 
-export function imageAtom(field: ProtoField | undefined): BdaImageAtom | undefined {
+function imageAtom(field: ProtoField | undefined): BdaImageAtom | undefined {
   const value = message(field)
   if (!value.length) return
   const inset = message(first(value, 3))
@@ -138,7 +138,7 @@ export function imageAtom(field: ProtoField | undefined): BdaImageAtom | undefin
   }
 }
 
-export function imageStyle(field: ProtoField | undefined): BdaImageStyle {
+function imageStyle(field: ProtoField | undefined): BdaImageStyle {
   const value = message(field)
   const font = message(first(value, 3))
   return {
@@ -155,7 +155,7 @@ export function imageStyle(field: ProtoField | undefined): BdaImageStyle {
   }
 }
 
-export function textStyle(field: ProtoField | undefined): BdaTextStyle {
+function textStyle(field: ProtoField | undefined): BdaTextStyle {
   const value = message(field)
   return {
     resource: resource(first(value, 1)),
@@ -167,7 +167,7 @@ export function textStyle(field: ProtoField | undefined): BdaTextStyle {
   }
 }
 
-export function colorStyle(field: ProtoField | undefined): BdaColorStyle {
+function colorStyle(field: ProtoField | undefined): BdaColorStyle {
   const value = message(field)
   return {
     normalColor: first(value, 1)?.varint,
@@ -175,7 +175,7 @@ export function colorStyle(field: ProtoField | undefined): BdaColorStyle {
   }
 }
 
-export function key(field: ProtoField | undefined): BdaKey {
+function key(field: ProtoField | undefined): BdaKey {
   const value = message(field)
   return {
     backStyle: styleRef(first(value, 1)),
@@ -188,12 +188,12 @@ export function key(field: ProtoField | undefined): BdaKey {
   }
 }
 
-export function bar(field: ProtoField | undefined): BdaBar | undefined {
+function bar(field: ProtoField | undefined): BdaBar | undefined {
   const value = message(field)
   return value.length ? { backStyle: styleRef(first(value, 1)) } : undefined
 }
 
-export function tab(field: ProtoField | undefined): BdaTab | undefined {
+function tab(field: ProtoField | undefined): BdaTab | undefined {
   const value = message(field)
   return value.length ? {
     backStyle: styleRef(first(value, 1)),
@@ -203,7 +203,7 @@ export function tab(field: ProtoField | undefined): BdaTab | undefined {
   } : undefined
 }
 
-export function corpusList(field: ProtoField | undefined): BdaCorpusList | undefined {
+function corpusList(field: ProtoField | undefined): BdaCorpusList | undefined {
   const value = message(field)
   return value.length ? {
     backStyle: styleRef(first(value, 1)),
@@ -213,7 +213,7 @@ export function corpusList(field: ProtoField | undefined): BdaCorpusList | undef
   } : undefined
 }
 
-export function gamePanel(field: ProtoField | undefined): BdaGamePanel | undefined {
+function gamePanel(field: ProtoField | undefined): BdaGamePanel | undefined {
   const value = message(field)
   return value.length ? {
     backStyle: styleRef(first(value, 1)),
@@ -234,7 +234,7 @@ function switchStyle(field: ProtoField | undefined): BdaSwitch | undefined {
   } : undefined
 }
 
-export function cand(field: ProtoField | undefined): BdaCand | undefined {
+function cand(field: ProtoField | undefined): BdaCand | undefined {
   const value = message(field)
   return field?.bytes ? {
     candBarStyle: styleRef(first(value, 1)),
@@ -256,7 +256,7 @@ export function cand(field: ProtoField | undefined): BdaCand | undefined {
   } : undefined
 }
 
-export function list(field: ProtoField | undefined): BdaList {
+function list(field: ProtoField | undefined): BdaList {
   const value = message(field)
   return {
     backStyle: styleRef(first(value, 1)),
@@ -270,7 +270,7 @@ export function list(field: ProtoField | undefined): BdaList {
   }
 }
 
-export function hint(field: ProtoField | undefined): BdaHint {
+function hint(field: ProtoField | undefined): BdaHint {
   const value = message(field)
   return {
     offset: scaledOffset(first(value, 1)),
@@ -290,7 +290,7 @@ function inputTile(field: ProtoField | undefined): BdaInputTile | undefined {
   } : undefined
 }
 
-export function grid(field: ProtoField | undefined): BdaGrid | undefined {
+function grid(field: ProtoField | undefined): BdaGrid | undefined {
   const value = message(field)
   return field?.bytes ? {
     backStyle: styleRef(first(value, 1)),
@@ -299,7 +299,7 @@ export function grid(field: ProtoField | undefined): BdaGrid | undefined {
   } : undefined
 }
 
-export function panel(field: ProtoField | undefined): BdaPanel {
+function panel(field: ProtoField | undefined): BdaPanel {
   const value = message(field)
   return {
     hints: stringMap(value, 1, hint),
@@ -327,7 +327,7 @@ const paletteFields = [
   "editBlueColor", "editDeepBlueColor", "editRedColor",
 ] as const satisfies readonly (keyof BdaColorPalette)[]
 
-export function colorPalette(field: ProtoField | undefined): BdaColorPalette | undefined {
+function colorPalette(field: ProtoField | undefined): BdaColorPalette | undefined {
   const value = message(field)
   if (!value.length) return
   const result: BdaColorPalette = {}

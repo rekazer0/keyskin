@@ -19,7 +19,7 @@ import { wireResourceSelection } from "../resource-gallery"
 import { wireResourceTransfer, downloadResourceSelection, resourceDropTarget, uploadResourceFiles, deleteCatalogFont } from "../resource-transfer"
 import { selectFile } from "../navigation"
 import { populateKeyInspector } from "../key-inspector"
-import { autoSliceSelectedImage, drawAtlas, finishAtlasEdits, scheduleAtlasDraw, commitTile, moveSelectedTile, deleteSelectedTile, populateTileInspector, nextSliceIndex, toggleAtlasGuides, stepAtlasHistory } from "../tile-editing"
+import { autoSliceSelectedImage, drawAtlas, finishAtlasEdits, scheduleAtlasDraw, commitTile, moveSelectedTile, deleteSelectedTile, populateTileInspector, nextSliceIndex, toggleAtlasGuides, stepAtlasHistory, uploadAtlasImage } from "../tile-editing"
 import { type TileRect, duplicateTileSlice } from "../../tiles.ts"
 import { type Change } from "../../history.ts"
 import { showStatus, runFileOperation, showError } from "../file-operations"
@@ -161,6 +161,7 @@ export function wireResourcesAndStartup(): void {
             if (action === "styles") reference?.allStyles()
           },
           autoSlice: () => { void autoSliceSelectedImage() },
+          upload: uploadAtlasImage,
           guides: toggleAtlasGuides,
           redraw: scheduleAtlasDraw,
           history: stepAtlasHistory,
@@ -380,6 +381,12 @@ export function wireResourcesAndStartup(): void {
         if (appState.layoutOverview) { closeLayoutOverview(); return }
         if (appState.inspectorTab === "source" && appState.sourceFindVisible) { closeSourceFind(); return }
         if (root.dataset.mobilePage === "resources" && !resourceDetail.hidden) { resourceBackButton.click(); return }
+        const filters = $("#mobile-resource-filters-toggle")
+        if (root.dataset.mobileResourceList === "true" && filters.ariaExpanded === "true") {
+          filters.click()
+          filters.focus({ preventScroll: true })
+          return
+        }
         if (root.dataset.mobilePage !== "home") {
           const returningToEditor = root.dataset.mobilePage !== "edit" || appState.inspectorTab === "source"
           if (returningToEditor) $("#mobile-navigation [data-mobile-page=edit]").click()

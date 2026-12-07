@@ -1,4 +1,4 @@
-import { canvasWrap, modeChoiceButtons, mode, theme, orientation, mobileChoiceButtons, mobileInspectorSelection, selectedKeyName, sourceHeading, quickInspector, resourceInspector, mobileInspectorGroups, keyTypographyFieldsGroup, bdaConfigFieldsGroup, bdaConfigFields, documentFieldsGroup, documentFields, textStyleGroup, bdaSelectedStyleHeading, sidebarPane, inspectorPane, panelScaleButton, adaptIos26Button, editorCrosshair, previewCoordinates, deviceShell, replaceAssetButton, keyFields, toolbarFields, skinFields, gapFields } from "./dom"
+import { canvasWrap, modeChoiceButtons, mode, theme, orientation, mobileChoiceButtons, quickInspector, resourceInspector, mobileInspectorGroups, keyTypographyFieldsGroup, bdaConfigFieldsGroup, bdaConfigFields, documentFieldsGroup, documentFields, textStyleGroup, bdaSelectedStyleHeading, sidebarPane, inspectorPane, panelScaleButton, adaptIos26Button, editorCrosshair, previewCoordinates, deviceShell, replaceAssetButton, keyFields, toolbarFields, skinFields, gapFields } from "./dom"
 import { ask } from "./ask.ts"
 import { availableSkinThemes, usesSkinThemeDirectories } from "./config-context"
 import { createSkinTheme } from "./bda-documents"
@@ -7,7 +7,7 @@ import { appState } from "./state"
 import { createIcon, groupIcon } from "../icons"
 import { bdaConfigPath } from "../bda.ts"
 import { selectFile } from "./navigation"
-import { mobilePortraitQuery, preview, toolbarPreview, source, keyboardFields, layoutActionButtons } from "./canvas-interaction"
+import { inspectorPreviewLayer, mobilePortraitQuery, preview, toolbarPreview, source, keyboardFields, layoutActionButtons } from "./canvas-interaction"
 import { selectParentObject } from "./key-editing"
 import { isEditing } from "./edit-history"
 import { updateSourceFileActions } from "./source-files"
@@ -55,14 +55,6 @@ export function syncSegmentedControls(): void {
     button.setAttribute("aria-label", description)
     button.title = description
   }
-}
-
-export function syncMobileInspectorHeader(): void {
-  sourceHeading.dataset.mobileKeyTools = appState.selectedKeySections.length ? "on" : "off"
-  inspectorPane.dataset.mobilePanelObject = String(appState.selectedPath === appState.layoutPath
-    && !appState.selectedKeySections.length && !appState.selectedCandidate && !appState.selectedToolbarSections.length)
-  syncMobileKeyPreview()
-  mobileInspectorSelection.textContent = selectedKeyName.textContent
 }
 
 function mobileInspectorGroupLabel(group: HTMLElement): string {
@@ -169,16 +161,25 @@ export function syncSinglePageInspectorGroup(): void {
   }
   if (!groups.length) return
   const view = quickInspector.getBoundingClientRect()
+  const top = view.top
   const current = groups.find((group) => group.dataset.mobileInspectorGroup === quickInspector.dataset.mobileInspectorGroup)
   const atEnd = quickInspector.scrollTop + quickInspector.clientHeight >= quickInspector.scrollHeight - 2
   // 滚到底时末尾几个短分区到不了顶部：保留刚点选且仍可见的分区，否则点亮最后一个。
   const currentTop = current?.getBoundingClientRect().top ?? -Infinity
-  if (atEnd && currentTop >= view.top - 8 && currentTop < view.bottom) return
-  const next = atEnd ? groups[groups.length - 1] : groups.filter((group) => group.getBoundingClientRect().top - view.top <= 8).pop() ?? groups[0]
+  if (atEnd && currentTop >= top - 8 && currentTop < view.bottom) return
+  const next = atEnd ? groups[groups.length - 1] : groups.filter((group) => group.getBoundingClientRect().top - top <= 8).pop() ?? groups[0]
   if (next !== current) setMobileInspectorGroup(next.dataset.mobileInspectorGroup ?? "", false)
 }
 
+let railResizeObserved = false
+
 export function syncMobileInspectorGroups(): void {
+  if (!railResizeObserved) {
+    railResizeObserved = true
+    // 面板展开或屏幕变宽变窄后，当前分类标签可能滑出可视区：尺寸一变就把它露出来。
+    const rail = mobileInspectorGroups.parentElement
+    if (rail) new ResizeObserver(revealActiveRailButton).observe(rail)
+  }
   const layout = quickInspector.querySelector<HTMLElement>(".key-layout-fields")
   const appearance = quickInspector.querySelector(".key-appearance-fields")
   if (layout && appearance) {
@@ -216,7 +217,8 @@ export function syncMobileInspectorGroups(): void {
     group.removeAttribute("data-inspector-group-active")
     delete group.dataset.mobileInspectorGroup
   }
-  const selectedBdaKey = appState.archive?.format === "bda" && appState.selectedKeySections.length > 0 && !appState.selectedCandidate
+  const archive = appState.archive
+  const selectedBdaKey = archive?.format === "bda" && appState.selectedKeySections.length > 0 && !appState.selectedCandidate && !inspectorPreviewLayer()
   bdaSelectedStyleHeading.hidden = !selectedBdaKey
   if (selectedBdaKey) {
     bdaConfigFieldsGroup.dataset.inspectorGroupLabel = "样式"
@@ -267,7 +269,7 @@ export function syncMobileInspectorGroups(): void {
   setMobileInspectorGroup(active?.dataset.mobileInspectorGroup ?? "", false)
   // 落到第一个分区只是默认值：保留用户选过的分区，换到有这个分区的对象时再回到它。
   if (!remembered) appState.inspectorGroupKey = chosen
-  if (appState.archive && appState.selectedKeySections.length) {
+  if (archive && selectedBdaKey) {
     const addDestination = (label: string, action: () => void) => {
       const button = railButton()
       button.title = label
@@ -275,14 +277,12 @@ export function syncMobileInspectorGroups(): void {
       button.addEventListener("click", action)
       mobileInspectorGroups.append(button)
     }
-    if (appState.archive.format === "bda") {
-      addDestination("面板", selectParentObject)
-      for (const [kind, label] of [["animation", "动画"], ["sound", "音效"]] as const) {
-        const path = bdaConfigPath(appState.archive, theme.value, orientation.value, kind)
-        if (path) addDestination(label, () => selectFile(path, "overview"))
-      }
-      mobileInspectorGroups.hidden = false
+    addDestination("面板", selectParentObject)
+    for (const [kind, label] of [["animation", "动画"], ["sound", "音效"]] as const) {
+      const path = bdaConfigPath(archive, theme.value, orientation.value, kind)
+      if (path) addDestination(label, () => selectFile(path, "overview"))
     }
+    mobileInspectorGroups.hidden = false
   }
 }
 
@@ -312,7 +312,7 @@ export function setMobilePane(pane: "canvas" | "layout" | "inspector"): void {
   sidebarPane.inert = mobile && pane !== "layout"
   inspectorPane.inert = mobile && pane !== "inspector"
   workspacePane.inert = mobile && pane === "layout" && Boolean(appState.archive)
-  if (mobile && pane === "inspector") syncMobileInspectorHeader()
+  if (mobile && pane === "inspector") syncMobileKeyPreview()
 }
 
 export function updatePanelToolButtons(): void {

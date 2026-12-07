@@ -221,7 +221,7 @@ export function convertLayout(archive: SkinArchive, path: string, templateArchiv
 }
 
 /** Keep current resources, gestures and state bindings; only the template's key arrangement is used. */
-export function convertIniLayout(current: ConversionLayout, template: ConversionLayout, matches: ConversionMatch[], textStyle: (text: string) => string, listSource?: ConversionLayout): string {
+function convertIniLayout(current: ConversionLayout, template: ConversionLayout, matches: ConversionMatch[], textStyle: (text: string) => string, listSource?: ConversionLayout): string {
   const output = IniDocument.parse(current.document!.toString())
   const defaults = current.defaults!
   const ids = new Map<string, string>()
@@ -304,7 +304,7 @@ export function convertIniLayout(current: ConversionLayout, template: Conversion
 }
 
 /** Missing keys use the skin's typography; template artwork is never imported. */
-export function iniConversionText(archive: SkinArchive, current: ConversionLayout) {
+function iniConversionText(archive: SkinArchive, current: ConversionLayout) {
   const root = current.path.split("/").slice(0, 2).join("/")
   const directory = current.path.replace(/[^/]+$/, "")
   const path = [`${directory}res/default.css`, `${root}/res/default.css`].find(path => archive.isText(path)) ?? `${root}/res/default.css`

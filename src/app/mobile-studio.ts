@@ -1,4 +1,5 @@
 import { wireMobileSettings } from "./mobile-settings"
+import { syncMobileHome, wireMobileHome } from "./mobile-home"
 import { element, iconButton } from "../dom-element"
 import { showResourceList } from "./resource-inspector"
 import { openResources } from "./resource-navigation"
@@ -13,8 +14,8 @@ import { resizeMobileInspector } from "./mobile-inspector"
 import { selectFile } from "./navigation"
 import { setSidebarView } from "./source-files"
 import { nativeSettings, showSettingsPage } from "./preferences"
-import { setGuidesVisible } from "./preview-render"
-import { $, canvasWrap, mode, theme, orientation, device, settingsWorkspace, files, mobileAppMore, resourceInspector, resourceListTitle, newButton, inspectorTabs, workspaceImageFigure, skinFieldsGroup, mobileProjectDialog, mobileProjectToggle, sidebarPane, workspacePane, welcomeScroller, sourceEditor, documentName, inspectorSourceToggle, quickInspector } from "./dom"
+import { setGuidesVisible, setPreviewPanLocked } from "./preview-render"
+import { $, canvasWrap, mode, theme, orientation, device, deviceShell, previewModes, previewLayerPress, settingsWorkspace, files, mobileAppMore, resourceInspector, resourceListTitle, newButton, inspectorTabs, workspaceImageFigure, skinFieldsGroup, mobileProjectDialog, mobileProjectToggle, sidebarPane, workspacePane, welcomeScroller, sourceEditor, documentName, inspectorSourceToggle, quickInspector, skinStateControl } from "./dom"
 
 function wireAndroidInsets(root: HTMLElement): void {
   if (!isAndroidTauri()) return
@@ -56,13 +57,14 @@ export function wireMobileStudio(): void {
   const recentViewport = $("#recent-viewport")
   const recent = $(".welcome-recent")
   const syncRecentEmpty = () => $(".welcome-main").classList.toggle("mobile-recent-empty", recent.hasAttribute("data-platform-hidden") || recentViewport.hidden)
-  const recentObserver = new MutationObserver(syncRecentEmpty)
+  const recentObserver = new MutationObserver(() => {
+    syncRecentEmpty()
+    if (mobilePortraitQuery.matches && canvasWrap.classList.contains("empty")) syncMobileHome()
+  })
   recentObserver.observe(recentViewport, { attributes: true, attributeFilter: ["hidden"] })
   recentObserver.observe(recent, { attributes: true, attributeFilter: ["data-platform-hidden"] })
+  recentObserver.observe($("#welcome-recent-grid"), { childList: true })
   syncRecentEmpty()
-  const welcomeActions = $(".mobile-welcome-actions")
-  const welcomeHome = welcomeActions.parentElement!
-  const welcomeInfo = $(".mobile-welcome-local")
   const resourceSearch = $<HTMLInputElement>("#resource-search")
   const resourceSort = $("#resource-sort-field")
   const sortHome = resourceSort.parentElement!
@@ -144,16 +146,14 @@ export function wireMobileStudio(): void {
       if (page === "edit" && returningFromHome && appState.selectedKeySections.length && root.dataset.mobilePanel === "peek") resizeMobileInspector(50)
     }
   })
-  if (nativeSettings) {
-    for (const label of document.querySelectorAll<HTMLElement>("[data-web-home]")) label.hidden = true
-  } else {
-    $(".mobile-welcome-empty h2").textContent = "网页版不记录最近打开的皮肤"
-    $(".mobile-welcome-empty p").textContent += "文件与操作始终留在本机。"
+  if (!nativeSettings) {
+    $("#mobile-web-edition").hidden = false
+    $("#mobile-home-local").hidden = false
   }
+  wireMobileHome()
   $("#mobile-welcome-new").addEventListener("click", () => newButton.click())
-  $("#mobile-app-more [data-mobile-action=mobile-canvas-options]").addEventListener("click", () => {
-    mobileAppMore.open = false
-    mobileAppMore.querySelector("summary")?.focus()
+  const previewToolbar = $(".preview-toolbar")
+  const openCanvasOptions = () => {
     const dialog = element("dialog", "ui-dialog ui-mobile-sheet")
     dialog.dataset.variant = "canvas-options"
     dialog.setAttribute("aria-label", "画布选项")
@@ -162,72 +162,103 @@ export function wireMobileStudio(): void {
     const header = element("header", "ui-dialog-header")
     header.append(Object.assign(element("h2"), { textContent: "画布选项" }))
     const body = element("div", "ui-dialog-body")
-    for (const [label, select] of [["设备", device], ["方向", orientation], ["外观", theme]] as const) {
-      const row = element(select === device ? "label" : "div", "ui-field")
-      row.append(Object.assign(element("span"), { textContent: label }))
-      if (select !== device) {
-        const choices = element("div", "ui-segmented")
-        choices.setAttribute("role", "group")
-        choices.setAttribute("aria-label", label)
-        choices.setAttribute("data-fill", "")
-        for (const option of select.options) {
-          const button = element("button")
-          button.type = "button"
-          button.textContent = option.textContent
-          button.setAttribute("aria-pressed", String(select.value === option.value))
-          button.addEventListener("click", async () => {
-            await selectChoice(select, option.value)
-            for (const [index, sibling] of [...choices.querySelectorAll("button")].entries()) sibling.setAttribute("aria-pressed", String(select.options[index]?.value === select.value))
-          })
-          choices.append(button)
-        }
-        row.append(choices)
-      } else {
-        const input = element("span", "ui-input ui-select")
-        const field = select.cloneNode(true) as HTMLSelectElement
-        field.removeAttribute("id")
-        field.value = select.value
-        field.addEventListener("change", () => selectChoice(select, field.value))
-        input.append(field)
-        row.append(input)
-      }
-      body.append(row)
+    const row = (label: string, control: HTMLElement) => {
+      const field = element("div", "ui-field")
+      field.append(Object.assign(element("span"), { textContent: label }), control)
+      body.append(field)
+      return field
     }
-    const guides = element("label", "ui-field")
-    const toggle = element("input", "ui-switch")
-    toggle.type = "checkbox"
-    toggle.setAttribute("role", "switch")
-    toggle.checked = appState.guidesVisible
-    toggle.addEventListener("change", () => setGuidesVisible(toggle.checked))
-    guides.append(Object.assign(element("span"), { textContent: "辅助线与安全区" }), toggle)
-    body.append(guides)
+    const segmented = (label: string, select: HTMLSelectElement) => {
+      const choices = element("div", "ui-segmented")
+      choices.setAttribute("role", "group")
+      choices.setAttribute("aria-label", label)
+      choices.setAttribute("data-fill", "")
+      const buttons = [...select.options].map(option => {
+        const button = element("button")
+        button.type = "button"
+        button.textContent = option.textContent
+        button.addEventListener("click", async () => {
+          await selectChoice(select, option.value)
+          for (const [index, sibling] of buttons.entries()) sibling.setAttribute("aria-pressed", String(select.options[index]?.value === select.value))
+        })
+        choices.append(button)
+        return button
+      })
+      for (const [index, button] of buttons.entries()) button.setAttribute("aria-pressed", String(select.options[index]?.value === select.value))
+      row(label, choices)
+    }
+    const toggle = (label: string, checked: boolean, change: (value: boolean) => void) => {
+      const input = element("input", "ui-switch")
+      input.type = "checkbox"
+      input.setAttribute("role", "switch")
+      input.checked = checked
+      input.addEventListener("change", () => change(input.checked))
+      const field = element("label", "ui-field")
+      field.append(Object.assign(element("span"), { textContent: label }), input)
+      body.append(field)
+      return { field, input }
+    }
+    // 预览模式沿用画布自己的菜单项，这里只把当前模式镜像成分段控件。
+    const modeItems = [...previewModes.querySelectorAll<HTMLButtonElement>("[data-preview-mode]")]
+    const modeNames: Record<string, string> = { default: "默认", overview: "全局", flat: "图层", "3d": "3D" }
+    const modeChoices = element("div", "ui-segmented")
+    modeChoices.setAttribute("role", "group")
+    modeChoices.setAttribute("aria-label", "预览模式")
+    modeChoices.setAttribute("data-fill", "")
+    const modeButtons = modeItems.map(item => {
+      const button = element("button")
+      button.type = "button"
+      button.textContent = modeNames[item.dataset.previewMode ?? ""] ?? item.textContent!.trim()
+      button.addEventListener("click", () => item.click())
+      modeChoices.append(button)
+      return button
+    })
+    const syncModes = () => modeButtons.forEach((button, index) => button.setAttribute("aria-pressed", String(modeItems[index].ariaChecked === "true")))
+    const modeObserver = new MutationObserver(syncModes)
+    for (const item of modeItems) modeObserver.observe(item, { attributes: true, attributeFilter: ["aria-checked"] })
+    syncModes()
+    row("预览模式", modeChoices)
+    const press = toggle("按下状态", previewLayerPress.ariaPressed === "true", () => previewLayerPress.click())
+    press.field.hidden = previewLayerPress.hidden
+    const pressObserver = new MutationObserver(() => {
+      press.field.hidden = previewLayerPress.hidden
+      press.input.checked = previewLayerPress.ariaPressed === "true"
+    })
+    pressObserver.observe(previewLayerPress, { attributes: true, attributeFilter: ["aria-pressed", "hidden"] })
+    const deviceField = element("span", "ui-input ui-select")
+    const deviceSelect = device.cloneNode(true) as HTMLSelectElement
+    deviceSelect.removeAttribute("id")
+    deviceSelect.value = device.value
+    deviceSelect.addEventListener("change", () => selectChoice(device, deviceSelect.value))
+    deviceField.append(deviceSelect)
+    row("设备与背景", deviceField)
+    segmented("方向", orientation)
+    segmented("外观", theme)
+    toggle("辅助线与安全区", appState.guidesVisible, setGuidesVisible)
+    toggle("单指拖动平移", !appState.previewPanLocked, value => setPreviewPanLocked(!value))
     form.append(header, body)
     dialog.append(form)
     bindDialog(dialog)
-    dialog.addEventListener("close", () => dialog.remove(), { once: true })
+    dialog.addEventListener("close", () => { modeObserver.disconnect(); pressObserver.disconnect(); dialog.remove() }, { once: true })
     document.body.append(dialog)
     dialog.showModal()
+  }
+  $("#mobile-app-more [data-mobile-action=mobile-canvas-options]").addEventListener("click", () => {
+    mobileAppMore.open = false
+    mobileAppMore.querySelector("summary")?.focus()
+    openCanvasOptions()
   })
+  const canvasOptions = iconButton("sliders-horizontal", "画布选项", openCanvasOptions)
+  canvasOptions.id = "mobile-canvas-options"
+  canvasOptions.dataset.variant = "filled"
+  canvasOptions.setAttribute("aria-haspopup", "dialog")
+  $(".preview-toolbar-end").append(canvasOptions)
   const previewReturn = element("button", "ui-button mobile-preview-return")
   previewReturn.type = "button"
   previewReturn.dataset.variant = "primary"
   previewReturn.append(createIcon("pen-line"), "开始编辑")
   previewReturn.addEventListener("click", () => navButtons.find(button => button.dataset.mobilePage === "edit")?.click())
   workspacePane.append(previewReturn)
-  const settingsIndex = () => {
-    settingsWorkspace.dataset.mobileSettings = "index"
-    $("#settings-title").textContent = "设置"
-  }
-  const settingsBack = iconButton("arrow-left", "返回设置", () => {
-    settingsIndex()
-    $("#settings-title").focus({ preventScroll: true })
-  })
-  settingsBack.classList.add("mobile-settings-back")
-  settingsWorkspace.querySelector(".settings-header")!.prepend(settingsBack)
-  settingsWorkspace.addEventListener("settings-enter", () => {
-    if (mobilePortraitQuery.matches) settingsIndex()
-  })
-  mobilePortraitQuery.addEventListener("change", settingsIndex)
   const accentInput = $("#interface-accent") as HTMLInputElement
   const accents = element("div", "mobile-accent-presets")
   for (const [name, label] of [["blue", "蓝色"], ["green", "雾绿"], ["purple", "紫色"], ["coral", "珊瑚"], ["slate", "石墨"]]) {
@@ -267,15 +298,18 @@ export function wireMobileStudio(): void {
     const mobilePreview = mobilePortraitQuery.matches && mode.value === "preview" && !empty && !globalSource
     resourceSearch.placeholder = mobilePortraitQuery.matches ? "搜索样式、图片或音效" : "搜索"
     if (mobilePortraitQuery.matches) {
-      if (welcomeActions.nextElementSibling !== welcomeInfo) welcomeInfo.before(welcomeActions)
       if (resourceSort.parentElement !== resourceHeading) resourceHeading.append(resourceSort)
-      if (resourceTheme.parentElement === themeHome) resourceHeaderActions.parentElement!.after(resourceTheme)
+      if (resourceTheme.parentElement !== resourceHeaderActions) resourceHeaderActions.prepend(resourceTheme)
       if (createResource.parentElement !== resourceHeaderActions) resourceHeaderActions.append(createResource)
+      // 图层入口在手机上并入工具行，画布上不再留悬浮胶囊。
+      const layerStatus = canvasWrap.querySelector<HTMLElement>(".ui-canvas-layer-status")
+      if (layerStatus) skinStateControl.after(layerStatus)
     } else {
-      if (welcomeActions.parentElement !== welcomeHome) welcomeHome.append(welcomeActions)
       if (resourceSort.parentElement !== sortHome) sortHome.append(resourceSort)
       if (resourceTheme.parentElement !== themeHome) themeHome.insertBefore(resourceTheme, $("#resource-page-tabs"))
       if (createResource.previousSibling !== createHome) createHome.after(createResource)
+      const layerStatus = previewToolbar.querySelector<HTMLElement>(".ui-canvas-layer-status")
+      if (layerStatus) deviceShell.before(layerStatus)
     }
     if (!mobilePortraitQuery.matches) {
       if (workspaceImageFigure.parentElement !== figureHome && !workspaceImageFigure.closest("#atlas-editor-dialog")) figureHome.append(workspaceImageFigure)
@@ -291,6 +325,7 @@ export function wireMobileStudio(): void {
       if (button.disabled !== disabled) button.disabled = disabled
     }
     root.dataset.mobileWelcome = String(empty)
+    if (empty) syncMobileHome()
     root.dataset.mobileMode = mode.value
     const aiDescription = [`键设 Chat`, name, appState.archive?.format.toUpperCase()].filter(Boolean).join(" · ")
     if (aiContext.textContent !== aiDescription) aiContext.textContent = aiDescription
@@ -303,6 +338,8 @@ export function wireMobileStudio(): void {
     const detail = library && !$("#resource-detail").hidden && appState.resourceInspectorMode === "image"
     if (detail) {
       if (workspaceImageFigure.parentElement !== $("#image-resource-detail")) $("#image-resource-detail").prepend(workspaceImageFigure)
+    } else if (metadata && sourceEditor.hidden && !workspaceImageFigure.hidden) {
+      if (workspaceImageFigure.parentElement !== quickInspector) skinFieldsGroup.before(workspaceImageFigure)
     } else if (workspaceImageFigure.parentElement !== figureHome && !workspaceImageFigure.closest("#atlas-editor-dialog")) figureHome.append(workspaceImageFigure)
     const title = globalSource ? "源代码" : metadata ? "皮肤信息" : detail ? "图片与切片" : resourceListTitle.textContent
     if (routeTitle.textContent !== title) routeTitle.textContent = title

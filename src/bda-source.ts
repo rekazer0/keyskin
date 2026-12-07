@@ -209,7 +209,7 @@ export function decodedBdaAppearancePart(bytes: Uint8Array, part: BdaAppearanceP
   return JSON.stringify({ [part.group]: source[part.group] }, null, 2)
 }
 
-export type JsonObject = Record<string, unknown>
+type JsonObject = Record<string, unknown>
 
 function jsonObject(value: unknown): JsonObject | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -217,7 +217,7 @@ function jsonObject(value: unknown): JsonObject | undefined {
     : undefined
 }
 
-export function sameJson(left: unknown, right: unknown): boolean {
+function sameJson(left: unknown, right: unknown): boolean {
   if (Object.is(left, right)) return true
   if (Array.isArray(left) || Array.isArray(right)) {
     return Array.isArray(left) && Array.isArray(right) && left.length === right.length &&

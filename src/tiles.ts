@@ -25,11 +25,11 @@ export function offsetTileStretchGuide(source: TileRect, inner: TileRect, side: 
   return [x + left, y + top, w - left - right, h - top - bottom]
 }
 
-export function tilePreviewDestination(sourceWidth: number, sourceHeight: number, canvasSize: number) {
-  const scale = Math.min(canvasSize / sourceWidth, canvasSize / sourceHeight) * 0.8
+export function tilePreviewDestination(sourceWidth: number, sourceHeight: number, canvasWidth: number, canvasHeight = canvasWidth) {
+  const scale = Math.min(canvasWidth / sourceWidth, canvasHeight / sourceHeight) * 0.8
   const width = sourceWidth * scale
   const height = sourceHeight * scale
-  return { x: (canvasSize - width) / 2, y: (canvasSize - height) / 2, width, height }
+  return { x: (canvasWidth - width) / 2, y: (canvasHeight - height) / 2, width, height }
 }
 
 function rect(value: string | undefined): TileRect | undefined {

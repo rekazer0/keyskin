@@ -6,7 +6,7 @@
 // Also the canvas's resolver for Palm documents, so hint bubbles, particles and the inspector's style
 // previews read the same data the scene does.
 
-import { pngBitmap, type StyleTextVisual, type TextVisual, type Visual, type VisualResolver, type ToolbarVisual } from "../atlas.ts"
+import { skinImageBitmap, type StyleTextVisual, type TextVisual, type Visual, type VisualResolver, type ToolbarVisual } from "../atlas.ts"
 import { TOOLBAR_FUNCTIONS, toolbarFunctionLabel } from "../ios-toolbar.ts"
 import { argbColor, imageAt, type SceneLayer, type SceneText } from "../native-scene.ts"
 import type { Rect } from "../preview-items.ts"
@@ -25,7 +25,7 @@ const DEFAULT_TOOLBAR = [["KBSwitch", "keyboard"], ["MoveCursor", "arrow-left-ri
 
 async function fileImage(archive: SkinArchive, path: string | undefined): Promise<Visual | undefined> {
   const bytes = path && archive.getBytes(path)
-  const bitmap = bytes && await pngBitmap(bytes)
+  const bitmap = bytes && await skinImageBitmap(bytes)
   return bitmap ? { image: bitmap, imagePath: path, source: [0, 0, bitmap.width, bitmap.height] } : undefined
 }
 
@@ -75,7 +75,7 @@ export class PalmStyles implements VisualResolver {
   async image(reference: Json): Promise<Visual | undefined> {
     const tile = this.tile(reference)
     const path = tile && this.roots.map((root) => `${root}/${tile.name}.png`).find((candidate) => this.archive.getBytes(candidate))
-    const bitmap = path && tile.source && await pngBitmap(this.archive.getBytes(path)!)
+    const bitmap = path && tile.source && await skinImageBitmap(this.archive.getBytes(path)!)
     if (!bitmap || !tile?.source) return
     const [x, y] = tile.source
     const inner = tile.inner

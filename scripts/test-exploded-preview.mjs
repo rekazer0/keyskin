@@ -81,9 +81,9 @@ async function checkLayerStyles(page) {
     const { backgroundColor, borderTopColor, borderTopWidth, borderTopStyle } = getComputedStyle(plane, '::before')
     return { fill: backgroundColor, edge: borderTopColor, stroke: `${borderTopWidth} ${borderTopStyle}` }
   }))
-  assert.equal(new Set(styles.map(({ fill }) => fill)).size, 3, '3D planes use distinct layer colors')
+  assert.equal(new Set(styles.map(({ fill }) => fill)).size, 1, 'all layers share one neutral fill')
   for (const { fill, edge } of styles) {
-    assert.match(fill, /^rgba\(\d+, \d+, \d+, 0\.35\)$/, 'fill uses a translucent layer color')
+    assert.match(fill, /^rgba\((\d+), \1, \1, 0\.\d+\)$/, 'fill is translucent gray')
     assert.match(edge, /^rgba\((\d+), \1, \1, 0\.\d+\)$/, 'edge is translucent gray')
   }
   assert.deepEqual(styles.map(({ stroke }) => stroke), ['1px solid', '3px double', '2px solid', '2px solid', '2px solid'])
@@ -184,7 +184,7 @@ async function checkCandidateLayer() {
   const card = picker.getByRole('option', { name: '键盘背景', exact: true })
   await open(candidatePage, {
     'skin/port/gen.ini': `${files['skin/port/gen.ini']}BACK_STYLE=4\n[CAND]\nLAYOUT_NAME=cand1\nVIEW_RECT=0,0,600,65\n`,
-    'skin/port/cand1.cnd': '[CAND]\nBACK_STYLE=9\n[ICON1]\nSIZE=60,60\nPOS=0,0\nANCHOR_TYPE=1\nFORE_STYLE=5\nKEY=F31\n',
+    'skin/port/cand1.cnd': '[CAND]\nBACK_STYLE=9\nFIRST_BACK=4\n[ICON1]\nSIZE=60,60\nPOS=0,0\nANCHOR_TYPE=1\nFORE_STYLE=5\nKEY=F31\n[ICON2]\nSIZE=60,60\nPOS=-60,0\nANCHOR_TYPE=3\nFORE_STYLE=5\nKEY=F8\n',
     'skin/res/default.css': `${files['skin/res/default.css']}[STYLE9]\nNM_COLOR=80FF0000\n`,
   })
   const centerPixel = canvas => {
@@ -204,11 +204,21 @@ async function checkCandidateLayer() {
   })
   const composited = await candidatePage.locator('#candidate-background').evaluate(centerPixel)
   const candidateSurface = candidatePage.locator('#preview-exploded [data-preview-source="candidate-background"] canvas')
+  const toolbarSurface = candidatePage.locator('#preview-exploded [data-preview-source="toolbar-preview"] canvas')
+  const iconPixels = canvas => [0.05, 0.95].map(x =>
+    [...canvas.getContext('2d').getImageData(canvas.width * x, canvas.height / 2, 1, 1).data])
+  const icons = await toolbar.locator('canvas').evaluate(iconPixels)
+  assert.deepEqual(icons, [[200, 70, 140, 255], [200, 70, 140, 255]], 'the skin has distinct toolbar artwork on both sides')
   for (const mode of ['flat', '3d']) {
     await choose(candidatePage, mode)
     assert.deepEqual(await candidateSurface.evaluate(centerPixel), composited, `${mode}: CAND blends over the panel image`)
     assert.equal(await candidateSurface.evaluate(canvas => canvas.closest('[data-layer]').dataset.layer), 'keyboard')
-    assert.equal(await candidatePage.locator(`${layer('candidate')}, #preview-exploded [data-preview-source="toolbar-preview"]`).count(), 0)
+    assert.equal(await candidatePage.locator(layer('candidate')).count(), 0)
+    assert.equal(await toolbarSurface.evaluate(canvas => canvas.closest('[data-layer]').dataset.layer), 'foreground')
+    assert.deepEqual(await toolbarSurface.evaluate(iconPixels), icons, `${mode}: both toolbar icons are painted in foreground 1`)
+    await label(candidatePage, 'foreground').click()
+    assert.equal(await toolbarSurface.evaluate(canvas => canvas.closest('[data-layer]').inert), true)
+    await label(candidatePage, 'foreground').click()
   }
   const revision = (await state(candidatePage)).revision
   await candidateTrigger.click()
@@ -222,6 +232,17 @@ async function checkCandidateLayer() {
     })
     assert.deepEqual(pixel, composited, `${name}: picker uses the same CAND background`)
   }
+  for (const name of ['前景 1', '整体']) {
+    const pixels = await picker.getByRole('option', { name, exact: true }).locator('canvas').evaluate(canvas => {
+      const toolbar = document.querySelector('#toolbar-preview').getBoundingClientRect()
+      const candidate = document.querySelector('#candidate-background').getBoundingClientRect()
+      const panel = document.querySelector('#preview').getBoundingClientRect()
+      const top = Math.min(candidate.top, toolbar.top, panel.top), bottom = Math.max(toolbar.bottom, panel.bottom)
+      return [0.05, 0.95].map(x => [...canvas.getContext('2d').getImageData(canvas.width * x,
+        (toolbar.top + toolbar.height / 2 - top) / (bottom - top) * canvas.height, 1, 1).data])
+    })
+    assert.deepEqual(pixels, icons, `${name}: both toolbar icons appear in the picker`)
+  }
   await card.dblclick()
   await candidatePage.waitForSelector(`${layer('keyboard')}[data-layer-focus]`)
   const keyboardPlane = candidatePage.locator(layer('keyboard'))
@@ -234,15 +255,29 @@ async function checkCandidateLayer() {
   await candidateTrigger.click()
   await card.dblclick()
   await candidatePage.waitForSelector('#panel-viewport [data-layer-focus="keyboard"]')
-  assert.equal(await toolbar.isVisible(), false, 'candidate icons are omitted while focusing a layer')
+  await toolbar.waitFor({ state: 'visible' })
   await candidatePage.waitForFunction(() => Number(getComputedStyle(document.querySelector('#preview')).opacity) < 1 &&
-    getComputedStyle(document.querySelector('#candidate-area')).opacity === '1')
+    getComputedStyle(document.querySelector('#candidate-background')).opacity === '1' &&
+    Number(getComputedStyle(document.querySelector('#toolbar-strip')).opacity) < 1)
+  await toolbar.locator('canvas').click()
+  await candidatePage.locator('#document-fields .ui-section:visible').getByRole('heading', { name: '候选栏背景' }).waitFor()
+  assert.deepEqual(await inspectorGroups(candidatePage), ['候选栏背景'])
+  assert.deepEqual(await candidatePage.locator('#document-fields [data-document-key]:visible').evaluateAll(rows =>
+    rows.map(row => row.dataset.documentKey)), ['BACK_STYLE'])
+  assert.equal(await candidatePage.locator('#document-fields [data-document-style-key="BACK_STYLE"]').first().inputValue(), '9')
   await candidatePage.locator('#preview').press('Tab')
   assert.equal(await candidateTrigger.locator('strong').textContent(), '按键背景')
-  await candidatePage.waitForFunction(() => Number(getComputedStyle(document.querySelector('#candidate-area')).opacity) < 1)
+  await candidatePage.waitForFunction(() => Number(getComputedStyle(document.querySelector('#candidate-background')).opacity) < 1)
+  await candidatePage.locator('#preview').press('Tab')
+  assert.equal(await candidateTrigger.locator('strong').textContent(), '按键前景 1')
+  await candidatePage.waitForFunction(() => getComputedStyle(document.querySelector('#toolbar-strip')).opacity === '1')
   await candidateTrigger.click()
   await picker.getByRole('option', { name: '整体', exact: true }).dblclick()
   await toolbar.waitFor({ state: 'visible' })
+  await toolbar.locator('canvas').click()
+  await candidatePage.locator('.inspector-rail').getByRole('button', { name: '样式', exact: true }).click()
+  assert.equal(await candidatePage.locator('[data-toolbar-field="FIRST_BACK"]:not([data-config-derived])').inputValue(), '4', 'overall restores other candidate properties')
+  assert.ok(await candidatePage.getByText('前景样式', { exact: true }).locator('visible=true').count())
   assert.equal((await state(candidatePage)).revision, revision, 'layer switching does not modify the skin')
   await candidatePage.close()
   console.log('CAND background: shared artwork, picker, Tab and visibility passed')
@@ -398,7 +433,7 @@ async function check3DRotation() {
   await page.mouse.move(rollX - 30, rollY)
   await waitForRotation(clockwise)
   assert.ok(await screenAngle() < 0, 'Ctrl-drag to the left rotates counterclockwise')
-  assert.deepEqual(await cameraNormal(page), initialNormal, 'Ctrl-drag rotates in the screen plane')
+  assert.ok(Math.abs((await cameraNormal(page)).z - initialNormal.z) < 1e-6, 'Ctrl-drag rotates in the screen plane')
   await page.mouse.up()
   await page.keyboard.up('Control')
   assert.deepEqual(await state(page), oldSelection, 'Ctrl-drag leaves selection and document unchanged')
@@ -454,7 +489,7 @@ async function check3DRotation() {
     assert.equal(await label(mobile, id).getAttribute('aria-pressed'), 'false', `${id}: the mobile label remains tappable`)
   }
   await mobile.close()
-  console.log('3D rotation: front alignment, depth-axis stacking, Ctrl-drag, labels, and keyboard reset passed')
+  console.log('3D rotation: angled default view, depth-axis stacking, Ctrl-drag, labels, and keyboard reset passed')
 }
 
 try {

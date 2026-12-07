@@ -439,10 +439,12 @@ export function renderBdaLayoutEditor(container: HTMLElement, options: LayoutEdi
 
   for (const group of groups) {
     const slot = foregroundSlot(options.layer)
-    const items = slot !== undefined ? group.items.filter(item => item.field === `foreStyles[${slot}]` || slot === 0 && /fore|text/i.test(item.field) && !item.field.startsWith("foreStyles["))
+    const candidateBackground = options.layer === "keyboard" && scope === "candidate"
+    const items = candidateBackground ? group.items.filter(item => item.field === "candBarStyle")
+      : slot !== undefined ? group.items.filter(item => item.field === `foreStyles[${slot}]` || slot === 0 && /fore|text/i.test(item.field) && !item.field.startsWith("foreStyles["))
       : options.layer === "background" ? group.items.filter(item => /back|^candBarStyle$/i.test(item.field)) : group.items
     if (!items.length) continue
-    const grid = section(options.layer ? previewLayerInfo(options.layer).label : group.key === "candidate" ? "样式" : group.title, [], { className: "bda-inspector-section bda-panel-property-section" })
+    const grid = section(candidateBackground ? "候选栏背景" : options.layer ? previewLayerInfo(options.layer).label : group.key === "candidate" ? "样式" : group.title, [], { className: "bda-inspector-section bda-panel-property-section" })
     // Panel switches and the swipe trail colour are proto3 values: absent means off / transparent.
     if (!options.layer && scope === "panel" && !options.keys.length && group.key === "panel") {
       grid.append(booleanField("背景模糊", panel.shouldBgBlur, !options.editable, (value) => options.onPanelPropertyChange("shouldBgBlur", value)))
