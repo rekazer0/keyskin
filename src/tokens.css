@@ -13,6 +13,7 @@
   --toolbar-spotlight-y: 0px;
   --toolbar-spotlight-w: 0px;
   --toolbar-spotlight-h: 0px;
+  --android-toolbar-default-icon: #5d6079;
   --tool-tile-min-width: 104px;
   --share-dialog-max-height: 840px;
   --share-operation-log-max-height: 280px;
@@ -216,6 +217,7 @@
   --toolbar: var(--material-toolbar);
   --workspace-shell-background: var(--material-window);
   --titlebar-surface: var(--panel);
+  --titlebar-divider: var(--line-soft);
   --titlebar-backdrop-filter: var(--workspace-navigation-backdrop-filter);
   --workspace-navigation-backdrop-filter: none;
   --workspace-navigation-opacity: 0.64;
@@ -273,6 +275,24 @@
   --checker-soft-dark: #ececec;
   --checker-soft-size: 32px;
   --checker-soft-image: repeating-conic-gradient(var(--checker-soft-dark) 0 25%, transparent 0 50%);
+  --preview-canvas-background: var(--canvas-surface);
+  --preview-canvas-light-gray: #e6e7ea;
+  --preview-canvas-white: #fff;
+  --preview-canvas-gray: #808080;
+  --preview-canvas-dark: #242529;
+  --preview-canvas-checkerboard-panel: #f4f5f8;
+}
+
+:root:has(.canvas-wrap[data-background="glass"]) { --preview-canvas-background: var(--content); }
+:root:has(.canvas-wrap[data-background="checkerboard"]) { --preview-canvas-background: var(--checker-light); }
+:root:has(.canvas-wrap[data-background="checkerboard-soft"]) { --preview-canvas-background: var(--checker-soft-light); }
+:root:has(.canvas-wrap[data-background="checkerboard-panel"]) { --preview-canvas-background: var(--preview-canvas-checkerboard-panel); }
+:root:has(.canvas-wrap[data-background="light-gray"]) { --preview-canvas-background: var(--preview-canvas-light-gray); }
+:root:has(.canvas-wrap[data-background="white"]) { --preview-canvas-background: var(--preview-canvas-white); }
+:root:has(.canvas-wrap[data-background="gray"]) { --preview-canvas-background: var(--preview-canvas-gray); }
+:root:has(.canvas-wrap[data-background="dark"]) { --preview-canvas-background: var(--preview-canvas-dark); }
+:root[data-app-theme="dark"][data-dark-canvas-soften="true"] {
+  --preview-canvas-dark: #303238;
 }
 
 :root.macos {
@@ -284,6 +304,12 @@
   --safe-area-left: max(env(safe-area-inset-left, 0px), var(--android-overlap-left, 0px));
   --safe-area-right: max(env(safe-area-inset-right, 0px), var(--android-overlap-right, 0px));
   --titlebar-height: calc(54px + var(--space-sm) + var(--safe-area-top));
+}
+
+/* 内嵌网页的可用边界已由宿主提供。 */
+:root[data-viewport-fit="auto"] {
+  --safe-area-top: 0px;
+  --safe-area-bottom: 0px;
 }
 
 /* 版式尺寸随窗口变化：检查器宽度、标题栏高度、手机底栏高度 */
@@ -313,6 +339,9 @@
   :root[data-mobile-page="edit"], :root.macos[data-mobile-page="edit"] {
     --titlebar-height: calc(var(--control-height-lg) + var(--space-xs) + var(--safe-area-top));
   }
+  :root[data-mobile-preview="true"] {
+    --titlebar-height: calc(var(--mobile-control-height) + var(--safe-area-top));
+  }
 }
 
 /* Chromium 74 支持 calc，但不支持 min/max/clamp。 */
@@ -340,6 +369,7 @@
   --line: #282c339E;
   --line-soft: #1f23298C;
   --line-strong: #3a3f48B2;
+  --titlebar-divider: color-mix(in srgb, var(--line-soft) 98%, var(--text));
   --text: #f3f5f8;
   --secondary: #a1a8b3;
   --tertiary: #8b93a0;
@@ -516,7 +546,11 @@
     --mobile-page-left: max(var(--mobile-page-padding), var(--safe-area-left));
     --mobile-page-right: max(var(--mobile-page-padding), var(--safe-area-right));
     --mobile-picker-height: 60%;
-    --mobile-navigation-height: calc(var(--mobile-nav-capsule-height) + var(--space-md) * 2 + var(--safe-area-bottom));
+    --mobile-navigation-edge-gap: calc(var(--space-sm) + var(--safe-area-bottom));
+    --mobile-navigation-footprint: calc(var(--mobile-nav-capsule-height) + var(--mobile-navigation-edge-gap));
+    --mobile-navigation-height: calc(var(--mobile-navigation-footprint) + var(--space-md));
+    --mobile-preview-action-offset: calc(var(--mobile-navigation-footprint) + var(--space-xs));
+    --mobile-preview-bottom-inset: calc(var(--mobile-preview-action-offset) + var(--mobile-control-height) + var(--space-xs));
     --mobile-navigation-surface: var(--panel);
     --mobile-navigation-filter: blur(20px);
     --mobile-document-title-width: 180px;
@@ -565,10 +599,13 @@
 }
 
 @media (max-width: 760px) and (orientation: portrait) {
+  @supports (width: max(1px, 2px)) {
+    :root { --mobile-navigation-edge-gap: max(var(--space-sm), var(--safe-area-bottom)); }
+  }
   @supports (color: color-mix(in srgb, currentColor, transparent)) {
     :root { --mobile-navigation-surface: color-mix(in srgb, var(--panel) 76%, transparent); }
   }
-  :root[data-keyboard-open="true"] { --mobile-navigation-height: 0px; --viewport-height: var(--keyboard-viewport-height, 100vh); }
+  :root[data-keyboard-open="true"] { --mobile-preview-bottom-inset: 0px; --mobile-navigation-height: 0px; --viewport-height: var(--keyboard-viewport-height, 100vh); }
   @supports not (background: color-mix(in srgb, currentColor, transparent)) {
     :root { --mobile-navigation-surface: var(--panel); --mobile-navigation-filter: none; --focus-ring: 0 0 0 3px var(--accent); }
   }

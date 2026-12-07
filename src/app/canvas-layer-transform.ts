@@ -72,7 +72,7 @@ export function previewTransforms(transforms: readonly Transform[]): void {
   const artworkDrafts: NonNullable<typeof preview.layerDraft> = new Map()
   const moves: NonNullable<typeof preview.layerMoveDraft> = new Map()
   const stretches: NonNullable<typeof preview.layerStretchDraft> = new Map()
-  const keys: NonNullable<typeof preview.keyResizeDraft> = new Map()
+  const keys: NonNullable<typeof preview.keyGeometryDraft> = new Map()
   for (const active of transforms) {
     const { selection, bounds, stretch } = active
     const { target, keySection, frame, artwork } = selection
@@ -87,19 +87,19 @@ export function previewTransforms(transforms: readonly Transform[]): void {
       } else if (stretch || slot === undefined || bounds.width !== selection.bounds.width || bounds.height !== selection.bounds.height) {
         artworkDrafts.set(target.section ?? "", { layer: target.layer, rect: frame, image: draftImage(active) })
       }
-    } else if (keySection) keys.set(keySection, bounds)
+    } else if (keySection) keys.set(keySection, { rect: bounds })
     const guide = stretch ? source ? projectedBand(source, stretch, source.rect, frame, sample) : stretch : movedStretch(active)
     renderOverlay(selection, bounds, guide)
   }
   preview.layerDraft = artworkDrafts.size ? artworkDrafts : undefined
   preview.layerMoveDraft = moves.size ? moves : undefined
   preview.layerStretchDraft = stretches.size ? stretches : undefined
-  preview.keyResizeDraft = keys.size ? keys : undefined
+  preview.keyGeometryDraft = keys.size ? keys : undefined
   preview.draw()
 }
 
 export function clearTransformDrafts(): void {
-  preview.layerDraft = preview.layerMoveDraft = preview.layerStretchDraft = preview.keyResizeDraft = undefined
+  preview.layerDraft = preview.layerMoveDraft = preview.layerStretchDraft = preview.keyGeometryDraft = undefined
   preview.draw()
 }
 

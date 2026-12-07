@@ -147,7 +147,9 @@ try {
   assert.equal(await layouts.isVisible(), false, "mobile still uses the project drawer")
   await page.locator('#mobile-navigation [data-mobile-page="edit"]').tap()
   await toolbar.waitFor()
-  const mobileControls = ["#toggle-guides", "#skin-state-control", ".ui-canvas-layer-status", '.preview-choice[data-mobile-choice="orientation"]', '.preview-choice[data-mobile-choice="theme"]', "#mobile-canvas-options"]
+  const previewModeTrigger = toolbar.locator("#preview-mode-trigger")
+  const previewModeMenu = toolbar.getByRole("menu", { name: "预览模式", exact: true })
+  const mobileControls = ["#toggle-guides", "#skin-state-control", "#preview-mode-trigger", ".ui-canvas-layer-status", '.preview-choice[data-mobile-choice="orientation"]', '.preview-choice[data-mobile-choice="theme"]', "#mobile-canvas-options"]
   for (const viewport of [{ width: 430, height: 932 }, { width: 320, height: 568 }]) {
     await page.setViewportSize(viewport)
     const titleBar = await page.locator(".titlebar").boundingBox()
@@ -170,7 +172,32 @@ try {
       right = box.x + box.width
     }
     assert.ok(Math.abs(right - (mobileBar.x + mobileBar.width - rightPadding)) < 1, "mobile controls fill the whole row")
+    await previewModeTrigger.tap()
+    await previewModeMenu.evaluate(menu => Promise.all(menu.getAnimations().map(animation => animation.finished)))
+    const menu = await previewModeMenu.boundingBox()
+    assert.ok(menu && menu.x >= 0 && menu.x + menu.width <= viewport.width && menu.y >= mobileBar.y + mobileBar.height,
+      `the preview mode dropdown opens below the toolbar within the viewport: ${JSON.stringify({ menu, mobileBar, viewport })}`)
+    assert.deepEqual(await previewModeMenu.getByRole("menuitemradio").allTextContents(), ["默认预览", "全局预览", "图层预览", "3D 图层预览"])
+    await page.keyboard.press("Escape")
+    await previewModeMenu.waitFor({ state: "hidden" })
+    assert.equal(await page.locator(":focus").getAttribute("id"), "preview-mode-trigger")
   }
+  const beforePreviewMode = await previewChanges()
+  const choosePreviewMode = async name => {
+    await previewModeTrigger.tap()
+    await previewModeMenu.getByRole("menuitemradio", { name, exact: true }).tap()
+    await previewModeMenu.waitFor({ state: "hidden" })
+    await page.waitForFunction(label => document.querySelector("#preview-mode-trigger").ariaLabel === label, `预览模式：${name}`)
+  }
+  await choosePreviewMode("全局预览")
+  await page.locator(".canvas-wrap[data-layout-overview]").waitFor()
+  assert.equal(await previewModeTrigger.isVisible(), true, "overview keeps the toolbar switch available")
+  await choosePreviewMode("3D 图层预览")
+  await page.locator('.canvas-wrap[data-exploded-preview="3d"]').waitFor()
+  await choosePreviewMode("图层预览")
+  await page.locator('.canvas-wrap[data-exploded-preview="flat"]').waitFor()
+  await choosePreviewMode("默认预览")
+  assert.deepEqual(await previewChanges(), beforePreviewMode, "preview modes leave the document and undo history unchanged")
   assert.equal(await device.isVisible(), false, "phone keeps the device picker in canvas options")
   const guides = toolbar.locator("#toggle-guides")
   const guidesBefore = await guides.getAttribute("aria-pressed")

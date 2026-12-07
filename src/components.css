@@ -1220,7 +1220,7 @@ body {
 .ui-skin-entry-meta, .ui-skin-entry-chevron { display: none; }
 .ui-mobile-back, .mobile-dialog-intro, .mobile-dialog-note, .ui-mobile-form-field { display: none; }
 @media (max-width: 760px) and (orientation: portrait) {
-  .ui-mobile-navigation:not([hidden]) { position: fixed; z-index: 15; bottom: calc(var(--safe-area-bottom) + var(--space-md)); left: var(--mobile-page-left); right: var(--mobile-page-right); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: center; gap: var(--space-2xs); height: var(--mobile-nav-capsule-height); padding: var(--space-2xs) var(--space-xs); border-radius: var(--radius-full); background-color: var(--mobile-navigation-surface); border: 1px solid var(--line-strong); box-shadow: var(--shadow-sm); -webkit-backdrop-filter: var(--mobile-navigation-filter); backdrop-filter: var(--mobile-navigation-filter); }
+  .ui-mobile-navigation:not([hidden]) { position: fixed; z-index: 15; bottom: var(--mobile-navigation-edge-gap); left: var(--mobile-page-left); right: var(--mobile-page-right); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: center; gap: var(--space-2xs); height: var(--mobile-nav-capsule-height); padding: var(--space-2xs) var(--space-xs); border-radius: var(--radius-full); background-color: var(--mobile-navigation-surface); border: 1px solid var(--line-strong); box-shadow: var(--shadow-sm); -webkit-backdrop-filter: var(--mobile-navigation-filter); backdrop-filter: var(--mobile-navigation-filter); }
   .ui-mobile-sidebar { top: 0; bottom: 0; left: 0; right: auto; width: var(--mobile-sidebar-width); max-width: calc(100% - var(--mobile-control-height)); height: var(--viewport-height); max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0 var(--radius-xl) var(--radius-xl) 0; overflow: hidden; background: var(--window); }
   .ui-dialog { --_dialog-travel: none; }
   .ui-dialog[data-variant="tools"] > form { padding: var(--space-md); gap: var(--space-md); }
@@ -1612,17 +1612,21 @@ body {
   content: ""; position: absolute; left: -1px; inset-block: var(--space-xs); width: 1px; background: var(--line-soft); border-radius: var(--radius-full); pointer-events: none;
 }
 
-/* 画布左下的预览模式入口。菜单与触发器相接，以便从悬停入口移进菜单。 */
+/* 桌面菜单与触发器相接，以便从悬停入口移进菜单。 */
 .ui-preview-modes > .ui-menu {
   position: absolute;
   inset-inline-start: 0;
   inset-block-end: 100%;
   transform-origin: bottom left;
 }
-.ui-preview-modes > summary { border-radius: var(--radius-full); }
+.preview-mode-control .ui-preview-modes > summary { border-radius: var(--radius-full); }
 @media (pointer: coarse) {
-  .ui-preview-modes > summary { --_height: var(--mobile-control-height); }
+  .preview-mode-control .ui-preview-modes > summary { --_height: var(--mobile-control-height); }
   .ui-preview-modes .ui-list-item { min-height: var(--mobile-control-height); }
+}
+.preview-toolbar .ui-preview-modes > .ui-menu {
+  inset-block: calc(100% + var(--space-xs)) auto;
+  transform-origin: top left;
 }
 
 /* 画布图层预览：每层的画面与选区使用同一个投影。 */

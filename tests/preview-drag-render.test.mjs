@@ -86,7 +86,23 @@ test('BDS paints mixed foregrounds in slot order in normal and pressed previews'
   assert.deepEqual(draws, ['WXYZ', '清空', '12', '2988', 'r'])
 
   draws.length = 0
+  preview.mode = 'preview'
+  await paintPreview(preview)
+  assert.deepEqual(draws, ['WXYZ', '清空', '12', '2988', 'r'])
+
+  draws.length = 0
   preview.pressPreview = true
   await paintPreview(preview)
   assert.deepEqual(draws, ['WXYZ', '清空', 'pressed-12', 'pressed-2988', 'r'])
+
+  const layers = new Map()
+  await paintPreview(preview, { pressed: true, layer(name) {
+    if (!layers.has(name)) layers.set(name, {
+      drawImage(image) { this.draws.push(image.name) },
+      fillText(text) { this.draws.push(text) },
+      draws: [],
+    })
+    return layers.get(name)
+  } })
+  assert.deepEqual([...layers.values()].flatMap(layer => layer.draws), draws)
 })

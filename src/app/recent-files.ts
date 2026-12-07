@@ -143,7 +143,7 @@ export function recentFileExtension(item: RecentFile): string {
   return name.match(/\.(bdi|bds|bda|m?ssf|sxi|it|itx)$/i)?.[0]?.toLowerCase() ?? ""
 }
 
-function recentCard(item: RecentFile): HTMLButtonElement {
+function recentCard(item: RecentFile, previousPreview?: Element | null): HTMLButtonElement {
   const card = document.createElement("button")
   card.type = "button"
   card.className = "ui-project-card template-card recent-card ui-skin-entry"
@@ -155,6 +155,11 @@ function recentCard(item: RecentFile): HTMLButtonElement {
   preview.className = "template-preview"
   preview.dataset.recentPreview = ""
   preview.ariaHidden = "true"
+  // 保留已经显示的缩略图，后台校验文件戳时不会退回骨架。
+  const cached = recentPreviewCache.get(item.path)?.image
+  const thumbnail = cached && (!(previousPreview instanceof HTMLImageElement) || previousPreview.src !== cached.src)
+    ? cached.cloneNode(true) : previousPreview
+  if (thumbnail) preview.append(thumbnail)
   const foot = document.createElement("span")
   foot.className = "template-foot"
   const nameRow = document.createElement("span")
@@ -293,32 +298,36 @@ async function drainRecentPreviews(): Promise<void> {
       if (!path || !host || host.dataset.preview) continue
       host.dataset.preview = "loading"
       const template = recentTemplateId(path)
+      const cached = recentPreviewCache.get(path)
+      let stamp = ""
+      let image: HTMLImageElement | undefined
       try {
-        let stamp = ""
         if (template === undefined) {
           const fileStamp = await invoke<number[]>("skin_file_stamp", { path })
           stamp = fileStamp.join(":")
           const meta = card.querySelector<HTMLElement>(".ui-skin-entry-meta")
           if (meta) meta.textContent += ` · ${(fileStamp[0] / 1024 / 1024).toFixed(1)} MB`
         }
-        const cached = recentPreviewCache.get(path)
         if (cached?.stamp === stamp) {
-          host.replaceChildren(cached.image.cloneNode(true))
+          if (host.querySelector("img")?.src !== cached.image.src) host.replaceChildren(cached.image.cloneNode(true))
           host.dataset.preview = "rendered"
           continue
         }
-        if (cached) releaseArchivePreview(cached.image)
-        const image = template === undefined
+        image = template === undefined
           ? await renderRecentPreview(path, stamp, host)
           : await renderBuiltInTemplatePreview(template, host)
-        if (!image) continue
-        if (readRecentFiles().some((item) => item.path === path)) recentPreviewCache.set(path, { stamp, image })
-        else releaseArchivePreview(image)
       } catch {
         showMissingPreview(host)
       } finally {
         host.removeAttribute("aria-busy")
       }
+      if (cached) {
+        releaseArchivePreview(cached.image)
+        recentPreviewCache.delete(path)
+      }
+      if (!image) continue
+      if (readRecentFiles().some((item) => item.path === path)) recentPreviewCache.set(path, { stamp, image })
+      else releaseArchivePreview(image)
     }
   } finally {
     appState.recentPreviewRunning = false
@@ -365,13 +374,17 @@ function renderRecentPage(items: RecentFile[]): void {
   appState.recentPage = Math.min(appState.recentPage, Math.max(0, pageCount - 1))
   const index = appState.recentPage
   const start = index * recentPageSize
+  const grid = $("#welcome-recent-grid")
+  const previews = new Map([...grid.querySelectorAll<HTMLButtonElement>(".recent-card")].map(card => [
+    card.dataset.recent, card.querySelector("[data-recent-preview]")?.firstElementChild,
+  ]))
   const cards = items.slice(start, start + recentPageSize).map((item, position) => {
-    const card = recentCard(item)
+    const card = recentCard(item, previews.get(item.path))
     card.role = "option"
     card.tabIndex = position === 0 ? 0 : -1
     return card
   })
-  $("#welcome-recent-grid").replaceChildren(...cards)
+  grid.replaceChildren(...cards)
   $("#recent-viewport").hidden = !items.length
   $("#welcome-recent-empty").hidden = Boolean(items.length)
   syncRecentSelection()

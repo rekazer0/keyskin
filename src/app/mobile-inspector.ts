@@ -63,7 +63,7 @@ export function wireMobileInspector(): void {
   mobileInspectorResize.addEventListener("pointerdown", event => {
     if (!event.isPrimary || event.button !== 0 || !mobilePortraitQuery.matches) return
     suppressClick = false
-    drag = { id: event.pointerId, y: event.clientY, height: inspectorPane.offsetTop, moved: false }
+    drag = { id: event.pointerId, y: event.clientY, height: mobileInspectorResize.offsetTop, moved: false }
     mobileInspectorResize.setPointerCapture(event.pointerId)
   })
   mobileInspectorResize.addEventListener("pointermove", event => {

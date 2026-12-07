@@ -4,6 +4,8 @@ import { strToU8, zipSync } from 'fflate'
 import { SkinArchive } from '../src/skin.ts'
 import { AtlasResolver } from '../src/atlas.ts'
 import { toolbarImageRect } from '../src/preview-draw.ts'
+import { IniDocument } from '../src/ini.ts'
+import { previewItems } from '../src/preview-items.ts'
 
 function resolver(format) {
   const prefix = format === 'bds' ? 'light/' : 'skin/'
@@ -32,6 +34,19 @@ test('iOS LIST retains the skin font and configured size', () => {
   const atlas = resolver('bdi')
   assert.deepEqual(atlas.resolveListText('1603', false), atlas.resolveText('1603', false))
   assert.equal(atlas.resolveListText('1603', false).fontSize, 55)
+})
+
+test('Android LIST inherits the general foreground when its layout leaves it blank', () => {
+  const general = IniDocument.parse('[LIST]\nFORE_STYLE=1603\nCELL_SIZE=217,83\nPOS=0,0\n')
+  const styles = (foreground, android) => {
+    const layout = IniDocument.parse(`[LIST]\nTYPE=1\nLIST_NUM=1\nNAMES=？\n${foreground}`)
+    return previewItems(layout, 1080, 641, general, false, android).find(item => item.section === 'LIST:1').foreStyles
+  }
+  assert.deepEqual(styles('FORE_STYLE=', true), ['1603'])
+  assert.deepEqual(styles('', true), ['1603'])
+  assert.deepEqual(styles('FORE_STYLE=1', true), ['1'])
+  assert.deepEqual(styles('FORE_STYLE=0', true), ['0'])
+  assert.deepEqual(styles('FORE_STYLE=', false), [])
 })
 
 const slot = { x: 100, y: 12, width: 120, height: 88 }

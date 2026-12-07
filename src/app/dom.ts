@@ -4,6 +4,7 @@
 export const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 
 export const browserThemeColor = $<HTMLMetaElement>("#browser-theme-color")
+export const appViewport = $<HTMLMetaElement>("#app-viewport")
 
 export const newButton = $("#new") as HTMLButtonElement
 

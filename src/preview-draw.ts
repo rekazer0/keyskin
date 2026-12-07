@@ -2,9 +2,11 @@ import { withTextTransform } from "./text-transform.ts"
 import type { NativeScene } from "./native-scene.ts"
 import type { Preview } from "./preview.ts"
 import { type StyleTextVisual, type Visual, canvasFont, isTransparentColor, withTextShadow } from "./atlas.ts"
-import type { PreviewItem, Rect } from "./preview-items.ts"
+import { dynamicToolbarRect, type PreviewItem, type Rect } from "./preview-items.ts"
 import { iconMarkup } from "./icons.ts"
 import { tileStretchSample, type TileRect } from "./tiles.ts"
+import { ANDROID_BUILTIN_TOOLBAR } from "./android-toolbar.ts"
+import { candidateWordsForeground } from "./candidate-style.ts"
 
 /** 默认图标只用于预览，不写入皮肤图片或配置。 */
 export async function defaultToolbarIcon(name: string, size: number, color: string): Promise<Visual> {
@@ -14,6 +16,25 @@ export async function defaultToolbarIcon(name: string, size: number, color: stri
   const side = Math.max(1, Math.round(size))
   const bitmap = await createImageBitmap(image, { resizeWidth: side, resizeHeight: side })
   return { image: bitmap, source: [0, 0, bitmap.width, bitmap.height] }
+}
+
+export async function resolvePreviewToolbar({ resolver, document, offsets, panelWidth, panelHeight, theme, canvas }: Preview): Promise<Visual[]> {
+  if (!resolver) return []
+  const android = resolver.androidKeyLayers
+  const available = await resolver.resolveToolbarImages()
+  const visuals = android && available.every(visual => !visual.image)
+    ? ANDROID_BUILTIN_TOOLBAR.flatMap(index => available.find(visual => visual.atlas?.index === index) ?? [])
+    : available
+  if (visuals.every(visual => visual.image || !visual.defaultIcon)) return visuals
+  const toolbar = android && document && dynamicToolbarRect(document, panelWidth, panelHeight)
+  const size = toolbar ? Math.min(toolbar.width / visuals.length, toolbar.height) * 0.8
+    : Math.min(panelWidth / 18, panelHeight * 0.45)
+  const computed = getComputedStyle(canvas)
+  const defaultColor = android && theme === "light" ? computed.getPropertyValue("--android-toolbar-default-icon").trim() : ""
+  const color = defaultColor || (resolver.resolveText(candidateWordsForeground(document, offsets), false)?.color ?? computed.color)
+  return Promise.all(visuals.map(async visual => visual.image || !visual.defaultIcon ? visual : {
+    ...visual, ...await defaultToolbarIcon(visual.defaultIcon, size, color), imageSource: undefined,
+  }))
 }
 
 export function toolbarImageRect(visual: Visual, slot: Rect, panelWidth: number, devicePointWidth?: number): Rect {

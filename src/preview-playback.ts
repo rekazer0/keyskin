@@ -9,8 +9,8 @@ const particleDuration = (particle: LegacyParticleEmitter) => (particle.totalNum
 
 export async function playAnimation(self: Preview, key: PreviewItem): Promise<void> {
   if (self.scene) return playNativePress(self, key)
-  // Panel PRESS_ANIM is inherited by the pressed key, not emitted at the panel origin.
-  stopLegacyPanelAnimation(self)
+  // A press supersedes a manual PRESS_ANIM preview. The panel's SHOW_ANIM keeps playing.
+  if (!self.legacyShowAnimation?.get(self.panelAnimationStyle)?.particles.length) stopLegacyPanelAnimation(self)
   playLegacyAnimation(self, key)
   const effects = self.animation
     ? bdaAnimationBindingsForKey(self.animation, key).flatMap((binding) => bdaBindingEffects(self.animation!, binding))

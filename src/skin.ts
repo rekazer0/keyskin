@@ -87,10 +87,16 @@ function packageInfo(files: Map<string, Uint8Array>, formatHint?: ExportFormat):
   if (files.has(SXI_SKIN_PATH) || formatHint === "sxi") {
     return { layout: "sxi", sxiNested: names.some((name) => /^(?:dark|light)\/skin\//.test(name)) }
   }
+  const bdsLayout = names.some((name) => /^(?:dark|light)\/(?:land|port|res)\//.test(name)) ? "bds-dual"
+    : names.some((name) => /^(?:land|port|res)\//.test(name)) ? "bds-single" : undefined
+  const infoPath = names.find((name) => /^info\.txt$/i.test(name))
+  const rootInfo = infoPath && files.get(infoPath)
+  // Some BDS packages retain a second tree under skin/. Android uses the root layout.
+  if (bdsLayout && (formatHint === "bds" || !formatHint && rootInfo &&
+    /^SupportPlatform[ \t]*=[ \t]*A[ \t]*\r?$/mi.test(strFromU8(rootInfo)))) return { layout: bdsLayout }
   if (names.some((name) => /^skin\/(?:dark|light)\/skin\//.test(name))) return { layout: "bdi-dual" }
   if (names.some((name) => /^skin\/(?:land|port|res)\//.test(name))) return { layout: "bdi-single" }
-  if (names.some((name) => /^(?:dark|light)\/(?:land|port|res)\//.test(name))) return { layout: "bds-dual" }
-  if (names.some((name) => /^(?:land|port|res)\//.test(name))) return { layout: "bds-single" }
+  if (bdsLayout) return { layout: bdsLayout }
   return { layout: "legacy-ios" }
 }
 
@@ -133,7 +139,7 @@ function canonicalPath(path: string, layout: PackageLayout, bdaRoots?: Map<BdaTh
   }
   if (layout === "bds-single") {
     // A source workspace keeps the original flat light paths and writes newly created dark files under dark/skin/.
-    if (path === "Info.txt" || path === "demo.png" || path.startsWith("dark/skin/")) return path
+    if (path === "Info.txt" || path === "demo.png" || /^(?:dark\/)?skin\//.test(path)) return path
     return `light/skin/${path}`
   }
   return path
@@ -208,14 +214,29 @@ function sortIosTiles(files: Map<string, Uint8Array>): void {
 
 const tileTextDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 
+/**
+ * 有的 BDI 把 UTF-8 文本写成了「UTF-16LE BOM + 正文 + 结尾 NUL」；BOM 和结尾 NUL 都不是内容，
+ * Android 按 UTF-8 读只会把它们当成坏字符。只有去掉后正文仍是有效 UTF-8 时才这样处理。
+ */
+function withoutTextNoise(bytes: Uint8Array): Uint8Array | undefined {
+  let end = bytes.length
+  while (end > 0 && bytes[end - 1] === 0) end--
+  const start = bytes[0] === 0xff && bytes[1] === 0xfe ? 2 : 0
+  if (start === 0 && end === bytes.length) return
+  const body = bytes.subarray(start, end)
+  try { tileTextDecoder.decode(body) } catch { return }
+  return body
+}
+
 /** Give each slice its iOS ordinal as the Android section name, without moving its contents. */
 function bdiTilesForAndroid(path: string, bytes: Uint8Array): Uint8Array {
+  const clean = withoutTextNoise(bytes) ?? bytes
   let text: string
-  try { text = tileTextDecoder.decode(bytes) }
+  try { text = tileTextDecoder.decode(clean) }
   catch { throw new Error(`无法转换 ${path}：切片表不是有效的 UTF-8 文本`) }
   if (text.includes("\0")) throw new Error(`无法转换 ${path}：切片表含有无效字符`)
   const document = IniDocument.parse(text)
-  if (!document.renumberSections("IMG", "file").size) return bytes
+  if (!document.renumberSections("IMG", "file").size) return clean
   const count = document.sections().filter((section) => /^IMG\d+$/.test(section)).length
   if (document.hasSection("GLOBAL")) {
     document.set("GLOBAL", "TILE_NUM", String(count))
@@ -594,6 +615,8 @@ export class SkinArchive {
       const source = this.getBytes(path)
       if (!destination || !source) continue
       let data = source
+      // 转成 Android 包时一并清掉文本文件里的假 BOM 和结尾 NUL，否则下游按 UTF-8 解析会丢掉首个段。
+      if (bdiToBds && this.isText(path)) data = withoutTextNoise(data) ?? data
       if (bdiToBds && /\.til$/i.test(path)) data = bdiTilesForAndroid(path, data)
       if (bdiToBds && /\/py_9\.ini$/i.test(path)) {
         const layout = IniDocument.parse(strFromU8(data))

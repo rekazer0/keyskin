@@ -52,9 +52,9 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   const drawID = capture ? self.drawID : ++self.drawID
   const drafts = !capture ? self.layerDraft : undefined
   const moves = !capture ? self.layerMoveDraft : undefined
-  const keyResize = !capture ? self.keyResizeDraft : undefined
+  const keyGeometry = !capture && self.mode === "edit" ? self.keyGeometryDraft : undefined
   const stretchDraft = !capture && self.mode === "edit" ? self.layerStretchDraft : undefined
-  const isDragging = !capture && Boolean(self.editDrag || drafts || moves || keyResize)
+  const isDragging = !capture && Boolean(self.editDrag || drafts || moves || keyGeometry)
 
   // A native scene (Palm, Sogou) replaces the resolver's panel, key and toolbar visuals.
   // A running animation keeps the painted scene while the next one (a press refreshes it) builds.
@@ -119,9 +119,9 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   const android = self.resolver?.androidKeyLayers
   const separateLayers = Boolean(surfaces || material?.item && self.planes || android)
   const visible = visiblePreviewItems(self.keys, self.skinState, separateLayers).map(key => {
-    const rect = keyResize && key.sections.map(section => keyResize.get(section)).find(Boolean)
-    const sized = rect ? { ...key, rect } : key
-    return stateDocument ? effectivePreviewItem(stateDocument, sized, self.skinState) : sized
+    const geometry = keyGeometry && key.sections.map(section => keyGeometry.get(section)).find(Boolean)
+    const placed = geometry ? { ...key, ...geometry } : key
+    return stateDocument ? effectivePreviewItem(stateDocument, placed, self.skinState) : placed
   })
   const nineSlicePixelScale = android && self.devicePixelWidth ? self.devicePixelWidth / self.panelWidth : 1
   const lifted = moves && [...moves].find(([, draft]) => draft.clip)?.[0]

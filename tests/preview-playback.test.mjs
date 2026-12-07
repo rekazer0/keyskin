@@ -243,9 +243,10 @@ test('replacing a pending native scene without another press leaves playback idl
   assert.equal(frames.size, 0)
 })
 
-test('a panel SHOW_ANIM particle effect plays when the panel appears and keeps its time over a refresh', (t) => {
+test('a panel SHOW_ANIM particle effect keeps playing across refreshes and key presses', async (t) => {
   const { preview, frames, advance } = harness(t)
   const show = parseLegacyAnimation(styles, animations, 'SHOW_ANIM')
+  preview.setLegacyAnimation(parseLegacyAnimation(styles, animations))
   preview.setLegacyShowAnimation(show)
   assert.equal(preview.legacyPanelAnimationStartedAt, 0, '面板样式还是按下动画时不自动播放')
   preview.setPanel('', 200, 100, '8')
@@ -255,6 +256,13 @@ test('a panel SHOW_ANIM particle effect plays when the panel appears and keeps i
   const started = preview.legacyPanelAnimationStartedAt
   preview.setLegacyShowAnimation(parseLegacyAnimation(styles, animations, 'SHOW_ANIM'))
   assert.equal(preview.legacyPanelAnimationStartedAt, started, '预览刷新接着播，粒子不跳回开头')
+  await playAnimation(preview, keys[1])
+  assert.equal(preview.legacyPanelAnimationStartedAt, started, '按键动画不打断面板显示动画')
+  assert.equal(preview.legacyAnimationStates.has('KEY2'), true)
+  advance(300)
+  assert.equal(preview.legacyAnimationStates.has('KEY2'), false)
+  assert.equal(preview.legacyPanelAnimationStartedAt, started, '按键动画结束后面板粒子继续播放')
   preview.setPanel('', 200, 100, '9')
   assert.equal(preview.legacyPanelAnimationStartedAt, 0, '换成没有显示粒子的面板样式就停')
+  assert.equal(frames.size, 0)
 })

@@ -57,7 +57,8 @@ function resetPageOffset(): void {
   if (window.scrollX || window.scrollY) window.scrollTo(0, 0)
 }
 
-export function installSafeAreaLock(root: HTMLElement = document.documentElement): () => void {
+export function installSafeAreaLock(trackBrowserOcclusion: boolean): () => void {
+  const root = document.documentElement
   let baselineViewportHeight = window.visualViewport?.height ?? window.innerHeight
   let keyboardWasOpen = false
   let restoreTimers: number[] = []
@@ -89,12 +90,12 @@ export function installSafeAreaLock(root: HTMLElement = document.documentElement
       baselineHeight: baselineViewportHeight,
     })
     const keyboardOpen = androidImeOverlap > 0 || viewportShrunk && (focusedInput || keyboardWasOpen)
-    // visualViewport reports controls that overlap the layout viewport. Browser
-    // chrome already excluded by dvh needs no extra inset. Ignore keyboard and
-    // pinch-zoom geometry; neither describes browser controls.
-    const browserOverlay = !keyboardOpen && (viewport?.scale ?? 1) === 1
-    root.style.setProperty("--browser-occlusion-top", `${browserOverlay ? frame.offsetTop : 0}px`)
-    root.style.setProperty("--browser-occlusion-bottom", `${browserOverlay ? Math.max(0, window.innerHeight - frame.height - frame.offsetTop) : 0}px`)
+    // iOS WebKit already reports safe areas via CSS; use visualViewport there only for the keyboard.
+    if (trackBrowserOcclusion) {
+      const browserOverlay = !keyboardOpen && (viewport?.scale ?? 1) === 1
+      root.style.setProperty("--browser-occlusion-top", `${browserOverlay ? frame.offsetTop : 0}px`)
+      root.style.setProperty("--browser-occlusion-bottom", `${browserOverlay ? Math.max(0, window.innerHeight - frame.height - frame.offsetTop) : 0}px`)
+    }
     if (root.dataset.keyboardOpen !== String(keyboardOpen)) root.dataset.keyboardOpen = String(keyboardOpen)
     const keyboardHeight = keyboardOpen ? `${Math.round(visibleHeight)}px` : ""
     if (root.style.getPropertyValue("--keyboard-viewport-height") !== keyboardHeight) root.style.setProperty("--keyboard-viewport-height", keyboardHeight)

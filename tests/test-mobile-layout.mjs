@@ -33,14 +33,14 @@ const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePa
 const phoneUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 const results = []
 
-async function withPage(viewport, run, { mobile = true, storage = {}, colorScheme = "light" } = {}) {
+async function withPage(viewport, run, { mobile = true, storage = {}, colorScheme = "light", userAgent = mobile ? phoneUA : undefined } = {}) {
   const context = await browser.newContext({
     viewport,
     colorScheme,
     deviceScaleFactor: 2,
     isMobile: mobile,
     hasTouch: mobile,
-    userAgent: mobile ? phoneUA : undefined,
+    userAgent,
   })
   const page = await context.newPage()
   const errors = []
@@ -461,12 +461,12 @@ for (const colorScheme of ['light','dark']) {
     assert.equal(canvas.y, bar.bottom)
     assert.equal(inspector.bottom, 852, 'the inspector surface fills the bottom safe area')
     const nav = await rect(page, '#mobile-navigation')
-    assert.equal(nav.bottom, 852 - 34 - 12, 'the navigation clears the home indicator once')
+    assert.equal(nav.bottom, 852 - 34, 'the navigation clears the home indicator once')
     const inset = await page.locator('#quick-inspector').evaluate(node => {
       const style = getComputedStyle(node)
       return [style.paddingBottom, style.scrollPaddingBottom]
     })
-    assert.deepEqual(inset, ['110px', '110px'], 'the property scroll area clears the navigation and safe area once')
+    assert.deepEqual(inset, ['98px', '98px'], 'the property scroll area clears the navigation and safe area once')
     const accent = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim())
     assert.equal(accent.toLowerCase(), colorScheme === 'dark' ? '#7a9bff' : '#3a6df0')
     await openFiles(page)
@@ -492,6 +492,116 @@ for (const colorScheme of ['light','dark']) {
     assert.equal((await rect(page,'main > .source')).visible,true)
   }, {colorScheme}))
 }
+
+await check('Safari portrait preview uses compact edge spacing and preserves both edit entries', () => withPage({width:393,height:852}, async page => {
+  const session = await page.context().newCDPSession(page)
+  await session.send('Emulation.setSafeAreaInsetsOverride', {insets:{top:59,bottom:34}})
+  await openEditorTemplate(page, 'official-android-bds', {preview:true})
+  const edit = page.locator('.mobile-preview-return')
+  const bar = await rect(page, '.titlebar')
+  const canvas = await rect(page, '.canvas-wrap')
+  const nav = await rect(page, '#mobile-navigation')
+  const surface = await rect(page, '#mobile-bottom-surface')
+  const project = await rect(page, '#mobile-project-toggle')
+  assert.equal(bar.height, 103, 'preview adds only the control height to the top inset')
+  assert.ok(project.y >= 59 && project.height >= 44 && project.bottom <= bar.bottom, 'project control clears the notch')
+  assert.equal(canvas.y, bar.bottom)
+  assert.equal(canvas.bottom, 852, 'canvas background extends beneath navigation')
+  assert.equal(nav.bottom, 852 - 34)
+  const action = await rect(page, '.mobile-preview-return')
+  assert.ok(action.height >= 44)
+  assert.equal(nav.y - action.bottom, 4)
+  const navEdit = page.locator('#mobile-navigation').getByRole('button', {name:'编辑', exact:true})
+  assert.equal(await navEdit.isEnabled(), true)
+  const canvasPadding = await page.locator('.canvas-wrap').evaluate(node => {
+    const style = getComputedStyle(node)
+    return [parseFloat(style.paddingTop), parseFloat(style.paddingBottom)]
+  })
+  assert.deepEqual(canvasPadding, [0, canvas.bottom - action.y + 4], 'canvas reserves exactly the bottom controls and their gaps')
+  assert.deepEqual([surface.x, surface.y, surface.width, surface.bottom], [0, nav.bottom, 393, 852])
+  const getColor = selector => page.locator(selector).evaluate(node => getComputedStyle(node).backgroundColor)
+  for (const background of ['checkerboard', 'dark', 'white']) {
+    await page.evaluate(async background => {
+      const { applyCanvasBackground } = await import('/src/app/preferences.ts')
+      applyCanvasBackground(background)
+    }, background)
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.canvas-wrap')).backgroundColor ===
+      getComputedStyle(document.querySelector('#mobile-bottom-surface')).backgroundColor)
+    assert.equal(await getColor('#mobile-bottom-surface'), await getColor('.canvas-wrap'))
+  }
+  await edit.tap()
+  assert.equal(await page.locator('#mode').inputValue(), 'edit')
+  assert.equal((await rect(page, '.titlebar')).height, 107)
+  await page.locator('#mobile-app-more > summary').tap()
+  await page.locator('#mobile-app-more [data-mobile-action=mode]').tap()
+  await navEdit.tap()
+  assert.equal(await page.locator('#mode').inputValue(), 'edit')
+}, {colorScheme:'dark'}))
+
+await check('inspector fields and category rail scroll beneath the floating navigation', () => withPage({width:390,height:844}, async page => {
+  await openTemplate(page, 'official-android-bds')
+  await selectKey(page)
+  await page.locator('#mobile-inspector-resize').press('ArrowUp')
+  const inspector = page.locator('#quick-inspector')
+  await inspector.waitFor()
+  const nav = await rect(page, '#mobile-navigation')
+  assert.equal((await inspector.boundingBox()).height + (await inspector.boundingBox()).y, 844)
+  assert.equal((await rect(page, '.inspector-rail')).bottom, 844)
+  assert.equal(await page.locator('#mobile-bottom-surface').isVisible(), false)
+  const area = await inspector.evaluate((scroller, navTop) => {
+    const fields = [...scroller.querySelectorAll('.key-layout-fields input')].filter(input => input.getBoundingClientRect().height)
+    const field = fields.at(-1)
+    const previousScroll = scroller.scrollTop
+    scroller.scrollTop += field.getBoundingClientRect().top - navTop - 4
+    const below = field.getBoundingClientRect()
+    const beforeBottom = document.elementsFromPoint(below.left + below.width / 2, below.top + below.height / 2)
+    scroller.scrollTop = scroller.scrollHeight
+    const end = field.getBoundingClientRect().bottom
+    scroller.scrollTop = previousScroll
+    return { below: below.top, underNav: beforeBottom.includes(field), end }
+  }, nav.y)
+  assert.ok(area.below >= nav.y && area.underNav, 'a field remains painted in the navigation area while scrolling')
+  assert.ok(area.end < nav.y, 'scrolling to the end brings the last field above navigation')
+}))
+
+await check('iOS embedded browser uses the host bounds and exposes the current bottom surface', () => withPage({width:393,height:852}, async page => {
+  const session = await page.context().newCDPSession(page)
+  await session.send('Emulation.setSafeAreaInsetsOverride', {insets:{top:59,bottom:34}})
+  assert.match(await page.locator('#app-viewport').getAttribute('content'), /viewport-fit=auto/)
+  const bottom = page.locator('#mobile-bottom-surface')
+  const getColor = locator => locator.evaluate(node => getComputedStyle(node).backgroundColor)
+  assert.equal(await getColor(bottom), await getColor(page.locator('.welcome-main')))
+  await openTemplate(page, 'official-android-bds')
+  const setViewport = (top, height) => page.evaluate(({top, height}) => {
+    Object.defineProperties(visualViewport, {
+      height: { configurable: true, value: height },
+      offsetTop: { configurable: true, value: top },
+    })
+    visualViewport.dispatchEvent(new Event('resize'))
+    return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  }, {top, height})
+  await setViewport(48, 754)
+  const titlebar = await rect(page, '.titlebar')
+  const navigation = await rect(page, '#mobile-navigation')
+  assert.equal(titlebar.height, 48, 'host chrome adds no second top inset')
+  assert.equal(navigation.bottom, 844, 'the floating navigation keeps only its 8px edge gap')
+  assert.equal(await bottom.isVisible(), false, 'navigation floats over the inspector without a fixed cover strip')
+  await page.locator('#mobile-navigation [data-settings-entry="settings"]').tap()
+  await page.locator('#settings-workspace').waitFor()
+  assert.equal(await getColor(bottom), await getColor(page.locator('#settings-workspace .settings-header')))
+  await page.evaluate(() => {
+    const input = document.createElement('input')
+    document.body.append(input)
+    input.focus()
+  })
+  await setViewport(0, 530)
+  assert.equal(await page.locator('html').getAttribute('data-keyboard-open'), 'true')
+  assert.equal(await bottom.isVisible(), false)
+  assert.equal(await page.locator('#mobile-navigation').isVisible(), false)
+  await setViewport(0, 852)
+  assert.equal(await page.locator('html').getAttribute('data-keyboard-open'), 'false')
+  assert.equal(await bottom.isVisible(), true)
+}, {colorScheme: 'dark', userAgent: phoneUA.replace(/ Version\/.*$/, ' Mobile/15E148')}))
 
 await check('more uses shared guide and mode state', () => withPage({width:393,height:852}, async page => {
   await openTemplate(page)

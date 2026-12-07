@@ -34,6 +34,7 @@ import { openPanelCopyDialog, updatePanelCopyForm, copyPanel } from "../panel-co
 import { inspectorSourceToggle } from "../dom"
 import { layoutConversionButton, mobilePanelScaleMode } from "../dom"
 import { bindAtlasStretchGuides } from "../atlas-tile-preview"
+import type { Rect } from "../../preview-items.ts"
 
 function bindMobileKeyNudge(): void {
   const directions = { up: [0, -1], left: [-1, 0], right: [1, 0], down: [0, 1] } as const
@@ -41,31 +42,60 @@ function bindMobileKeyNudge(): void {
   for (const [direction, [x, y]] of Object.entries(directions)) {
     mobileKeyNudge.querySelector(`[data-direction="${direction}"]`)!.addEventListener("click", () => moveSelectedKeys(x, y))
   }
-  let drag: { id: number, x: number, y: number, sections: typeof appState.selectedKeySections, path: string } | undefined
+  type Drag = {
+    id: number; x: number; y: number; dx: number; dy: number; radius: number
+    sections: typeof appState.selectedKeySections; path: string; keys: typeof preview.keys
+    draft: NonNullable<typeof preview.keyGeometryDraft>
+  }
+  let drag: Drag | undefined
+  const isCurrent = (start: Drag) => start.sections === appState.selectedKeySections && start.path === appState.layoutPath &&
+    start.keys === preview.keys && !preview.editDrag && (!preview.keyGeometryDraft || preview.keyGeometryDraft === start.draft)
+  const steps = (x: number, y: number) => {
+    const pixelsPerStep = 4
+    return { dx: Math.trunc(x / pixelsPerStep), dy: Math.trunc(y / pixelsPerStep) }
+  }
   const reset = () => {
+    if (preview.keyGeometryDraft && preview.keyGeometryDraft === drag?.draft) {
+      preview.keyGeometryDraft = undefined
+      preview.draw()
+    }
     drag = undefined
     handle.style.removeProperty("translate")
   }
   handle.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || drag) return
+    if (event.button !== 0 || !event.isPrimary || drag || preview.editDrag || preview.keyGeometryDraft) return
     handle.focus({ preventScroll: true })
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, sections: appState.selectedKeySections, path: appState.layoutPath }
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, dx: 0, dy: 0, radius: handle.offsetWidth / 2,
+      sections: appState.selectedKeySections, path: appState.layoutPath, keys: preview.keys, draft: new Map() }
     handle.setPointerCapture(event.pointerId)
   })
   handle.addEventListener("pointermove", (event) => {
     if (drag?.id !== event.pointerId) return
+    if (!isCurrent(drag)) return reset()
     const x = event.clientX - drag.x, y = event.clientY - drag.y
     const distance = Math.hypot(x, y)
-    const scale = distance ? Math.min(1, handle.offsetWidth / 2 / distance) : 1
+    const scale = distance ? Math.min(1, drag.radius / distance) : 1
     handle.style.translate = `${x * scale}px ${y * scale}px`
+    const { dx, dy } = steps(x, y)
+    if (dx === drag.dx && dy === drag.dy) return
+    drag.dx = dx
+    drag.dy = dy
+    drag.draft.clear()
+    const offset = (rect: Rect): Rect => ({ ...rect, x: rect.x + dx, y: rect.y + dy })
+    if (dx || dy) for (const key of drag.keys) {
+      if (!drag.sections.includes(key.section)) continue
+      drag.draft.set(key.section, { rect: offset(key.rect), touchRect: key.touchRect && offset(key.touchRect) })
+    }
+    preview.keyGeometryDraft = drag.draft.size ? drag.draft : undefined
+    preview.draw()
   })
   handle.addEventListener("pointerup", (event) => {
     if (drag?.id !== event.pointerId) return
-    const { x, y, sections, path } = drag
+    const { x, y, sections } = drag
+    const commit = isCurrent(drag) && mobileKeyNudge.getClientRects().length
     reset()
-    if (sections !== appState.selectedKeySections || path !== appState.layoutPath || !mobileKeyNudge.getClientRects().length) return
-    const pixelsPerStep = 4
-    const dx = Math.trunc((event.clientX - x) / pixelsPerStep), dy = Math.trunc((event.clientY - y) / pixelsPerStep)
+    if (!commit) return
+    const { dx, dy } = steps(event.clientX - x, event.clientY - y)
     if (dx || dy) moveSelectedKeys(dx, dy, sections)
   })
   for (const name of ["pointercancel", "lostpointercapture"] as const) {

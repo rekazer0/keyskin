@@ -431,6 +431,13 @@
     touch-action: pan-y;
   }
   :root:not([data-mobile-pane="inspector"]) .source { visibility: hidden; pointer-events: none; }
+  /* Safari 从实际贴边的检查器取色，面板的内容可以滚过导航下方。 */
+  :root[data-mobile-page="edit"][data-mobile-pane="inspector"][data-mobile-mode="edit"]:not([data-mobile-resource="true"], [data-mobile-source], [data-mobile-settings-open]) main > .source[data-mobile-inspector-view="properties"] {
+    position: fixed;
+    top: calc(var(--titlebar-height) + var(--mobile-preview-height));
+    bottom: auto;
+    height: calc(var(--viewport-height) - var(--titlebar-height) - var(--mobile-preview-height));
+  }
   .source { --_gutter: var(--mobile-page-padding); --_field-gap: var(--space-md); }
   @media (max-height: 600px) {
     .source .key-layout-fields { --_field-gap: var(--space-sm); padding-block-start: var(--space-sm); }
@@ -441,7 +448,12 @@
     padding-bottom: var(--_inspector-navigation-inset, 0px);
     scroll-padding-bottom: var(--_inspector-navigation-inset, 0px);
   }
-  .source .inspector-rail { padding-inline: var(--space-xs); }
+  .source .inspector-rail {
+    height: calc(100% + var(--_inspector-navigation-inset, 0px));
+    padding-inline: var(--space-xs);
+    padding-bottom: max(var(--space-sm), var(--_inspector-navigation-inset, 0px));
+    scroll-padding-bottom: var(--_inspector-navigation-inset, 0px);
+  }
   .source .inspector-rail > .inspector-filter-open { min-height: var(--mobile-control-height); }
   .source #mobile-inspector-groups { gap: var(--space-xs); }
   .source :is(#mobile-inspector-groups > button, .inspector-reset) { min-height: var(--mobile-control-height); }

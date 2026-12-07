@@ -28,7 +28,7 @@ import { wireWindowControls } from "../window-controls"
 import { closeDialog, initDisclosureReveal, initSegmentSlide } from "../../motion"
 import { wireMobileInspector } from "../mobile-inspector"
 import { previewLayoutRows, previewSkinInfoRow, selectLayoutFile, syncPreviewLayoutSelection } from "../sidebar-layouts"
-import { mobileAppMore, mobileMoreActions, mobileModeLabel, mobileSkinThemeLabel, mobileFilesClose, animationObjectHeading, mobileProjectDialog } from "../dom"
+import { appViewport, mobileAppMore, mobileMoreActions, mobileModeLabel, mobileSkinThemeLabel, mobileFilesClose, animationObjectHeading, mobileProjectDialog } from "../dom"
 
 /** 启动环境、全局指针、画布预览、检查器与缩放。只在启动时由 main.ts 按顺序调用一次。 */
 import { wireCanvasLayers } from "../canvas-layers"
@@ -38,6 +38,13 @@ import { selectFile } from "../navigation"
 import { OPENING_ANIMATION, playOpeningAnimation, stopOpeningAnimation } from "../opening-animation"
 
 export function wireCanvasAndInspector(): void {
+  const iosWeb = isIOSWeb()
+  // 内嵌网页由宿主决定边界，Safari 保留全屏视口供浏览器底栏取色。
+  const standalone = matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone
+  if (iosWeb && !standalone && !/\bSafari\/[\d.]+$/.test(navigator.userAgent)) {
+    appViewport.content = appViewport.content.replace("viewport-fit=cover", "viewport-fit=auto")
+    document.documentElement.dataset.viewportFit = "auto"
+  }
   wireAnimationDrop()
   const closeLayers = wirePreviewModes()
   canvasWrap.addEventListener("preview-document-reset", closeLayers)
@@ -59,7 +66,7 @@ export function wireCanvasAndInspector(): void {
     revealSource: () => { updateSourceHighlight(); scrollSelectedSource() },
   })
   installClientLogging(document.querySelector<HTMLElement>("#about-update")?.dataset.currentVersion ?? "unknown")
-  installSafeAreaLock()
+  installSafeAreaLock(!iosWeb)
   document.documentElement.classList.toggle("macos", isTauri() && navigator.userAgent.includes("Macintosh"))
   document.documentElement.classList.toggle("windows", isTauri() && navigator.userAgent.includes("Windows"))
   wireWindowControls()

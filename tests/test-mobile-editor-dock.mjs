@@ -189,13 +189,43 @@ try {
     await page.locator('#mobile-undo').tap()
     assert.equal(Number(await xPosition.inputValue()), originalX)
     const joystick = nudgePad.getByRole('button', { name: '拖动微调位置，也可使用方向键' })
+    await page.getByRole('switch', { name: '跟随显示区域' }).tap()
+    const readLayout = () => page.evaluate(async () => {
+      const { appState } = await import('/src/app/state.ts')
+      return { text: appState.archive.getText(appState.layoutPath), undo: appState.undoStack.length }
+    })
+    const beforeDrag = await readLayout()
+    await canvas.evaluate(node => {
+      const context = node.getContext('2d'), { fillText, strokeRect } = context
+      context.fillText = function (text, x, y, ...rest) {
+        if (text === 'Q') node.dataset.testKeyPosition = `${x},${y}`
+        return fillText.call(this, text, x, y, ...rest)
+      }
+      context.strokeRect = function (x, y, width, height) {
+        if (this.getLineDash().length) node.dataset.testTouchPosition = `${x},${y}`
+        return strokeRect.call(this, x, y, width, height)
+      }
+    })
+    await page.evaluate(async () => (await import('/src/app/canvas-interaction.ts')).preview.draw())
+    await page.waitForFunction(() => document.querySelector('#preview').dataset.testTouchPosition)
+    const [paintX, paintY] = (await canvas.getAttribute('data-test-key-position')).split(',').map(Number)
+    const [guideX, guideY] = (await canvas.getAttribute('data-test-touch-position')).split(',').map(Number)
+    const checkPaintedKey = (dx, dy) => page.waitForFunction(({ key, touch }) => {
+      const { testKeyPosition, testTouchPosition } = document.querySelector('#preview').dataset
+      return testKeyPosition === key && testTouchPosition === touch
+    }, { key: `${paintX + dx},${paintY + dy}`, touch: `${guideX + dx},${guideY + dy}` }, { timeout: 3000 })
     const dragJoystick = async finish => {
       await joystick.scrollIntoViewIfNeeded()
       const box = await joystick.boundingBox()
       const x = box.x + box.width / 2, y = box.y + box.height / 2
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 8, y: y + 8 }] })
+      await checkPaintedKey(2, 2)
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 16, y: y - 12 }] })
+      await checkPaintedKey(4, -3)
+      assert.deepEqual(await readLayout(), beforeDrag, 'a held joystick paints the draft without writing to the layout or history')
       await cdp.send('Input.dispatchTouchEvent', { type: finish, touchPoints: [] })
+      await (finish === 'touchEnd' ? checkPaintedKey(4, -3) : checkPaintedKey(0, 0))
       assert.equal(await joystick.evaluate(button => button.style.translate), '', 'the handle returns to center')
     }
     await dragJoystick('touchCancel')
@@ -206,7 +236,9 @@ try {
     await page.mouse.move(stickX, stickY)
     await page.mouse.down()
     await page.mouse.move(stickX + 16, stickY - 12)
+    await checkPaintedKey(4, -3)
     await page.keyboard.press('Escape')
+    await checkPaintedKey(0, 0)
     await page.mouse.up()
     assert.equal(await joystick.evaluate(button => button.style.translate), '')
     assert.equal(Number(await xPosition.inputValue()), originalX)
@@ -214,26 +246,26 @@ try {
     await dragJoystick('touchEnd')
     assert.equal(Number(await xPosition.inputValue()), originalX + 4)
     assert.equal(Number(await yPosition.inputValue()), originalY - 3)
+    assert.equal((await readLayout()).undo, beforeDrag.undo + 1)
     await page.locator('#mobile-undo').tap()
+    await checkPaintedKey(0, 0)
+    assert.deepEqual(await readLayout(), beforeDrag)
     assert.equal(Number(await xPosition.inputValue()), originalX)
     assert.equal(Number(await yPosition.inputValue()), originalY)
     await joystick.press('ArrowDown')
     assert.equal(Number(await yPosition.inputValue()), originalY + 1)
     await page.locator('#mobile-undo').tap()
     assert.equal(Number(await yPosition.inputValue()), originalY)
+    await page.locator('#mobile-undo').tap()
     await width.scrollIntoViewIfNeeded()
-    const snapshot = () => page.evaluate(async () => {
-      const { appState } = await import("/src/app/state.ts")
-      return appState.archive.getText(appState.layoutPath)
-    })
-    const before = await snapshot()
+    const before = await readLayout()
     const value = Number(await width.inputValue())
     await width.fill(String(value + 1))
     await width.press("Tab")
-    assert.notEqual(await snapshot(), before, "selected key writes back to the same layout document")
+    assert.notEqual((await readLayout()).text, before.text, "selected key writes back to the same layout document")
     await page.locator("#mobile-undo").tap()
     assert.equal(await width.inputValue(), String(value))
-    assert.equal(await snapshot(), before, "one undo restores the original layout")
+    assert.deepEqual(await readLayout(), before, "one undo restores the original layout")
     await handle.dblclick()
     await verifyDetent("全开")
     await selectKey(9)

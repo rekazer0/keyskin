@@ -15,7 +15,7 @@ import { selectFile } from "./navigation"
 import { setSidebarView } from "./source-files"
 import { nativeSettings, showSettingsPage } from "./preferences"
 import { setGuidesVisible, setPreviewPanLocked } from "./preview-render"
-import { $, canvasWrap, mode, theme, orientation, device, deviceShell, previewModes, previewLayerPress, settingsWorkspace, files, mobileAppMore, resourceInspector, resourceListTitle, newButton, inspectorTabs, workspaceImageFigure, skinFieldsGroup, mobileProjectDialog, mobileProjectToggle, sidebarPane, workspacePane, welcomeScroller, sourceEditor, documentName, inspectorSourceToggle, quickInspector, skinStateControl } from "./dom"
+import { $, canvasWrap, mode, theme, orientation, device, deviceShell, previewModes, previewModeTrigger, previewLayerPress, settingsWorkspace, files, mobileAppMore, resourceInspector, resourceListTitle, newButton, inspectorTabs, workspaceImageFigure, skinFieldsGroup, mobileProjectDialog, mobileProjectToggle, sidebarPane, workspacePane, welcomeScroller, sourceEditor, documentName, inspectorSourceToggle, quickInspector, skinStateControl } from "./dom"
 
 function wireAndroidInsets(root: HTMLElement): void {
   if (!isAndroidTauri()) return
@@ -153,6 +153,7 @@ export function wireMobileStudio(): void {
   wireMobileHome()
   $("#mobile-welcome-new").addEventListener("click", () => newButton.click())
   const previewToolbar = $(".preview-toolbar")
+  const previewModesHome = previewModes.parentElement!
   const openCanvasOptions = () => {
     const dialog = element("dialog", "ui-dialog ui-mobile-sheet")
     dialog.dataset.variant = "canvas-options"
@@ -295,15 +296,29 @@ export function wireMobileStudio(): void {
     const empty = canvasWrap.classList.contains("empty")
     if (empty || appState.inspectorTab !== "source") sourceWorkspace = false
     const globalSource = sourceWorkspace && !sourceEditor.hidden && !appState.resourceConfigActive
-    const mobilePreview = mobilePortraitQuery.matches && mode.value === "preview" && !empty && !globalSource
-    resourceSearch.placeholder = mobilePortraitQuery.matches ? "搜索样式、图片或音效" : "搜索"
-    if (mobilePortraitQuery.matches) {
+    const portrait = mobilePortraitQuery.matches
+    // 全局预览临时用交互模式处理画布事件，工具栏仍跟随进入前的编辑状态。
+    const mobileMode = appState.layoutOverview?.mode ?? mode.value
+    const mobilePreview = portrait && mobileMode === "preview" && !empty && !globalSource
+    resourceSearch.placeholder = portrait ? "搜索样式、图片或音效" : "搜索"
+    const modeParent = portrait ? skinStateControl.parentElement : previewModesHome
+    if (previewModes.parentElement !== modeParent) {
+      previewModes.open = false
+      if (portrait) {
+        skinStateControl.after(previewModes)
+        previewModeTrigger.dataset.variant = "filled"
+      } else {
+        previewModesHome.append(previewModes)
+        delete previewModeTrigger.dataset.variant
+      }
+    }
+    if (portrait) {
       if (resourceSort.parentElement !== resourceHeading) resourceHeading.append(resourceSort)
       if (resourceTheme.parentElement !== resourceHeaderActions) resourceHeaderActions.prepend(resourceTheme)
       if (createResource.parentElement !== resourceHeaderActions) resourceHeaderActions.append(createResource)
       // 图层入口在手机上并入工具行，画布上不再留悬浮胶囊。
       const layerStatus = canvasWrap.querySelector<HTMLElement>(".ui-canvas-layer-status")
-      if (layerStatus) skinStateControl.after(layerStatus)
+      if (layerStatus) previewModes.after(layerStatus)
     } else {
       if (resourceSort.parentElement !== sortHome) sortHome.append(resourceSort)
       if (resourceTheme.parentElement !== themeHome) themeHome.insertBefore(resourceTheme, $("#resource-page-tabs"))
@@ -311,7 +326,7 @@ export function wireMobileStudio(): void {
       const layerStatus = previewToolbar.querySelector<HTMLElement>(".ui-canvas-layer-status")
       if (layerStatus) deviceShell.before(layerStatus)
     }
-    if (!mobilePortraitQuery.matches) {
+    if (!portrait) {
       if (workspaceImageFigure.parentElement !== figureHome && !workspaceImageFigure.closest("#atlas-editor-dialog")) figureHome.append(workspaceImageFigure)
       nav.hidden = true
       return
@@ -326,7 +341,7 @@ export function wireMobileStudio(): void {
     }
     root.dataset.mobileWelcome = String(empty)
     if (empty) syncMobileHome()
-    root.dataset.mobileMode = mode.value
+    root.dataset.mobileMode = mobileMode
     const aiDescription = [`键设 Chat`, name, appState.archive?.format.toUpperCase()].filter(Boolean).join(" · ")
     if (aiContext.textContent !== aiDescription) aiContext.textContent = aiDescription
     root.toggleAttribute("data-mobile-source", globalSource)

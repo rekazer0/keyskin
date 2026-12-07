@@ -414,7 +414,7 @@ export function bdiPinyinListSymbols(path: string, layout: IniDocument, defaults
     && Number(value("LIST_NUM")) === 3 && value("NAMES") === undefined && value("VALUES") === undefined) return "， 。 ？"
 }
 
-function listItems(document: IniDocument, defaults?: IniDocument): PreviewItem[] {
+function listItems(document: IniDocument, defaults: IniDocument | undefined, android: boolean): PreviewItem[] {
   const value = (name: string) => document.get("LIST", name) ?? defaults?.get("LIST", name)
   const type = value("TYPE")?.trim()
   // TYPE=2 is the runtime scrolling-list container used by some Android skins.
@@ -432,7 +432,10 @@ function listItems(document: IniDocument, defaults?: IniDocument): PreviewItem[]
     !Number.isFinite(count) || count <= 0
   ) return []
   const horizontal = value("LIST_ORDER")?.trim() === "1"
-  const foreStyles = value("FORE_STYLE")?.split(",").map((token) => token.trim()).filter(Boolean) ?? []
+  const foreground = value("FORE_STYLE")
+  // Android uses the general LIST text style when the layout leaves FORE_STYLE empty.
+  const foreStyle = android && !foreground?.trim() ? defaults?.get("LIST", "FORE_STYLE") : foreground
+  const foreStyles = foreStyle?.split(",").map((token) => token.trim()).filter(Boolean) ?? []
   // 固定列表即使没有文字也画出格子；整个 LIST 仍是唯一可选中对象。
   const visibleCount = Math.min(count, type === "0" ? 256 : names.length)
   const cells: PreviewItem[] = Array.from({ length: visibleCount }, (_, index) => ({
@@ -532,10 +535,11 @@ export function previewItems(
   panelHeight = DEFAULT_CANDIDATE_HEIGHT,
   defaults?: IniDocument,
   persistentOnly = false,
+  android = false,
 ): PreviewItem[] {
   const list = persistentOnly || !document.sections().includes("LIST")
     ? []
-    : listItems(document, defaults)
+    : listItems(document, defaults, android)
   const real = document.sections().flatMap((section) => {
     if (/^TIP\d+$/i.test(section)) return []
     if (!persistVisible(document.get(section, "PERSIST"), persistentOnly)) return []

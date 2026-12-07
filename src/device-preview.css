@@ -24,7 +24,7 @@
 
 /* 仅面板：外围纯色，透明格只铺在键盘面板范围内，像 Figma 的画板 */
 .canvas-wrap[data-background="checkerboard-panel"] {
-  background: #f4f5f8;
+  background: var(--preview-canvas-checkerboard-panel);
   --_canvas-secondary: #5f6368;
 }
 
@@ -40,22 +40,22 @@
 }
 
 .canvas-wrap[data-background="light-gray"] {
-  background: #e6e7ea;
+  background: var(--preview-canvas-light-gray);
   --_canvas-secondary: #5f6368;
 }
 
 .canvas-wrap[data-background="white"] {
-  background: #fff;
+  background: var(--preview-canvas-white);
   --_canvas-secondary: #5f6368;
 }
 
 .canvas-wrap[data-background="gray"] {
-  background: #808080;
+  background: var(--preview-canvas-gray);
   --_canvas-secondary: #303236;
 }
 
 .canvas-wrap[data-background="dark"] {
-  background: #242529;
+  background: var(--preview-canvas-dark);
   --_canvas-secondary: #a6a9ae;
 }
 
@@ -694,9 +694,6 @@
   opacity: 0;
   box-shadow: none;
 }
-
-/* 设置「深色画布降低对比」 */
-:root[data-app-theme="dark"][data-dark-canvas-soften="true"] .canvas-wrap[data-background="dark"] { background-color: #303238; }
 
 .device-shell {
   transition:

@@ -373,8 +373,8 @@ export function wirePreviewModes(): () => void {
     setMode(next === "flat" || next === "3d" ? next : undefined)
   })
   previewModes.addEventListener("toggle", () => { previewModeTrigger.ariaExpanded = String(previewModes.open) })
-  previewModes.addEventListener("pointerenter", event => { if (event.pointerType === "mouse") previewModes.open = true })
-  previewModes.addEventListener("pointerleave", event => { if (event.pointerType === "mouse") previewModes.open = false })
+  previewModes.addEventListener("pointerenter", event => { if (event.pointerType === "mouse" && !mobilePortraitQuery.matches) previewModes.open = true })
+  previewModes.addEventListener("pointerleave", event => { if (event.pointerType === "mouse" && !mobilePortraitQuery.matches) previewModes.open = false })
   new MutationObserver(syncMenu).observe(layoutOverviewToggle, { attributes: true, attributeFilter: ["aria-checked"] })
   function syncAvailability(): void {
     previewLayerPress.hidden = !available()

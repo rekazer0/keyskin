@@ -6,15 +6,13 @@ import type { BdaAnimation } from "./bda.ts"
 import { type PreviewItem, type Rect, previewItems, visiblePreviewItems, previewSurfaceHeight, effectivePreviewHitItem, previewHitItem } from "./preview-items.ts"
 import { type LegacyAnimation } from "./preview-animation.ts"
 import { type LegacyHint } from "./preview-hints.ts"
-import { constrainedCanvasSize, defaultToolbarIcon, setCanvasSize } from "./preview-draw.ts"
+import { constrainedCanvasSize, setCanvasSize, resolvePreviewToolbar } from "./preview-draw.ts"
 import type { PreviewLayer, PreviewPlanes } from "./preview-planes.ts"
 import { paintPreview } from "./preview-paint.ts"
 import type { NativeScene } from "./native-scene.ts"
 import type { PreviewClip } from "./animation-preview-model.ts"
 import { playAnimation, restartLegacyPanelAnimation, syncLegacyPanelAnimation } from "./preview-playback.ts"
 import { pointerDown, pointerMove, pointerUp } from "./preview-pointer.ts"
-import { ANDROID_BUILTIN_TOOLBAR } from "./android-toolbar.ts"
-import { candidateWordsForeground } from "./candidate-style.ts"
 export type LayerMultiSelect = "all" | { box: Rect; additive: boolean } | { section: string; range?: boolean; keep?: boolean }
 export type PreviewEvent = {
   section: string
@@ -120,7 +118,7 @@ export class Preview {
   layerMoveDraft?: Map<string, { slot: number; dx: number; dy: number; clip?: Rect; transform?: StyleTextVisual["transform"] }>
   layerStretchDraft?: Map<string, { layer: PreviewLayer; inner: NonNullable<Visual["inner"]> }>
   selectionFrames?: Map<string, { overlay: HTMLElement; follow?: (rect: Rect) => void }>
-  keyResizeDraft?: Map<string, Rect>
+  keyGeometryDraft?: Map<string, Pick<PreviewItem, "rect" | "touchRect">>
   skinState?: number
   private persistentOnly = false
   animation?: BdaAnimation
@@ -406,23 +404,8 @@ export class Preview {
   }
 
   resolveToolbar(): Promise<Visual[]> {
-    if (!this.toolbarImagesCache) {
-      this.toolbarImagesCache = this.toolbarSlots && !this.persistentOnly
-        ? (this.resolver?.resolveToolbarImages() ?? Promise.resolve([])).then((visuals) =>
-          this.resolver?.androidKeyLayers && visuals.every((visual) => !visual.image)
-            ? ANDROID_BUILTIN_TOOLBAR.flatMap((index) => visuals.find((visual) => visual.atlas?.index === index) ?? [])
-            : visuals,
-        ).then((visuals) => Promise.all(visuals.map(async (visual) => {
-          if (visual.image || !visual.defaultIcon) return visual
-          const size = Math.min(this.panelWidth / 18, this.panelHeight * 0.45)
-          const color = this.resolver?.resolveText(candidateWordsForeground(this.document, this.offsets), false)?.color
-            ?? getComputedStyle(this.canvas).color
-          const fallback = await defaultToolbarIcon(visual.defaultIcon, size, color)
-          return { ...visual, ...fallback, imageSource: undefined }
-        })))
-        : Promise.resolve([])
-    }
-    return this.toolbarImagesCache
+    return this.toolbarImagesCache ??= this.toolbarSlots && !this.persistentOnly
+      ? resolvePreviewToolbar(this) : Promise.resolve([])
   }
 
   setOffsets(offsets?: IniDocument): void {
@@ -441,6 +424,7 @@ export class Preview {
   }
 
   setTheme(theme: "light" | "dark"): void {
+    if (theme !== this.theme) this.toolbarImagesCache = undefined
     this.theme = theme
     void this.draw()
   }
@@ -479,7 +463,7 @@ export class Preview {
   /** The keys the canvas shows: the native list, else the layout document's. */
   private layoutItems(persistentOnly = this.persistentOnly): PreviewItem[] {
     if (this.nativeItems) return this.nativeItems(this.skinState, persistentOnly)
-    return this.document ? previewItems(this.document, this.panelWidth, this.panelHeight, this.defaults, persistentOnly) : []
+    return this.document ? previewItems(this.document, this.panelWidth, this.panelHeight, this.defaults, persistentOnly, this.resolver?.androidKeyLayers) : []
   }
 
   expandSections(sections: readonly string[]): string[] {
@@ -532,6 +516,7 @@ export class Preview {
     this.visualCache.clear()
     this.lastRenderCache = undefined
     this.panelAnimationStyle = animationStyle
+    if (width !== this.panelWidth || height !== this.panelHeight) this.toolbarImagesCache = undefined
     this.panelWidth = width
     this.panelHeight = height
     this.panelTopInset = 0

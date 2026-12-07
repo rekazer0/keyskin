@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { deflateSync, strToU8, zipSync } from 'fflate'
+import { deflateSync, strFromU8, strToU8, zipSync } from 'fflate'
 import { SkinArchive } from "../src/skin.ts"
 import { isZipEntryEncrypted, parseZip, readArchiveEntry } from "../src/skin-zip.ts"
 import { AtlasResolver } from "../src/atlas.ts"
@@ -137,6 +137,25 @@ test('opens a well formed archive', async () => {
     'light/skin/port/py_9.ini',
     'light/skin/port/res/default.css',
   ])
+})
+
+test('a BDS with a second skin tree uses the Android root layouts and preserves both trees on save', async () => {
+  const bytes = zipSync({
+    'Info.txt': strToU8('Name=Legacy\r\nSupportPlatform=A\r\n'),
+    'port/py_26.ini': strToU8('[KEY1]\nCENTER=a\n'),
+    'skin/Info.txt': strToU8('Name=Copied skin\n'),
+    'skin/port/py_26.ini': strToU8('[KEY1]\nCENTER=b\n'),
+  })
+  const path = 'light/skin/port/py_26.ini'
+  for (const archive of [SkinArchive.open(bytes), await SkinArchive.openAsync(bytes, 'bds')]) {
+    assert.equal(archive.format, 'bds')
+    assert.equal(archive.readIni(path).get('KEY1', 'CENTER'), 'a')
+    assert.equal(archive.sourcePath(path), 'port/py_26.ini')
+    archive.setText(path, '[KEY1]\nCENTER=c\n')
+    const saved = SkinArchive.open(await archive.toBytesAsync('bds'))
+    assert.equal(saved.readIni(path).get('KEY1', 'CENTER'), 'c')
+    assert.equal(saved.readIni('skin/port/py_26.ini').get('KEY1', 'CENTER'), 'b')
+  }
 })
 
 test('opens an archive whose EOCD per-disk entry count is zero', async () => {
@@ -460,6 +479,40 @@ test('BDI → BDS preserves the normal, pressed and panel artwork of an out-of-o
     ))
   }
   assert.deepEqual(source.getBytes(`${path}.til`), strToU8(til))
+})
+
+test('BDI → BDS drops a stray UTF-16LE BOM and a trailing NUL from text files', async () => {
+  const noisy = (text) => new Uint8Array([0xff, 0xfe, ...strToU8(text), 0])
+  const til = '[GLOBAL]\r\nTILE_NUM=2\r\n\r\n[IMG2]\r\nSOURCE_RECT=0,0,1,1\r\n\r\n[IMG1]\r\nSOURCE_RECT=0,1,2,1\r\n'
+  const panel = '[PANEL]\nSIZE=2,1\nKEY_NUM=1\n\n[KEY1]\nVIEW_RECT=0,0,1,1\nCENTER=a\n'
+  const css = '[GLOBAL]\nSTYLE_NUM=1\n\n[STYLE1]\nNM_COLOR=ff000000\n'
+  const png = encodePng({ width: 2, height: 2, data: new Uint8Array(2 * 2 * 4).fill(255) })
+  const source = SkinArchive.open(zipSync({
+    'skin/Info.txt': strToU8('Name=noisy text'),
+    'skin/light/skin/port/py_26.ini': noisy(panel),
+    'skin/light/skin/res/default.css': noisy(css),
+    'skin/light/skin/res/atlas.til': noisy(til),
+    'skin/light/skin/res/atlas.png': png,
+  }), 'bdi')
+  for (const bytes of [source.toBytes('bds'), await source.toBytesAsync('bds')]) {
+    const result = SkinArchive.open(bytes, 'bds')
+    const tile = result.getBytes('light/skin/res/atlas.til')
+    assert.ok(!tile.includes(0))
+    assert.equal(tile[0], '['.charCodeAt(0))
+    assert.equal(strFromU8(tile), '[GLOBAL]\r\nTILE_NUM=2\r\n\r\n[IMG1]\r\nSOURCE_RECT=0,0,1,1\r\n\r\n[IMG2]\r\nSOURCE_RECT=0,1,2,1\r\n')
+    for (const path of ['light/skin/port/py_26.ini', 'light/skin/res/default.css']) {
+      const text = result.getText(path)
+      assert.ok(!text.includes('\uFFFD'))
+      assert.ok(text.startsWith('['))
+    }
+  }
+  assert.deepEqual(source.getBytes('light/skin/res/atlas.til'), noisy(til))
+})
+
+test('BDI → BDS still rejects a real UTF-16 tile table instead of silently keeping NUL bytes', () => {
+  const utf16 = Uint8Array.from([0xff, 0xfe, ...Array.from('[GLOBAL]\nTILE_NUM=1\n[IMG1]\nSOURCE_RECT=0,0,1,1\n').flatMap((char) => [char.charCodeAt(0), 0])])
+  const source = SkinArchive.open(zipSync({ 'skin/light/skin/res/atlas.til': utf16 }, { level: 0 }), 'bdi')
+  assert.throws(() => source.toBytes('bds'), /切片表含有无效字符/)
 })
 
 test('BDI → BDS rebuilds entries whose local headers only carry a fake encryption marker', async () => {
