@@ -8,7 +8,7 @@ const browser = await chromium.launch()
 try {
   for (const mobile of [false, true]) {
     const page = await browser.newPage({
-      viewport: mobile ? { width: 393, height: 852 } : { width: 1598, height: 858 },
+      viewport: mobile ? { width: 330, height: 734 } : { width: 1598, height: 858 },
       isMobile: mobile, hasTouch: mobile, deviceScaleFactor: mobile ? 3 : 1, reducedMotion: 'reduce',
     })
     const errors = []
@@ -74,6 +74,56 @@ try {
       return { input: document.querySelector('#candidate-input-text').textContent, rebuilds: window.counts.toolbarRebuilds }
     })
     assert.deepEqual(idle, { input: '', rebuilds: 1 }, 'leaving composition still updates the toolbar')
+    if (mobile) {
+      await page.locator('.mobile-preview-return').tap()
+      await page.evaluate(async () => {
+        const { selectFile } = await import('/src/app/navigation.ts')
+        selectFile('light/skin/port/py_9.ini')
+      })
+      const panel = await page.evaluate(async () => {
+        const { preview, measurePreviewRegions } = await import('/src/app/canvas-interaction.ts')
+        await preview.whenDrawn()
+        const { width, height } = preview.logicalSize()
+        const bounds = preview.canvas.getBoundingClientRect()
+        const key = preview.keys.find(({ rect }) => rect.width > 0 && rect.height > 0)
+        return {
+          width: preview.canvas.width,
+          height: preview.canvas.height,
+          maxWidth: innerWidth * devicePixelRatio,
+          maxHeight: innerHeight * devicePixelRatio,
+          regions: measurePreviewRegions().map(({ source, type }) => ({
+            type, actualWidth: source.canvas.width, logicalWidth: Number(source.canvas.dataset.logicalWidth),
+          })),
+          logicalWidth: width,
+          key: key.section,
+          point: {
+            x: Math.round(bounds.left + (key.rect.x + key.rect.width / 2) / width * bounds.width),
+            y: Math.round(bounds.top + (key.rect.y + key.rect.height / 2) / height * bounds.height),
+          },
+        }
+      })
+      assert.ok(panel.width <= panel.maxWidth && panel.height <= panel.maxHeight, '9-key editor bitmap fits the viewport pixel budget')
+      assert.ok(panel.regions.some(({ type }) => type === 'candidate'), 'candidate background is visible')
+      for (const { type, actualWidth, logicalWidth } of panel.regions) {
+        assert.ok(Math.abs(actualWidth - logicalWidth * panel.width / panel.logicalWidth) <= 1, `${type} uses the same backing scale as the keyboard`)
+      }
+      await tap(panel.point)
+      await page.waitForFunction(async section => {
+        const { appState } = await import('/src/app/state.ts')
+        return appState.selectedKeySections.includes(section)
+      }, panel.key)
+      const canvas = page.locator('#preview')
+      const before = await canvas.boundingBox()
+      const x = Math.round(before.x + before.width / 2), y = Math.round(before.y + before.height / 2)
+      const fingers = spread => [{ x: x - spread, y, id: 1 }, { x: x + spread, y, id: 2 }]
+      const touch = await page.context().newCDPSession(page)
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: fingers(35) })
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: fingers(44) })
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await page.waitForFunction(width => document.querySelector('#preview').getBoundingClientRect().width > width, before.width)
+      assert.deepEqual(await canvas.evaluate(node => [node.width, node.height]), [panel.width, panel.height], 'pinch zoom preserves the backing bitmap dimensions')
+      console.log(`Mobile 9-key bitmap: ${panel.width} × ${panel.height}`)
+    }
     assert.deepEqual(errors, [])
     await page.close()
   }

@@ -2,7 +2,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::IpAddr;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, serde::Deserialize)]
@@ -690,7 +690,13 @@ fn share(
         .duration_since(UNIX_EPOCH)
         .map_err(|e| e.to_string())?
         .as_nanos();
-    let temporary = std::env::temp_dir().join(format!("keyskin-adb-{}-{id}", std::process::id()));
+    // 同一进程内并发分享时系统时钟可能只到微秒，附加计数器保证目录名唯一。
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let temporary = std::env::temp_dir().join(format!(
+        "keyskin-adb-{}-{id}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed),
+    ));
     fs::create_dir(&temporary).map_err(|e| e.to_string())?;
     let local = temporary.join(&name);
     let directory = skin_directory(&settings);

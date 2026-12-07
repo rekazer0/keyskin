@@ -23,6 +23,7 @@ export type PreviewEvent = {
 
 export class Preview {
   readonly canvas: HTMLCanvasElement
+  backingScale = () => devicePixelRatio || 1
   readonly onEvent: (event: PreviewEvent) => void
   readonly onSelect: (sections: string[], background?: boolean) => void
   readonly onMove: (sections: string[], deltaX: number, deltaY: number) => void
@@ -697,9 +698,10 @@ export class Preview {
     this.canvas.dataset.logicalHeight = String(height)
     this.canvas.style.aspectRatio = `${width} / ${height}`
     if (changed) {
+      const ratio = Math.min(1, this.backingScale())
       const size = constrainedCanvasSize(
-        width,
-        height,
+        width * ratio,
+        height * ratio,
         Number(this.canvas.dataset.maxBackingWidth) || Number.POSITIVE_INFINITY,
         Number(this.canvas.dataset.maxBackingHeight) || Number.POSITIVE_INFINITY,
       )
@@ -712,13 +714,9 @@ export class Preview {
   resize(): void {
     const bounds = this.canvas.getBoundingClientRect()
     if (!bounds.width || !bounds.height) return
-    const ratio = devicePixelRatio || 1
-    // Keep the backing bitmap tied to the logical preview size, rather than
-    // the current CSS size. Zooming changes the latter on every wheel tick;
-    // resizing an HTML canvas clears its bitmap and exposes a blank frame
-    // until the asynchronous draw completes (visible as flicker). The CSS
-    // dimensions still control display scaling, while the backing store stays
-    // stable and is only recreated when the logical panel or DPR changes.
+    const ratio = this.backingScale()
+    // Use a stable scale: resizing the bitmap on each zoom tick clears the
+    // canvas before it can be repainted.
     const logicalWidth = Number(this.canvas.dataset.logicalWidth)
     const logicalHeight = Number(this.canvas.dataset.logicalHeight)
     const size = constrainedCanvasSize(

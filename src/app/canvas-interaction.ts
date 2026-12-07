@@ -318,6 +318,16 @@ export const previewRegions = [
   [toolbarPreview, "工具栏图标", "toolbar"],
 ] as const
 
+function keyboardBackingScale(): number {
+  const ratio = devicePixelRatio || 1
+  if (!mobileLayoutQuery.matches) return ratio
+  // Share the scale across the panel and candidate layers so their snapshots align.
+  // The viewport gives zoom and dock resizing a stable pixel budget.
+  return ratio * Math.min(1, window.innerWidth / preview.panelWidth, window.innerHeight / preview.surfaceHeight)
+}
+
+for (const [region] of previewRegions) region.backingScale = keyboardBackingScale
+
 export function measurePreviewRegions() {
   return previewRegions.map(([source, , type]) => ({ source, type, box: source.canvas.getBoundingClientRect() }))
     .filter(({ box }) => box.width > 0 && box.height > 0)
