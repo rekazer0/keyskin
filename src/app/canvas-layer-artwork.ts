@@ -88,11 +88,14 @@ export function artworkKeys() {
 export function layerPointAt(event: { clientX: number; clientY: number }, surface: HTMLElement) {
   const box = surface.getBoundingClientRect()
   const plane = surface.closest(".ui-exploded-preview-plane")
-  if (!plane) return { x: (event.clientX - box.left) / box.width * preview.panelWidth, y: (event.clientY - box.top) / box.height * preview.surfaceHeight }
+  if (!plane) return { x: (event.clientX - box.left) / box.width * preview.panelWidth,
+    y: (event.clientY - box.top) / box.height * preview.surfaceHeight, displaySize: box }
   const a = new DOMMatrix(getComputedStyle(plane).transform)
   const inverse = new DOMMatrix([a.a, a.b, a.c, a.d, 0, 0]).invertSelf()
   const p = new DOMPoint(event.clientX - box.left - box.width / 2, event.clientY - box.top - box.height / 2).matrixTransform(inverse)
-  return { x: (p.x / surface.clientWidth + 0.5) * preview.panelWidth, y: (p.y / surface.clientHeight + 0.5) * preview.surfaceHeight }
+  const { clientWidth: width, clientHeight: height } = surface
+  return { x: (p.x / width + 0.5) * preview.panelWidth, y: (p.y / height + 0.5) * preview.surfaceHeight,
+    displaySize: { width: width * Math.hypot(a.a, a.b), height: height * Math.hypot(a.c, a.d) } }
 }
 
 export function artworkFrame({ layer, section }: LayerArtworkTarget): Rect | undefined {

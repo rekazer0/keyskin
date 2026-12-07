@@ -1,4 +1,6 @@
-import { drawNineSliceImage, isNativeAtlasSample, nineSliceRegion, nineSliceSampleScale } from "../preview-draw.ts"
+import { drawNineSliceImage, isNativeAtlasSample, nineSliceRegion, nineSliceSampleScale, setCanvasSize } from "../preview-draw.ts"
+import { createDragSnap } from "../layout.ts"
+import { paintGuides } from "../preview-drag-guides.ts"
 import { foregroundSlot } from "../preview-planes.ts"
 import type { PreviewItem, Rect } from "../preview-items.ts"
 import { offsetTileStretchGuide, type TileRect } from "../tiles.ts"
@@ -18,6 +20,35 @@ const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(mi
 export function place(node: HTMLElement, { x, y, width, height }: Rect, size = preview.logicalSize()): void {
   Object.assign(node.style, { left: `${x / size.width * 100}%`, top: `${y / size.height * 100}%`,
     width: `${width / size.width * 100}%`, height: `${height / size.height * 100}%` })
+}
+
+export function layerMoveSnap({ bounds, frame, surface }: LayerEditFrame) {
+  const snap = createDragSnap([bounds], [frame])
+  const canvas = document.createElement("canvas")
+  canvas.className = "ui-canvas-layer-overlay"
+  canvas.dataset.alignment = ""
+  canvas.setAttribute("aria-hidden", "true")
+  return {
+    clear: () => canvas.remove(),
+    move(x: number, y: number, displaySize: { width: number; height: number }) {
+      const delta = snap({ x: Math.round(x), y: Math.round(y) }, preview.snapThreshold(displaySize))
+      if (!delta.guides.length) {
+        canvas.remove()
+        return delta
+      }
+      if (canvas.parentElement !== surface) surface.append(canvas)
+      const scale = window.devicePixelRatio || 1
+      const { width, height } = displaySize
+      setCanvasSize(canvas, Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)))
+      const ctx = canvas.getContext("2d")!
+      const size = preview.logicalSize()
+      ctx.resetTransform()
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      ctx.scale(canvas.width / size.width, canvas.height / size.height)
+      paintGuides(ctx, delta.guides, size, displaySize)
+      return delta
+    },
+  }
 }
 
 export function transformFrames(frames: readonly LayerEditFrame[], grip: string, dx: number, dy: number, preserveRatio: boolean, pointer = true): Transform[] {

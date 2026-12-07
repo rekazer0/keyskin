@@ -15,7 +15,7 @@ import { composePng, showError, showStatus } from "./file-operations"
 import { isTextEditingTarget, keyEventElement, moveSelectedKeys, resizeSelectedKeys, runKeyClipboardShortcut, selectedRects, selectParentObject } from "./key-editing"
 import { highlightPreviewLayer, isLayerImagePath, previewLayerTarget, replacePreviewLayer } from "./preview-layer-files"
 import { artworkCanvas, artworkFrame, artworkGuard, artworkKeys, captureArtwork, captureClipboardArtwork, captureLayerSelection, cutArtworkStyle, deviceArtworkSize, layerSelectionItems, layerPointAt, loadLayerArtwork, pasteLayerArtwork, saveLayerArtwork, writeLayerArtwork, type ClipboardArtwork, type LayerArtworkTarget } from "./canvas-layer-artwork"
-import { clearTransformDrafts, createLayerEditFrame, place, previewTransforms, renderOverlay, sampleSource, saveTransform, saveTransforms, transformFrames, type LayerEditFrame, type Transform } from "./canvas-layer-transform"
+import { clearTransformDrafts, createLayerEditFrame, layerMoveSnap, place, previewTransforms, renderOverlay, sampleSource, saveTransform, saveTransforms, transformFrames, type LayerEditFrame, type Transform } from "./canvas-layer-transform"
 import { replaceLayoutImage } from "./layout-image-replace"
 import { requestEditMode } from "./mobile-layout"
 import { openCanvasLayerPicker, type CanvasLayerScope as Scope } from "./canvas-layer-picker"
@@ -48,7 +48,7 @@ export function wireCanvasLayers(): void {
   let busy = false
   const frames = new Map<string, LayerEditFrame>()
   let clipboard: { archive: typeof appState.archive; artwork: ClipboardArtwork; preferred: boolean } | undefined
-  let gesture: { selection: LayerEditFrame; id: number; start: ReturnType<typeof layerPointAt>; grip: string; check: () => void; edits: Transform[] } | undefined
+  let gesture: { selection: LayerEditFrame; id: number; start: ReturnType<typeof layerPointAt>; grip: string; check: () => void; edits: Transform[]; snap?: ReturnType<typeof layerMoveSnap> } | undefined
   let flash: { scope: Scope; cue: HTMLElement; plane?: HTMLElement } | undefined
   let focusedPlane: HTMLElement | undefined
   let styleDrop: HTMLElement | undefined
@@ -490,18 +490,18 @@ export function wireCanvasLayers(): void {
     const box = handle?.closest<HTMLElement>(".ui-canvas-layer-edit")
     if (box && !actualLayer()) refresh()
     const current = box ? frames.get(box.dataset.section ?? "") : single
-    const grip = move ? "move" : handle?.dataset.grip
-    if (!current || !grip || current.target && (!current.artwork || move && current.artwork.empty) || handle?.dataset.guide && !current.artwork?.hasImage) return
+    const grip = move ? "move" : handle?.dataset.grip, guide = handle?.dataset.guide
+    if (!current || !grip || current.target && (!current.artwork || move && current.artwork.empty) || guide && !current.artwork?.hasImage) return
     if (frames.size > 1 && [...frames.values()].some(frame => frame.target && !frame.artwork)) return
     const start = layerPointAt(event, current.surface)
     if (!Number.isFinite(start.x + start.y) || move && !contains(current.frame, start.x, start.y)) return
     event.preventDefault()
     event.stopPropagation()
-    if (handle?.dataset.guide) canvasWrap.dataset.layerGuideDrag = handle.dataset.guide
+    if (move) canvasWrap.dataset.layerGuideDrag = "move"
+    else if (guide) canvasWrap.dataset.layerGuideDrag = guide
     if (handle) canvasWrap.setPointerCapture(event.pointerId)
-    gesture = { id: event.pointerId, selection: current, grip, start, check: artworkGuard(), edits: [] }
+    gesture = { id: event.pointerId, selection: current, grip, start, check: artworkGuard(), edits: [], snap: move ? layerMoveSnap(current) : undefined }
   }
-
   canvasWrap.addEventListener("keydown", event => {
     const handle = (event.target as HTMLElement).closest<HTMLElement>(".ui-canvas-layer-grip[data-guide]")
     const axis = handle?.dataset.guide, grip = handle?.dataset.grip
@@ -514,7 +514,6 @@ export function wireCanvasLayers(): void {
     const check = artworkGuard()
     doEdit(() => saveTransforms(transformFrames([...frames.values()], grip, delta, delta, false, false), check))
   })
-
   canvasWrap.addEventListener("pointerdown", start, true)
   canvasWrap.addEventListener("pointermove", event => {
     const moving = projectedMove
@@ -527,7 +526,8 @@ export function wireCanvasLayers(): void {
       if (Math.hypot(dx, dy) < 1) return
       canvasWrap.setPointerCapture(event.pointerId)
     }
-    active.edits = transformFrames([...frames.values()], active.grip, dx, dy, event.shiftKey)
+    const delta = active.snap?.move(dx, dy, p.displaySize) ?? { x: dx, y: dy }
+    active.edits = transformFrames([...frames.values()], active.grip, delta.x, delta.y, event.shiftKey)
     const edit = active.edits.length === 1 ? active.edits[0] : undefined
     const target = edit?.selection.target
     const format = appState.archive?.format
@@ -552,8 +552,9 @@ export function wireCanvasLayers(): void {
     gesture = undefined
     delete canvasWrap.dataset.layerGuideDrag
     // The browser releases capture on pointerup; keeping it through Escape avoids an unintended key click.
-    const { selection: current, edits } = active
-    if (event?.type !== "pointerup" || !edits.length) {
+    const { selection: current, edits, snap } = active
+    snap?.clear()
+    if (event?.type !== "pointerup" || !edits.length || snap && edits[0].bounds.x === current.bounds.x && edits[0].bounds.y === current.bounds.y) {
       clearTransformDrafts()
       for (const frame of frames.values()) renderOverlay(frame)
       if (event?.type === "pointerup" && active.grip === "move" && !preview.planes && current.target)

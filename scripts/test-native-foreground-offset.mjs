@@ -54,29 +54,33 @@ try {
     const scaleX = canvasBox.width / size.width, scaleY = canvasBox.height / size.height
     const x = canvasBox.x + (rect.x + rect.width / 2) * scaleX
     const y = canvasBox.y + (rect.y + rect.height / 2) * scaleY
-    const dx = 10, dy = 6
+    const dragX = 10, dragY = 6
+    const [dx, dy] = format === 'ssf' ? [10, -1] : [16, 0]
     await page.mouse.click(x, y)
     await canvas.focus()
     for (const label of ['键盘背景', '按键背景', '按键前景 1']) {
       await page.keyboard.press('Tab')
       assert.equal(await page.locator('.ui-canvas-layer-status strong').textContent(), label)
     }
-    const overlay = page.locator('.ui-canvas-layer-edit').filter({ has: page.locator('[data-grip="nw"]') })
+    await page.mouse.click(x, y)
+    const overlay = page.locator(`.ui-canvas-layer-edit[data-section="${section}"]`).filter({ has: page.locator('[data-grip="nw"]') })
     await overlay.waitFor()
     const beforeBox = await overlay.boundingBox(), before = await savedFiles(), depth = await history()
     await page.keyboard.down('Control')
     await page.mouse.move(x, y)
     await page.mouse.down()
-    await page.mouse.move(x + dx * scaleX, y + dy * scaleY)
-    await page.waitForFunction(async () => Boolean((await import('/src/app/canvas-interaction.ts')).preview.layerMoveDraft))
+    await page.mouse.move(x + dragX * scaleX, y + dragY * scaleY)
+    const draft = await page.waitForFunction(async section =>
+      (await import('/src/app/canvas-interaction.ts')).preview.layerMoveDraft?.get(section), section).then(handle => handle.jsonValue())
+    assert.deepEqual([draft.dx, draft.dy], [dx, dy], 'the native offset uses the snapped preview position')
     assert.equal(await history(), depth, 'moving only drafts the offset')
     await page.mouse.up()
     await page.keyboard.up('Control')
     await page.waitForFunction(async depth => (await import('/src/app/state.ts')).appState.undoStack.length === depth + 1, depth)
-    await page.waitForFunction(({ x, y }) => {
-      const box = document.querySelector('.ui-canvas-layer-edit')?.getBoundingClientRect()
+    await page.waitForFunction(({ section, x, y }) => {
+      const box = document.querySelector(`.ui-canvas-layer-edit[data-section="${section}"]`)?.getBoundingClientRect()
       return box && Math.abs(box.x - x) < 1 && Math.abs(box.y - y) < 1
-    }, { x: beforeBox.x + dx * scaleX, y: beforeBox.y + dy * scaleY })
+    }, { section, x: beforeBox.x + dx * scaleX, y: beforeBox.y + dy * scaleY })
 
     const after = await savedFiles()
     assert.deepEqual(Object.keys(after).sort(), Object.keys(before).sort(), 'no new images or other files')
