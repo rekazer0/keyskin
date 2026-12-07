@@ -469,6 +469,13 @@
     align-items: center;
     gap: var(--space-sm) var(--space-md);
   }
+  .source #mobile-style-nudge {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-md);
+    padding: var(--space-sm) var(--space-lg) var(--space-md) var(--mobile-page-left);
+  }
   .mobile-key-layout-actions > h4 { grid-column: 1 / -1; }
   .mobile-key-commands { display: grid; gap: var(--space-sm); justify-self: center; }
   .mobile-key-commands > .ui-button { --_height: var(--mobile-control-height); padding-inline: var(--space-sm); }

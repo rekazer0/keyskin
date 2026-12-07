@@ -12,12 +12,13 @@ import { mobileLayoutQuery, preview, scheduleSelectionInspectorSync, toolbarPrev
 import { candidateArea, canvasWrap, deviceShell, mode, previewExploded, quickInspector, settingsWorkspace, toolbarStrip, workspaceNavigation } from "./dom"
 import { isEditing } from "./edit-history"
 import { composePng, showError, showStatus } from "./file-operations"
-import { isTextEditingTarget, keyEventElement, moveSelectedKeys, resizeSelectedKeys, runKeyClipboardShortcut, selectedRects, selectParentObject } from "./key-editing"
+import { isTextEditingTarget, keyEventElement, moveSelectedKeys, resizeSelectedKeys, runKeyClipboardShortcut, selectParentObject } from "./key-editing"
 import { highlightPreviewLayer, isLayerImagePath, previewLayerTarget, replacePreviewLayer } from "./preview-layer-files"
 import { artworkCanvas, artworkFrame, artworkGuard, artworkKeys, captureArtwork, captureClipboardArtwork, captureLayerSelection, cutArtworkStyle, deviceArtworkSize, layerSelectionItems, layerPointAt, loadLayerArtwork, pasteLayerArtwork, saveLayerArtwork, writeLayerArtwork, type ClipboardArtwork, type LayerArtworkTarget } from "./canvas-layer-artwork"
-import { clearTransformDrafts, createLayerEditFrame, layerMoveSnap, place, previewTransforms, renderOverlay, sampleSource, saveTransform, saveTransforms, transformFrames, type LayerEditFrame, type Transform } from "./canvas-layer-transform"
+import { clearTransformDrafts, layerMoveSnap, place, previewTransforms, refreshLayerEditFrames, renderOverlay, saveTransform, saveTransforms, transformFrames, type LayerEditFrame, type Transform } from "./canvas-layer-transform"
 import { replaceLayoutImage } from "./layout-image-replace"
 import { requestEditMode } from "./mobile-layout"
+import { wireMobileDirectionPad } from "./mobile-direction-pad"
 import { openCanvasLayerPicker, type CanvasLayerScope as Scope } from "./canvas-layer-picker"
 
 const baseScopes = ["overall", "keyboard", "background"] as const
@@ -86,51 +87,10 @@ export function wireCanvasLayers(): void {
     return styles?.artwork ? styles.sections : appState.selectedKeySections
   }
   const currentSections = () => actualLayer() === "keyboard" ? [""] : selectedSections()
-  function refreshFrames(layer: PreviewLayer | undefined, surface: HTMLElement | null, sections: readonly string[], layoutChanged: boolean): void {
-    const keyRects = !layer && sections.length ? selectedRects() : []
-    const selected = new Set(sections)
-    for (const [section, item] of frames) {
-      if (!surface || !selected.has(section) || item.surface !== surface || item.target?.layer !== layer || layoutChanged) {
-        item.overlay.remove()
-        frames.delete(section)
-      }
-    }
-    if (surface) for (const section of sections) {
-      const previous = frames.get(section)
-      const keyRect = keyRects && keyRects.find(rect => rect.section === section)
-      const target = layer ? { layer, section: section || undefined } : undefined
-      const frame = target ? artworkFrame(target) : keyRect
-      if (!frame || frame.width <= 0 || frame.height <= 0) {
-        previous?.overlay.remove()
-        frames.delete(section)
-        continue
-      }
-      const id = JSON.stringify([appState.archive?.revision, preview.skinState, appState.previewLayerPressed, frame, preview.devicePixelWidth])
-      if (previous?.id === id) continue
-      const overlay = previous?.overlay ?? createLayerEditFrame()
-      overlay.dataset.section = section
-      const ink = selectedStyles()?.artwork?.get(section)
-      const current: LayerEditFrame = { id, keySection: keyRect ? section : undefined, target, frame, bounds: ink ?? frame,
-        surface, overlay }
-      frames.set(section, current)
-      // Keep the last dragged outline until the newly written artwork has been measured.
-      if (!previous || !target) renderOverlay(current)
-      if (target) void captureArtwork(target, frame).then(artwork => {
-        if (frames.get(section) !== current) return
-        current.artwork = artwork
-        current.bounds = artwork.source && sampleSource(current, artwork.source) ? artwork.source.rect : artwork.bounds
-        renderOverlay(current)
-      }).catch(() => { if (frames.get(section) === current) renderOverlay(current) })
-    }
-    const existing = preview.selectionFrames
-    if (existing?.size === frames.size && [...frames].every(([key, { overlay }]) => existing.get(key)?.overlay === overlay)) return
-    if (!existing && !frames.size) return
-    preview.selectionFrames = frames.size ? new Map([...frames].map(([key, { keySection, overlay }]) => [key, {
-      overlay, follow: keySection ? (rect: Rect) => place(overlay, rect) : undefined,
-    }])) : undefined
-    preview.draw()
-  }
-
+  const syncDirectionPad = wireMobileDirectionPad(() => {
+    const current = frames.size === 1 ? frames.values().next().value : undefined
+    return current?.target?.layer === actualLayer() ? current : undefined
+  }, () => busy || Boolean(gesture || projectedMove) || !interactive(), doEdit)
   function refresh(): void {
     if (projectedMove && (!preview.planes || !projectedMove.surface.isConnected || !available())) finish()
     if (gesture) return
@@ -160,7 +120,9 @@ export function wireCanvasLayers(): void {
       scheduleSelectionInspectorSync(previousSelection?.source ?? preview)
     }
     refreshFocus(activeLayer)
-    refreshFrames(activeLayer, visible ? stage(activeLayer) : null, visible ? currentSections() : [], layoutChanged)
+    refreshLayerEditFrames(frames, activeLayer, visible ? stage(activeLayer) : null, visible ? currentSections() : [],
+      layoutChanged, selectedStyles()?.artwork, syncDirectionPad)
+    syncDirectionPad()
     previousSelection?.source.draw()
   }
 
@@ -322,7 +284,8 @@ export function wireCanvasLayers(): void {
       const existing = layer === "keyboard" && selectedStyles() ? [""] : selectedSections()
       const artwork = layerSelectionItems(layer, items, action, existing, preview.selectionAnchor)
       if (!artwork) return
-      const mobileMultiSelect = preview.mobileMultiSelect || action !== "all" && "section" in action && action.keep === true
+      const tap = action !== "all" && "section" in action ? action : undefined
+      const mobileMultiSelect = !tap?.single && (preview.mobileMultiSelect || tap?.keep === true)
       if (action !== "all" && !("section" in action && action.range))
         preview.selectionAnchor = "section" in action ? action.section : [...artwork.keys()].at(-1)
       preview.setSelected([])
@@ -557,8 +520,15 @@ export function wireCanvasLayers(): void {
     if (event?.type !== "pointerup" || !edits.length || snap && edits[0].bounds.x === current.bounds.x && edits[0].bounds.y === current.bounds.y) {
       clearTransformDrafts()
       for (const frame of frames.values()) renderOverlay(frame)
-      if (event?.type === "pointerup" && active.grip === "move" && !preview.planes && current.target)
-        selectLayerItems({ section: current.target.section ?? "" })
+      if (event?.type === "pointerup" && current.target) {
+        const section = current.target.section ?? ""
+        if (event.pointerType === "touch" && !edits.length && frames.size > 1) {
+          const { x, y } = active.start
+          // At mobile scale, a neighboring grip can overlap the visible artwork.
+          const hit = [...frames.values()].find(frame => contains(frame.bounds, x, y))
+          selectLayerItems({ section: hit?.target?.section ?? section, single: true })
+        } else if (active.grip === "move" && !preview.planes) selectLayerItems({ section })
+      }
       return
     }
     if (!current.target) {

@@ -7,11 +7,11 @@ import { type SourceEditorValueClick } from "../../lazy-source-editor.ts"
 import { openSourceColorPicker, openSourceStyleDefinition, openSourceStylePicker, scheduleSourceSearch, closeSourceFind, findSourceMatch, openSourceFind, syncSourceFindBarOffset, replaceSourceMatches, updateInspectorView, updateSourceHighlight, toggleInspectorSource } from "../source-panel"
 import { settingsWorkspace, sourceSearch, sourceSearchPrevious, sourceSearchNext, sourceFindToggle, sourceEditor, sourceReplaceToggle, sourceReplaceRow, sourceReplacement, sourceReplace, sourceReplaceAll, keyFields, toolbarFields, skinFields, gapFields, quickInspector, mobileKeyCopy, mobileKeyDelete, aiDesignPanel, aiDesignStatus, theme, orientation, mode, eventLog, modeChoiceButtons, mobileChoiceButtons, toggleGuides, mobilePreviewGuides, newTileButton, duplicateTileButton, deleteTileButton, resourceBackButton, resourceSearch, resourceCategory, bdaTileUsage, tileModeButtons, atlasCanvas, tileSourceFields, tileInnerFields, skinState, panelScaleButton, adaptIos26Button, panelCopySource, panelTargetWidth, panelTargetHeight, panelCopyTarget, panelScaleEnabled, panelScaleForm, panelScaleDialog, candidateArea, fontImportInput } from "../dom"
 import { appState } from "../state"
-import { mobileKeyNudge, resourceSourceToggle } from "../dom"
+import { resourceSourceToggle } from "../dom"
 import { resizeMobileInspector } from "../mobile-inspector"
 import { updateSelectedKey, updateKeyboard, updateToolbar, updateSkinInfo, populateKeyInspector } from "../key-inspector"
 import { scrollSelectedSource } from "../config-context"
-import { applyExactGap, applyLayoutAction, duplicateSelectedKeys, deleteSelectedKeys, moveSelectedKeys } from "../key-editing"
+import { applyExactGap, applyLayoutAction, duplicateSelectedKeys, deleteSelectedKeys } from "../key-editing"
 import { shouldClearMixedInput } from "../../mixed-input.ts"
 import { syncCandidateSelection, updateDevicePreview, refreshPreview, setGuidesVisible } from "../preview-render"
 import { setMobilePane, syncSegmentedControls, applyModeState, selectChoice, setMobileInspectorGroup, requestEditMode, showMissingThemeLayout } from "../mobile-layout"
@@ -34,89 +34,6 @@ import { openPanelCopyDialog, updatePanelCopyForm, copyPanel } from "../panel-co
 import { inspectorSourceToggle } from "../dom"
 import { layoutConversionButton, mobilePanelScaleMode } from "../dom"
 import { bindAtlasStretchGuides } from "../atlas-tile-preview"
-import type { Rect } from "../../preview-items.ts"
-
-function bindMobileKeyNudge(): void {
-  const directions = { up: [0, -1], left: [-1, 0], right: [1, 0], down: [0, 1] } as const
-  const handle = mobileKeyNudge.querySelector<HTMLButtonElement>('[data-direction="center"]')!
-  for (const [direction, [x, y]] of Object.entries(directions)) {
-    mobileKeyNudge.querySelector(`[data-direction="${direction}"]`)!.addEventListener("click", () => moveSelectedKeys(x, y))
-  }
-  type Drag = {
-    id: number; x: number; y: number; dx: number; dy: number; radius: number
-    sections: typeof appState.selectedKeySections; path: string; keys: typeof preview.keys
-    draft: NonNullable<typeof preview.keyGeometryDraft>
-  }
-  let drag: Drag | undefined
-  const isCurrent = (start: Drag) => start.sections === appState.selectedKeySections && start.path === appState.layoutPath &&
-    start.keys === preview.keys && !preview.editDrag && (!preview.keyGeometryDraft || preview.keyGeometryDraft === start.draft)
-  const steps = (x: number, y: number) => {
-    const pixelsPerStep = 4
-    return { dx: Math.trunc(x / pixelsPerStep), dy: Math.trunc(y / pixelsPerStep) }
-  }
-  const reset = () => {
-    if (preview.keyGeometryDraft && preview.keyGeometryDraft === drag?.draft) {
-      preview.keyGeometryDraft = undefined
-      preview.draw()
-    }
-    drag = undefined
-    handle.style.removeProperty("translate")
-  }
-  handle.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || !event.isPrimary || drag || preview.editDrag || preview.keyGeometryDraft) return
-    handle.focus({ preventScroll: true })
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, dx: 0, dy: 0, radius: handle.offsetWidth / 2,
-      sections: appState.selectedKeySections, path: appState.layoutPath, keys: preview.keys, draft: new Map() }
-    handle.setPointerCapture(event.pointerId)
-  })
-  handle.addEventListener("pointermove", (event) => {
-    if (drag?.id !== event.pointerId) return
-    if (!isCurrent(drag)) return reset()
-    const x = event.clientX - drag.x, y = event.clientY - drag.y
-    const distance = Math.hypot(x, y)
-    const scale = distance ? Math.min(1, drag.radius / distance) : 1
-    handle.style.translate = `${x * scale}px ${y * scale}px`
-    const { dx, dy } = steps(x, y)
-    if (dx === drag.dx && dy === drag.dy) return
-    drag.dx = dx
-    drag.dy = dy
-    drag.draft.clear()
-    const offset = (rect: Rect): Rect => ({ ...rect, x: rect.x + dx, y: rect.y + dy })
-    if (dx || dy) for (const key of drag.keys) {
-      if (!drag.sections.includes(key.section)) continue
-      drag.draft.set(key.section, { rect: offset(key.rect), touchRect: key.touchRect && offset(key.touchRect) })
-    }
-    preview.keyGeometryDraft = drag.draft.size ? drag.draft : undefined
-    preview.draw()
-  })
-  handle.addEventListener("pointerup", (event) => {
-    if (drag?.id !== event.pointerId) return
-    const { x, y, sections } = drag
-    const commit = isCurrent(drag) && mobileKeyNudge.getClientRects().length
-    reset()
-    if (!commit) return
-    const { dx, dy } = steps(event.clientX - x, event.clientY - y)
-    if (dx || dy) moveSelectedKeys(dx, dy, sections)
-  })
-  for (const name of ["pointercancel", "lostpointercapture"] as const) {
-    handle.addEventListener(name, (event) => { if (drag?.id === event.pointerId) reset() })
-  }
-  handle.addEventListener("keydown", (event) => {
-    if (drag) {
-      if (event.key === "Escape") {
-        event.preventDefault()
-        reset()
-      }
-      return
-    }
-    const direction = event.key.slice(5).toLowerCase()
-    if (!event.key.startsWith("Arrow") || !Object.hasOwn(directions, direction)) return
-    event.preventDefault()
-    const [x, y] = directions[direction as keyof typeof directions]
-    const step = event.shiftKey ? 10 : 1
-    moveSelectedKeys(x * step, y * step, appState.selectedKeySections, event.repeat)
-  })
-}
 
 /** 源码编辑器、属性字段、主题与方向、资源与键盘图替换。只在启动时由 main.ts 按顺序调用一次。 */
 export function wireEditingControls(): void {
@@ -205,7 +122,6 @@ export function wireEditingControls(): void {
   for (const button of layoutActionButtons) {
     button.addEventListener("click", () => applyLayoutAction(button.dataset.layoutAction ?? ""))
   }
-  bindMobileKeyNudge()
   mobileKeyCopy.addEventListener("click", () => duplicateSelectedKeys())
   mobileKeyDelete.addEventListener("click", () => deleteSelectedKeys())
   for (const button of inspectorTabButtons) {

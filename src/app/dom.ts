@@ -395,6 +395,7 @@ export const keyTypographyFieldsGroup = $(".key-typography-fields")
 export const gapFields = Array.from(document.querySelectorAll<HTMLInputElement>("[data-gap-field]"))
 
 export const mobileKeyNudge = $("#mobile-key-nudge")
+export const mobileKeyNudgeHeading = $("#mobile-key-nudge-heading")
 export const mobileKeyCopy = $("#mobile-key-copy")
 export const mobileKeyDelete = $("#mobile-key-delete")
 

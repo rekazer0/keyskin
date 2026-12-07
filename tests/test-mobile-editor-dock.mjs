@@ -301,10 +301,77 @@ try {
     await returnToProperties()
     assert.equal(await page.locator("#source-editor").isVisible(), false)
     assert.equal(await canvas.isVisible(), true)
+    await handle.press("End")
+    const layerPicker = page.getByRole("dialog", { name: "图层" })
+    const chooseLayer = async name => {
+      await page.locator(".ui-canvas-layer-status").tap()
+      await layerPicker.getByRole("option", { name, exact: true }).tap()
+      await layerPicker.waitFor({ state: "detached" })
+    }
+    await chooseLayer("前景 1")
+    const { section } = await keyPoint()
+    const artworkFrame = page.locator(`.ui-canvas-layer-edit[data-section="${section}"]`)
+    await page.waitForFunction(async () => {
+      const { appState } = await import("/src/app/state.ts")
+      return appState.previewLayerSelection?.sections.length > 1
+    })
+    await artworkFrame.waitFor()
+    const artwork = await artworkFrame.boundingBox()
+    await page.touchscreen.tap(artwork.x + artwork.width / 2, artwork.y + artwork.height / 2)
+    await page.waitForFunction(async section => {
+      const { appState } = await import("/src/app/state.ts")
+      return JSON.stringify(appState.previewLayerSelection?.sections) === JSON.stringify([section])
+    }, section)
+    await handle.tap()
+    await verifyDetent("半开")
+    const styleJoystick = page.locator("#mobile-style-nudge").getByRole("button", { name: "拖动微调位置，也可使用方向键" })
+    await styleJoystick.scrollIntoViewIfNeeded()
+    const readStyle = () => page.evaluate(async section => {
+      const { appState } = await import("/src/app/state.ts")
+      const { preview } = await import("/src/app/canvas-interaction.ts")
+      const { foregroundOffset, paddedRect } = await import("/src/preview-items.ts")
+      const key = preview.keys.find(key => key.section === section)
+      return { offset: foregroundOffset(preview.offsets, key, 0, paddedRect(key)), rect: key.rect,
+        refs: key.foreStyles, undo: appState.undoStack.length }
+    }, section)
+    const beforeStyle = await readStyle()
+    const frameLeft = () => artworkFrame.evaluate(frame => parseFloat(frame.style.left))
+    const initialLeft = await frameLeft()
+    const dragStyle = async finish => {
+      const box = await styleJoystick.boundingBox()
+      const x = box.x + box.width / 2, y = box.y + box.height / 2
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] })
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + 16, y: y - 12 }] })
+      await page.waitForFunction(async section => {
+        const { preview } = await import("/src/app/canvas-interaction.ts")
+        const draft = preview.layerMoveDraft?.get(section)
+        return draft?.dx === 4 && draft.dy === -3
+      }, section)
+      assert.ok(await frameLeft() > initialLeft, "the artwork outline follows the joystick")
+      assert.deepEqual(await readStyle(), beforeStyle, "moving artwork previews the offset without writing the layout")
+      await cdp.send("Input.dispatchTouchEvent", { type: finish, touchPoints: [] })
+      assert.equal(await styleJoystick.evaluate(button => button.style.translate), "")
+    }
+    await dragStyle("touchCancel")
+    assert.equal(await frameLeft(), initialLeft)
+    assert.deepEqual(await readStyle(), beforeStyle)
+    await dragStyle("touchEnd")
+    await page.waitForFunction(async undo => (await import("/src/app/state.ts")).appState.undoStack.length === undo, beforeStyle.undo + 1)
+    assert.deepEqual(await readStyle(), { ...beforeStyle, offset: [beforeStyle.offset[0] + 4, beforeStyle.offset[1] - 3], undo: beforeStyle.undo + 1 })
+    await page.locator("#mobile-undo").tap()
+    assert.deepEqual(await readStyle(), beforeStyle, "undo restores the style position and preserves its owning key")
+    await styleJoystick.press("ArrowRight")
+    await page.waitForFunction(async undo => (await import("/src/app/state.ts")).appState.undoStack.length === undo, beforeStyle.undo + 1)
+    assert.deepEqual(await readStyle(), { ...beforeStyle, offset: [beforeStyle.offset[0] + 1, beforeStyle.offset[1]], undo: beforeStyle.undo + 1 })
+    await page.locator("#mobile-undo").tap()
+    await chooseLayer("整体")
+    await selectKey(0)
+    await joystick.waitFor()
+    assert.equal(await page.locator(".mobile-key-layout-actions .ui-direction-pad").count(), 1, "the same pad returns to the layout controls")
     assert.deepEqual(errors, [])
     await page.close()
   }
-  console.log("PASS mobile three-detent dock, real touch canvas, key write-back and undo")
+  console.log("PASS mobile dock, real touch canvas, key and style positioning, cancellation and undo")
 } finally {
   await browser.close()
   await server.close()

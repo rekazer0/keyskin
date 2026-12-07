@@ -13,7 +13,7 @@ import type { NativeScene } from "./native-scene.ts"
 import type { PreviewClip } from "./animation-preview-model.ts"
 import { playAnimation, restartLegacyPanelAnimation, syncLegacyPanelAnimation } from "./preview-playback.ts"
 import { pointerDown, pointerMove, pointerUp } from "./preview-pointer.ts"
-export type LayerMultiSelect = "all" | { box: Rect; additive: boolean } | { section: string; range?: boolean; keep?: boolean }
+export type LayerMultiSelect = "all" | { box: Rect; additive: boolean } | { section: string; range?: boolean; keep?: boolean; single?: boolean }
 export type PreviewEvent = {
   section: string
   direction: "center" | "hold" | "up" | "down" | "left" | "right"

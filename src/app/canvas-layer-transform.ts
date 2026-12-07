@@ -1,11 +1,12 @@
 import { drawNineSliceImage, isNativeAtlasSample, nineSliceRegion, nineSliceSampleScale, setCanvasSize } from "../preview-draw.ts"
 import { createDragSnap } from "../layout.ts"
 import { paintGuides } from "../preview-drag-guides.ts"
-import { foregroundSlot } from "../preview-planes.ts"
+import { foregroundSlot, type PreviewLayer } from "../preview-planes.ts"
 import type { PreviewItem, Rect } from "../preview-items.ts"
 import { offsetTileStretchGuide, type TileRect } from "../tiles.ts"
-import { artworkCanvas, captureArtwork, resizeArtworkBounds, saveBaiduArtworkMove, saveLayerArtwork, saveLayerArtworkBatch, type LayerArtwork, type LayerArtworkTarget } from "./canvas-layer-artwork"
+import { artworkCanvas, artworkFrame, captureArtwork, resizeArtworkBounds, saveBaiduArtworkMove, saveLayerArtwork, saveLayerArtworkBatch, type LayerArtwork, type LayerArtworkTarget } from "./canvas-layer-artwork"
 import { preview } from "./canvas-interaction"
+import { selectedRects } from "./key-editing"
 import { moveForeground } from "./canvas-foreground-offset"
 import type { LayerStretch } from "./layout-image-replace"
 import { appState } from "./state"
@@ -134,7 +135,55 @@ export async function saveTransforms(transforms: readonly Transform[], check: ()
   await saveLayerArtworkBatch(first.layer, images, stretches, check, texts)
 }
 
-export function createLayerEditFrame(): HTMLElement {
+export function refreshLayerEditFrames(frames: Map<string, LayerEditFrame>, layer: PreviewLayer | undefined,
+  surface: HTMLElement | null, sections: readonly string[], layoutChanged: boolean, selectedArtwork: ReadonlyMap<string, Rect> | undefined,
+  onArtworkReady: () => void): void {
+  const keyRects = !layer && sections.length ? selectedRects() : []
+  const selected = new Set(sections)
+  for (const [section, item] of frames) {
+    if (!surface || !selected.has(section) || item.surface !== surface || item.target?.layer !== layer || layoutChanged) {
+      item.overlay.remove()
+      frames.delete(section)
+    }
+  }
+  if (surface) for (const section of sections) {
+    const previous = frames.get(section)
+    const keyRect = keyRects && keyRects.find(rect => rect.section === section)
+    const target = layer ? { layer, section: section || undefined } : undefined
+    const frame = target ? artworkFrame(target) : keyRect
+    if (!frame || frame.width <= 0 || frame.height <= 0) {
+      previous?.overlay.remove()
+      frames.delete(section)
+      continue
+    }
+    const id = JSON.stringify([appState.archive?.revision, preview.skinState, appState.previewLayerPressed, frame, preview.devicePixelWidth])
+    if (previous?.id === id) continue
+    const overlay = previous?.overlay ?? createLayerEditFrame()
+    overlay.dataset.section = section
+    const ink = selectedArtwork?.get(section)
+    const current: LayerEditFrame = { id, keySection: keyRect ? section : undefined, target, frame, bounds: ink ?? frame,
+      surface, overlay }
+    frames.set(section, current)
+    // Keep the last dragged outline until the newly written artwork has been measured.
+    if (!previous || !target) renderOverlay(current)
+    if (target) void captureArtwork(target, frame).then(artwork => {
+      if (frames.get(section) !== current) return
+      current.artwork = artwork
+      current.bounds = artwork.source && sampleSource(current, artwork.source) ? artwork.source.rect : artwork.bounds
+      renderOverlay(current)
+      onArtworkReady()
+    }).catch(() => { if (frames.get(section) === current) renderOverlay(current) })
+  }
+  const existing = preview.selectionFrames
+  if (existing?.size === frames.size && [...frames].every(([key, { overlay }]) => existing.get(key)?.overlay === overlay)) return
+  if (!existing && !frames.size) return
+  preview.selectionFrames = frames.size ? new Map([...frames].map(([key, { keySection, overlay }]) => [key, {
+    overlay, follow: keySection ? (rect: Rect) => place(overlay, rect) : undefined,
+  }])) : undefined
+  preview.draw()
+}
+
+function createLayerEditFrame(): HTMLElement {
   const overlay = document.createElement("div")
   overlay.className = "ui-canvas-layer-edit"
   overlay.setAttribute("role", "group")
@@ -157,7 +206,7 @@ function sourceBand({ visual }: NonNullable<LayerArtwork["source"]>): TileRect {
   const x = Math.floor(w / 4), y = Math.floor(h / 4)
   return visual.inner ?? [x, y, w - 2 * x, h - 2 * y]
 }
-export function sampleSource({ target, frame }: LayerEditFrame, source: LayerArtwork["source"]): boolean {
+function sampleSource({ target, frame }: LayerEditFrame, source: LayerArtwork["source"]): boolean {
   return Boolean(target?.section && source && isNativeAtlasSample(source.visual, source.rect, frame))
 }
 function projectedBand(source: NonNullable<LayerArtwork["source"]>, inner: TileRect, rect: Rect, frame: Rect, sample = false): TileRect {

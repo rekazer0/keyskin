@@ -248,7 +248,9 @@ export function layerSelectionItems(layer: PreviewLayer, artwork: Map<string, Re
     }
   } else {
     const section = layer === "keyboard" ? "" : action.section
-    if (!artwork.has(section)) return
+    const rect = artwork.get(section)
+    if (!rect) return
+    if (action.single) return new Map([[section, rect]])
     if (action.range) {
       const all = [...artwork.keys()]
       const to = all.indexOf(section), index = anchor === undefined ? -1 : all.indexOf(anchor)
