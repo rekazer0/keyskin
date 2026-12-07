@@ -330,7 +330,7 @@ export function editStyleLibrarySelection(): void {
   else if (selected.imagePath) selectFile(selected.imagePath, "overview")
 }
 
-export function openStylePicker(input: HTMLInputElement, highlighted = false, initialImages = false, fullLibrary = false): void {
+export function openStylePicker(input: HTMLInputElement, highlighted = false, initialImages = false, fullscreen = false): void {
   if (input.disabled) return
   appState.styleLibraryHighlighted = highlighted
   appState.styleLibraryInitialImages = initialImages
@@ -338,9 +338,9 @@ export function openStylePicker(input: HTMLInputElement, highlighted = false, in
   appState.pickerTarget = undefined
   appState.styleLibrarySelected = undefined
   const animation = layoutAnimationFields.has(styleReferenceKey(input)) || Boolean(input.dataset.ssfAnimationPath)
-  const openLibrary = () => void showPickerWindow("styles", "全部样式", 1100, 760)
-  if (!fullLibrary && mobilePortraitQuery.matches && animation && ["bdi", "bds"].includes(appState.archive?.format ?? "")) openMobileMotionPicker(input, openLibrary)
-  else openLibrary()
+  const openLibrary = (full: boolean) => void showPickerWindow("styles", "全部样式", 1100, 760, full)
+  if (!fullscreen && mobilePortraitQuery.matches && animation && ["bdi", "bds"].includes(appState.archive?.format ?? "")) openMobileMotionPicker(input, () => openLibrary(true))
+  else openLibrary(fullscreen)
 }
 
 const animationStyleChoices = new WeakMap<HTMLInputElement, ReadonlyMap<string, string>>()

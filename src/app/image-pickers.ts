@@ -158,8 +158,11 @@ export async function showPickerWindow(
   title: string,
   width: number,
   height: number,
+  fullscreen = false,
 ): Promise<void> {
   if (!nativePickerWindow) {
+    if (fullscreen) pickerDialog.dataset.size = "full"
+    else if (!pickerDialog.open) delete pickerDialog.dataset.size
     appState.pickerRequestedView = view
     if (appState.pickerFrameReady) await emitPickerView(view)
     else if (!pickerDialog.open) {
@@ -171,6 +174,7 @@ export async function showPickerWindow(
   }
   const existing = await WebviewWindow.getByLabel("image-picker")
   if (existing) {
+    if (fullscreen) await existing.setFullscreen(true)
     await emitPickerView(view)
     await existing.setFocus()
     return
@@ -181,6 +185,7 @@ export async function showPickerWindow(
     title,
     width,
     height,
+    fullscreen,
     minWidth: 720,
     minHeight: 480,
     center: true,

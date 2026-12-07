@@ -505,7 +505,6 @@ export function openBdaStyleReferencePicker(paths: string[][], ref: BdaStyleRef,
     const next = bdaStyleRef(input.value)
     if (next) updateBdaAppearanceStyleRef(paths, next, owner)
   })
-  const choose = () => openStylePicker(input, highlighted)
-  if (edit) void editReferencedStyle(input, choose, highlighted)
-  else choose()
+  if (edit) void editReferencedStyle(input, () => openStylePicker(input, highlighted, false, true), highlighted)
+  else openStylePicker(input, highlighted)
 }

@@ -57,6 +57,12 @@ try {
   const editor = page.locator('#style-reference-editor[open]')
   const atlas = page.locator('#atlas-editor-dialog[open]')
   const button = (dialog, name) => dialog.getByRole('button', { name, exact: true })
+  const assertFullStylePicker = async id => {
+    await page.frameLocator('#picker-frame').locator(`[data-style-id="${id}"][aria-selected="true"]`).waitFor()
+    const picker = page.locator('#picker-dialog')
+    await picker.evaluate(async dialog => Promise.all(dialog.getAnimations().map(animation => animation.finished)))
+    assert.deepEqual(await picker.boundingBox(), { x: 0, y: 0, ...page.viewportSize() }, 'all styles fills the viewport')
+  }
   const state = () => page.evaluate(async ({layout, styles}) => {
     const { appState } = await import('/src/app/state.ts')
     return { layout: appState.archive.getText(layout), styles: appState.archive.getText(styles), tiles: appState.archive.getText('light/res/btn.til'), copy: appState.archive.getBytes('light/res/btn_copy.til') ? appState.archive.getText('light/res/btn_copy.til') : null, undo: appState.undoStack.length, path: appState.selectedPath, keys: appState.selectedKeySections }
@@ -178,7 +184,7 @@ try {
   await page.keyboard.press('Enter')
   await editor.getByRole('heading', { name: /^编辑文字样式/ }).waitFor()
   await button(editor, '全部样式').click()
-  await page.frameLocator('#picker-frame').locator('[data-style-id="4"][aria-selected="true"]').waitFor()
+  await assertFullStylePicker(4)
   await page.keyboard.press('Escape')
   await page.locator('#picker-dialog').waitFor({state: 'hidden'})
   assert.deepEqual(await state(), start, 'returning to the list does not write')
@@ -265,7 +271,7 @@ try {
   if (process.env.KEYSKIN_PREVIEW_CAPTURE) await atlas.screenshot({ path: `${process.env.KEYSKIN_PREVIEW_CAPTURE}/atlas.png`, animations: 'disabled' })
   await grid.click()
   await button(atlas, '全部样式').click()
-  await page.frameLocator('#picker-frame').locator('[data-style-id="2"][aria-selected="true"]').waitFor()
+  await assertFullStylePicker(2)
   await page.keyboard.press('Escape')
   await page.locator('#picker-dialog').waitFor({state: 'hidden'})
   assert.deepEqual(await state(), start)
@@ -317,7 +323,7 @@ try {
   await selectKey('动画')
   await card('编辑动画样式').click()
   await button(editor, '全部样式').click()
-  await page.frameLocator('#picker-frame').locator('[data-style-id="5"][aria-selected="true"]').waitFor()
+  await assertFullStylePicker(5)
   assert.deepEqual(await state(), start)
   console.log('PASS desktop and mobile reference editors: all four preview actions, save, save-as, undo, and return to all styles')
 } finally {

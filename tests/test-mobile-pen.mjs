@@ -95,10 +95,11 @@ try {
   await page.locator('#mobile-inspector-groups').getByRole('button', { name: '动画', exact: true }).click()
   const openAnimationStyles = async () => {
     await page.locator('.key-animation-fields .ui-style-ref-action').first().click()
-    await page.getByRole('dialog', { name: '选择动画', exact: true }).getByRole('button', { name: '全部样式', exact: true }).click()
+    await page.getByRole('dialog', { name: '选择动画', exact: true }).getByRole('button', { name: '全部样式', exact: true }).tap()
   }
   await openAnimationStyles()
   await picker.getByRole('heading', { name: '全部样式' }).waitFor()
+  assert.deepEqual(await page.locator('#picker-dialog').boundingBox(), { x: 0, y: 0, ...page.viewportSize() }, 'all styles fills the mobile viewport')
   await picker.locator('.ui-style-card[data-style-id="5"] .ui-animation-stage canvas').waitFor()
   assert.equal(await picker.locator('#style-library-modes').isVisible(), true)
   assert.equal(await picker.locator('#style-library-kinds').isVisible(), true)
