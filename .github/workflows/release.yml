@@ -4,7 +4,7 @@ on:
   push:
     tags:
       - "v*"
-    # dev 分支只出安卓和 Windows 测试包，作为 Actions 产物上传，不建 Release
+    # dev 分支的 Windows、Android 和 iOS 测试包上传至 dev-build 预发布
     branches:
       - dev
 
@@ -155,6 +155,42 @@ jobs:
           EXES=(src-tauri/target/release/bundle/nsis/*.exe)
           cp "${EXES[0]}" KeySkin-dev-x64-setup.exe
           gh release upload dev-build KeySkin-dev-x64-setup.exe --repo "$GITHUB_REPOSITORY" --clobber
+
+  build-ios:
+    needs: [check, create-release, create-dev-release]
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - run: npm ci
+      - name: Initialize iOS project
+        run: npm run tauri -- ios init --ci --skip-targets-install
+      - name: Generate iOS app icons
+        run: npm run tauri -- icon src-tauri/icons/source.png
+      - name: Build unsigned IPA
+        run: npm run tauri -- ios build --target aarch64 --ci --no-sign
+      - name: Upload unsigned IPA
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          shopt -s nullglob
+          IPAS=(src-tauri/gen/apple/build/arm64/*.ipa)
+          test "${#IPAS[@]}" -eq 1
+          RELEASE_TAG="$GITHUB_REF_NAME"
+          if [ "$GITHUB_REF_TYPE" = branch ]; then
+            RELEASE_TAG=dev-build
+          fi
+          OUTPUT="KeySkin-${GITHUB_REF_NAME}-ios-arm64-unsigned.ipa"
+          cp "${IPAS[0]}" "$OUTPUT"
+          gh release upload "$RELEASE_TAG" "$OUTPUT" --repo "$GITHUB_REPOSITORY" --clobber
 
   build-android:
     needs: [check, create-release, create-dev-release]

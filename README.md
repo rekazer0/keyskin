@@ -127,7 +127,9 @@ CI=true npm run tauri build -- --bundles app
 npm run tauri build -- --bundles nsis
 ```
 
-构建结果位于 `src-tauri/target/release/bundle/nsis/`。推送 `v*` 标签会由 GitHub Actions 同时构建并上传 macOS `.dmg` 与 Windows `.exe` 到 GitHub Release。
+构建结果位于 `src-tauri/target/release/bundle/nsis/`。
+
+推送 `v*` 标签后，GitHub Actions 会将 macOS、Windows、Android 和 iOS 安装包上传到 GitHub Release。推送 `dev` 分支后，可在 `dev-build` 预发布下载 Windows、Android 和 iOS 测试包。iOS 真机包文件名以 `-ios-arm64-unsigned.ipa` 结尾，下载后须自行签名再安装。
 
 ## 兼容性
 
