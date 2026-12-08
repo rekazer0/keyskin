@@ -66,8 +66,14 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     return undefined
   })
   const sceneKeys = new Map(scene?.keys.map((key) => [key.section, key]))
+  const now = Date.now()
+  const keyMotionTimes = new Map<string, number>()
+  if (!capture) for (const [section, animation] of self.legacyAnimationStates) {
+    const elapsed = now - animation.startedAt
+    if (elapsed < animation.motionDuration) keyMotionTimes.set(section, elapsed)
+  }
   const panelAnimationElapsed = !capture && self.legacyPanelAnimationStartedAt
-    ? Date.now() - self.legacyPanelAnimationStartedAt
+    ? now - self.legacyPanelAnimationStartedAt
     : -1
   // 面板自己的粒子：先看面板的显示动画（SHOW_ANIM），再看面板的按下动画。
   const particles = (self.legacyShowAnimation?.get(self.panelAnimationStyle)
@@ -106,7 +112,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   const pressedParticleFrames = capture ? [] : [...self.legacyAnimationStates.values()].flatMap((pressed) =>
     player?.key?.section === pressed.key.section ? [] : keyAnimationStyles(pressed.key, self.panelAnimationStyle)
       .flatMap((style) => self.legacyAnimation?.get(style)?.particles ?? [])
-      .flatMap((emitter) => legacyParticleFrames(emitter, Date.now() - pressed.startedAt, pressed.key.rect.width, pressed.key.rect.height))
+      .flatMap((emitter) => legacyParticleFrames(emitter, now - pressed.startedAt, pressed.key.rect.width, pressed.key.rect.height))
       .map((frame) => ({ ...frame, x: frame.x + pressed.key.rect.x, y: frame.y + pressed.key.rect.y })),
   )
   const allParticleFrames = [...particleFrames, ...bdaParticleFrames, ...playerParticleFrames, ...pressedParticleFrames]
@@ -126,7 +132,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   const nineSlicePixelScale = android && self.devicePixelWidth ? self.devicePixelWidth / self.panelWidth : 1
   const lifted = moves && [...moves].find(([, draft]) => draft.clip)?.[0]
   // Keep the native stack order during press animations on BDS S0 layouts.
-  const animated = capture || (android && visible.some(isLayeredKey)) ? undefined : self.legacyAnimationState?.key.section
+  const animated = android && visible.some(isLayeredKey) ? undefined : [...keyMotionTimes.keys()].at(-1)
   const top = lifted ?? animated
   const keys = previewDrawOrder(visible, self.panelWidth, self.panelHeight, top, android)
   const layered = !capture && self.planes && (top === undefined ? keys :
@@ -160,7 +166,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
           const highlighted = layerPressed || !capture && (self.active?.key.section === key.section ||
             draft?.pressed ||
             player?.motion && player.key?.section === key.section ||
-            self.legacyAnimationStates.has(key.section) ||
+            keyMotionTimes.has(key.section) ||
             self.keyPressed(key))
           try {
             return {
@@ -257,9 +263,8 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   let foregroundCount = 1
   const sprites: SceneSprite[] = []
   const paintKeyArtwork = (key: PreviewItem, flat: CanvasRenderingContext2D | undefined, layer: KeyPlane | undefined, part: KeyPlane, only = materialSlot) => {
-    const keyAnimation = capture || layer ? undefined : self.legacyAnimationStates.get(key.section)
-    const animationElapsed = !layer && player?.motion && player.key?.section === key.section ? player.elapsed
-      : keyAnimation ? Date.now() - keyAnimation.startedAt : -1
+    const animationElapsed = layer ? -1
+      : player?.motion && player.key?.section === key.section ? player.elapsed : keyMotionTimes.get(key.section) ?? -1
     const activeBdaElapsed = !layer && !capture && self.bdaAnimationState?.key.section === key.section ? bdaAnimationElapsed : -1
     const move = moves?.get(key.section)
     const sceneKey = sceneKeys.get(key.section)
@@ -305,11 +310,12 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     }
     const area = paddedRect(key)
     const backMotion = animationElapsed >= 0
-      ? legacyAnimationMotion(self.legacyAnimation, key.backAnimStyle || key.animStyle, animationElapsed, area, key.rect)
+      ? legacyAnimationMotion(self.legacyAnimation, key.backAnimStyle || key.animStyle, animationElapsed, area, { relativeSize: key.rect })
       : bdaTransforms(self.animation, key, activeBdaElapsed, "back")
     const bdaFore = animationElapsed < 0 ? bdaTransforms(self.animation, key, activeBdaElapsed, "fore") : undefined
+    // Keep a finished foreground at its final opacity until the other layers finish moving.
     const foreMotion = (style?: string) => animationElapsed >= 0
-      ? legacyAnimationMotion(self.legacyAnimation, style || key.foreAnimStyle || key.animStyle, animationElapsed, area)
+      ? legacyAnimationMotion(self.legacyAnimation, style || key.foreAnimStyle || key.animStyle, animationElapsed, area, { holdEnd: true })
       : bdaFore
     const visual = visuals.get(key.section)
     const styleTexts = visual?.styleTexts ?? []

@@ -5,8 +5,8 @@
 import { strToU8 } from "fflate"
 import { IniDocument } from "../ini.ts"
 import { scaleIniDocument } from "../panel-tools.ts"
-import type { SkinArchive } from "../skin.ts"
-import type { SsfTheme } from "./ssf-package.ts"
+import { SkinArchive } from "../skin.ts"
+import type { SsfTheme, SsfPackage } from "./ssf-package.ts"
 import { ssfKeyActions } from "./ssf-keymap.ts"
 
 function size(value: string | undefined): number[] {
@@ -52,4 +52,16 @@ export function copySsfSkeleton(base: SkinArchive, theme: SsfTheme, output: Map<
     }
     output.set(`${theme}/skin/${name}`, bytes)
   }
+}
+
+/**
+ * Sogou's official skeleton for each look of the skin, a read-only package of its own (a Sogou skin has
+ * no layouts): the canvas takes its boards (key sections, geometry, built-in labels) from here and paints
+ * the skin's own files onto them. It is never part of the document.
+ */
+export function ssfSkeleton(pkg: SsfPackage, template: SkinArchive): SkinArchive {
+  const files = new Map<string, Uint8Array>()
+  for (const theme of pkg.themes.keys()) copySsfSkeleton(template, theme, files, Number(pkg.resolution), pkg.skin(theme))
+  // Stored the way a two-look BDS package keeps them (`light/port/…`), which reads back as `light/skin/port/…`.
+  return SkinArchive.fromSourceFiles([...files].map(([path, data]) => ({ path: path.replace(/^(light|dark)\/skin\//, "$1/"), data })))
 }

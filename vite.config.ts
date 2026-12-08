@@ -1,9 +1,14 @@
+import compression from "@polka/compression"
 import { defineConfig } from "vite"
 import { realpathSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 
 export default defineConfig({
   base: "./",
+  plugins: [{
+    name: "compress-dev-responses",
+    configureServer(server) { server.middlewares.use(compression({ level: 1 })) },
+  }],
   // worktree 共用 node_modules 时，预构建缓存仍须各自独立。
   cacheDir: ".tmp/vite",
   build: {

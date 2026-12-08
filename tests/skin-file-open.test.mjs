@@ -12,7 +12,7 @@ import { declarations, run } from './helpers/app-source.mjs'
 for (const android of [true, false]) {
   test(`native skin picker uses ${android ? 'the read-write Android document picker' : 'desktop extension filters'}`, async () => {
     const loaded = []
-    const context = run(declarations('openNative'), {
+    const context = run(declarations('openNative', 'chooseSkinPath'), {
       isAndroidTauri: () => android,
       prepareDocumentReplacement: async (intent) => { assert.equal(intent, 'open'); return true },
       pickAndroidSkinFile: async () => android ? 'content://provider/document/42' : assert.fail('desktop must not use the Android picker'),
@@ -33,7 +33,7 @@ for (const android of [true, false]) {
 }
 
 test('cancelling the native picker keeps the current skin without asking about export', async () => {
-  const context = run(declarations('openNative'), {
+  const context = run(declarations('openNative', 'chooseSkinPath'), {
     isAndroidTauri: () => false,
     open: async () => null,
     prepareDocumentReplacement: () => assert.fail('no replacement was chosen'),

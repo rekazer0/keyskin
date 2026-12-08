@@ -1,3 +1,6 @@
+import type { SkinArchive } from "../skin.ts"
+import { zipSync } from "fflate"
+import { withDirectoryEntries } from "../skin-zip.ts"
 // Reader for Sogou phone skins (`.ssf`). A phone skin is a plain ZIP (iOS and Android share it), or the
 // same files in Sogou's encrypted container (ssf-container.ts):
 //
@@ -203,3 +206,21 @@ export class SsfPackage {
 
 /** Sogou's `sound=` value has no extension; skins ship any of these next to the INI. */
 const SOUND_EXTENSIONS = ["wav", "ogg", "mp3", "aiff", "aif", "caf"]
+
+/** The document's own files, not copies: derived images are cached by the arrays they come from. */
+export function documentPackage(archive: SkinArchive): SsfPackage {
+  return SsfPackage.fromFiles(new Map(archive.names().flatMap((path) => {
+    const bytes = path.endsWith("/") ? undefined : archive.getBytes(path)
+    return bytes ? [[path, bytes] as const] : []
+  })))
+}
+
+/**
+ * Bytes the editor opens as an SSF document. A ZIP is kept as it is, so saving rewrites only edited
+ * entries; an encrypted container is repacked as a ZIP, which Sogou reads too. PC skins are rejected.
+ */
+export async function ssfDocumentBytes(bytes: Uint8Array): Promise<Uint8Array> {
+  const files = await unpackSsf(bytes)
+  SsfPackage.fromFiles(files)
+  return isSkinContainer(bytes) ? zipSync(Object.fromEntries(withDirectoryEntries(files)), { level: 6 }) : bytes
+}

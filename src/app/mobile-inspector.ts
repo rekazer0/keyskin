@@ -14,56 +14,47 @@ export function syncMobileInspectorDock(): boolean {
 }
 
 const detents = [32, 50, 90] as const
-const detentLabels = ["全开", "半开", "探出"] as const
+const detentLabels = ["探出", "半开", "全开"] as const
 
 export function resizeMobileInspector(value: number): void {
   const index = value < 41 ? 0 : value < 70 ? 1 : 2
-  document.documentElement.dataset.mobilePanel = ["expanded", "normal", "peek"][index]
+  document.documentElement.dataset.mobilePanel = ["peek", "normal", "expanded"][index]
   mobileInspectorResize.setAttribute("aria-valuenow", String(detents[index]))
   mobileInspectorResize.setAttribute("aria-valuetext", detentLabels[index])
+}
+
+function cssPixels(root: HTMLElement, name: string): number {
+  return parseFloat(getComputedStyle(root).getPropertyValue(name)) || 0
 }
 
 export function wireMobileInspector(): void {
   wireGestureRecording(quickInspector)
   const root = document.documentElement
   const header = inspectorPane.querySelector<HTMLElement>(".key-inspector-title")!
-  const done = iconButton("chevron-down", "收起属性", () => {
-    resizeMobileInspector(90)
+  const collapse = iconButton("chevron-down", "收起属性", () => {
+    resizeMobileInspector(32)
     mobileInspectorResize.focus({ preventScroll: true })
   })
-  done.dataset.mobileDockAction = "done"
-  header.append(done)
-
-  // 属性和源码共用画布下方的停靠面板。
-  const editor = inspectorPane.querySelector<HTMLElement>("#source-editor")!
-  const syncView = () => {
-    const view = !editor.hidden ? "source" : !quickInspector.hidden ? "properties" : "other"
-    inspectorPane.dataset.mobileInspectorView = view
-    const route = root.dataset
-    const dock = mobilePortraitQuery.matches && route.mobilePane === "inspector" && route.mobilePage === "edit"
-      && (route.mobileMode === "edit" || root.hasAttribute("data-mobile-source"))
-      && route.mobileWelcome === "false" && route.mobileResource !== "true" && view !== "other"
-    root.dataset.mobileDock = String(dock)
-    if (dock && view === "source" && route.mobilePanel === "peek") resizeMobileInspector(50)
-  }
-  const observer = new MutationObserver(syncView)
-  for (const panel of [editor, quickInspector]) observer.observe(panel, { attributes: true, attributeFilter: ["hidden"] })
-  observer.observe(root, { attributes: true, attributeFilter: ["data-mobile-pane", "data-mobile-page", "data-mobile-mode", "data-mobile-welcome", "data-mobile-resource", "data-mobile-source"] })
-  mobilePortraitQuery.addEventListener("change", syncView)
-  syncView()
-  resizeMobileInspector(90)
+  collapse.classList.add("mobile-inspector-collapse")
+  header.append(collapse)
+  resizeMobileInspector(50)
 
   const currentIndex = () => detents.indexOf(Number(mobileInspectorResize.getAttribute("aria-valuenow")) as typeof detents[number])
   const step = (amount: number) => resizeMobileInspector(detents[Math.max(0, Math.min(2, currentIndex() + amount))])
-  let drag: { id: number; y: number; height: number; moved: boolean } | undefined
+  const available = () => Math.max(1, root.clientHeight - cssPixels(root, "--titlebar-height") - cssPixels(root, "--mobile-toolbar-height"))
+  const clampCanvas = (height: number) => Math.max(80, Math.min(available() - 120, height))
+  let drag: { id: number; y: number; top: number; moved: boolean } | undefined
   let suppressClick = false
   let clickTimer = 0
   let dragFrame = 0
-  let dragHeight = 0
+  let dragTop = 0
+  let dragCanvas = 0
   mobileInspectorResize.addEventListener("pointerdown", event => {
     if (!event.isPrimary || event.button !== 0 || !mobilePortraitQuery.matches) return
     suppressClick = false
-    drag = { id: event.pointerId, y: event.clientY, height: mobileInspectorResize.offsetTop, moved: false }
+    drag = { id: event.pointerId, y: event.clientY, top: mobileInspectorResize.offsetTop, moved: false }
+    dragTop = drag.top
+    dragCanvas = available() * 0.5
     mobileInspectorResize.setPointerCapture(event.pointerId)
   })
   mobileInspectorResize.addEventListener("pointermove", event => {
@@ -73,40 +64,40 @@ export function wireMobileInspector(): void {
     if (!drag.moved) {
       drag.moved = true
       clearTimeout(clickTimer)
-      root.dataset.mobileDockDragging = ""
     }
-    dragHeight = drag.height + delta
+    dragTop = drag.top + delta
+    dragCanvas = clampCanvas(dragTop - cssPixels(root, "--titlebar-height") - cssPixels(root, "--mobile-toolbar-height") + 12)
     if (!dragFrame) dragFrame = requestAnimationFrame(() => {
       dragFrame = 0
-      root.style.setProperty("--_mobile-dock-drag", `${dragHeight}px`)
+      root.style.setProperty("--_mobile-canvas-height", `${dragCanvas}px`)
     })
   })
   const endDrag = (event: PointerEvent) => {
     if (!drag || drag.id !== event.pointerId) return
     suppressClick = drag.moved
-    const delta = event.clientY - drag.y
     drag = undefined
     if (dragFrame) cancelAnimationFrame(dragFrame)
     dragFrame = 0
-    delete root.dataset.mobileDockDragging
-    root.style.removeProperty("--_mobile-dock-drag")
-    if (event.type === "pointerup" && suppressClick && Math.abs(delta) >= 8) step(Math.sign(delta))
+    const ratio = dragCanvas / available()
+    const nearest = ratio < 0.31 ? 32 : ratio < 0.59 ? 50 : 90
+    root.style.removeProperty("--_mobile-canvas-height")
+    if (suppressClick) resizeMobileInspector(nearest)
   }
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) mobileInspectorResize.addEventListener(type, endDrag)
   mobileInspectorResize.addEventListener("keydown", event => {
     if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return
     event.preventDefault()
     clearTimeout(clickTimer)
-    if (event.key === "Home" || event.key === "End") resizeMobileInspector(event.key === "Home" ? 32 : 90)
+    if (event.key === "Home" || event.key === "End") resizeMobileInspector(event.key === "Home" ? 90 : 32)
     else step(event.key === "ArrowUp" ? -1 : 1)
   })
-  const toggle = () => resizeMobileInspector(currentIndex() === 2 ? 50 : 90)
+  const toggle = () => resizeMobileInspector(currentIndex() === 0 ? 50 : 32)
   mobileInspectorResize.addEventListener("click", event => {
     if (event.detail === 0) toggle()
     else if (!suppressClick) {
       clearTimeout(clickTimer)
       const delay = cssTimeMs(getComputedStyle(root).getPropertyValue("--double-click-delay"))
-      clickTimer = window.setTimeout(() => { if (root.dataset.mobileDock === "true") toggle() }, delay)
+      clickTimer = window.setTimeout(toggle, delay)
     }
     suppressClick = false
   })

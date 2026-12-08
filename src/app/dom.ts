@@ -140,14 +140,13 @@ export const resetSourceDirectory = $("#reset-source-directory") as HTMLButtonEl
 
 export const sourceDirectoryStatus = $("#source-directory-status")
 
-export const mobileDocumentStatus = $("#mobile-document-status")
-export const mobileProjectToggle = $("#mobile-project-toggle") as HTMLButtonElement
-export const mobileProjectDialog = $("#mobile-project-dialog") as HTMLDialogElement
-export const mobileFilesClose = $("#mobile-files-close") as HTMLButtonElement
+export const mobileBack = $("#mobile-back") as HTMLButtonElement
+export const mobileMore = $("#mobile-more") as HTMLButtonElement
+export const mobileRouteTitle = $("#mobile-route-title")
+export const mobileRouteSubtitle = $("#mobile-route-subtitle")
+export const mobileWorkbench = $("#mobile-workbench") as HTMLDialogElement
+export const mobileWorkbenchContext = $("#mobile-workbench-context")
 export const workspacePane = $("main > .workspace")
-export const mobileAppMore = $("#mobile-app-more") as HTMLDetailsElement
-export const mobileMoreActions = Array.from(mobileAppMore.querySelectorAll<HTMLButtonElement>("[data-mobile-action]"))
-export const mobileModeLabel = $("#mobile-mode-label")
 export const mobileExportOpen = $("#mobile-export-open") as HTMLButtonElement
 export const shareDialog = $("#share-dialog") as HTMLDialogElement
 export const shareTitle = $("#share-title")
@@ -199,7 +198,6 @@ export const previewCanvas = $("#preview") as HTMLCanvasElement
 export const previewPanelViewport = $("#panel-viewport")
 
 
-export const sidebarPane = $("#project-sidebar")
 
 export const inspectorPane = $("section.source")
 
@@ -460,18 +458,11 @@ export const mode = $("#mode") as HTMLSelectElement
 export const device = $("#device") as HTMLSelectElement
 
 export const deviceControlIcon = $("#device-control .device-control-icon")
-export const deviceControl = $("#device-control")
 
 export const toggleGuides = $("#toggle-guides") as HTMLButtonElement
 
 export const previewExploded = $("#preview-exploded")
 export const previewLayerPress = $("#preview-layer-press") as HTMLButtonElement
-export const mobilePreviewGuides = $("#mobile-preview-guides") as HTMLButtonElement
-export const mobilePreviewOrientation = $("#mobile-preview-orientation") as HTMLButtonElement
-export const mobilePreviewTheme = $("#mobile-preview-theme") as HTMLButtonElement
-export const mobilePreviewDevice = $("#mobile-preview-device") as HTMLButtonElement
-export const mobilePreviewState = $("#mobile-preview-state") as HTMLButtonElement
-
 export const skinStateControl = $("#skin-state-control")
 
 export const skinState = $("#skin-state") as HTMLSelectElement
@@ -625,4 +616,3 @@ export const sourceStyleProxy = document.createElement("input")
 export const welcomeScroller = document.querySelector<HTMLElement>(".welcome-main")
 
 export const mobileInspectorResize = $("#mobile-inspector-resize") as HTMLButtonElement
-export const mobileSkinThemeLabel = $("#mobile-skin-theme-label")

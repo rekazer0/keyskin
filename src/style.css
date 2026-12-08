@@ -1995,8 +1995,6 @@ main {
   #source-file-search-box:not([hidden]) ~ #source-file-toolbar { display: none; }
 }
 @media (max-width: 760px) and (orientation: portrait) {
-  .ui-mobile-sidebar .sidebar:has(.raw-files:not([hidden])) { display: flex; }
-  .ui-mobile-sidebar .sidebar:has(.raw-files:not([hidden])) #files { flex: 1 1 0; height: auto; }
   #source-file-toolbar:not([hidden]) { display: flex; gap: 0; margin: 0 var(--space-xs); padding: 0; border-radius: 0; background: transparent; }
   #files + #source-file-toolbar { border-top: 1px solid var(--line-soft); }
   #source-file-search-box { margin-inline: var(--space-xs); }
@@ -2010,7 +2008,6 @@ main {
   .raw-files .source-file-label > small { font-family: var(--font-mono); }
   #files[data-source-filtered] .source-file-label > small { display: block; }
   #files[data-source-filtered] .source-tree-group { margin-inline-start: var(--space-sm); }
-  .ui-mobile-sidebar .ui-menu[data-variant="context"] [role="menuitem"] { min-height: var(--mobile-control-height); }
 }
 
 /* The rail itself is --pen-surface-subtle, so the shared hover token disappears on it:
@@ -2386,8 +2383,6 @@ main {
 .toolbar-more { position: relative; flex: none; }
 .toolbar-more > summary { list-style: none; }
 .toolbar-more > summary::-webkit-details-marker { display: none; }
-.mobile-preview-more { display: none; }
-.mobile-preview-more > .ui-menu { position: absolute; top: calc(100% + var(--space-xs)); right: 0; z-index: 20; width: 220px; max-width: calc(100vw - var(--space-xl)); max-height: calc(var(--viewport-height) - var(--space-2xl)); overflow-y: auto; transform-origin: top right; }
 .ui-menu > .ui-list-item > .ui-badge { margin-left: auto; }
 /* 组件里的图标包裹层按图标本身的尺寸（14/16/20）排版，不按字号的 1em */
 :is(.ui-icon-button, .ui-button, .ui-list-item, .ui-segmented > button, .ui-empty) > .system-symbol { display: inline-flex; width: auto; height: auto; }
@@ -2395,21 +2390,11 @@ main {
 /* 标题栏控件统一放大一档，左侧菜单与右侧撤销/重做、模式切换、更多保持同高 */
 .titlebar :is(.ui-icon-button, .ui-segmented) { --_height: var(--control-height-lg); }
 .titlebar .mode-control > button { font-size: var(--font-size-sm); }
-.mobile-choice-toggle, .mobile-quick-actions { display: none; }
-body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick-actions, .mode-control, .mobile-choice-toggle) { display: none; }
+.mobile-quick-actions { display: none; }
+body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick-actions, .mode-control) { display: none; }
 .source .tile-mode-control { margin-right: auto; }
 .source-find-fab { position: absolute; right: var(--space-lg); bottom: calc(var(--space-lg) + var(--source-find-bar-height, 0px)); z-index: 6; border-radius: var(--radius-full); box-shadow: var(--shadow-md); }
 .source-find-fab[hidden], #source-find-toggle[aria-pressed="true"] .source-find-fab-search, #source-find-toggle:not([aria-pressed="true"]) .source-find-fab-close { display: none; }
-@media (max-width: 760px) and (orientation: landscape), (max-width: 950px) and (max-height: 600px) and (orientation: landscape) {
-  body:not(:has(.canvas-wrap.empty)) .preview-toolbar { overflow: visible; }
-  .preview-toolbar .preview-choice { display: none; }
-  .preview-toolbar #toggle-guides { display: none; }
-  .preview-toolbar-start:not(:has(#device-control[data-mobile-picker-open])) { display: none; }
-  .mobile-preview-more { display: block; }
-  .preview-toolbar :is(#device-control, #skin-state-control) { display: none; }
-  .preview-toolbar :is(#device-control, #skin-state-control)[data-mobile-picker-open] { display: flex; }
-}
-
 /* ── 文件页：最近记录、模板与新建操作 ── */
 .file-page-drag-region { display: none; }
 .welcome-main { display: flex; flex-direction: column; gap: var(--space-2xl); min-width: 0; min-height: 0; padding: calc(var(--space-xl) * 2) calc(var(--space-xl) * 3); overflow: auto; overscroll-behavior: contain; background: var(--home-background); }
@@ -2459,353 +2444,369 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
 @media (max-width: 760px), (max-width: 950px) and (max-height: 600px) and (orientation: landscape) {
   .welcome-hero { display: none; }
 }
-/* -------------------------------------------------------------------------------------------------
- * 1 · Title bar
- *     ☰ actions · undo/redo · document name (truncates) · mode pill · more
- * ------------------------------------------------------------------------------------------------- */
-
-@media (max-width: 760px) {
-
-  :root:has(body.app-window) {
-    background: var(--material-toolbar);
-  }
-
-  .titlebar {
-    height: var(--titlebar-height);
-    min-height: var(--titlebar-height);
-    gap: var(--space-md);
-    padding: var(--safe-area-top) max(var(--space-lg), var(--safe-area-right)) 0 max(var(--space-lg), var(--safe-area-left));
-    background: var(--material-toolbar);
-  }
-
-  .titlebar-left,
-  .titlebar-right {
-    flex: none;
-    gap: 4px;
-  }
-
-  .titlebar-center {
-    flex: 1 1 auto;
-    min-width: 0;
-    justify-content: flex-start;
-  }
-
-  .titlebar-left > .ui-pinned-toolbar-slot { min-height: var(--control-height-lg); }
-  body:has(.ui-dialog[open][data-toolbar-spotlight="true"]) .titlebar-left,
-  .titlebar-left:has(.ui-pinned-tool:not([hidden]), [data-drop-target]) { flex: 0 1 calc(var(--control-height-lg) * 3); max-width: 40%; }
-  body:not(:has(.ui-dialog[open][data-toolbar-spotlight="true"])) .titlebar-left > .ui-pinned-toolbar-slot:not(:has(.ui-pinned-tool:not([hidden]), [data-drop-target])) { display: none; }
-
-  /* The phone menu mirrors the desktop file menu and also carries the panel tools,
-     so the desktop-only buttons leave the bar. */
-  .titlebar .desktop-quick-actions {
-    display: none;
-  }
-
-  .titlebar .mobile-quick-actions {
-    display: flex;
-    flex: none;
-    gap: var(--space-2xs);
-  }
-
-  /* 手机文档名让出触控空间，长名称只在自身范围内省略。 */
-  .titlebar .document-title {
-    position: static;
-    min-width: 0;
-    max-width: 100%;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: stretch;
-    gap: var(--space-2xs);
-    padding: 0;
-    background: transparent;
-    transform: none;
-    pointer-events: auto;
-  }
-
-  .titlebar .document-title .document-icon {
-    display: none;
-  }
-
-  .titlebar .document-title strong {
-    min-width: 0;
-    max-width: var(--mobile-document-title-width);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .titlebar .document-title input {
-    width: 100%;
-    min-width: 0;
-    max-width: var(--mobile-document-title-width);
-    font-size: var(--font-size-md);
-  }
-
-  /* 菜单、撤销重做、模式切换：手机上换成单个切换按钮，按钮放大一档便于点按 */
-  .titlebar .mode-control { display: none; }
-  .titlebar .mobile-choice-toggle { display: inline-flex; }
-  .titlebar :is(.ui-icon-button, .ui-button) { --_height: var(--control-height-lg); }
-  .titlebar .mobile-choice-toggle .mode-toggle-icon { display: none; }
-  .titlebar .ui-icon { width: var(--icon-size-lg); height: var(--icon-size-lg); }
-  #mobile-document-status { display: block; min-width: 0; max-width: 100%; overflow: hidden; color: var(--secondary); font-size: var(--font-size-xs); font-weight: var(--font-weight-regular); text-overflow: ellipsis; white-space: nowrap; }
-
-
-  /* 手机标题栏很窄，未保存提示只保留圆点 */
-  .titlebar .document-title #dirty {
-    display: none;
-    min-height: 0;
-    padding: 0 2px;
-    border: 0;
-    background: transparent;
-    font-size: 0;
-    gap: 0;
-  }
-
-}
-
-@media (max-width: 374px) {
-  .titlebar .mobile-choice-toggle .mode-toggle-icon { display: block; }
-  .titlebar .mobile-choice-toggle .mobile-choice-label { display: none; }
-}
 
 /* -------------------------------------------------------------------------------------------------
- * 2 · Welcome screen (no skin open)
- *     Older phone rules target the bare `aside` element, which also matches the welcome
- *     page's `aside.welcome-aside` and pinned it over the recent list. Without a skin the
- *     split dock has nothing to switch between, so the welcome page takes the whole window.
+ * 移动端：单一界面（keyskin-mobile-redesign.pen）
+ * 三层结构：首页 → 编辑（画布 + 可拖动检查器）→ 工作台（资源 / 动画 / 源代码 / AI / 工具 / 画布选项 / 设置）
  * ------------------------------------------------------------------------------------------------- */
 
-@media (max-width: 760px) {
-  body:has(.canvas-wrap.empty) main > .workspace {
-    visibility: visible;
-    top: 0;
-    height: 100%;
-    display: grid;
-    grid-template-rows: minmax(0, 1fr);
-    border-top: 0;
-  }
-
-  .preview-zoom-control { display: flex; }
-
-  .canvas-wrap:not(.empty) {
-    touch-action: none;
-  }
-
-  .canvas-wrap.empty .empty-state {
-    display: block;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
-  }
-  .welcome-main {
-    gap: var(--space-xl);
-    padding: calc(var(--space-lg) + var(--space-xs)) max(var(--space-lg), var(--safe-area-right)) calc(var(--space-2xl) + var(--safe-area-bottom)) max(var(--space-lg), var(--safe-area-left));
-    overflow: visible;
-  }
-  .welcome-main > * { flex-shrink: 0; }
-  .mobile-recent-empty .welcome-recent { display: none; }
-
-  .welcome-section-head {
-    flex-wrap: wrap;
-    align-items: center;
-    row-gap: 6px;
-  }
-
-  .welcome-recent .welcome-section-head h2 {
-    font-size: var(--font-size-xl);
-    line-height: 1.25;
-  }
-
-  .recent-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    overflow: visible;
-    gap: var(--space-md);
-  }
-
-  .template-card { min-width: 0; gap: var(--space-md); padding: var(--space-md); }
-
-  .recent-grid .template-preview {
-    height: 128px;
-  }
-
-  .template-name-row,
-  .template-meta {
-    min-width: 0;
-  }
-
-  .template-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .template-meta {
-    flex-wrap: wrap;
-    row-gap: 4px;
-  }
-}
-
-/* 手机：属性与画布同屏，文件独占工作区；底部导航负责一次安全区留白。 */
-#mobile-files-close,
-.mobile-app-more,
-.mobile-welcome-hero,
-.mobile-welcome-actions,
-.mobile-welcome-empty,
+/* 移动端专用入口由各自的断点显示。 */
 #mobile-inspector-resize,
 #mobile-canvas-options,
-[data-mobile-dock-action] { display: none; }
-@media (min-width: 761px) { #mobile-document-status { display: none; } }
+.mobile-inspector-collapse,
+.mobile-home-header,
+.mobile-current-card,
+.mobile-home-empty,
+.mobile-supported,
+.mobile-route-copy,
+.mobile-back,
+.mobile-more { display: none; }
 
 @media (max-width: 760px) and (orientation: portrait) {
-  main > aside, main > .workspace {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    width: 100%;
-    min-height: 0;
-    border: 0;
-    transform: none;
+  html {
+    --_mobile-canvas-ratio: 0.5;
+    --_mobile-canvas-height: calc((var(--viewport-height) - var(--titlebar-height) - var(--mobile-toolbar-height)) * var(--_mobile-canvas-ratio));
+    --_mobile-page-bottom: calc(var(--space-xl) + var(--safe-area-bottom));
   }
-  main > aside { display: flex; flex-direction: column; background: var(--window); }
-  :root:not([data-mobile-pane="layout"]) main > aside { visibility: hidden; pointer-events: none; }
-  :root[data-mobile-pane="layout"][data-mobile-welcome="false"] main > .workspace { visibility: hidden; pointer-events: none; }
-  :root[data-mobile-pane="inspector"][data-mobile-welcome="false"] main > .workspace {
-    height: var(--mobile-preview-height);
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-  main > .workspace { display: grid; grid-template-rows: auto minmax(0, 1fr); transition: none; }
-  main > .workspace > .workspace-status { display: none; }
-  #mobile-files-close { display: grid; place-items: center; flex: none; }
-  main > aside > .pane-heading { align-items: center; gap: var(--space-sm); }
-  main > aside .sidebar-view-control { flex: 1; }
-  .canvas-wrap { min-height: 0; padding: 0 var(--mobile-page-gutter) var(--space-lg); }
-  .titlebar .mobile-choice-toggle { display: none; }
-  .mobile-app-more { display: block; }
-  .mobile-app-more[open] > summary { background: var(--hover); color: var(--text); }
-  .mobile-app-more[open]::before {
-    content: "";
-    position: fixed;
-    top: var(--titlebar-height);
-    left: 0;
-    right: 0;
-    height: calc(var(--viewport-height) - var(--titlebar-height));
-    background: var(--backdrop);
-    animation: ui-fade-in var(--duration-base) var(--ease-standard);
-  }
-  .mobile-app-more > .ui-menu {
-    position: fixed;
-    z-index: 30;
-    top: calc(var(--titlebar-height) + var(--space-sm));
-    left: var(--mobile-page-gutter);
-    right: var(--mobile-page-gutter);
-    max-height: calc(var(--mobile-workspace-height) - var(--space-sm) * 2);
-    gap: 0;
-    padding: 0 var(--space-xs) var(--space-xs);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scroll-padding-top: calc(var(--mobile-control-height) + var(--space-xs));
-    transform-origin: top right;
-  }
-  @supports (width: max(1px, 2px)) {
-    .mobile-app-more > .ui-menu {
-      left: max(var(--mobile-page-gutter), var(--safe-area-left));
-      right: max(var(--mobile-page-gutter), var(--safe-area-right));
-    }
-  }
-  .mobile-app-more .ui-pane-header {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    justify-content: space-between;
-    padding-inline-start: var(--space-md);
-    border-bottom: 1px solid transparent;
-    background: var(--menu);
-  }
-  .mobile-app-more .ui-pane-header::after { content: ""; position: absolute; inset: auto var(--space-xs) -1px; height: 1px; background: var(--line-soft); border-radius: var(--radius-full); pointer-events: none; }
-  .mobile-app-more .ui-menu-separator { margin: var(--space-xs) var(--space-md); }
-  .mobile-app-more .ui-list-item { min-height: var(--mobile-control-height); padding-inline: var(--space-md); font-size: var(--font-size-md); }
-  .mobile-app-more .ui-list-item > :nth-child(2) { flex: 1; }
-  .mobile-app-more .ui-list-item > :is([data-icon], small) { color: var(--secondary); }
-  .mobile-app-more .ui-list-item > small { font-size: var(--font-size-xs); }
-  .mobile-app-more .ui-switch { pointer-events: none; }
-  .welcome-note { display: none; }
+  html[data-mobile-panel="expanded"] { --_mobile-canvas-ratio: 0.12; }
+  html[data-mobile-panel="peek"] { --_mobile-canvas-ratio: 0.68; }
+  html, body.app-window { width: 100%; height: var(--viewport-height); overflow: hidden; background: var(--window); }
+  body.app-window main { position: relative; display: block; width: 100%; height: var(--viewport-height); overflow: hidden; }
+  #workspace-navigation, main > aside, #project-sidebar, .workspace-status, .preview-zoom-control, .inspector-resize-handle, #pinned-toolbar { display: none; }
+  #hint-preview { display: none; }
+  .titlebar { position: fixed; z-index: 20; inset: 0 0 auto; display: flex; height: var(--titlebar-height); padding: var(--safe-area-top) var(--mobile-page-right) 0 var(--mobile-page-left); gap: var(--space-xs); background: var(--window); border: 0; }
+  .titlebar::after { display: none; }
+  .titlebar-left { display: flex; flex: none; align-items: center; }
+  .titlebar-left .ui-pinned-toolbar-slot { display: none; }
+  .titlebar-right { display: flex; flex: none; align-items: center; gap: var(--space-xs); }
+  .titlebar-right > :not(.mobile-quick-actions, #mobile-more) { display: none; }
+  .titlebar-center { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
+  .mobile-back, .mobile-more { display: grid; place-items: center; flex: none; --_height: var(--mobile-control-height); width: var(--mobile-control-height); }
+  .mobile-back .ui-icon, .mobile-more .ui-icon { width: var(--icon-size-lg); height: var(--icon-size-lg); }
+  /* 首尾图标按钮的图形与页边距对齐，触控区向外延伸。 */
+  .mobile-back { margin-left: calc((var(--mobile-control-height) - var(--icon-size-lg)) / -2); }
+  .mobile-more { margin-right: calc((var(--mobile-control-height) - var(--icon-size-lg)) / -2); }
+  .mobile-route-copy { display: grid; flex: 1; min-width: 0; gap: var(--space-2xs); }
+  .mobile-route-copy strong { min-width: 0; overflow: hidden; color: var(--text); font-size: var(--font-size-title); font-weight: var(--font-weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
+  .mobile-route-copy small { min-width: 0; overflow: hidden; color: var(--tertiary); font-family: var(--font-mono); font-size: var(--font-size-xs); text-overflow: ellipsis; white-space: nowrap; }
+  .mobile-quick-actions { display: flex; flex: none; gap: 0; margin-left: auto; }
+  .mobile-quick-actions .ui-icon-button { --_height: var(--mobile-control-height); width: var(--mobile-control-height); }
+  .titlebar .document-title, .titlebar .desktop-quick-actions, .titlebar .mode-control, .titlebar .pinned-toolbar-slot { display: none; }
+  /* 有画布工具行的页面：顶栏与工具行是同一块表面，只在工具行下方分隔。 */
+  :root:is([data-mobile-page="edit"], [data-mobile-page="animation"]) .titlebar { background: var(--panel); }
 
-  :root[data-mobile-pane="inspector"][data-mobile-resource-list="true"] main > .workspace,
-  :root[data-mobile-pane="inspector"][data-mobile-resource-list="true"] #mobile-inspector-resize { visibility: hidden; pointer-events: none; }
-  #mobile-inspector-resize > span { width: var(--mobile-control-height); height: var(--space-xs); border-radius: var(--radius-full); background: var(--line-strong); }
-  /* 手机从「画布选项」切换预览模式，从「更多」调整缩放。 */
-  .preview-zoom-control { display: none; }
+  /* 编辑：画布在上，检查器在下，两者始终同屏。 */
+  :root[data-mobile-page="edit"] main > .workspace { position: absolute; inset: var(--titlebar-height) 0 auto; display: grid; grid-template-rows: var(--mobile-toolbar-height) minmax(0, 1fr); width: 100%; height: calc(var(--_mobile-canvas-height) + var(--mobile-toolbar-height)); border: 0; background: var(--window); }
+  :root[data-mobile-page="edit"] .canvas-wrap { min-height: 0; margin: 0; padding: var(--space-md); border: 0; border-radius: 0; background: var(--canvas); }
+  :root[data-mobile-page="edit"] .canvas-wrap.empty { display: none; }
+  :root[data-mobile-page="edit"] .device-shell { margin: 0 auto; }
+  /* 检查器是从底部升起的面板：顶部圆角，拖柄在面板内侧。 */
+  :root[data-mobile-page="edit"] main > .source { position: absolute; inset: calc(var(--titlebar-height) + var(--_mobile-canvas-height) + var(--mobile-toolbar-height)) 0 0; display: flex; flex-direction: column; width: 100%; height: auto; border: 0; border-top: 1px solid var(--line); border-radius: var(--radius-xl) var(--radius-xl) 0 0; background: var(--panel); }
+  #mobile-inspector-resize { position: absolute; z-index: 8; top: calc(var(--titlebar-height) + var(--_mobile-canvas-height) + var(--mobile-toolbar-height) - var(--space-sm)); left: 0; display: grid; place-items: center; width: 100%; height: var(--space-2xl); padding: 0; border: 0; background: transparent; touch-action: none; }
+  :root:not([data-mobile-page="edit"]) #mobile-inspector-resize { display: none; }
+  #mobile-inspector-resize > span { width: var(--space-2xl); height: var(--space-xs); border-radius: var(--radius-full); background: var(--line-strong); }
+  #mobile-inspector-resize:focus-visible > span { background: var(--accent); }
+
+  .preview-toolbar { display: flex; align-items: center; gap: var(--space-sm); width: 100%; height: var(--mobile-toolbar-height); padding: 0 var(--mobile-page-right) 0 var(--mobile-page-left); border: 0; border-bottom: 1px solid var(--line-soft); background: var(--panel); box-shadow: none; }
+  .preview-toolbar-start { display: none; }
+  .preview-toolbar-end { display: flex; flex: none; align-items: center; gap: var(--space-xs); }
+  /* 工具行里的下拉与图标按钮同高、同圆角、同底色。 */
+  .preview-toolbar #preview-layout-control { display: flex; flex: 1; min-width: 0; min-height: 0; height: var(--control-height-md); border-radius: var(--radius-md); }
+  .preview-toolbar #preview-layout-control select { min-width: 0; font-size: var(--font-size-md); font-weight: var(--font-weight-medium); }
+  .preview-toolbar :is(#toggle-guides, #device-control, #skin-state-control, #preview-layer-press, .preview-mode-control) { display: none; }
+  .preview-toolbar :is(.preview-choice, #mobile-canvas-options, .ui-canvas-layer-status) { display: grid; place-items: center; flex: none; width: var(--control-height-md); min-width: 0; height: var(--control-height-md); --_height: var(--control-height-md); padding: 0; border: 0; border-radius: var(--radius-md); background: var(--material-content); color: var(--text); }
+  .preview-toolbar .ui-canvas-layer-status > :is(span, strong, .ui-icon:last-child) { display: none; }
+  .preview-toolbar :is(.preview-choice, #mobile-canvas-options, .ui-canvas-layer-status) .ui-icon { width: var(--icon-size-md); height: var(--icon-size-md); }
+
+  /* 检查器：对象头、内容、右侧分组栏。 */
+  /* 对象头与属性区之间一条通栏分隔线；分组栏的竖线从这里接下去。 */
+  :root[data-mobile-page] .source > .pane-heading, :root[data-mobile-page] .source:has(#quick-inspector[hidden]) > .pane-heading { display: block; flex: none; padding: var(--space-lg) var(--mobile-page-right) var(--space-md) var(--mobile-page-left); border: 0; border-bottom: 1px solid var(--line-soft); background: transparent; }
+  :root[data-mobile-page] .source .inspector-view-controls { display: block; }
+  :root[data-mobile-page] .source .inspector-tabs { display: none; }
+  :root[data-mobile-page] .source .key-inspector-title { display: flex; align-items: center; gap: var(--space-sm); padding: 0; }
+  :root[data-mobile-page] .source .ui-inspector-object { min-height: var(--mobile-control-height); padding: 0; border: 0; }
+  :root[data-mobile-page] .source .ui-inspector-object-icon { width: var(--control-height-lg); height: var(--control-height-lg); border-radius: var(--radius-md); background: var(--content); color: var(--text); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
+  :root[data-mobile-page] .source .ui-inspector-object-copy { min-width: 0; gap: var(--space-2xs); }
+  :root[data-mobile-page] .source .ui-inspector-object-name strong { font-size: var(--font-size-title); font-weight: var(--font-weight-semibold); }
+  :root[data-mobile-page] .source .ui-inspector-object-context { color: var(--tertiary); font-family: var(--font-mono); font-size: var(--font-size-xs); }
+  :root[data-mobile-page] .source .ui-inspector-object :is(button, summary) { --_height: var(--control-height-lg); }
+  :root[data-mobile-page="edit"] .mobile-inspector-collapse { display: inline-flex; }
+  :root[data-mobile-page] .source .key-inspector-title > .ui-icon-button:last-child { margin-right: calc((var(--control-height-lg) - var(--icon-size-md)) / -2); }
+  :root[data-mobile-page] .source #mobile-inspector-groups { gap: var(--space-xs); padding-top: 0; }
+  :root[data-mobile-page] .source #mobile-inspector-groups::before { display: none; }
+  /* 分组多于可视高度时底边渐隐，提示分类栏还能滚动。 */
+  :root[data-mobile-page] .source .inspector-rail { width: var(--mobile-editor-rail-width); margin-right: 0; padding: var(--space-sm) var(--space-xs) var(--space-xl); border-left: 1px solid var(--line-soft); -webkit-mask-image: linear-gradient(to bottom, var(--text) calc(100% - var(--space-xl)), transparent); mask-image: linear-gradient(to bottom, var(--text) calc(100% - var(--space-xl)), transparent); }
+  :root[data-mobile-page] .source .inspector-rail::before { display: none; }
+  :root[data-mobile-page] .source .inspector-rail > .inspector-filter-open { display: none; }
+  :root[data-mobile-page] .source #mobile-inspector-groups > button { min-height: var(--mobile-rail-item-height); gap: var(--space-xs); padding: var(--space-xs) var(--space-2xs); border-radius: var(--radius-md); font-size: var(--font-size-xs); }
+  :root[data-mobile-page] .source #mobile-inspector-groups > button > .ui-icon { width: var(--icon-size-lg); height: var(--icon-size-lg); }
+  :root[data-mobile-page] .source #mobile-inspector-groups > button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: var(--font-weight-medium); }
+  /* 属性区：分组之间只用顶边细线分隔（与对象头的通栏线重合处被滚动区裁掉），不再叠加底边线。 */
+  :root[data-mobile-page] .source #quick-inspector { --_rail-width: var(--mobile-editor-rail-width); padding: 0 var(--mobile-page-right) var(--page-bottom, var(--_mobile-page-bottom)) var(--mobile-page-left); }
+  :root[data-mobile-page] .source #quick-inspector .ui-section { gap: var(--space-md); padding: var(--space-md) var(--space-md) var(--space-lg) 0; border-bottom: 0; }
+  :root[data-mobile-page] .source #quick-inspector .ui-section::before { inset-inline: 0 var(--space-md); }
+  :root[data-mobile-page][data-inspector-grouped-display] .source #quick-inspector:not([data-filtering]) .mobile-inspector-managed::before { display: none; }
+  :root[data-mobile-page] .source #quick-inspector .ui-section > h3 { min-height: var(--space-2xl); align-items: center; color: var(--text); font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); }
+  :root[data-mobile-page] .source #quick-inspector .ui-field { grid-template-columns: 78px minmax(0, 1fr); gap: var(--space-sm); min-height: var(--mobile-control-height); align-items: center; }
+  :root[data-mobile-page] .source #quick-inspector .ui-field > span { color: var(--secondary); font-size: var(--font-size-sm); }
+  :root[data-mobile-page] .source #quick-inspector :is(.ui-input, input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"]), select) { min-height: var(--control-height-lg); height: var(--control-height-lg); border-radius: var(--radius-md); background: var(--content); border-color: transparent; }
+  :root[data-mobile-page] .source #quick-inspector .ui-field-pair { gap: var(--space-xs); }
+  :root[data-mobile-page] .source .inspector-filter { display: none; }
+  :root[data-mobile-page] .source .mobile-key-layout-actions:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-md); padding-top: var(--space-xs); }
+  :root[data-mobile-page] .source .ui-geometry-preview { display: none; }
+  :root[data-mobile-page] .source .mobile-key-commands { display: grid; gap: var(--space-sm); }
+  :root[data-mobile-page] .source .mobile-key-commands > .ui-button { --_height: var(--mobile-control-height); }
+  :root[data-mobile-page] .source .mobile-key-layout-actions > h4 { grid-column: 1 / -1; }
+  :root[data-mobile-page] .source #resource-inspector { padding: 0; }
+
+  /* 首页：品牌、当前皮肤、我的皮肤、空状态模板。 */
+  :root[data-mobile-page="home"] .titlebar { display: none; }
+  :root[data-mobile-page="home"] main > .workspace { position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); width: 100%; height: 100%; border: 0; background: var(--window); }
+  :root[data-mobile-page="home"] .preview-toolbar { display: none; }
+  :root[data-mobile-page="home"] .canvas-wrap.empty { display: grid; margin: 0; padding: 0; border: 0; background: var(--window); }
+  :root[data-mobile-page="home"] .empty-state { display: block; overflow-y: auto; overscroll-behavior: contain; }
+  :root[data-mobile-page="home"] .welcome-main { display: block; padding: 0 var(--mobile-page-right) var(--_mobile-page-bottom) var(--mobile-page-left); overflow: visible; background: var(--window); }
+  :root[data-mobile-page="home"] .welcome-hero,
+  :root[data-mobile-page="home"] #file-project-chooser,
+  :root[data-mobile-page="home"] .welcome-note { display: none; }
+  .mobile-home-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); min-height: calc(var(--mobile-header-height) + var(--space-lg)); padding-top: var(--safe-area-top); }
+  .mobile-brand { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
+  .mobile-brand-mark { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--radius-md); background: var(--text); color: var(--panel); }
+  .mobile-brand-mark .ui-icon { width: var(--icon-size-lg); height: var(--icon-size-lg); }
+  .mobile-brand h1 { margin: 0; color: var(--text); font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); line-height: 1.3; }
+  .mobile-brand p { margin: 0; color: var(--tertiary); font-size: var(--font-size-xs); line-height: 1.4; }
+  .mobile-home-actions { display: flex; flex: none; gap: var(--space-sm); }
+  .mobile-home-actions .ui-icon-button { width: 36px; height: 36px; --_height: 36px; border-radius: var(--radius-md); }
+  .mobile-current-card { display: block; margin-top: var(--space-md); }
+  .mobile-current-card[hidden], .mobile-template-card[hidden], .mobile-home-empty[hidden] { display: none; }
+  .mobile-current-button { display: block; width: 100%; padding: var(--space-md); border: 1px solid var(--line); border-radius: var(--radius-xl); background: var(--panel); color: var(--text); font: inherit; text-align: left; }
+  .mobile-current-preview { display: flex; align-items: center; justify-content: center; height: var(--mobile-home-preview-height); padding: var(--space-sm); overflow: hidden; border-radius: var(--radius-md); background: var(--content); }
+  .mobile-current-preview > [data-recent-preview] { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: 0; }
+  .mobile-current-preview [data-recent-preview] > :is(img, canvas) { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+  .mobile-current-copy { display: grid; gap: var(--space-xs); margin-top: var(--space-md); }
+  .mobile-current-name-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); min-width: 0; }
+  .mobile-current-name-row strong { min-width: 0; overflow: hidden; font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
+  .mobile-current-copy small { color: var(--tertiary); font-family: var(--font-mono); font-size: var(--font-size-xs); }
+  .mobile-current-cta { display: flex; align-items: center; justify-content: center; gap: var(--space-xs); min-height: var(--mobile-control-height); margin-top: var(--space-xs); border-radius: var(--radius-md); background: var(--accent); color: var(--on-accent); font-size: var(--font-size-md); font-weight: var(--font-weight-medium); }
+  .mobile-current-cta .ui-icon { width: var(--icon-size-md); height: var(--icon-size-md); }
+  .mobile-current-button:active { transform: scale(0.99); }
+  .mobile-current-button:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
+  .mobile-home-empty { display: grid; gap: var(--space-md); margin-top: var(--space-sm); }
+  .mobile-home-empty[hidden] { display: none; }
+  .mobile-home-intro { display: grid; gap: var(--space-xs); padding: var(--space-xs) 0; }
+  .mobile-home-intro h2 { margin: 0; color: var(--text); font-size: var(--font-size-page); font-weight: var(--font-weight-semibold); line-height: 1.3; }
+  .mobile-home-intro p { margin: 0; color: var(--secondary); font-size: var(--font-size-md); line-height: 1.6; }
+  .mobile-template-card { position: relative; display: grid; gap: var(--space-md); width: 100%; padding: var(--space-md); border: 1px solid var(--line); border-radius: var(--radius-xl); background: var(--panel); color: var(--text); font: inherit; text-align: left; }
+  .mobile-template-badges { position: absolute; z-index: 1; inset: var(--space-md) var(--space-md) auto; display: flex; justify-content: space-between; }
+  .mobile-template-preview { display: flex; align-items: center; justify-content: center; height: 118px; overflow: hidden; border-radius: var(--radius-md); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+  .mobile-template-preview > :is(img, canvas) { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+  .mobile-template-info { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); min-width: 0; }
+  .mobile-template-info strong { min-width: 0; overflow: hidden; font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
+  .mobile-template-info small { flex: none; color: var(--tertiary); font-family: var(--font-mono); font-size: var(--font-size-xs); }
+  .mobile-home-actions-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); }
+  .mobile-home-actions-row > .ui-button { min-height: var(--mobile-control-height); --_height: var(--mobile-control-height); }
+  .mobile-supported { display: grid; gap: var(--space-sm); margin-top: var(--space-xl); }
+  .mobile-supported > header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
+  .mobile-supported h2 { margin: 0; color: var(--text); font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); }
+  .mobile-supported header small { color: var(--tertiary); font-size: var(--font-size-xs); }
+  .mobile-supported > .ui-list-item { min-height: 57px; padding: 0 var(--space-md); border: 1px solid var(--line-soft); border-radius: var(--radius-lg); background: var(--panel); }
+  .mobile-supported .ui-list-item-text { gap: var(--space-2xs); }
+  .mobile-supported .ui-list-item-text strong { font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); }
+  .mobile-supported .ui-list-item-text small { color: var(--secondary); font-size: var(--font-size-xs); }
+  .mobile-supported > .ui-field-note { margin: var(--space-xs) 0 0; text-align: center; }
+
+  .welcome-recent { display: grid; gap: var(--space-sm); margin-top: var(--space-xl); }
+  .welcome-recent:has(#recent-viewport[hidden]) { display: none; }
+  .welcome-recent .welcome-section-head { gap: var(--space-sm); min-height: var(--space-2xl); }
+  .welcome-recent .welcome-section-head h2 { font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); }
+  .welcome-recent :is(#welcome-recent-hint, #recent-clear, #recent-pagination) { display: none; }
+  .recent-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); }
+  .recent-grid > * { display: grid; gap: var(--space-xs); min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+  .recent-grid .template-preview { height: 96px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--content); }
+  .recent-grid .template-foot { padding: 0; }
+  .recent-grid .template-name { font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); }
+  .recent-grid .template-meta { font-size: var(--font-size-xs); }
+  .recent-grid .template-meta > em { padding: var(--space-2xs) var(--space-xs); font-size: var(--font-size-xxs); }
+  .recent-grid .template-go { display: none; }
+  .recent-grid [aria-selected="true"] { position: relative; }
+  .recent-grid [aria-selected="true"] .template-preview { outline: 2px solid var(--accent); outline-offset: -2px; }
+  :root[data-mobile-page] .recent-grid .ui-skin-entry { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+  :root[data-mobile-page] .recent-grid .ui-skin-entry .template-preview { width: 100%; height: 96px; }
+  :root[data-mobile-page] .recent-grid .ui-skin-entry .template-foot { gap: var(--space-2xs); }
+  :root[data-mobile-page] .recent-grid .ui-skin-entry .ui-skin-entry-meta { display: block; overflow: hidden; color: var(--tertiary); font-size: var(--font-size-xs); text-overflow: ellipsis; white-space: nowrap; }
+  :root[data-mobile-page] .recent-grid .ui-skin-entry .ui-skin-entry-chevron { display: none; }
+  #recent-selection:not([hidden]) { display: flex; gap: var(--space-sm); margin-left: auto; }
+  #recent-selection .ui-button { min-height: var(--mobile-control-height); }
+  #welcome-recent-empty { display: none; }
+
+  /* 资源、源代码、AI 设计：二级页面占满安全区，顶栏保留返回与标题。 */
+  :root[data-mobile-page="resources"] .titlebar,
+  :root[data-mobile-page="animation"] .titlebar,
+  :root[data-mobile-page="source"] .titlebar,
+  :root[data-mobile-page="ai"] .titlebar { display: flex; }
+  :root:is([data-mobile-page="resources"], [data-mobile-page="source"], [data-mobile-page="ai"]) main > .workspace { display: none; }
+  :root:is([data-mobile-page="resources"], [data-mobile-page="source"], [data-mobile-page="ai"]) main > .source { position: absolute; inset: var(--titlebar-height) 0 0; display: flex; flex-direction: column; width: 100%; height: auto; border: 0; border-radius: 0; background: var(--window); }
+  :root:is([data-mobile-page="resources"], [data-mobile-page="source"], [data-mobile-page="ai"]) .source > .pane-heading { display: none; }
+  :root:is([data-mobile-page="resources"], [data-mobile-page="source"], [data-mobile-page="ai"]) .source .inspector-rail { display: none; }
+  :root:is([data-mobile-page="resources"], [data-mobile-page="source"], [data-mobile-page="ai"]) #mobile-inspector-resize { display: none; }
+  :root[data-mobile-page="source"] #quick-inspector,
+  :root[data-mobile-page="ai"] #quick-inspector,
+  :root[data-mobile-page="source"] #resource-inspector,
+  :root[data-mobile-page="ai"] #resource-inspector { display: none; }
+  :root[data-mobile-page="source"] #source-editor,
+  :root[data-mobile-page="ai"] #ai-design-panel { display: flex; flex: 1; min-height: 0; }
+  :root[data-mobile-page="source"] #source-name,
+  :root[data-mobile-page="source"] #source-context { display: none; }
+  .mobile-source-file { display: none; }
+  :root[data-mobile-page="source"] #source-editor { flex-direction: column; }
+  :root[data-mobile-page="source"] #source-editor > .mobile-source-file { display: flex; flex: none; min-height: var(--mobile-control-height); margin: var(--space-sm) var(--mobile-page-right) 0 var(--mobile-page-left); border-radius: var(--radius-md); }
+  :root[data-mobile-page="source"] #source-editor > .mobile-source-file > select { width: 100%; min-width: 0; height: var(--mobile-control-height); }
+  :root[data-mobile-page="ai"] #ai-design-panel .ai-bar { display: none; }
+
+  :root[data-mobile-page="resources"] #resource-inspector { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0; }
+  :root[data-mobile-page="resources"] .mobile-resource-heading { display: none; }
+  :root[data-mobile-page="resources"] #resource-page-heading { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: var(--space-sm); min-height: var(--mobile-control-height); padding: 0 var(--mobile-page-right) var(--space-xs) var(--mobile-page-left); }
+  :root[data-mobile-page="resources"] #resource-page-heading > :is(#resource-list-title, #resource-count, #resource-page-description) { display: none; }
+  :root[data-mobile-page="resources"] #resource-create-style { min-height: var(--mobile-control-height); --_height: var(--mobile-control-height); }
+  :root[data-mobile-page="resources"] #resource-list-view { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: var(--space-sm); padding: 0; }
+  :root[data-mobile-page="resources"] .resource-filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-sm); padding: 0 var(--mobile-page-right) 0 var(--mobile-page-left); }
+  :root[data-mobile-page="resources"] .resource-filter-options[data-collapsed] { display: none; }
+  :root[data-mobile-page="resources"] .resource-filters .ui-style-filters:not(.mobile-resource-categories) { display: none; }
+  :root[data-mobile-page="resources"] .mobile-resource-heading { min-height: var(--mobile-control-height); }
+  :root[data-mobile-page="resources"] .mobile-resource-header-actions #resource-theme { display: none; }
+  :root[data-mobile-page="resources"] #resource-create-style:not([hidden]) { display: flex; }
+  :root[data-mobile-page="resources"] #resource-page-heading { min-height: var(--mobile-control-height); }
+  :root[data-mobile-page="resources"] .resource-filters > .ui-search { grid-column: 1; min-height: var(--mobile-control-height); }
+  :root[data-mobile-page="resources"] #mobile-resource-filters-toggle { grid-column: 2; --_height: var(--mobile-control-height); }
+  :root[data-mobile-page="resources"] .mobile-resource-categories { grid-column: 1 / -1; display: flex; gap: var(--space-md); padding: 0; overflow-x: auto; scrollbar-width: none; }
+  :root[data-mobile-page="resources"] .mobile-resource-categories::-webkit-scrollbar { display: none; }
+  :root[data-mobile-page="resources"] .mobile-resource-categories > .ui-button { flex: none; min-height: var(--mobile-control-height); padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--secondary); font-size: var(--font-size-sm); box-shadow: inset 0 -2px 0 transparent; }
+  :root[data-mobile-page="resources"] .mobile-resource-categories > .ui-button[aria-pressed="true"] { background: transparent; color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
+  :root[data-mobile-page="resources"] .resource-filter-options { grid-column: 1 / -1; }
+  :root[data-mobile-page="resources"] .resource-actions { display: none; }
+  :root[data-mobile-page="resources"] .resource-gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); flex: 1; min-height: 0; padding: 0 var(--mobile-page-right) var(--_mobile-page-bottom) var(--mobile-page-left); overflow-y: auto; overscroll-behavior: contain; }
+  :root[data-mobile-page="resources"] .resource-gallery .ui-style-card { display: flex; flex-direction: column; border-radius: var(--radius-md); background: var(--panel); }
+  :root[data-mobile-page="resources"] .resource-gallery .ui-style-preview { order: 1; height: 112px; border-radius: var(--radius-md) var(--radius-md) 0 0; }
+  :root[data-mobile-page="resources"] .resource-gallery .ui-style-card-caption { order: 2; min-height: var(--space-2xl); padding: var(--space-sm); }
+  :root[data-mobile-page="resources"] #resource-detail { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--mobile-page-right) var(--_mobile-page-bottom) var(--mobile-page-left); }
+  :root[data-mobile-page="resources"] .resource-detail-heading { display: flex; align-items: center; gap: var(--space-sm); min-height: var(--mobile-control-height); }
+  :root[data-mobile-page="resources"] #image-resource-preview-frame { max-height: 240px; }
+
+  /* 动画：画布与播放条同屏，检查器收起为参数区。 */
+  :root[data-mobile-page="animation"] main > .workspace { position: absolute; inset: var(--titlebar-height) 0 auto; display: grid; grid-template-rows: var(--mobile-toolbar-height) minmax(0, 1fr); width: 100%; height: calc((var(--viewport-height) - var(--titlebar-height)) / 2 + var(--mobile-toolbar-height)); border: 0; background: var(--window); }
+  :root[data-mobile-page="animation"] .preview-toolbar { display: flex; }
+  :root[data-mobile-page="animation"] .canvas-wrap { min-height: 0; margin: 0; padding: var(--space-md); border: 0; border-radius: 0; background: var(--canvas); }
+  :root[data-mobile-page="animation"] main > .source { position: absolute; inset: calc(var(--titlebar-height) + (var(--viewport-height) - var(--titlebar-height)) / 2 + var(--mobile-toolbar-height)) 0 0; display: flex; flex-direction: column; width: 100%; height: auto; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: var(--panel); }
+  :root[data-mobile-page="animation"] #mobile-inspector-resize { display: none; }
+  :root[data-mobile-page="animation"] .animation-stage { display: flex; }
+  :root[data-mobile-page="animation"] .animation-library { display: none; }
+
+  /* 设置：独占整页，使用设置自己的标题与底栏。 */
+  :root[data-mobile-page="settings"] .titlebar,
+  :root[data-mobile-page="settings"] main > :not(#settings-workspace) { display: none; }
+  :root[data-mobile-page="settings"] #settings-workspace { position: absolute; inset: 0; display: flex; flex: 1; flex-direction: column; height: var(--viewport-height); }
+  :root[data-mobile-page="settings"] body.app-window main { height: var(--viewport-height); }
+  :root[data-mobile-page="settings"] .settings-header { min-height: calc(var(--titlebar-height) + var(--safe-area-top)); padding: var(--safe-area-top) var(--mobile-page-right) 0 var(--mobile-page-left); }
+  :root[data-mobile-page="settings"] .settings-header h2 { font-size: var(--font-size-title); }
+  :root[data-mobile-page="settings"] .settings-layout { flex: 1; min-height: 0; display: block; overflow-y: auto; padding: 0 var(--mobile-page-right) var(--_mobile-page-bottom) var(--mobile-page-left); }
+  :root[data-mobile-page="settings"] .settings-sidebar { display: none; }
+  :root[data-mobile-page="settings"] .settings-content { display: block; max-width: none; padding: 0; }
+  :root[data-mobile-page="settings"] .settings-category-header { display: none; }
+  :root[data-mobile-page="settings"] .settings-group { padding: var(--space-md) 0; border: 0; border-bottom: 1px solid var(--line-soft); }
+  :root[data-mobile-page="settings"] .settings-row { min-height: var(--mobile-control-height); }
+  :root[data-mobile-page="settings"] .settings-footer { display: none; }
+  :root[data-mobile-page="settings"] .mobile-settings-overview { display: grid; gap: var(--space-xl); }
+  :root[data-mobile-page="settings"] .mobile-settings-group { display: grid; gap: var(--space-sm); }
+  :root[data-mobile-page="settings"] .mobile-settings-group > h3 { display: flex; align-items: center; gap: var(--space-xs); margin: 0; color: var(--secondary); font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); }
+  :root[data-mobile-page="settings"] .mobile-settings-group > h3 .ui-icon { width: var(--icon-size-md); height: var(--icon-size-md); color: var(--secondary); }
+  :root[data-mobile-page="settings"] .mobile-settings-rows { display: grid; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
+  :root[data-mobile-page="settings"] #settings-workspace .mobile-settings-rows > .settings-row,
+  :root[data-mobile-page="settings"] #settings-workspace .mobile-settings-rows > .ui-list-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); min-height: var(--mobile-control-height); padding: 0 var(--space-md); margin: 0; border: 0; border-bottom: 1px solid var(--line-soft); border-radius: 0; background: transparent; font-size: var(--font-size-sm); }
+  :root[data-mobile-page="settings"] .mobile-settings-rows > .settings-row > span { display: grid; gap: var(--space-2xs); min-width: 0; }
+  :root[data-mobile-page="settings"] .mobile-settings-rows > .settings-row > :is(.ui-input, .ui-segmented, .ui-switch, .settings-range, .ui-color) { flex: none; }
+  :root[data-mobile-page="settings"] .mobile-settings-rows > :last-child { border-bottom: 0; }
+  :root[data-mobile-page="settings"] .mobile-settings-rows .ui-list-item-text { gap: var(--space-2xs); }
+  :root[data-mobile-page="settings"] .mobile-settings-rows .ui-list-item-text strong { font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); }
+  :root[data-mobile-page="settings"] .mobile-settings-rows .ui-list-item-text small { color: var(--tertiary); font-size: var(--font-size-xs); }
+  :root[data-mobile-page="settings"] .mobile-settings-value { flex: none; margin-left: auto; color: var(--secondary); font-size: var(--font-size-sm); }
+  :root[data-mobile-page="settings"] #settings-workspace[data-mobile-settings="index"] #interface-accent-value { display: none; }
+  :root[data-mobile-page="settings"] #settings-workspace .settings-header h2 { font-size: var(--font-size-title); }
+  #settings-workspace[data-mobile-settings="detail"] .mobile-settings-overview { display: none; }
+  #settings-workspace[data-mobile-settings="index"] .settings-page { display: none; }
+  #settings-workspace[data-mobile-settings="index"] #settings-cancel { display: none; }
+
+  /* 底栏与底部面板。 */
+  #share-dialog { position: fixed; inset: auto 0 0; width: 100%; max-width: none; max-height: 92%; margin: 0; padding: 0; border: 0; border-radius: var(--mobile-sheet-radius) var(--mobile-sheet-radius) 0 0; background: var(--panel); }
+  #share-dialog .ui-share-content { display: flex; flex-direction: column; max-height: 92vh; }
+  #share-dialog .ui-share-formats { grid-template-columns: minmax(0, 1fr); }
+  #share-dialog .ui-share-formats .ui-list-item { min-height: 56px; }
+  #share-dialog .ui-share-formats .ui-list-item-text { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: var(--space-sm); }
+  #share-dialog .ui-share-formats .ui-list-item-text > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #share-dialog .ui-share-formats .ui-list-item-text > small { flex: none; }
+  #share-dialog .ui-dialog-header h2 { font-size: var(--font-size-title); }
+  #workspace-tools-dialog { position: fixed; inset: auto 0 0; width: 100%; max-width: none; height: auto; max-height: 86%; margin: 0; padding: 0; border: 0; border-radius: var(--mobile-sheet-radius) var(--mobile-sheet-radius) 0 0; background: var(--panel); }
+  #workspace-tools-dialog > form { display: flex; flex-direction: column; height: auto; min-height: 0; }
+  #workspace-tools-dialog .ui-dialog-body { min-height: 0; overflow-y: auto; }
+  #workspace-tools-dialog .ui-dialog-header h2 { font-size: var(--font-size-title); }
+  #workspace-tools-dialog .ui-dialog-header > div > p:last-child { display: none; }
+  #workspace-tools-dialog .ui-tool-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); }
+  #workspace-tools-dialog .ui-list-item { min-height: 56px; padding: var(--space-sm) var(--space-md); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
+  #workspace-tools-dialog .ui-list-item-text { gap: var(--space-2xs); }
+  #workspace-tools-dialog .ui-list-item-text strong { font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); }
+  #workspace-tools-dialog .ui-list-item-text small { color: var(--tertiary); font-size: var(--font-size-xs); }
+  .ui-mobile-sheet[data-variant="canvas-layers"] { max-height: 82%; }
 }
 
-/* -------------------------------------------------------------------------------------------------
- * 5 · Landscape phones
- *     The three-column desktop frame stays, but the canvas row had collapsed to the 48px
- *     toolbar slot and the 30px status row grew to fill the column.
- * ------------------------------------------------------------------------------------------------- */
-
+/* 横屏：画布与右侧检查器并排。 */
 @media (max-width: 950px) and (max-height: 600px) and (orientation: landscape) {
-
-  body:not(:has(.canvas-wrap.empty)) main > .workspace { grid-template-rows: auto minmax(0, 1fr); }
-  main > .workspace > .workspace-status {
-    display: none;
-  }
-
-  body:not(:has(.canvas-wrap.empty)) .preview-toolbar {
-    height: auto;
-    min-height: 0;
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 6px;
-    padding: 6px 8px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
-  }
-
-  .preview-toolbar::-webkit-scrollbar {
-    display: none;
-  }
-
-  .preview-toolbar-start,
-  .preview-toolbar-end {
-    flex: none;
-    position: static;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .preview-toolbar #device-control {
-    flex: 1 1 auto;
-    width: auto;
-    min-width: 116px;
-    position: static;
-    transform: none;
-  }
-
-  .preview-zoom-control:not(.preview-mode-control) {
-    display: none;
-  }
-  .canvas-wrap:not(.empty) { touch-action: none; }
-  .preview-mode-control { bottom: var(--space-sm); }
-
-  .canvas-wrap.empty .empty-state {
-    overflow-y: auto;
-  }
+  html { --_mobile-canvas-ratio: 1; }
+  #workspace-navigation, main > aside, #project-sidebar, #pinned-toolbar, .workspace-status { display: none; }
+  body.app-window main { position: absolute; inset: var(--titlebar-height) 0 0; display: block; width: 100%; height: auto; overflow: hidden; }
+  .titlebar { position: fixed; z-index: 20; inset: 0 0 auto; display: flex; height: var(--titlebar-height); padding: var(--safe-area-top) var(--space-md) 0 var(--space-md); background: var(--window); }
+  .titlebar-left { display: flex; flex: none; }
+  .titlebar-left .ui-pinned-toolbar-slot { display: none; }
+  .titlebar .document-title, .titlebar .desktop-quick-actions, .titlebar .mode-control { display: none; }
+  .titlebar-center { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-sm); }
+  .titlebar-right { display: flex; flex: none; align-items: center; gap: var(--space-xs); }
+  .titlebar-right > :not(.mobile-quick-actions, #mobile-more) { display: none; }
+  .mobile-route-copy { display: grid; flex: 1; min-width: 0; }
+  .mobile-route-copy strong { overflow: hidden; font-size: var(--font-size-md); text-overflow: ellipsis; white-space: nowrap; }
+  .mobile-route-copy small { overflow: hidden; color: var(--tertiary); font-family: var(--font-mono); font-size: var(--font-size-xs); text-overflow: ellipsis; white-space: nowrap; }
+  .mobile-back, .mobile-more { display: grid; place-items: center; width: var(--mobile-control-height); }
+  .mobile-quick-actions { display: flex; }
+  .preview-toolbar { display: flex; align-items: center; gap: var(--space-sm); height: var(--mobile-toolbar-height); padding: 0 var(--space-md); border-bottom: 1px solid var(--line-soft); background: var(--panel); }
+  .preview-toolbar-start { display: none; }
+  .preview-toolbar-end { display: flex; flex: none; gap: var(--space-xs); }
+  .preview-toolbar #preview-layout-control { display: flex; flex: 1; height: 36px; }
+  .preview-toolbar :is(#toggle-guides, #device-control, #skin-state-control, #preview-layer-press, .preview-mode-control) { display: none; }
+  .preview-toolbar :is(.preview-choice, #mobile-canvas-options) { display: grid; place-items: center; width: 36px; height: 36px; }
+  .preview-toolbar .ui-canvas-layer-status { position: static; translate: none; display: grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; }
+  .preview-toolbar .ui-canvas-layer-status > :is(span, strong, .ui-icon:last-child) { display: none; }
+  .canvas-wrap { min-height: 0; margin: 0; padding: var(--space-md); border: 0; border-radius: 0; background: var(--canvas); }
+  .preview-zoom-control { display: none; }
+  main > .workspace { position: absolute; inset: 0 40% 0 0; display: grid; grid-template-rows: var(--mobile-toolbar-height) minmax(0, 1fr); border: 0; }
+  main > .source { position: absolute; inset: 0 0 0 60%; display: flex; flex-direction: column; width: auto; height: auto; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: var(--panel); }
+  #mobile-inspector-resize { display: none; }
+  :root[data-mobile-page] .source > .pane-heading { display: block; flex: none; padding: var(--space-md) var(--space-lg); }
+  :root[data-mobile-page] .source .inspector-tabs { display: none; }
+  :root[data-mobile-page] .source #quick-inspector { --_rail-width: var(--mobile-editor-rail-width); padding: var(--space-md) var(--space-lg); }
+  :root[data-mobile-page] .source .inspector-rail { width: var(--mobile-editor-rail-width); margin-right: 0; padding: var(--space-sm) var(--space-xs); border-left: 1px solid var(--line-soft); }
+  :root[data-mobile-page] .source .inspector-rail > .inspector-filter-open { display: none; }
+  :root[data-mobile-page] .source #mobile-inspector-groups > button { min-height: var(--mobile-rail-item-height); }
+  :root[data-mobile-page="home"] .titlebar { display: none; }
+  :root[data-mobile-page="home"] main > .workspace { inset: 0; }
+  :root[data-mobile-page="home"] main > .source { display: none; }
+  :root[data-mobile-page="home"] :is(.mobile-home-header, #mobile-current-card, #mobile-home-empty, .mobile-supported) { display: none; }
+  :root[data-mobile-page="home"] .welcome-main { padding: var(--space-md) var(--space-lg); }
+  :root[data-mobile-page="settings"] main > :not(#settings-workspace) { display: none; }
+  :root[data-mobile-page="settings"] #settings-workspace { display: flex; position: absolute; inset: 0; flex-direction: column; }
+  :root:is([data-mobile-page="resources"], [data-mobile-page="source"], [data-mobile-page="ai"]) main > .workspace { display: none; }
+  :root:is([data-mobile-page="resources"], [data-mobile-page="source"], [data-mobile-page="ai"]) main > .source { inset: 0; }
+  :root[data-mobile-page="animation"] main > .workspace { inset: 0 40% 0 0; }
+  :root[data-mobile-page="animation"] main > .source { inset: 0 0 0 60%; }
 }
 
-/* -------------------------------------------------------------------------------------------------
- * 7 · Other sheets on phones
- *     The new-skin list scrolled inside a dialog that also scrolled (its buttons were below
- *     the fold). The panel-scale form becomes a column
- *     with a scrolling middle and a footer that stays reachable and opaque.
- * ------------------------------------------------------------------------------------------------- */
-
-/* —— 对话框内容布局（外壳、头、底、按钮都是 components.css 的 .ui-dialog） —— */
+/* —— 图片与样式选择器：桌面原生尺寸，手机为底部面板 —— */
 .picker-dialog { --_width: 1100px; height: min(760px, calc(var(--viewport-height) - var(--space-2xl))); overflow: hidden; }
 .picker-dialog[data-size="full"] {
   --_dialog-travel: none;
@@ -2831,271 +2832,14 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
     height: min(var(--mobile-picker-height), calc(var(--viewport-height) - var(--titlebar-height)));
     max-height: calc(var(--viewport-height) - var(--titlebar-height));
     margin: 0;
-    padding: var(--space-lg) 0 var(--safe-area-bottom);
+    padding: var(--space-lg) 0 calc(var(--space-lg) + var(--safe-area-bottom));
     border: 0;
-    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    border-radius: var(--mobile-sheet-radius) var(--mobile-sheet-radius) 0 0;
   }
-  :root[data-mobile-pane="inspector"] .picker-dialog:not([data-size="full"]) { max-height: calc(var(--viewport-height) - var(--titlebar-height) - var(--mobile-preview-height)); }
   .picker-dialog:not([data-size="full"])::before { content: ""; position: absolute; top: var(--space-sm); left: 50%; width: var(--space-2xl); height: var(--space-xs); border-radius: var(--radius-full); background: var(--line-strong); transform: translateX(-50%); }
 }
 
-
-
-/* Phone layout reuses the existing canvas, file, and resource views. */
-#mobile-project-toggle,
-#mobile-bottom-surface,
-.mobile-page-heading,
-.mobile-preview-return,
-.mobile-select-chevron,
-#mobile-home-local { display: none; }
-@media (max-width: 760px) and (orientation: portrait) {
-  body.app-window main { height: var(--mobile-workspace-height); }
-  /* Safari 从贴边的固定元素取色，导航胶囊单独保留模糊。 */
-  #mobile-bottom-surface {
-    display: block;
-    position: fixed;
-    inset: auto 0 0;
-    height: var(--mobile-navigation-height);
-    background-color: var(--_bottom-surface, var(--window));
-    pointer-events: none;
-  }
-  :root[data-mobile-welcome="false"]:not([data-mobile-resource="true"], [data-mobile-settings-open]) #mobile-bottom-surface { --_bottom-surface: var(--panel); }
-  :root[data-mobile-source]:not([data-mobile-settings-open]) #mobile-bottom-surface { --_bottom-surface: var(--source-background); }
-  :root[data-mobile-page="ai"]:not([data-mobile-settings-open]) #mobile-bottom-surface { --_bottom-surface: var(--material-panel); }
-  /* 停靠检查器与画布共用整个可用视口。 */
-  :root[data-mobile-page="edit"][data-mobile-pane="inspector"][data-mobile-mode="edit"]:not([data-mobile-source], [data-mobile-settings-open]) body.app-window main {
-    height: calc(var(--viewport-height) - var(--titlebar-height));
-    --_inspector-navigation-inset: var(--mobile-navigation-height);
-  }
-  :root[data-mobile-page="edit"][data-mobile-pane="inspector"][data-mobile-mode="edit"]:not([data-mobile-source], [data-mobile-settings-open]) #mobile-bottom-surface {
-    height: var(--mobile-navigation-edge-gap);
-    min-height: var(--space-md);
-  }
-  :root[data-mobile-page="edit"][data-mobile-pane="inspector"][data-mobile-mode="edit"]:not([data-mobile-resource="true"], [data-mobile-source], [data-mobile-settings-open]):has(main > .source[data-mobile-inspector-view="properties"]) #mobile-bottom-surface { display: none; }
-  :root[data-keyboard-open="true"] #mobile-bottom-surface { display: none; }
-  :root[data-mobile-welcome="false"] #mobile-project-toggle { display: grid; place-items: center; }
-  .titlebar { gap: var(--space-2xs); padding-inline: var(--mobile-page-left) var(--mobile-page-right); }
-  .titlebar .ui-icon { width: var(--icon-size-md); height: var(--icon-size-md); }
-  :root[data-mobile-welcome="true"] .titlebar { display: none; }
-  :root[data-mobile-welcome="true"] body.app-window main { height: calc(var(--viewport-height) - var(--mobile-navigation-height)); }
-  :root[data-mobile-welcome="true"] main > .workspace { grid-template-rows: minmax(0, 1fr); }
-  main > aside, main > .workspace { height: 100%; }
-  /* 图层入口占据剩余宽度，其他控件保持固定宽度。 */
-  .preview-toolbar {
-    display: flex;
-    min-width: 0;
-    height: calc(var(--control-height-sm) + var(--space-xs));
-    align-items: center;
-    gap: var(--space-xs);
-    z-index: 1;
-    padding-inline: var(--mobile-page-left) var(--mobile-page-right);
-    background: var(--panel);
-  }
-  .preview-toolbar-start, .preview-toolbar-end { display: contents; }
-  .preview-mode-control { display: none; }
-  .workspace:has(.preview-toolbar .ui-preview-modes[open]) { overflow: visible; z-index: 1; }
-  .preview-toolbar:has(.ui-preview-modes[open]) { z-index: 8; }
-  .preview-toolbar :is(#device-control, #preview-layer-press, #mobile-preview-more, #preview-layout-control) { display: none; }
-  .preview-toolbar #mobile-canvas-options { display: inline-flex; }
-  .preview-toolbar :is(.ui-icon-button, .ui-canvas-layer-status) { --_height: var(--control-height-sm); }
-  .preview-toolbar .ui-icon-button { flex: none; }
-  .preview-toolbar .ui-icon { width: var(--icon-size-md); height: var(--icon-size-md); }
-  .preview-toolbar #skin-state-control {
-    position: relative;
-    flex: none;
-    width: calc(var(--control-height-sm) * 2);
-    height: var(--control-height-sm);
-    min-height: 0;
-    justify-content: center;
-    gap: var(--space-2xs);
-    padding-inline: var(--space-sm);
-  }
-  .preview-toolbar #skin-state { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
-  .preview-toolbar #skin-state-control::after { content: none; }
-  .preview-toolbar .mobile-select-chevron { display: block; flex: none; color: var(--tertiary); }
-  .preview-toolbar .mobile-select-chevron > .ui-icon { width: var(--icon-size-xs); height: var(--icon-size-xs); }
-  .preview-toolbar .skin-state-value {
-    position: static;
-    min-width: 0;
-    text-overflow: ellipsis;
-    font-weight: var(--font-weight-medium);
-  }
-  @media (max-width: 360px) {
-    .preview-toolbar { gap: var(--space-2xs); padding-inline: max(var(--space-sm), var(--safe-area-left)) max(var(--space-sm), var(--safe-area-right)); }
-  }
-  :root:not([data-mobile-mode="edit"]) .preview-toolbar { display: none; }
-  .canvas-wrap.empty { padding: 0; overflow: hidden; }
-  .canvas-wrap:where(:not(.empty)) { margin: 0; padding: var(--space-md); border: 0; border-radius: 0; }
-  .mobile-app-more .ui-menu > [data-mobile-action="toggle-guides"],
-  .mobile-app-more .ui-menu > [data-mobile-action="mobile-preview-theme"] { display: none; }
-  /* 编辑模式的画布选项都在工具行的「画布」面板里，「更多」只在交互预览中重复提供。 */
-  :root[data-mobile-mode="edit"] .mobile-app-more .ui-menu > :is([data-mobile-action="mobile-canvas-options"], [data-mobile-action="canvas-gestures"]) { display: none; }
-  .canvas-wrap.empty .empty-state { display: grid; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
-  .welcome-main { padding: 0 var(--mobile-page-right) var(--space-lg) var(--mobile-page-left); overflow-y: auto; gap: var(--space-lg); background: var(--window); }
-  .mobile-welcome-hero { display: flex; justify-content: space-between; align-items: center; gap: var(--space-sm); position: sticky; top: 0; z-index: 2; background: var(--window); min-height: calc(var(--mobile-header-height) + var(--safe-area-top)); padding-block: calc(var(--space-sm) + var(--safe-area-top)) var(--space-sm); }
-  .mobile-welcome-hero h1 { margin: 0; font-size: var(--font-size-page); font-weight: var(--font-weight-semibold); line-height: 1.2; }
-  .mobile-welcome-hero p { margin: var(--space-2xs) 0 0; color: var(--secondary); font-size: var(--font-size-xs); }
-  #mobile-web-edition:not([hidden]) { display: inline-flex; align-items: center; gap: var(--space-xs); background: var(--panel); }
-  #mobile-web-edition .ui-icon { width: var(--icon-size-sm); height: var(--icon-size-sm); color: var(--state-ok); }
-  .mobile-welcome-empty:has(> .mobile-welcome-preview:not([hidden])),
-  .mobile-recent-empty .mobile-welcome-empty { display: grid; gap: var(--space-sm); text-align: center; }
-  .welcome-main:not(.mobile-recent-empty) .mobile-welcome-empty > :is(h2, p) { display: none; }
-  .mobile-welcome-preview:not([hidden]) { display: grid; }
-  .mobile-welcome-preview { position: relative; grid-template-rows: minmax(0, 1fr); height: var(--mobile-home-preview-height); padding: calc(var(--space-xl) * 2) var(--space-md) var(--space-md); border: 1px solid var(--line); border-radius: var(--radius-home); }
-  .mobile-welcome-current { transition: border-color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard); }
-  .mobile-welcome-preview-image { position: relative; min-width: 0; min-height: 0; padding: 0; place-content: stretch; place-items: center; }
-  .mobile-welcome-preview-image > :is(img, canvas) { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
-  .mobile-welcome-preview .ui-badge { min-width: 0; }
-  #mobile-welcome-current-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #mobile-welcome-current-format { flex: none; }
-  .mobile-welcome-current:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
-  .mobile-welcome-current:active { transform: scale(0.99); }
-  @media (hover: hover) { .mobile-welcome-current:hover { border-color: var(--line-strong); } }
-  .mobile-welcome-preview-labels { position: absolute; inset: var(--space-md) var(--space-md) auto; display: flex; justify-content: space-between; gap: var(--space-sm); }
-  .mobile-welcome-preview-labels .ui-badge { display: inline-flex; align-items: center; gap: var(--space-xs); background: var(--panel); }
-  .mobile-welcome-preview-labels .ui-badge[hidden] { display: none; }
-  .mobile-welcome-preview-labels .ui-icon { width: var(--icon-size-sm); height: var(--icon-size-sm); }
-  .mobile-welcome-empty h2 { margin: 0; color: var(--text); font-size: var(--font-size-title); font-weight: var(--font-weight-semibold); }
-  .mobile-welcome-empty p { margin: 0; color: var(--secondary); font-size: var(--font-size-sm); }
-  .mobile-welcome-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); }
-  .welcome-main:not(.mobile-recent-empty) { padding-bottom: calc(var(--mobile-control-height) + var(--space-lg)); }
-  .welcome-main:not(.mobile-recent-empty) .mobile-welcome-actions {
-    position: absolute;
-    z-index: 1;
-    inset-inline: var(--mobile-page-left) var(--mobile-page-right);
-    bottom: var(--space-sm);
-    padding-block: var(--space-xs);
-    background: var(--window);
-  }
-  .mobile-welcome-actions > .ui-button { --_height: var(--mobile-control-height); min-height: var(--mobile-control-height); font-size: var(--font-size-md); }
-  .mobile-welcome-actions > #mobile-welcome-open { background-color: var(--panel); border-color: var(--line); }
-  #mobile-home-local:not([hidden]) { display: grid; gap: var(--space-sm); margin-top: var(--space-sm); }
-  #mobile-home-local > header { display: flex; justify-content: space-between; gap: var(--space-sm); align-items: baseline; }
-  #mobile-home-local h2 { margin: 0; font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); }
-  #mobile-home-local small { color: var(--secondary); font-size: var(--font-size-xs); }
-  #mobile-home-local ul { margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-xl); background: var(--panel); list-style: none; }
-  #mobile-home-local .ui-list-item { min-height: var(--mobile-primary-height); padding-inline: var(--space-md); border-radius: 0; cursor: inherit; }
-  #mobile-home-local .ui-list-item + .ui-list-item { border-top: 1px solid var(--line-soft); }
-  #mobile-home-local .ui-list-item > .ui-icon { color: var(--secondary); }
-  .welcome-recent { margin-top: var(--space-md); gap: var(--space-md); }
-  .welcome-recent .welcome-section-head { flex-wrap: wrap; gap: var(--space-sm); }
-  .welcome-recent .welcome-section-head h2 { font-size: var(--font-size-homesection); line-height: 1.5; }
-  .welcome-recent .welcome-section-head > :is(#welcome-recent-hint, #recent-clear) { display: none; }
-  #recent-pagination:not([hidden]) ~ #recent-selection { margin-left: auto; }
-  #recent-selection .ui-button { min-height: var(--mobile-control-height); }
-  #recent-pagination .ui-icon-button { width: var(--mobile-control-height); height: var(--mobile-control-height); }
-  .welcome-recent .recent-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; border: 1px solid var(--line); border-radius: var(--radius-home); background: var(--panel); overflow: hidden; }
-  main > aside > .pane-heading { flex-wrap: wrap; }
-  :root[data-mobile-resource="true"] main > .workspace { visibility: hidden; pointer-events: none; }
-  :root[data-mobile-preview="true"]:not([data-mobile-settings-open]) body.app-window main {
-    height: calc(var(--viewport-height) - var(--titlebar-height));
-  }
-  :root[data-mobile-preview="true"]:not([data-mobile-settings-open]) .titlebar { border-bottom: 0; }
-  :root[data-mobile-preview="true"]:not([data-mobile-settings-open]) #mobile-bottom-surface {
-    --_bottom-surface: var(--preview-canvas-background);
-    height: var(--mobile-navigation-edge-gap);
-    min-height: var(--space-md);
-  }
-  :root[data-mobile-mode="preview"][data-mobile-welcome="false"] main > .workspace { grid-template-rows: minmax(0, 1fr); }
-  :root[data-mobile-preview="true"][data-mobile-welcome="false"] main > .workspace { height: 100%; }
-  :root[data-mobile-mode="preview"]:not([data-mobile-source]) :is(main > .source, #mobile-inspector-resize) { visibility: hidden; pointer-events: none; }
-  :root[data-mobile-preview="true"]:not([data-keyboard-open="true"]) .mobile-preview-return {
-    display: flex;
-    position: absolute;
-    bottom: var(--mobile-preview-action-offset);
-    inset-inline: var(--mobile-page-left) var(--mobile-page-right);
-    min-height: var(--mobile-control-height);
-  }
-  :root[data-mobile-preview="true"] .ui-button.ui-canvas-layer-status { display: none; }
-  :root[data-mobile-preview="true"] .device-screen .simulation { visibility: hidden; }
-  :root[data-mobile-mode="preview"] .device-shell { margin-bottom: 0; }
-  :root[data-mobile-preview="true"] .canvas-wrap {
-    padding-block: 0 var(--mobile-preview-bottom-inset);
-  }
-}
-.mobile-route-title, .mobile-route-close { display: none; }
-@media (max-width: 760px) and (orientation: portrait) {
-  :root:is([data-mobile-resource="true"], [data-mobile-source]) .titlebar :is(.titlebar-center, .mobile-quick-actions, #mobile-app-more) { display: none; }
-  :root:is([data-mobile-resource="true"], [data-mobile-source]) .titlebar .mobile-route-title { flex: 1; min-width: 0; display: block; margin-inline: var(--space-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-lg); }
-  :root:is([data-mobile-resource="true"], [data-mobile-source]) .titlebar-right { order: 1; }
-  :root[data-mobile-resource="true"] .titlebar .mobile-route-close { display: grid; place-items: center; }
-  main > aside > .pane-heading { display: flex; padding: var(--space-md) var(--mobile-page-gutter); }
-  main > aside > .pane-heading :is(.mobile-page-heading, #mobile-files-close) { display: none; }
-  main > aside .sidebar-view-control { width: 100%; }
-  #files .sidebar-overview { padding: 0 var(--space-xs) var(--space-md); }
-  #files .nav-item:not([data-layout="tile"], .skin-card-preview) { min-height: var(--mobile-control-height); }
-  :root[data-mobile-resource="true"] #mobile-inspector-resize { display: none; }
-}
-
-@media (max-width: 760px) and (orientation: portrait) {
-  #document-name { font-size: 0; }
-  #document-name::after { content: attr(data-mobile-name); font-size: var(--font-size-md); }
-}
-
-@media (max-width: 760px) and (orientation: portrait) {
-  :root[data-mobile-resource-list="true"] .titlebar { display: none; }
-  :root[data-mobile-resource-list="true"] body.app-window main { height: calc(var(--viewport-height) - var(--mobile-navigation-height)); }
-  :root[data-mobile-resource-list="true"] .source > .pane-heading { display: none; }
-  :root[data-mobile-resource-list="true"] .source #resource-list-view { gap: var(--space-sm); }
-  .source #resource-list-view > #resource-page-heading { display: flex; flex: none; order: 3; gap: var(--space-sm); min-height: var(--control-height-sm); padding: 0; }
-  .source #resource-page-heading > #resource-create-style { flex: none; }
-  .source #resource-page-heading > #resource-create-style:not([hidden]) { white-space: nowrap; }
-  :root[data-mobile-resource-list="true"] .source #resource-list-view > .resource-actions { padding-block: var(--space-sm); }
-  :root[data-mobile-resource-list="true"] .source .resource-actions > #resource-upload,
-  :root[data-mobile-resource-list="true"] .source #resource-list-view > .resource-actions:not(:has(#resource-more:not([hidden]))) { display: none; }
-  /* Virtual pages reuse the mobile gallery's two explicit tracks, including on WebView 95. */
-  :root[data-mobile-resource="true"] #resource-gallery > .ui-resource-grid-page { grid-template-columns: inherit; }
-  .source #resource-page-heading > #resource-download { --_height: var(--mobile-control-height); }
-  .source #resource-list-view > .resource-gallery[hidden] { display: none; }
-  .source #resource-page-heading > #resource-list-title { font-size: var(--font-size-md); }
-  .source #resource-gallery[data-kind="sound"] { display: flex; flex-direction: column; overflow: hidden; }
-
-}
-
-@media (max-width: 760px) and (orientation: portrait) {
-  :root[data-mobile-page="ai"] .titlebar { display: none; }
-  :root[data-mobile-page="ai"] body.app-window main { height: calc(var(--viewport-height) - var(--mobile-navigation-height)); }
-}
-
-/* The dock uses the same available space as the canvas; global workspace routes keep their own layout. */
-@media (max-width: 760px) and (orientation: portrait) {
-  :root[data-mobile-dock="true"] #mobile-inspector-resize {
-    position: absolute;
-    z-index: 8;
-    top: var(--mobile-preview-height);
-    left: 50%;
-    transform: translateX(-50%);
-    display: grid;
-    place-items: start center;
-    width: var(--mobile-control-height);
-    height: var(--mobile-control-height);
-    padding: var(--space-xs) 0 0;
-    border: 0;
-    background: transparent;
-    touch-action: none;
-    cursor: ns-resize;
-  }
-  :root[data-mobile-dock="true"] main > .source {
-    top: var(--mobile-preview-height);
-    right: 0;
-    bottom: 0;
-    left: 0;
-    height: auto;
-    padding-top: var(--mobile-dock-grip-inset);
-    border-top: 1px solid var(--line-soft);
-    touch-action: auto;
-  }
-  :root[data-mobile-dock="true"] .source > .source-heading { padding: 0 var(--mobile-page-right) 0 var(--mobile-page-left); }
-  :root[data-mobile-dock="true"] .source .ui-inspector-object { min-height: var(--mobile-control-height); gap: var(--space-sm); padding-bottom: 0; }
-  :root[data-mobile-dock="true"] .source .ui-inspector-object-icon { width: var(--control-height-md); height: var(--control-height-md); border-radius: var(--radius-md); }
-  :root[data-mobile-dock="true"] .source .ui-inspector-object :is(button, summary) { position: relative; z-index: 9; }
-  :root[data-mobile-dock="true"] .source .inspector-tabs { display: none; }
-  :root[data-mobile-dock="true"] .source[data-mobile-inspector-view="source"] #quick-inspector { display: none; }
-  :root[data-mobile-dock="true"] .source [data-mobile-dock-action="done"] { display: grid; place-items: center; width: var(--mobile-control-height); height: var(--mobile-control-height); }
-  :root[data-mobile-dock="true"][data-mobile-panel="peek"]:not([data-mobile-dock-dragging]) .source[data-mobile-inspector-view="properties"] :is(#quick-inspector, [data-mobile-dock-action="done"]) { display: none; }
-}
-
-/* 设置与编辑器共享 main，不改变被隐藏工作区的选中状态。 */
+/* 设置与编辑器共享 main，桌面打开设置时隐藏被覆盖的工作区。 */
 @media (min-width: 761px), (orientation: landscape) {
   body.app-window:has(#settings-workspace:not([hidden])) main { height: var(--viewport-height); }
   body:has(#settings-workspace:not([hidden])) main > :not(#settings-workspace) { display: none; }
@@ -3106,10 +2850,6 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
 }
 @media (min-width: 761px) {
   :root.macos[data-window-material-kind="glass"][data-window-material="on"] body:has(#settings-workspace:not([hidden])) main { background: transparent; }
-}
-@media (max-width: 760px) and (orientation: portrait) {
-  :root[data-mobile-settings-open] body.app-window main { height: calc(var(--viewport-height) - var(--mobile-navigation-height)); }
-  :root[data-mobile-settings-open] :is(.titlebar, main > :not(#settings-workspace)) { display: none; }
 }
 
 /* 弱分隔线独立绘制，不改变面板外形或控件尺寸。 */

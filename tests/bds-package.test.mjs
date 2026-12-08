@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { IniDocument } from '../src/ini.ts'
+import { SkinArchive } from '../src/skin.ts'
 import { encodePng } from '../src/ssf/ssf-png.ts'
 import { globalFirst, MAX_IMAGE_FILES, symbolLayoutFrom, withInheritedSections, withMoreDefaults } from '../src/bds-package.ts'
 import { completeBdsBytes } from './helpers/bds-export.mjs'
@@ -15,6 +16,34 @@ const py9 = [
   '[KEY4]', 'CENTER=F38', 'VIEW_RECT=189,485,350,152', 'BACK_STYLE=5',
   '[LIST]', 'POS=6,5', 'CELL_SIZE=183,120', 'LIST_NUM=4', 'TYPE=0', 'NAMES=， 。', 'FORE_STYLE=9',
 ].join('\n')
+
+test('转换 BDI 和重新导出 BDS 都补齐安卓组合动画计数', async () => {
+  const shared = '[GLOBAL]\r\nANIM_NUM=2\r\n[ANIM2]\r\nTYPE=0\r\n[ANIM9]\r\nBUILD_NUM=1\r\nBUILD_LIST=2,5,2\r\nBUILD_METHOD=1\r\n[ANIM5]\r\nTYPE=3\r\n'
+  const oriented = '[ANIM4]\nTYPE=3\n[ANIM7]\nBUILD_LIST=4\n'
+  const files = {
+    'light/res/anim.ini': strToU8(shared),
+    'dark/land/anim.ini': strToU8(oriented),
+    'dark/port/res/anim.ini': strToU8(oriented),
+  }
+  const bdi = SkinArchive.open(zipSync({
+    'skin/Info.txt': strToU8('SupportDarkMode=1\n'),
+    ...Object.fromEntries(Object.entries(files).map(([path, bytes]) => [
+      'skin/' + path.replace('/', '/skin/'), bytes,
+    ])),
+  }), 'bdi')
+  const converted = unzipSync(await bdi.toBytesAsync('bds'))
+  const exported = unzipSync(await completeBdsBytes(zipSync(files), () => assert.fail('动画计数无需合图')))
+  const expected = {
+    'light/res/anim.ini': shared.replace('ANIM_NUM=2', 'ANIM_NUM=9').replace('BUILD_NUM=1', 'BUILD_NUM=3'),
+    'dark/land/anim.ini': '[GLOBAL]\nANIM_NUM=7\n' + oriented + 'BUILD_NUM=1\n',
+    'dark/port/res/anim.ini': '[GLOBAL]\nANIM_NUM=7\n' + oriented + 'BUILD_NUM=1\n',
+  }
+  for (const [path, expectedText] of Object.entries(expected)) {
+    assert.equal(strFromU8(converted[path]), expectedText, path)
+    assert.equal(strFromU8(exported[path]), expectedText, path)
+    assert.equal(bdi.getText(path.replace('/', '/skin/')), strFromU8(files[path]), path)
+  }
+})
 
 test('GLOBAL 段挪到 css 开头，其余内容不变', () => {
   assert.equal(globalFirst('[STYLE1]\nA=1\n[GLOBAL]\nSTYLE_NUM=1\n[STYLE2]\nB=2\n'), '[GLOBAL]\nSTYLE_NUM=1\n[STYLE1]\nA=1\n[STYLE2]\nB=2\n')

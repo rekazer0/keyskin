@@ -66,12 +66,14 @@ const builtInProjectTemplatePaths: Record<string, string> = {
   "palm-harmony": "/templates/palm-harmony.sxi",
 }
 
-/**
- * 包内没有 demo 图的内置模板，用随应用发布的静态预览图兜底。图片是用同一套预览
- * 逻辑离线导出的，运行时只当普通图片加载，不再实时渲染。
- */
 const builtInProjectTemplatePreviewPaths: Record<string, string> = {
   "default-android": "/templates/default-android.png",
+  "huawei-swipe-symbols-1080": "/templates/huawei-swipe-symbols-1080.webp",
+  "iqoo-rounded-black": "/templates/iqoo-rounded-black.webp",
+  "oppo-dual-color": "/templates/oppo-dual-color.webp",
+  "oppo-swipe-down": "/templates/oppo-swipe-down.webp",
+  "palm-harmony": "/templates/palm-harmony.webp",
+  "xiaomi-unified-rounded-blur": "/templates/xiaomi-unified-rounded-blur.webp",
   "official-android-bds": "/templates/official-android-bds.png",
 }
 

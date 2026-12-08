@@ -1,3 +1,4 @@
+import { indexSkinFiles, fileBytes, type SkinFile } from "./skin-file-index.ts"
 import { strFromU8, strToU8, unzipSync, zipSync, inflateSync } from "fflate"
 import type { ExportFormat } from "./export.ts"
 import { IniDocument } from "./ini.ts"
@@ -5,6 +6,7 @@ import { adaptPackageSounds } from "./sounds.ts"
 import { adaptAndroidToolbar, adaptIosToolbar, refreshIosLogo } from "./ios-toolbar.ts"
 import { adaptIosToolbarGeometry } from "./ios-toolbar-geometry.ts"
 import { adaptBdiPanels } from "./bdi-panel-export.ts"
+import { isLegacyAnimationConfig, normalizeLegacyAnimationCounts } from "./legacy-animation.ts"
 import { bdiPinyinListSymbols } from "./preview-items.ts"
 import { SXI_INFO_PATH, SXI_SKIN_PATH, encodeSkinJson, parseSkinJson } from "./palm/sxi-json.ts"
 import { parseZip, patchZip, zipArchiveAsync, validateArchiveLimits, MAX_FILES, safePath, MAX_UNPACKED_BYTES, unpackArchive, isZipEntryEncrypted, hasEncryptedCentralEntries, addZipEntry } from "./skin-zip.ts"
@@ -28,7 +30,7 @@ type PackageLayout =
 type BdaTheme = "light" | "dark"
 type PackageInfo = { layout: PackageLayout; bdaRoots?: Map<BdaTheme, string>; sxiNested?: boolean }
 
-function bdaThemeRoots(files: Map<string, Uint8Array>): Map<BdaTheme, string> | undefined {
+function bdaThemeRoots(files: Map<string, SkinFile>): Map<BdaTheme, string> | undefined {
   const names = [...files.keys()]
   const roots = [...new Set(names.flatMap((name) => {
     const match = name.match(/^(?:(.*)\/)?(?:land|port)\/\d*appearanceConfig$/)
@@ -45,7 +47,7 @@ function bdaThemeRoots(files: Map<string, Uint8Array>): Map<BdaTheme, string> | 
 
   const infoPaths = ["Info.txt", ...candidates.filter(Boolean).map((root) => `${root}/Info.txt`)]
   const declared = infoPaths.flatMap((path) => {
-    const bytes = files.get(path)
+    const bytes = fileBytes(files.get(path))
     const value = bytes && strFromU8(bytes).match(/^AtomSkinName=(.*)$/mi)?.[1]
     return value ? value.split(",").map((item) => item.trim()).filter(Boolean) : []
   })
@@ -70,7 +72,7 @@ function bdaThemeRoots(files: Map<string, Uint8Array>): Map<BdaTheme, string> | 
   return result
 }
 
-function packageInfo(files: Map<string, Uint8Array>, formatHint?: ExportFormat): PackageInfo {
+function packageInfo(files: Map<string, SkinFile>, formatHint?: ExportFormat): PackageInfo {
   const names = [...files.keys()]
   const bdaRoots = bdaThemeRoots(files)
   if (formatHint === "bda" && !bdaRoots) throw new Error("BDA 皮肤缺少 port/land appearanceConfig")
@@ -90,7 +92,7 @@ function packageInfo(files: Map<string, Uint8Array>, formatHint?: ExportFormat):
   const bdsLayout = names.some((name) => /^(?:dark|light)\/(?:land|port|res)\//.test(name)) ? "bds-dual"
     : names.some((name) => /^(?:land|port|res)\//.test(name)) ? "bds-single" : undefined
   const infoPath = names.find((name) => /^info\.txt$/i.test(name))
-  const rootInfo = infoPath && files.get(infoPath)
+  const rootInfo = infoPath && fileBytes(files.get(infoPath))
   // Some BDS packages retain a second tree under skin/. Android uses the root layout.
   if (bdsLayout && (formatHint === "bds" || !formatHint && rootInfo &&
     /^SupportPlatform[ \t]*=[ \t]*A[ \t]*\r?$/mi.test(strFromU8(rootInfo)))) return { layout: bdsLayout }
@@ -255,8 +257,8 @@ function assertRepackable(from: ExportFormat, to: ExportFormat | undefined): voi
 }
 
 export class SkinArchive {
-  private files: Map<string, Uint8Array>
-  private originals: Map<string, Uint8Array>
+  private files: Map<string, SkinFile>
+  private originals: Map<string, SkinFile>
   private sourceBytes: Uint8Array
   private sourceZip?: ReturnType<typeof parseZip>
   private layout: PackageLayout
@@ -269,17 +271,17 @@ export class SkinArchive {
   /** Bumped whenever file contents or paths change, so callers can skip redundant redraws. */
   revision = 0
 
-  private constructor(files: Map<string, Uint8Array>, sourceBytes: Uint8Array, formatHint?: ExportFormat) {
+  private constructor(files: Map<string, SkinFile>, sourceBytes: Uint8Array, formatHint?: ExportFormat, indexedZip?: ReturnType<typeof parseZip>) {
     this.files = files
     this.originals = new Map(files)
-    this.sourceBytes = sourceBytes.slice()
+    this.sourceBytes = indexedZip ? sourceBytes : sourceBytes.slice()
     const info = packageInfo(files, formatHint)
     this.layout = info.layout
     this.bdaRoots = info.bdaRoots
     this.sxiNested = info.sxiNested ?? false
     this.rebuildPathMap()
     try {
-      this.sourceZip = parseZip(this.sourceBytes)
+      this.sourceZip = indexedZip ?? parseZip(this.sourceBytes)
     } catch {
       this.sourceZip = undefined
     }
@@ -353,21 +355,23 @@ export class SkinArchive {
     const sourceBytes = normalizeArchive(bytes)
     validateArchiveLimits(sourceBytes)
 
+    const indexed = indexSkinFiles(sourceBytes)
+    if (indexed) {
+      const archive = new SkinArchive(indexed.files, indexed.bytes, formatHint, indexed.zip)
+      onProgress?.(1)
+      return archive
+    }
     const unpacked = await unpackArchive(sourceBytes, onProgress)
     const names = Object.keys(unpacked)
     if (names.length > MAX_FILES) throw new Error(`皮肤包含过多文件（${names.length}）`)
 
     let total = 0
     const files = new Map<string, Uint8Array>()
-    for (const [index, name] of names.entries()) {
+    for (const name of names) {
       if (!safePath(name)) throw new Error(`皮肤包含不安全路径：${name}`)
       total += unpacked[name].byteLength
       if (total > MAX_UNPACKED_BYTES) throw new Error("皮肤解压后超过 256 MB")
       files.set(name, unpacked[name])
-      if (onProgress && ((index + 1) % 50 === 0 || index + 1 === names.length)) {
-        onProgress(0.85 + (index + 1) / names.length * 0.1)
-        await new Promise<void>((resolve) => setTimeout(resolve, 0))
-      }
     }
     onProgress?.(1)
     return new SkinArchive(files, sourceBytes, formatHint)
@@ -397,7 +401,7 @@ export class SkinArchive {
   sourceFiles(): Array<{ path: string; data: Uint8Array }> {
     return [...this.files.entries()]
       .filter(([path]) => !path.endsWith("/"))
-      .map(([path, data]) => ({ path, data: data.slice() }))
+      .map(([path, data]) => ({ path, data: fileBytes(data).slice() }))
   }
 
   sourcePaths(): string[] {
@@ -413,9 +417,13 @@ export class SkinArchive {
     return this.sourceZip?.entries.filter(isZipEntryEncrypted).map((entry) => entry.name) ?? []
   }
 
+  private unpackedFiles(): Record<string, Uint8Array> {
+    return Object.fromEntries([...this.files].map(([name, data]) => [name, fileBytes(data)]))
+  }
+
   normalizedBytes(): Uint8Array {
     // 同一份文件表必须得到同一份字节。缺省 mtime 取当前时间，而 ZIP 的 DOS 时间精度是 2 秒。
-    return zipSync(Object.fromEntries(this.files), { level: 6, mtime: Date.UTC(1980, 6, 1) })
+    return zipSync(this.unpackedFiles(), { level: 6, mtime: Date.UTC(1980, 6, 1) })
   }
 
   sourcePath(path: string): string {
@@ -423,7 +431,7 @@ export class SkinArchive {
   }
 
   getSourceBytes(path: string): Uint8Array | undefined {
-    return this.files.get(path)
+    return fileBytes(this.files.get(path))
   }
 
   canonicalSourcePath(path: string): string {
@@ -433,13 +441,17 @@ export class SkinArchive {
     return canonicalPath(path, this.layout, this.bdaRoots)
   }
 
+  hasFile(path: string): boolean {
+    return this.files.has(this.canonicalToRaw.get(path) ?? path)
+  }
+
   isText(path: string): boolean {
     const extension = path.split(".").pop()?.toLowerCase() ?? ""
-    return this.getBytes(path) !== undefined && (TEXT_EXTENSIONS.has(extension) || this.layout === "sxi" && extension === "json")
+    return this.hasFile(path) && (TEXT_EXTENSIONS.has(extension) || this.layout === "sxi" && extension === "json")
   }
 
   isImage(path: string): boolean {
-    return this.getBytes(path) !== undefined && path.toLowerCase().endsWith(".png")
+    return this.hasFile(path) && path.toLowerCase().endsWith(".png")
   }
 
   isBdaConfig(path: string): boolean {
@@ -447,7 +459,7 @@ export class SkinArchive {
   }
 
   getBytes(path: string): Uint8Array | undefined {
-    return this.files.get(this.canonicalToRaw.get(path) ?? path)
+    return fileBytes(this.files.get(this.canonicalToRaw.get(path) ?? path))
   }
 
   /** A field the skin declares about itself: Info.txt `Name` / `Author`, or phoneTheme.ini `skin_name` / `skin_author` for Sogou. */
@@ -482,7 +494,7 @@ export class SkinArchive {
 
   setBytes(path: string, bytes: Uint8Array): void {
     const raw = this.canonicalToRaw.get(path) ?? rawPath(path, this.layout, this.bdaRoots, this.sxiNested)
-    const current = this.files.get(raw)
+    const current = fileBytes(this.files.get(raw))
     if (current && current.length === bytes.length && current.every((byte, index) => byte === bytes[index])) {
       return
     }
@@ -492,7 +504,7 @@ export class SkinArchive {
     this.canonicalToRaw.set(path, raw)
     if (isNewPath) this.cachedNames = undefined
     if (this.layout === "sxi" && path === SXI_SKIN_PATH) this.syncSxiInfo(bytes)
-    const original = this.originals.get(raw)
+    const original = fileBytes(this.originals.get(raw))
     if (original && original.length === bytes.length && original.every((byte, index) => byte === bytes[index])) {
       this.changed.delete(path)
       this.changedRaw.delete(raw)
@@ -539,7 +551,7 @@ export class SkinArchive {
       const savedCanonical = new Set(saved.canonicalToRaw.keys())
       for (const [canonical, raw] of this.canonicalToRaw) {
         const original = saved.getBytes(canonical)
-        const current = this.files.get(raw)
+        const current = fileBytes(this.files.get(raw))
         if (original) this.originals.set(raw, original)
         if (!original || !current || original.length !== current.length || original.some((byte, index) => byte !== current[index])) {
           this.changed.add(canonical)
@@ -617,6 +629,11 @@ export class SkinArchive {
       let data = source
       // 转成 Android 包时一并清掉文本文件里的假 BOM 和结尾 NUL，否则下游按 UTF-8 解析会丢掉首个段。
       if (bdiToBds && this.isText(path)) data = withoutTextNoise(data) ?? data
+      if (bdiToBds && isLegacyAnimationConfig(path)) {
+        const text = strFromU8(data)
+        const normalized = normalizeLegacyAnimationCounts(text)
+        if (normalized !== text) data = strToU8(normalized)
+      }
       if (bdiToBds && /\.til$/i.test(path)) data = bdiTilesForAndroid(path, data)
       if (bdiToBds && /\/py_9\.ini$/i.test(path)) {
         const layout = IniDocument.parse(strFromU8(data))
@@ -693,9 +710,9 @@ export class SkinArchive {
     }
     if (this.format !== "bdi") {
       if (this.needsThemeRepack()) return zipArchiveAsync(this.promotedBdaFiles() ?? this.packagedFiles(this.format))
-      if (!this.sourceZip || (sameFormat && !reuseSource)) return zipArchiveAsync(Object.fromEntries(this.files))
+      if (!this.sourceZip || (sameFormat && !reuseSource)) return zipArchiveAsync(this.unpackedFiles())
     } else if (sameFormat && !reuseSource) {
-      return zipArchiveAsync(Object.fromEntries(this.files))
+      return zipArchiveAsync(this.unpackedFiles())
     }
     return this.toBytes(format)
   }
@@ -730,14 +747,14 @@ export class SkinArchive {
     if (this.needsThemeRepack()) return zipSync(this.promotedBdaFiles() ?? this.packagedFiles(this.format), { level: 6 })
     const sourceZip = this.sourceZip
     if (!reuseSource || !sourceZip) {
-      return zipSync(Object.fromEntries(this.files), { level: 6 })
+      return zipSync(this.unpackedFiles(), { level: 6 })
     }
 
     const changes = new Map<string, Uint8Array | undefined>()
     const sourceNames = new Set(sourceZip.entries.map((entry) => entry.name))
     for (const name of sourceNames) if (!this.files.has(name)) changes.set(name, undefined)
     for (const [name, data] of this.files) {
-      if (!sourceNames.has(name) || this.changedRaw.has(name)) changes.set(name, data)
+      if (!sourceNames.has(name) || this.changedRaw.has(name)) changes.set(name, fileBytes(data))
     }
     return patchZip(sourceZip, changes)
   }

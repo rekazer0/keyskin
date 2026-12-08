@@ -3,7 +3,8 @@
 
 import { loadBuiltInProjectTemplate } from "../operations.ts"
 import { SkinArchive } from "../skin.ts"
-import { ssfSkeleton, type SsfTemplates } from "../ssf/ssf-convert.ts"
+import { ssfSkeleton } from "../ssf/ssf-skeleton.ts"
+import type { SsfTemplates } from "../ssf/ssf-convert.ts"
 import { selectedVariant } from "./bda-documents"
 import { layout, orientation, theme } from "./dom"
 import { showStatus } from "./file-operations"
@@ -17,19 +18,17 @@ import { isSsfBoardPath, ssfBoardDocument, ssfDocumentPackage } from "./ssf-docu
 
 export { ssfDocumentPackage } from "./ssf-documents"
 
+export async function loadSogouTemplate(): Promise<SkinArchive> {
+  return appState.sogouTemplate ??= await SkinArchive.openAsync(await loadBuiltInProjectTemplate("official-sogou"))
+}
+
 export async function ssfTemplates(): Promise<SsfTemplates> {
-  if (!appState.ssfTemplates) {
-    const [bdaBytes, sogouBytes] = await Promise.all([
-      loadBuiltInProjectTemplate("default-android"),
-      loadBuiltInProjectTemplate("official-sogou"),
-    ])
-    const bda = SkinArchive.open(bdaBytes, "bda")
-    appState.ssfTemplates ??= {
-      bda,
-      sogou: SkinArchive.open(sogouBytes),
-    }
-  }
-  return appState.ssfTemplates
+  const [bda, sogou] = await Promise.all([
+    appState.bdaTemplate ?? loadBuiltInProjectTemplate("default-android").then(bytes => SkinArchive.openAsync(bytes, "bda")),
+    loadSogouTemplate(),
+  ])
+  appState.bdaTemplate = bda
+  return { bda, sogou }
 }
 
 /**
@@ -39,12 +38,12 @@ export async function ssfTemplates(): Promise<SsfTemplates> {
  */
 export function rebuildSsfPreview(): string[] {
   const archive = appState.archive
-  if (archive?.format !== "ssf" || !appState.ssfTemplates) return []
+  if (archive?.format !== "ssf" || !appState.sogouTemplate) return []
   const pkg = ssfDocumentPackage(archive)
   const actions = [...pkg.themes.keys()].map((theme) => pkg.skin(theme).entries().filter(({ key }) => key === "L_KEY" || key === "TEXT"))
   const key = `${pkg.resolution}|${[...pkg.themes.keys()].join(",")}|${JSON.stringify(actions)}`
   if (appState.ssfSkeleton?.archive !== archive || appState.ssfSkeleton.key !== key) {
-    appState.ssfSkeleton = { archive, key, boards: ssfSkeleton(pkg, appState.ssfTemplates.sogou) }
+    appState.ssfSkeleton = { archive, key, boards: ssfSkeleton(pkg, appState.sogouTemplate) }
     const board = ssfBoardDocument(appState.layoutPath)
     if (board) appState.layoutDocument = board
   }

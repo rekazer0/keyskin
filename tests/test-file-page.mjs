@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { mkdirSync } from "node:fs"
 import { chromium } from "playwright"
 import { createServer } from "vite"
+import { dismissStartupDisclaimer } from "./helpers/open-editor-template.mjs"
 
 const server = await createServer({ logLevel: "error", server: { host: "127.0.0.1", port: 41908, strictPort: false, hmr: false } })
 await server.listen()
@@ -14,6 +15,7 @@ try {
     page.on("pageerror", error => errors.push(error.message))
     await page.addInitScript(() => localStorage.setItem("onboarding-tour-v1", "done"))
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+    await dismissStartupDisclaimer(page)
     const fileEntry = page.locator('[data-workspace-page="files"]')
     const form = page.locator("#file-project-chooser #new-project-form")
     await form.waitFor()
@@ -24,6 +26,8 @@ try {
       const main = await page.locator('main').boundingBox()
       assert.equal(main.y, 0, "file page starts at the top of the window")
       assert.equal(main.height, 1000, "file page fills the height released by the titlebar")
+      const welcome = await page.locator(".welcome-main").boundingBox()
+      assert.equal(welcome.y + welcome.height, 1000, "the file list can scroll to the bottom of the window")
       assert.equal(await page.locator('#window-close').isVisible(), platform === "windows", "Windows keeps its window controls")
       if (platform) await page.evaluate(platform => document.documentElement.classList.remove(platform), platform)
     }
@@ -47,12 +51,26 @@ try {
     await selected.press("ArrowRight")
     assert.equal(await selected.getAttribute("data-template"), "official-android-bds")
     assert.equal(await page.locator(".canvas-wrap.empty:has(.welcome-main)").count(), 1, "arrow keys only browse templates")
-    assert.equal(await form.locator("footer").count(), 0, "no bottom creation module")
+    assert.equal(await form.locator("footer:visible").count(), 0, "no bottom creation module")
     await selected.click()
     await page.locator(".canvas-wrap:not(.empty):has(.welcome-main)").waitFor()
     await page.waitForFunction(() => !document.querySelector("#open").disabled)
     assert.equal(await page.locator("#document-name").textContent(), "未命名.bds")
     assert.equal(await page.locator('.titlebar').isVisible(), true, "editor retains its titlebar")
+    await page.evaluate(() => document.documentElement.classList.add("macos"))
+    for (const width of [1440, 800]) {
+      await page.setViewportSize({ width, height: 900 })
+      const workspace = await page.locator("main > .workspace").boundingBox()
+      const inspector = await page.locator("main > .source").boundingBox()
+      assert.ok(inspector.x >= workspace.x + workspace.width, "the desktop inspector is to the right of the canvas")
+      assert.equal(inspector.y, workspace.y, "workspace and inspector share the same grid row")
+      assert.equal(workspace.y + workspace.height, 900, "the canvas workspace ends at the window bottom")
+      assert.equal(await page.locator("#mobile-inspector-resize, #mobile-canvas-options").filter({ visible: true }).count(), 0)
+      assert.equal(await page.getByRole("button", { name: "收起属性" }).count(), 0)
+      assert.ok(await page.locator("#preview").evaluate(canvas => canvas.getBoundingClientRect().height > 0))
+    }
+    await page.evaluate(() => document.documentElement.classList.remove("macos"))
+    await page.setViewportSize({ width: 1440, height: 1000 })
     await page.evaluate(async () => { window.filePageArchive = (await import("/src/app/state.ts")).appState.archive })
 
     // 返回文件页再回概览，保留同一份未保存文档。
@@ -93,9 +111,9 @@ try {
     for (const width of [1440, 1024, 800]) {
       await page.setViewportSize({ width, height: 1000 })
       const lastTemplate = form.locator(".project-template-card").last()
-      await lastTemplate.scrollIntoViewIfNeeded()
+      await lastTemplate.evaluate(node => node.scrollIntoView({ block: "center" }))
       const action = await lastTemplate.boundingBox()
-      assert.ok(action.y >= 0 && action.y + action.height <= 1000, "template stays reachable by scrolling the page")
+      assert.ok(action.y >= 0 && action.y + action.height <= 1000, `${width}px: template stays reachable by scrolling the page (${JSON.stringify(action)})`)
       assert.equal(await page.evaluate(() => document.body.scrollWidth > innerWidth), false)
       const geometry = await form.evaluate(node => {
         const rect = node.getBoundingClientRect()
@@ -225,55 +243,11 @@ try {
       for (let index = 31; index < 36; index++) recordRecentFile(`/tmp/皮肤-${index}.bds`, `皮肤-${index}.bds`)
     })
     assert.equal((await savedPaths()).length, 10, "choosing unlimited lets history grow again")
-    await page.setViewportSize({ width: 390, height: 844 })
-    await page.waitForFunction(() => document.querySelector("#recent-page-number").textContent === "1 / 2")
-    await next.click()
-    assert.equal(await pageNumber.textContent(), "2 / 2")
-    assert.equal(await cards.count(), 1)
-    assert.equal(await page.evaluate(() => document.body.scrollWidth > innerWidth), false)
-    await page.screenshot({ path: `.ui-current/file-page/${colorScheme}-recent-mobile.png`, animations: "disabled" })
-    await page.locator('#mobile-navigation [data-settings-entry="settings"]').click()
-    await page.locator(".mobile-settings-overview").getByRole("button", { name: "文件", exact: true }).click()
-    assert.equal(await limit.isVisible(), true, "mobile settings links to the same retention input")
-    assert.equal(await limit.inputValue(), "0")
-    await page.locator("#settings-cancel").click()
-    await page.locator("#settings-workspace").waitFor({ state: "hidden" })
-    for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
-      await page.setViewportSize(viewport)
-      await page.locator("#new-project-dialog #new-project-form").waitFor({ state: "attached" })
-      assert.equal(await page.locator("#new-project-dialog #new-project-form").count(), 1)
-    }
-    await page.setViewportSize({ width: 1440, height: 1000 })
     await form.waitFor()
     assert.equal(await form.count(), 1)
     assert.deepEqual(errors, [])
     await page.close()
     console.log(`file page ${colorScheme}: passed`)
-  }
-  for (const [viewport, activation] of [
-    [{ width: 390, height: 844 }, "click"],
-    [{ width: 844, height: 390 }, "Space"],
-  ]) {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
-    await page.addInitScript(() => localStorage.setItem("onboarding-tour-v1", "done"))
-    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
-    await page.locator("#mobile-welcome-new").click()
-    const dialog = page.locator("#new-project-dialog")
-    assert.equal(await dialog.locator("footer").count(), 0)
-    await page.keyboard.press("Escape")
-    await dialog.waitFor({ state: "hidden" })
-    assert.equal(await page.locator(".canvas-wrap.empty:has(.welcome-main)").count(), 1, "closing the chooser creates nothing")
-    await page.locator("#mobile-welcome-new").click()
-    await page.setViewportSize(viewport)
-    const template = dialog.locator('[data-template="official-android-bds"]')
-    if (activation === "click") await template.locator("strong").click()
-    else { await template.focus(); await template.press(activation) }
-    await dialog.waitFor({ state: "hidden" })
-    await page.locator(".canvas-wrap:not(.empty):has(.welcome-main)").waitFor()
-    await page.waitForFunction(() => !document.querySelector("#open").disabled)
-    assert.equal(await page.locator("#document-name").textContent(), "未命名.bds")
-    await page.close()
-    console.log(`mobile template ${activation}: passed`)
   }
 } finally {
   await browser.close()

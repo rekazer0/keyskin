@@ -15,7 +15,7 @@ import { composePng, fitPngTo, pngImage, showStatus } from "./file-operations"
 import { renderFiles } from "./file-tree"
 import { populateKeyInspector } from "./key-inspector"
 import { layoutImageTargetLabel, nextResourceBase, setLayerStretch, sliceLayoutImage, type LayoutImageInput } from "./layout-image-replace"
-import { panelSizeFrom } from "./panel-copy"
+import { panelSizeFrom } from "./panel-size"
 import { refreshPreview } from "./preview-render"
 
 export async function replaceBdaLayoutImage(input: LayoutImageInput): Promise<void> {

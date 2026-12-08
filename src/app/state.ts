@@ -28,7 +28,6 @@ import type { createAnimationWorkspace } from "../animation-workspace"
 import type { VisualResolver } from "../atlas.ts"
 import type { SourceEditorValueRange } from "../lazy-source-editor.ts"
 import type { WindowMaterialKind } from "./types"
-import type { SsfTemplates } from "../ssf/ssf-convert.ts"
 import type { JsonObject } from "../palm/sxi-ini.ts"
 import type { SsfPackage } from "../ssf/ssf-package.ts"
 type CandidateSelection = boolean | "input" | "parts"
@@ -51,7 +50,8 @@ export const appState = {
   mobileHomeSkin: undefined as { archive: SkinArchive; preview?: HTMLCanvasElement | HTMLImageElement } | undefined,
   recentStyles: new WeakMap<SkinArchive, Map<string, string[]>>(),
   bdaBase: undefined as SkinArchive | undefined,
-  ssfTemplates: undefined as SsfTemplates | undefined,
+  sogouTemplate: undefined as SkinArchive | undefined,
+  bdaTemplate: undefined as SkinArchive | undefined,
   /** Sogou's official skeleton for the open SSF document's resolution and looks; never part of the document. */
   ssfSkeleton: undefined as { archive: SkinArchive; key: string; boards: SkinArchive } | undefined,
   /** The open `.sxi` document's parsed skin.json, for the archive revision it was read at. */

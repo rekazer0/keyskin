@@ -58,7 +58,8 @@ export function openRenameDialog(name: string, commit: (name: string) => void): 
 export function bindDialog(dialog: HTMLDialogElement, cancel: () => void = () => closeDialog(dialog, "cancel")): void {
   const header = dialog.querySelector(".ui-dialog-header")
   const backOnly = dialog.dataset.dismiss === "back"
-  if (header && (backOnly || dialog.dataset.variant !== "operation" && !dialog.matches('.picker-dialog, .ui-mobile-sheet, .ui-image-editor, [data-variant="tools"]'))) {
+  const closeOnly = dialog.dataset.dismiss === "close"
+  if (!closeOnly && header && (backOnly || dialog.dataset.variant !== "operation" && !dialog.matches('.picker-dialog, .ui-mobile-sheet, .ui-image-editor, [data-variant="tools"]'))) {
     const back = iconButton("arrow-left", "返回上一页", cancel)
     if (backOnly) back.dataset.size = "lg"
     else back.classList.add("ui-mobile-back")

@@ -1,12 +1,11 @@
 import { installClientLogging } from "../../client-log.ts"
-import { installSafeAreaLock } from "../../safe-area.ts"
-import { isTauri, isIOSWeb, scrollbarIdleTimers, source, schedulePointerCoordinates, syncMobileShareLabel, syncUndoButtons, mobileLayoutQuery, mobilePortraitQuery, preview, toolbarPreview, keyboardFields } from "../canvas-interaction"
+import { isIOSWeb, scrollbarIdleTimers, source, schedulePointerCoordinates, syncMobileShareLabel, syncUndoButtons, mobileLayoutQuery, mobilePortraitQuery, preview, toolbarPreview, keyboardFields } from "../canvas-interaction"
 import { installNumberInputWheel } from "../../number-input-wheel.ts"
 import { wheelZoomFactor } from "../../wheel-zoom.ts"
 import { isMixedKeyGeometry, keyEventElement, nudgeMixedKeyGeometry, selectParentObject } from "../key-editing"
 import { closeLayoutOverview, dismissLayoutOverview, fitLayoutOverview, fitLiveKeyboard, openLayoutOverview, panLayoutOverview, stepLayout, zoomLayoutOverview } from "../layout-overview"
 import { renderSourceValueThumbnail, updateSourceFindVisibility, syncInspectorSourceToggle, toggleInspectorSource, updateSourceHighlight } from "../source-panel"
-import { settingsWorkspace, sidebarProjectName, documentName, aiDesignThinking, aiDesignIntensity, aiDesignScope, aiDesignModel, canvasWrap, deviceShell, toolbarStrip, previewCanvas, toolbarCanvas, editorCrosshair, previewCoordinates, previewCoordinateX, previewCoordinateY, mobileUndoButton, undoButton, mobileRedoButton, redoButton, quickInspector, mobileInspectorGroups, bdaInspectorStateButtons, bdaConfigFieldsGroup, files, previewLayout, previewZoomOut, previewZoomFit, previewZoomIn, layoutOverview, previewModeTrigger, previewModes, toolbarMenus, candidateArea, candidateInputText, styleDetailImageButtons, workspaceImage, sourceStyleProxy, toolbarFields, keyFields, mobilePreviewDevice, mobilePreviewState, mobilePreviewOrientation, mobilePreviewTheme, device, deviceControl, skinState, skinStateControl, orientation, theme, mode } from "../dom"
+import { settingsWorkspace, sidebarProjectName, documentName, canvasWrap, deviceShell, toolbarStrip, previewCanvas, toolbarCanvas, editorCrosshair, previewCoordinates, previewCoordinateX, previewCoordinateY, mobileUndoButton, undoButton, mobileRedoButton, redoButton, quickInspector, mobileInspectorGroups, bdaInspectorStateButtons, bdaConfigFieldsGroup, files, previewLayout, previewZoomOut, previewZoomFit, previewZoomIn, layoutOverview, previewModeTrigger, previewModes, toolbarMenus, candidateArea, candidateInputText, styleDetailImageButtons, workspaceImage, sourceStyleProxy, toolbarFields, keyFields, mode } from "../dom"
 import { appState } from "../state"
 import { hydrateIcons } from "../../icons"
 import { hydrateShortcuts } from "../../dom-element"
@@ -23,12 +22,10 @@ import { bindFieldServices } from "../property-rows"
 import { pickAnimationKeys } from "../animation-resource"
 import { populateKeyInspector, renameDocumentTitle } from "../key-inspector"
 import { syncKeyGeometryLayout } from "../key-geometry"
-import { rememberAiDesignModel, setAiDesignScope } from "../ai-panel"
-import { wireWindowControls } from "../window-controls"
-import { closeDialog, initDisclosureReveal, initSegmentSlide } from "../../motion"
+import { initDisclosureReveal, initSegmentSlide } from "../../motion"
 import { wireMobileInspector } from "../mobile-inspector"
 import { previewLayoutRows, previewSkinInfoRow, selectLayoutFile, syncPreviewLayoutSelection } from "../sidebar-layouts"
-import { appViewport, mobileAppMore, mobileMoreActions, mobileModeLabel, mobileSkinThemeLabel, mobileFilesClose, animationObjectHeading, mobileProjectDialog } from "../dom"
+import { animationObjectHeading } from "../dom"
 
 /** 启动环境、全局指针、画布预览、检查器与缩放。只在启动时由 main.ts 按顺序调用一次。 */
 import { wireCanvasLayers } from "../canvas-layers"
@@ -38,13 +35,6 @@ import { selectFile } from "../navigation"
 import { OPENING_ANIMATION, playOpeningAnimation, stopOpeningAnimation } from "../opening-animation"
 
 export function wireCanvasAndInspector(): void {
-  const iosWeb = isIOSWeb()
-  // 内嵌网页由宿主决定边界，Safari 保留全屏视口供浏览器底栏取色。
-  const standalone = matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone
-  if (iosWeb && !standalone && !/\bSafari\/[\d.]+$/.test(navigator.userAgent)) {
-    appViewport.content = appViewport.content.replace("viewport-fit=cover", "viewport-fit=auto")
-    document.documentElement.dataset.viewportFit = "auto"
-  }
   wireAnimationDrop()
   const closeLayers = wirePreviewModes()
   canvasWrap.addEventListener("preview-document-reset", closeLayers)
@@ -66,19 +56,13 @@ export function wireCanvasAndInspector(): void {
     revealSource: () => { updateSourceHighlight(); scrollSelectedSource() },
   })
   installClientLogging(document.querySelector<HTMLElement>("#about-update")?.dataset.currentVersion ?? "unknown")
-  installSafeAreaLock(!iosWeb)
-  document.documentElement.classList.toggle("macos", isTauri() && navigator.userAgent.includes("Macintosh"))
-  document.documentElement.classList.toggle("windows", isTauri() && navigator.userAgent.includes("Windows"))
-  wireWindowControls()
   initSegmentSlide()
   initDisclosureReveal(files)
   const playOpening = () => {
     dismissLayoutOverview()
     closeLayers()
     if (deviceShell.hidden && appState.layoutPath) selectFile(appState.layoutPath, appState.sidebarView)
-    const ready = mobileProjectDialog.open ? closeDialog(mobileProjectDialog) : undefined
-    if (ready) setMobilePane("canvas")
-    void playOpeningAnimation(ready)
+    void playOpeningAnimation()
   }
   files.addEventListener("click", event => {
     if ((event.target as Element).closest("[data-opening-animation]")) playOpening()
@@ -99,38 +83,6 @@ export function wireCanvasAndInspector(): void {
       previewLayout.focus()
     }
     syncPreviewLayoutSelection()
-  })
-  const openMobilePicker = (control: HTMLElement, picker: HTMLSelectElement) => {
-    control.dataset.mobilePickerOpen = "true"
-    const close = () => {
-      delete control.dataset.mobilePickerOpen
-      picker.removeEventListener("change", close)
-      picker.removeEventListener("blur", close)
-    }
-    picker.addEventListener("change", close)
-    picker.addEventListener("blur", close)
-    picker.focus()
-    try {
-      const showPicker = (picker as HTMLSelectElement & { showPicker?: () => void }).showPicker
-      if (showPicker) showPicker.call(picker)
-      else picker.click()
-    } catch {
-      picker.click()
-    }
-  }
-  mobilePreviewDevice.addEventListener("click", () => {
-    openMobilePicker(deviceControl, device)
-  })
-  mobilePreviewState.addEventListener("click", () => {
-    openMobilePicker(skinStateControl, skinState)
-  })
-  mobilePreviewOrientation.addEventListener("click", () => {
-    const control = document.querySelector<HTMLElement>(".preview-toolbar [data-mobile-choice=\"orientation\"]")
-    openMobilePicker(control ?? orientation, orientation)
-  })
-  mobilePreviewTheme.addEventListener("click", () => {
-    const control = document.querySelector<HTMLElement>(".preview-toolbar [data-mobile-choice=\"theme\"]")
-    openMobilePicker(control ?? theme, theme)
   })
   preview.onAnimationKeys = pickAnimationKeys
   installNumberInputWheel(document, { isMixed: isMixedKeyGeometry, moveMixed: nudgeMixedKeyGeometry })
@@ -185,12 +137,6 @@ export function wireCanvasAndInspector(): void {
     syncSidebarProjectName()
     new MutationObserver(syncSidebarProjectName).observe(documentName, { childList: true, characterData: true, subtree: true })
   }
-  aiDesignThinking.addEventListener("change", () => localStorage.setItem("ai-thinking-level", aiDesignThinking.value))
-  aiDesignIntensity.value = localStorage.getItem("ai-design-intensity") || "balanced"
-  if (!aiDesignIntensity.value) aiDesignIntensity.value = "balanced"
-  aiDesignIntensity.addEventListener("change", () => localStorage.setItem("ai-design-intensity", aiDesignIntensity.value))
-  aiDesignScope.addEventListener("click", () => setAiDesignScope(aiDesignScope.getAttribute("aria-pressed") !== "true"))
-  aiDesignModel.addEventListener("change", rememberAiDesignModel)
   canvasWrap.addEventListener("pointermove", (event) => {
     if (appState.previewPanStart || deviceShell.hidden || preview.planes) return
     const onToolbar = toolbarStrip.contains(event.target as Node)
@@ -248,7 +194,6 @@ export function wireCanvasAndInspector(): void {
   wireMobileInspector()
   setMobilePane("canvas")
   syncMobileKeyPreview()
-  mobileFilesClose.addEventListener("click", () => setMobilePane("inspector"))
   mobilePortraitQuery.addEventListener("change", () => {
     const pane = document.documentElement.dataset.mobilePane
     setMobilePane(pane === "inspector" || pane === "layout" ? pane : "canvas")
@@ -256,44 +201,6 @@ export function wireCanvasAndInspector(): void {
     syncMobileInspectorGroups()
     syncMobileKeyPreview()
     updateSourceFindVisibility()
-  })
-  mobileAppMore.addEventListener("click", (event) => {
-    if (event.target === mobileAppMore) mobileAppMore.open = false
-    if ((event.target as Element).closest("button") && (mobileAppMore.contains(document.activeElement) || document.activeElement === document.body)) {
-      mobileAppMore.querySelector<HTMLElement>("summary")!.focus()
-    }
-  })
-  const syncMobileMenu = () => {
-    for (const button of mobileMoreActions) {
-      const target = document.getElementById(button.dataset.mobileAction!)
-      button.disabled = !appState.archive || target instanceof HTMLButtonElement && target.disabled
-      if (button.dataset.mobileAction === "canvas-gestures") {
-        button.setAttribute("aria-checked", String(!appState.previewPanLocked))
-        button.querySelector("small")!.textContent = appState.previewPanLocked ? "关闭" : "开启"
-        button.disabled ||= deviceShell.hidden || Boolean(appState.layoutOverview)
-      }
-      if (button.dataset.mobileAction === "preview-zoom-fit") button.disabled ||= deviceShell.hidden
-      if (button.dataset.mobileAction === "preview-zoom-reset") button.disabled ||= deviceShell.hidden || Boolean(appState.layoutOverview)
-      if (button.dataset.mobileAction === "toggle-guides") {
-        button.setAttribute("aria-pressed", String(appState.guidesVisible))
-        button.querySelector<HTMLInputElement>("input")!.checked = appState.guidesVisible
-      }
-    }
-    mobileModeLabel.textContent = mode.value === "edit" ? "编辑模式" : "交互预览"
-    mobileSkinThemeLabel.textContent = theme.value === "dark" ? "深色" : "浅色"
-  }
-  mobileAppMore.querySelector("summary")!.addEventListener("click", syncMobileMenu)
-  mobileAppMore.addEventListener("toggle", syncMobileMenu)
-  for (const button of mobileMoreActions) button.addEventListener("click", () => {
-    if (button.dataset.mobileAction === "canvas-gestures") toggleCanvasLock()
-    else if (button.dataset.mobileAction === "preview-zoom-reset") resetPreviewViewport()
-    else if (button.dataset.mobileAction === "mode") {
-      document.querySelector<HTMLButtonElement>('.titlebar [data-mobile-choice="mode"]')!.click()
-    } else {
-      const target = document.getElementById(button.dataset.mobileAction!)
-      if (button.dataset.mobileAction === "mobile-source-view") setMobilePane("inspector")
-      target?.click()
-    }
   })
   new ResizeObserver(() => {
     appState.canvasWrapInnerSize = measureCanvasWrapInnerSize()

@@ -50,6 +50,9 @@ export function initializeProjectChooser(form: HTMLFormElement): void {
       event.preventDefault()
       input.checked = true
       syncSelection()
+      const format = form.querySelector<HTMLOutputElement>("#mobile-new-format")
+      if (format) format.value = `${builtInProjectTemplateExtension(input.value).replace(".", "").toUpperCase()} · 9 键`
+      if (form.closest("#new-project-dialog")) return
       form.requestSubmit()
     })
     option.addEventListener("keydown", event => {
@@ -66,6 +69,9 @@ export function initializeProjectChooser(form: HTMLFormElement): void {
       option.setAttribute("aria-selected", String(selected))
       option.tabIndex = selected ? 0 : -1
     }
+    const selected = options.find(option => option.querySelector<HTMLInputElement>("input")!.checked)
+    const format = form.querySelector<HTMLOutputElement>("#mobile-new-format")
+    if (format && selected) format.value = `${builtInProjectTemplateExtension(selected.dataset.template ?? "").replace(".", "").toUpperCase()} · 9 键`
   }
   bindListboxKeys(grid, option => {
     option.querySelector<HTMLInputElement>("input")!.checked = true

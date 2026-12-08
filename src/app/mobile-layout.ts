@@ -1,4 +1,4 @@
-import { canvasWrap, modeChoiceButtons, mode, theme, orientation, mobileChoiceButtons, quickInspector, resourceInspector, mobileInspectorGroups, keyTypographyFieldsGroup, bdaConfigFieldsGroup, bdaConfigFields, documentFieldsGroup, documentFields, textStyleGroup, bdaSelectedStyleHeading, sidebarPane, inspectorPane, panelScaleButton, adaptIos26Button, editorCrosshair, previewCoordinates, deviceShell, replaceAssetButton, keyFields, toolbarFields, skinFields, gapFields } from "./dom"
+import { canvasWrap, modeChoiceButtons, mode, theme, orientation, mobileChoiceButtons, quickInspector, resourceInspector, mobileInspectorGroups, keyTypographyFieldsGroup, bdaConfigFieldsGroup, bdaConfigFields, documentFieldsGroup, documentFields, textStyleGroup, bdaSelectedStyleHeading, panelScaleButton, adaptIos26Button, editorCrosshair, previewCoordinates, deviceShell, replaceAssetButton, keyFields, toolbarFields, skinFields, gapFields } from "./dom"
 import { ask } from "./ask.ts"
 import { availableSkinThemes, usesSkinThemeDirectories } from "./config-context"
 import { createSkinTheme } from "./bda-documents"
@@ -12,11 +12,10 @@ import { selectParentObject } from "./key-editing"
 import { isEditing } from "./edit-history"
 import { updateSourceFileActions } from "./source-files"
 import { updateSourceSearchStatus } from "./source-panel"
-import { syncAiDesignContext } from "./ai-panel"
+import { aiWorkspace } from "./ai-workspace"
 import { syncMobileKeyPreview } from "./mobile-key-preview"
-import { workspacePane, mobileProjectDialog, mobileProjectToggle } from "./dom"
 import { resizeMobileInspector, syncMobileInspectorDock } from "./mobile-inspector"
-import { closeDialog, playEnter, playRotation } from "../motion"
+import { playEnter, playRotation } from "../motion"
 import { layoutConversionButton } from "./dom"
 
 export function syncSegmentedControls(): void {
@@ -76,6 +75,15 @@ function mobileInspectorGroupLabel(group: HTMLElement): string {
   return label.split(/[、与（(]/)[0]
 }
 
+function inspectorRailLabel(group: HTMLElement): string {
+  const label = mobileInspectorGroupLabel(group)
+  if (!mobilePortraitQuery.matches) return label
+  if (label === "外观") return "样式"
+  if (label.includes("动画")) return "动效"
+  if (label.includes("图层样式")) return "图层"
+  return label
+}
+
 export function mobileInspectorGroupKey(group: HTMLElement): string {
   return group.querySelector(":scope > h3 .document-section-code")?.textContent?.trim()
     || mobileInspectorGroupLabel(group)
@@ -121,10 +129,12 @@ function revealActiveRailButton(): void {
   if (!rail || !button) return
   const view = rail.getBoundingClientRect()
   const box = button.getBoundingClientRect()
+  // 底部留白是渐隐区，当前项要停在渐隐区之上。
+  const bottom = view.bottom - parseFloat(getComputedStyle(rail).paddingBottom)
   // 第一项连同上面的筛选按钮一起露出来
   if (!button.previousElementSibling) rail.scrollTop = 0
   else if (box.top < view.top) rail.scrollTop -= view.top - box.top
-  else if (box.bottom > view.bottom) rail.scrollTop += box.bottom - view.bottom
+  else if (box.bottom > bottom) rail.scrollTop += box.bottom - bottom
 }
 
 /** 分组切换后从顶部开始；连续显示或筛选时滚到当前分区。 */
@@ -182,10 +192,7 @@ export function syncMobileInspectorGroups(): void {
   }
   const layout = quickInspector.querySelector<HTMLElement>(".key-layout-fields")
   const appearance = quickInspector.querySelector(".key-appearance-fields")
-  if (layout && appearance) {
-    if (mobilePortraitQuery.matches && layout.nextElementSibling === appearance) layout.before(appearance)
-    else if (!mobilePortraitQuery.matches && appearance.nextElementSibling === layout) appearance.before(layout)
-  }
+  if (layout && appearance && appearance.nextElementSibling === layout) appearance.before(layout)
   const candidateFields = appState.selectedCandidate === true ? appState.archive?.format === "bda" ? bdaConfigFields : documentFields : undefined
   const candidateStyles = !textStyleGroup.hidden && candidateFields?.querySelector('.ui-section[data-inspector-group-label="样式"]')
   if (candidateStyles) candidateStyles.after(textStyleGroup)
@@ -210,7 +217,7 @@ export function syncMobileInspectorGroups(): void {
   if (arrange) appState.inspectorGroupKey = mobileInspectorGroupKey(arrange)
   const managed = Array.from(quickInspector.querySelectorAll<HTMLElement>(".mobile-inspector-managed"))
   if (!arrange && appState.archive?.format !== "bda" && groups.length === managed.length && groups.every((group, index) =>
-    group === managed[index] && mobileInspectorGroupLabel(group) === mobileInspectorGroups.children[index]?.querySelector(".inspector-group-label")?.textContent,
+    group === managed[index] && inspectorRailLabel(group) === mobileInspectorGroups.children[index]?.querySelector(".inspector-group-label")?.textContent,
   )) return
   for (const group of managed) {
     group.classList.remove("mobile-inspector-managed")
@@ -236,7 +243,7 @@ export function syncMobileInspectorGroups(): void {
   const railCodes = new Map<HTMLElement, string>()
   const usedRailLabels = new Map<string, number>()
   for (const group of groups) {
-    let label = mobileInspectorGroupLabel(group)
+    let label = inspectorRailLabel(group)
     const code = group.querySelector(":scope > h3 .document-section-code")?.textContent?.trim() ?? ""
     const seen = usedRailLabels.get(label) ?? 0
     usedRailLabels.set(label, seen + 1)
@@ -295,24 +302,15 @@ function railButton(): HTMLButtonElement {
 
 export function setMobilePane(pane: "canvas" | "layout" | "inspector"): void {
   source.commit()
-  const mobile = mobilePortraitQuery.matches
-  if (mobile && appState.archive && pane === "layout") {
-    sidebarPane.inert = false
-    if (!mobileProjectDialog.open) {
-      mobileProjectDialog.append(sidebarPane)
-      mobileProjectDialog.showModal()
-      mobileProjectToggle.setAttribute("aria-expanded", "true")
-      updateSourceFileActions()
-    }
-    return
+  if (!mobilePortraitQuery.matches) return
+  const root = document.documentElement
+  if (pane === "layout" || !appState.archive || canvasWrap.classList.contains("empty")) return
+  root.dataset.mobilePage = "edit"
+  root.dataset.mobilePane = pane
+  if (pane === "inspector") {
+    syncMobileKeyPreview()
+    if (root.dataset.mobilePanel === "expanded") resizeMobileInspector(50)
   }
-  if (mobileProjectDialog.open) void closeDialog(mobileProjectDialog)
-  if (mobilePortraitQuery.matches && appState.archive && !canvasWrap.classList.contains("empty") && pane === "canvas" && !appState.layoutOverview) pane = "inspector"
-  document.documentElement.dataset.mobilePane = pane
-  sidebarPane.inert = mobile && pane !== "layout"
-  inspectorPane.inert = mobile && pane !== "inspector"
-  workspacePane.inert = mobile && pane === "layout" && Boolean(appState.archive)
-  if (mobile && pane === "inspector") syncMobileKeyPreview()
 }
 
 export function updatePanelToolButtons(): void {
@@ -385,7 +383,7 @@ export async function selectChoice(select: HTMLSelectElement, value: string): Pr
   }
   if (select === theme) source.commit()
   select.value = value
-  syncAiDesignContext()
+  aiWorkspace?.syncAiDesignContext()
   select.dispatchEvent(new Event("change"))
 }
 

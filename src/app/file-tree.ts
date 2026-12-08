@@ -23,7 +23,6 @@ import { askToCreateAnimationConfig, canCreateAnimationConfig } from "./animatio
 import { decorateLayoutGroup, renderPreviewLayoutOptions, selectLayoutFile } from "./sidebar-layouts"
 import { OPENING_ANIMATION_LABEL } from "./opening-animation"
 import { releaseOnRemove } from "../dom-lifecycle"
-import { openResourceInventory } from "./resource-inventory"
 import { prepareResourceImage } from "./resource-inspector"
 
 const layoutGroups = ["键盘布局", "数字与符号", "手写与语音", "手写与选择"]
@@ -39,7 +38,7 @@ function addNavButton(
 ): HTMLButtonElement | undefined {
   // 没有动画配置时仍列出动效设计 / 粒子设计，点击时询问是否自动创建。
   const missingAnimation = !path && (navMode === "motion" || navMode === "particle")
-  if (!missingAnimation && appState.archive?.getBytes(path) === undefined && !isBdaVirtualTextPath(path) && !isBdaAppearancePartPath(path) && !isSsfBoardPath(path) && !sxiPointer(path)) return undefined
+  if (!missingAnimation && !appState.archive?.hasFile(path) && !isBdaVirtualTextPath(path) && !isBdaAppearancePartPath(path) && !isSsfBoardPath(path) && !sxiPointer(path)) return undefined
   const button = document.createElement("button")
   button.className = `ui-list-item nav-item ${className}`
   button.dataset.path = path
@@ -69,14 +68,25 @@ function addNavButton(
   return button
 }
 
-// 效果预览图的 blob URL 只留一份，文件树重建时同一张图复用，换图时释放旧的。
-let skinPreview: { bytes: Uint8Array; url: string } | undefined
-function skinPreviewURL(bytes: Uint8Array): string {
-  if (skinPreview?.bytes !== bytes) {
-    if (skinPreview) URL.revokeObjectURL(skinPreview.url)
-    skinPreview = { bytes, url: URL.createObjectURL(new Blob([bytes as BlobPart])) }
-  }
-  return skinPreview.url
+function observeSkinPreview(button: HTMLButtonElement, path: string): void {
+  const archive = appState.archive
+  let url: string | undefined
+  const observer = new IntersectionObserver(entries => {
+    if (!entries.some(entry => entry.isIntersecting)) return
+    observer.disconnect()
+    const bytes = archive?.getBytes(path)
+    if (!bytes) return
+    const image = new Image()
+    image.alt = ""
+    image.onload = () => button.querySelector(".system-symbol")?.replaceWith(image)
+    url = URL.createObjectURL(new Blob([bytes as BlobPart]))
+    image.src = url
+  })
+  observer.observe(button)
+  releaseOnRemove(button, () => {
+    observer.disconnect()
+    if (url) URL.revokeObjectURL(url)
+  })
 }
 
 function addSkinPreviewUpload(card: HTMLElement, path: string): void {
@@ -97,7 +107,7 @@ function addSkinPreviewUpload(card: HTMLElement, path: string): void {
       if (!file || appState.archive !== archive || !isEditing()) return
       void runFileOperation("上传效果预览图", async () => {
         const { after } = await prepareResourceImage(file, path)
-        if (appState.archive !== archive || !isEditing() || archive?.getBytes(path) !== undefined) return false
+        if (appState.archive !== archive || !isEditing() || archive?.hasFile(path)) return false
         commitBytes(path, undefined, after)
         const focused = document.activeElement === button
         renderFiles()
@@ -238,7 +248,7 @@ export function renderFiles(): void {
     ["scene", "场景配置", "场景配置", "layers"],
   ] as const
   const overviewPath = appState.archive.format === "sxi" ? sxiFragmentPath(["info"])
-    : appState.archive.getBytes(`${theme.value}/skin/Info.txt`) !== undefined ? `${theme.value}/skin/Info.txt`
+    : appState.archive.hasFile(`${theme.value}/skin/Info.txt`) ? `${theme.value}/skin/Info.txt`
     : "Info.txt"
   entries.push({
     group: appState.archive.format === "bda" ? "皮肤信息" : "皮肤",
@@ -253,7 +263,7 @@ export function renderFiles(): void {
   const demoPath = [
     ...(format === "ssf" ? ["square_preview.png", "candidate_preview.png"] : []),
     "preview.png", themedDemo, "demo.png",
-  ].find((path) => appState.archive?.getBytes(path) !== undefined) ?? defaultDemo
+  ].find((path) => appState.archive?.hasFile(path)) ?? defaultDemo
   entries.push({ group: format === "bda" ? "皮肤信息" : "皮肤", label: "效果预览", path: demoPath, className: "nav-overview", icon: "image" })
 
   if (format === "ssf") {
@@ -411,12 +421,7 @@ export function renderFiles(): void {
       button.classList.add("skin-card-preview")
       button.setAttribute("aria-label", "效果预览")
       skinCard.prepend(button)
-      const bytes = appState.archive.getBytes(entry.path)
-      if (!bytes) continue
-      const image = document.createElement("img")
-      image.alt = ""
-      image.addEventListener("load", () => button.querySelector(".system-symbol")?.replaceWith(image), { once: true })
-      image.src = skinPreviewURL(bytes)
+      observeSkinPreview(button, entry.path)
       continue
     }
     const name = appState.archive.infoField("Name") || "未命名皮肤"
@@ -450,7 +455,7 @@ export function renderFiles(): void {
     : ["键盘布局", "数字与符号", "手写与语音", "手写与选择", "键盘组件", "扩展配置", "扩展布局", "资源配置"]
   for (const group of groups) {
     const grouped = entries.filter((entry) => entry.group === group && !skinEntries.includes(entry) && (
-      !entry.path && entry.meta === "未创建" || appState.archive?.getBytes(entry.path) !== undefined || isSsfBoardPath(entry.path) || Boolean(sxiPointer(entry.path)) ||
+      !entry.path && entry.meta === "未创建" || appState.archive?.hasFile(entry.path) || isSsfBoardPath(entry.path) || Boolean(sxiPointer(entry.path)) ||
       appState.archive?.format === "bda" && (isBdaAppearancePartPath(entry.path) || Boolean(appState.bdaBase?.isText(bdaBasePath(entry.path))))
     ))
     if (group === "键盘布局" && appState.archive.format !== "ssf") {
@@ -475,7 +480,7 @@ export function renderFiles(): void {
       inventory.dataset.layout = "tile"
       inventory.dataset.variant = "resource"
       inventory.prepend(symbolSpan("list"))
-      inventory.addEventListener("click", openResourceInventory)
+      inventory.addEventListener("click", async () => (await import("./resource-inventory")).openResourceInventory())
       body.append(inventory)
     }
     for (const entry of grouped) {
@@ -491,6 +496,12 @@ export function renderFiles(): void {
     if (layoutGroups.includes(group)) decorateLayoutGroup(body)
   }
   renderPreviewLayoutOptions()
+  if (appState.sidebarView === "source") renderSourceTree(openFolders)
+  setSidebarView(appState.sidebarView)
+}
+
+export function renderSourceTree(openFolders: string[] = []): void {
+  if (!appState.archive || files.querySelector(".raw-files")) return
   const sourceFiles = document.createElement("div")
   sourceFiles.className = "raw-files"
   sourceFiles.setAttribute("role", "tree")
@@ -771,5 +782,4 @@ export function renderFiles(): void {
   files.append(sourceFiles)
   for (const folder of openFolders) ensureSourcePathRendered(`${folder}/`)
   filterSourceFiles()
-  setSidebarView(appState.sidebarView)
 }

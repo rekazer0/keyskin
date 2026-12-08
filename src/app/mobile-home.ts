@@ -1,16 +1,9 @@
 import { appState } from "./state"
-import { $, documentName } from "./dom"
-import { nativeSettings } from "./preferences"
-import { latestRecentFile, openRecentFile, queueRecentPreview, recentFileExtension, resumeCurrentDocument } from "./recent-files"
-import { preview, toolbarPreview } from "./canvas-interaction"
-import { keyboardSnapshot } from "./preview-render"
+import { $, documentName, dirty, previewLayout } from "./dom"
+import { nativeSettings } from "./platform"
+import { latestRecentFile, openRecentFile, queueRecentPreview, recentFileExtension } from "./recent-files"
 import { archivePreviewImage, releaseArchivePreview, renderBuiltInTemplatePreview, showMissingPreview } from "../template-preview"
 import type { SkinArchive } from "../skin.ts"
-
-const emptyCopy = nativeSettings
-  ? ["还没有最近打开的皮肤", "新建一款皮肤，或打开已有皮肤。"]
-  : ["网页版不记录最近打开的皮肤", "新建一款皮肤，或打开已有皮肤。文件与操作始终留在本机。"]
-const skinCopy = ["上一个处理的皮肤", "点按预览回到编辑，或新建、打开其他皮肤。"]
 
 function setText(element: HTMLElement, text: string): void {
   if (element.textContent !== text) element.textContent = text
@@ -27,7 +20,7 @@ export function wireMobileHome(): void {
   const card = $("#mobile-welcome-current")
   card.addEventListener("click", () => {
     if (appState.fileOperationRunning) return
-    if (appState.archive) resumeCurrentDocument()
+    if (appState.archive) void import("./recent-actions").then(actions => actions.resumeCurrentDocument())
     else if (nativeSettings) {
       const recent = latestRecentFile()
       if (recent && recent.path === card.dataset.recent) openRecentFile(recent)
@@ -38,11 +31,10 @@ export function wireMobileHome(): void {
 export function syncMobileHome(): void {
   const archive = appState.archive
   const recent = !archive && nativeSettings ? latestRecentFile() : undefined
-  const [heading, note] = archive ? skinCopy : emptyCopy
-  setText($(".mobile-welcome-empty h2"), heading)
-  setText($(".mobile-welcome-empty p"), note)
+  const empty = !archive && !recent
+  $("#mobile-home-empty").hidden = !empty
   const example = $("#mobile-welcome-example")
-  example.hidden = nativeSettings || Boolean(archive)
+  example.hidden = !empty
   if (!example.hidden) {
     const host = $("#mobile-welcome-example-preview")
     if (!host.dataset.preview) {
@@ -53,8 +45,10 @@ export function syncMobileHome(): void {
     }
   }
 
+  const container = $("#mobile-current-card")
   const card = $<HTMLButtonElement>("#mobile-welcome-current")
-  card.hidden = !archive && !recent
+  container.hidden = !archive && !recent
+  card.hidden = false
   let host = card.querySelector<HTMLElement>("[data-recent-preview]")!
   if (card.dataset.recent !== recent?.path || appState.mobileHomeSkin?.archive !== archive) {
     // 分开每个皮肤的预览节点，旧的异步取图结束后只会更新已移除的节点。
@@ -68,13 +62,17 @@ export function syncMobileHome(): void {
     if (recent) card.dataset.recent = recent.path
     else delete card.dataset.recent
   }
-  const name = archive ? documentName.textContent ?? "" : recent?.name ?? ""
+  const name = (archive ? documentName.textContent ?? "" : recent?.name ?? "").replace(/\.(?:bdi|bds|bda|ssf|mssf|sxi|it|itx)$/i, "")
   const format = archive?.format ?? (recent ? recentFileExtension(recent) : "")
   card.setAttribute("aria-label", `继续处理 ${name}`)
-  setText($("#mobile-welcome-current-name"), name)
+  setText($("#mobile-welcome-current-name"), name || "未命名皮肤")
   const formatBadge = $("#mobile-welcome-current-format")
   setText(formatBadge, format.toUpperCase())
   formatBadge.hidden = !format
+  const meta = $("#mobile-welcome-current-meta")
+  const layout = previewLayout.selectedOptions[0]?.textContent?.trim() || ""
+  const saved = dirty.hidden ? "已保存" : "有未保存的修改"
+  setText(meta, [format.toUpperCase(), layout, saved].filter(Boolean).join(" · "))
   if (!archive) {
     if (recent && !host.dataset.preview) {
       host.setAttribute("aria-busy", "true")
@@ -91,10 +89,15 @@ export function syncMobileHome(): void {
 async function showCurrentSkin(archive: SkinArchive, host: HTMLElement): Promise<void> {
   // 与最近记录、模板卡片同一套 demo 图；包里没有 demo 图时用画布上现成的键盘。
   const image = await archivePreviewImage(archive)
-  let snapshot = image ? undefined : keyboardSnapshot()
-  if (!image && !snapshot) {
-    await Promise.all([preview.whenDrawn(), toolbarPreview.whenDrawn()]).catch(() => undefined)
+  let snapshot: HTMLCanvasElement | undefined
+  if (!image) {
+    const { keyboardSnapshot } = await import("./preview-render")
     snapshot = keyboardSnapshot()
+    if (!snapshot) {
+      const { preview, toolbarPreview } = await import("./canvas-interaction")
+      await Promise.all([preview.whenDrawn(), toolbarPreview.whenDrawn()]).catch(() => undefined)
+      snapshot = keyboardSnapshot()
+    }
   }
   const node = image ?? snapshot
   // 取图期间换了皮肤或回到了没有文档的首页：这张预览用不上。

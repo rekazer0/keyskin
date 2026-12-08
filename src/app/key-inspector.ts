@@ -1,3 +1,4 @@
+import { sogouInspector, palmInspector } from "./format-modules"
 import { foregroundSlot, previewLayerInfo } from "../preview-planes.ts"
 import { IniDocument } from "../ini.ts"
 import { appState } from "./state"
@@ -12,14 +13,14 @@ import { currentBdaAppearance, refreshBdaLayout, refreshSelectedBdaSource, bdaAp
 import { commitBytes, updateDirty, isEditing, commitText } from "./edit-history"
 import { refreshPreview } from "./preview-render"
 import { showError, showStatus } from "./file-operations"
-import { refreshBdaStyleReferenceField } from "../bda-editor.ts"
+import { bdaEditor } from "./format-modules"
 import { actionFieldNames, inspectorPreviewLayer, preview, keyboardFields, layoutActionButtons, actionMeaningNodes } from "./canvas-interaction"
 import { actionDescription } from "../actions.ts"
 import { keyFields, documentFieldsGroup, skinFieldsGroup, toolbarFieldsGroup, keyboardFieldsGroup, keyOnlyGroups, textStyleGroup, keyGestureFieldsGroup, ssfGestureNote, keyTypographyFieldsGroup, selectedKeyName, selectedKeyPreview, selectedKeyContext, animationObjectHeading, quickInspector, skinFields, toolbarFields, keyTextLayerSwitch, $, keyLayoutFieldsGroup, gapFields, mode, theme } from "./dom"
 import { deferNumberInputRefresh } from "../number-input-wheel.ts"
 import { effectivePanelSection } from "../panel-tools.ts"
 import { createIcon } from "../icons"
-import { syncAiDesignContext } from "./ai-panel"
+import { aiWorkspace } from "./ai-workspace"
 import { setInspectorKind, syncInspectorRows } from "../inspector-shell.ts"
 import { syncPanelLayerStyles } from "./panel-layer-styles"
 import { syncMobileInspectorGroups, revealSinglePageInspectorGroup, applyModeState } from "./mobile-layout"
@@ -28,8 +29,6 @@ import { keyboardConfig, setKeyboardHeight } from "../keyboard.ts"
 import { soundStyleForKey } from "../sounds.ts"
 import { selectedRects } from "./key-editing"
 import { updateStylePreviews } from "./style-picker"
-import { ssfInspectorTitle } from "./ssf-inspector"
-import { sxiInspectorTitle } from "./sxi-inspector"
 import { legacyAnimationInspectorTitle } from "./legacy-animation-inspector"
 import { populateDocumentInspector, populateBdaConfigInspector } from "./document-inspector"
 import { renderForeLayerFields } from "./fore-layer-fields"
@@ -178,7 +177,7 @@ export function updateBdaAppearanceStyleRef(paths: string[][], ref: BdaStyleRef 
   refreshPreview()
   // Rebuild the inspector: the rows hold the old reference (and its kind) otherwise.
   populateKeyInspector()
-  if (ref && owner?.isConnected) void refreshBdaStyleReferenceField(owner, ref, visualResolver())
+  if (ref && owner?.isConnected) void bdaEditor?.refreshBdaStyleReferenceField(owner, ref, visualResolver())
   updateDirty()
   return true
 }
@@ -282,9 +281,9 @@ export function populateKeyInspector(): void {
     : appState.selectedPath || "选择文件以查看属性"
   selectedKeyContext.title = appState.selectedPath
   const nativeTitle = ssfSelected
-    ? ssfInspectorTitle()
+    ? sogouInspector!.ssfInspectorTitle()
     : sxiSelected
-      ? sxiInspectorTitle()
+      ? palmInspector!.sxiInspectorTitle()
       : bdaConfigSelected && /animationConfig$/i.test(appState.selectedPath)
         ? { name: animationModeTitle(appState.animationDesignMode), context: appState.selectedPath }
         : legacyAnimationInspectorTitle()
@@ -300,7 +299,7 @@ export function populateKeyInspector(): void {
   if (layer && hasSelection) selectedKeyContext.textContent += " · " + previewLayerInfo(layer).label
   if (layer && !hasSelection && !styles) selectedKeyName.textContent = appState.selectedCandidate === true ? "候选栏" : previewLayerInfo(layer).label
   selectedKeyName.title = selectedKeyName.textContent ?? ""
-  syncAiDesignContext()
+  aiWorkspace?.syncAiDesignContext()
   quickInspector.dataset.selectionCount = String(hasSelection ? sections.length : 0)
   quickInspector.dataset.selectionNames = JSON.stringify(hasSelection ? sections : [])
   setInspectorKind(appState.archive?.format === "bda" ? "bda" : appState.archive ? "bds" : "")

@@ -1,20 +1,14 @@
+import { loadEditor } from "./editor-loader"
 import { type RecentFile, type RecentThumb } from "./types"
 import { appState } from "./state"
-import { runFileOperation, showError, showStatus } from "./file-operations"
-import { prepareDocumentReplacement, updateDirty } from "./edit-history"
-import { loadNativePath, loadSourceWorkspace } from "./archive-io"
-import { activateSourceWorkspace, flushSourceAutosave } from "./source-workspace"
-import { newDocument } from "./new-document"
 import { builtInProjectTemplateExtension } from "../operations"
 import { symbolSpan, createIcon } from "../icons"
-import { isTauri, mobilePortraitQuery, LAST_SOURCE_WORKSPACE_KEY } from "./canvas-interaction"
+import { isTauri, mobilePortraitQuery, LAST_SOURCE_WORKSPACE_KEY } from "./platform"
 import { invoke } from "@tauri-apps/api/core"
 import { readFile } from "@tauri-apps/plugin-fs"
-import { canvasWrap, mode, welcomeScroller, $ } from "./dom"
-import { selectChoice } from "./mobile-layout"
-import { selectFile } from "./navigation"
+import { $, canvasWrap, welcomeScroller } from "./dom"
 import { bindListActionKeys, bindListboxKeys, iconButton } from "../dom-element"
-import { confirmDeletion } from "./ask"
+import { ask, confirmDeletion } from "./ask"
 import { openActionMenu } from "./context-menu"
 import { cssTimeMs, playPageSlide } from "../motion"
 import { renderBlobPreview, archiveDemoImage, MissingPreviewImageError, renderBuiltInTemplatePreview, releaseArchivePreview, showMissingPreview } from "../template-preview"
@@ -23,7 +17,7 @@ const recentFilesKey = "recent-files"
 
 const templatePrefix = "template:"
 
-function recentTemplateId(path: string): string | undefined {
+export function recentTemplateId(path: string): string | undefined {
   return path.startsWith(templatePrefix) ? path.slice(templatePrefix.length).split(":", 1)[0] : undefined
 }
 
@@ -103,30 +97,13 @@ function formatRecentTime(at: number): string {
   return new Date(at).toLocaleDateString("zh-CN")
 }
 
-/** 回到内存里还没关闭的当前文档：回到首页后再点它，不重新加载、不丢未保存修改。 */
-export function resumeCurrentDocument(): void {
-  canvasWrap.classList.remove("empty")
-  if (mobilePortraitQuery.matches) {
-    if (appState.layoutPath && (appState.selectedPath !== appState.layoutPath || appState.resourceConfigActive)) selectFile(appState.layoutPath)
-    selectChoice(mode, "preview")
+export async function openRecentFile(item: RecentFile): Promise<void> {
+  try {
+    const [, actions] = await Promise.all([loadEditor(), import("./recent-actions")])
+    actions.openRecentFile(item)
+  } catch (error) {
+    await ask({ title: "打开文件失败", detail: String(error), actions: [{ value: "close", label: "关闭" }] })
   }
-}
-
-export function openRecentFile(item: RecentFile): void {
-  if (appState.fileOperationRunning || appState.recentDeleting) return
-  const template = recentTemplateId(item.path)
-  // 当前皮肤直接重用内存中的文档，不重新加载、不丢未保存修改。
-  if (appState.archive && (template !== undefined
-    ? item.path === appState.currentTemplatePath
-    : !appState.unsavedNew && item.path === appState.currentPath)) {
-    resumeCurrentDocument()
-    return
-  }
-  void runFileOperation("打开", async () => {
-    if (template !== undefined && !item.source) return newDocument(template, item.path)
-    if (!(await prepareDocumentReplacement("open"))) return false
-    return template !== undefined && item.source ? loadSourceWorkspace(item.source, "", item) : loadNativePath(item.path)
-  })
 }
 
 function recentFolderLabel(path: string): string {
@@ -198,7 +175,7 @@ function recentCard(item: RecentFile, previousPreview?: Element | null): HTMLBut
   return card
 }
 
-export const recentPreviewCache = new Map<string, { stamp: string; image: HTMLImageElement }>()
+const recentPreviewCache = new Map<string, { stamp: string; image: HTMLImageElement }>()
 
 // 预览只取包里的 demo 图，不需要解整包；上限与后端可读的整包上限保持一致。
 const recentPreviewMaxBytes = 64 * 1024 * 1024
@@ -437,19 +414,19 @@ async function deleteRecentFiles(paths: ReadonlySet<string>, trigger: HTMLElemen
     if (!await confirmDeletion(items.length === 1 ? `删除「${items[0]!.name}」？` : `删除 ${items.length} 项皮肤？`, detail)) return
     syncRecentSelection()
     let results: (string | null)[] | null = files.length ? null : []
-    if (files.length) await runFileOperation("删除皮肤", async () => {
+    if (files.length) await (await import("./file-operations")).runFileOperation("删除皮肤", async () => {
       const workspace = appState.sourceWorkspacePath
       const prefix = appState.sourceWorkspacePrefix
       const active = skins.findIndex(item => item.source && item.source === workspace)
       if (active >= 0) {
-        await flushSourceAutosave()
-        await activateSourceWorkspace("")
+        await (await import("./source-workspace")).flushSourceAutosave()
+        await (await import("./source-workspace")).activateSourceWorkspace("")
       }
       try {
         results = await invoke<(string | null)[] | null>("delete_skin_files", { skins })
         return results !== null
       } finally {
-        if (active >= 0 && results?.[active] !== null) await activateSourceWorkspace(workspace, prefix)
+        if (active >= 0 && results?.[active] !== null) await (await import("./source-workspace")).activateSourceWorkspace(workspace, prefix)
       }
     })
     if (!results) return
@@ -467,7 +444,7 @@ async function deleteRecentFiles(paths: ReadonlySet<string>, trigger: HTMLElemen
       if (appState.currentPath === item.path) {
         appState.currentPath = ""
         appState.unsavedNew = true
-        updateDirty()
+        ;(await import("./edit-history")).updateDirty()
       }
       removed.add(item.path)
       appState.recentSelection?.delete(item.path)
@@ -488,8 +465,8 @@ async function deleteRecentFiles(paths: ReadonlySet<string>, trigger: HTMLElemen
         ?? $(mobilePortraitQuery.matches ? "#mobile-welcome-open" : "#welcome-recent-open")
     focus.focus({ preventScroll: true })
   }
-  if (failures.length) showError(`${deleted ? `已删除 ${deleted} 项。` : ""}${failures.join("；")}`, "删除皮肤")
-  else if (deleted) showStatus(`已删除 ${deleted} 项`)
+  if (failures.length) (await import("./file-operations")).showError(`${deleted ? `已删除 ${deleted} 项。` : ""}${failures.join("；")}`, "删除皮肤")
+  else if (deleted) (await import("./file-operations")).showStatus(`已删除 ${deleted} 项`)
 }
 
 function wireRecentSelection(grid: HTMLElement): void {

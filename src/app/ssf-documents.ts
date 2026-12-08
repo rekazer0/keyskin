@@ -4,7 +4,7 @@
 
 import { IniDocument } from "../ini.ts"
 import type { SkinArchive } from "../skin.ts"
-import { documentPackage } from "../ssf/ssf-convert.ts"
+import { documentPackage } from "../ssf/ssf-package.ts"
 import { ssfKeyBinding, ssfQwerty, type SsfKeyBinding } from "../ssf/ssf-keymap.ts"
 import { ssfSoundSection } from "../ssf/ssf-parts.ts"
 import type { SsfPackage, SsfTheme } from "../ssf/ssf-package.ts"

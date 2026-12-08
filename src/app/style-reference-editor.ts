@@ -1,7 +1,7 @@
 import { bdaStyleID, bdaStyleRef } from "../bda.ts"
 import { addBdaStyle, updateBdaStyle } from "../bda-encode.ts"
 import { decodeBdaAppearance } from "../bda-decode.ts"
-import { renderBdaStyleEditor } from "../bda-editor.ts"
+import { bdaEditor } from "./format-modules"
 import { element, iconButton } from "../dom-element.ts"
 import { IniDocument } from "../ini.ts"
 import { nextStyleID } from "../layout-image.ts"
@@ -179,7 +179,7 @@ export async function editReferencedStyle(input: HTMLInputElement, allStyles: ()
   dialog.append(form)
   let bytes = bda?.bytes
   const render = () => {
-    if (ref && bytes) renderBdaStyleEditor(fields, {
+    if (ref && bytes) bdaEditor?.renderBdaStyleEditor(fields, {
       appearance: decodeBdaAppearance(bytes), ref, editable: true, resolver: visualResolver(),
       onStyleChange: (_, key, value) => {
         try { bytes = updateBdaStyle(bytes!, ref, key, value); status.textContent = ""; render() }

@@ -10,6 +10,23 @@ const LOCAL_SIGNATURE = 0x04034b50
 const CENTRAL_SIGNATURE = 0x02014b50
 const END_SIGNATURE = 0x06054b50
 
+test('打开普通 ZIP 后按需读取，源数组修改不影响文档，同格式保存保留未编辑资源的压缩数据', async () => {
+  const picture = new Uint8Array(64 * 1024).fill(42)
+  const bytes = zipSync({ 'Info.txt': strToU8('Name=original'), 'light/res/unused.png': picture })
+  const originalEntry = parseZip(bytes).entries.find(entry => entry.name === 'light/res/unused.png').local.slice()
+  const progress = []
+  const archive = await SkinArchive.openAsync(bytes, 'bds', fraction => progress.push(fraction))
+  bytes.fill(0)
+  const path = 'light/skin/res/unused.png'
+  assert.deepEqual(progress, [1])
+  assert.ok(archive.hasFile(path) && archive.isImage(path))
+  archive.setText('Info.txt', 'Name=edited')
+  const output = await archive.toBytesAsync('bds')
+  assert.deepEqual(parseZip(output).entries.find(entry => entry.name === 'light/res/unused.png').local, originalEntry)
+  assert.deepEqual(archive.getBytes(path), picture)
+  assert.equal(archive.getBytes(path), archive.getBytes(path))
+})
+
 test('直接从文件建档保持格式、隔离输入，首次同步和异步导出都写入完整文件', async () => {
   const files = new Map([
     ['Info.txt', strToU8('Name=from files\n')],

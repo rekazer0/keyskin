@@ -1,3 +1,4 @@
+import { sogouInspector, palmInspector } from "./format-modules"
 import { element } from "../dom-element.ts"
 import { sourceKeyLabels } from "../config-labels.ts"
 import { baiduInspectorEntries, baiduInspectorTuple } from "../baidu-inspector-fields.ts"
@@ -19,11 +20,9 @@ import { inputBarInKeyboard, refreshPreview } from "./preview-render"
 import { isStyleReferenceKey, openBdaStyleReferencePicker, layoutAnimationFields } from "./style-references"
 import { bdaPanelKeyName } from "../bda.ts"
 import { updateBdaDesignWidth, updateBdaAnimationFrame, updateBdaAnimationEffect, updateBdaKeySound, bdaSoundResourceType } from "../bda-encode.ts"
-import { renderBdaMetadataEditor, renderBdaLayoutEditor, renderBdaConfigEditor } from "../bda-editor.ts"
+import { bdaEditor } from "./format-modules"
 import { updateBdaRefs, updateSelectedBdaPanelProperty, updateBdaAppearanceStyleRef } from "./key-inspector"
 import { openImageResourceChooser, replaceBdaStyleImage } from "./resource-inspector"
-import { populateSsfInspector } from "./ssf-inspector"
-import { populateSxiInspector } from "./sxi-inspector"
 import { populateLegacyAnimationInspector } from "./legacy-animation-inspector"
 import { keyAnimationItems, keyboardPlayback, selectAnimation, selectAnimationStyle, selectedAnimation, selectedAnimationStyle } from "./animation-resource"
 import { bdaAnimationBindingsForKey, bdaBindingEffects } from "../preview-animation.ts"
@@ -278,12 +277,12 @@ function documentSubsection(title: string, code: string, rows: HTMLElement[]): H
 
 export function populateDocumentInspector(layer?: PreviewLayer): void {
   if (appState.archive?.format === "ssf") {
-    documentFieldsGroup.hidden = !populateSsfInspector(documentFields, layer)
+    documentFieldsGroup.hidden = !sogouInspector!.populateSsfInspector(documentFields, layer)
     return
   }
   documentFields.replaceChildren()
   if (appState.archive?.format === "sxi") {
-    documentFieldsGroup.hidden = !populateSxiInspector(documentFields, layer)
+    documentFieldsGroup.hidden = !palmInspector!.populateSxiInspector(documentFields, layer)
     return
   }
   // 旧版百度皮肤的 anim.ini（粒子也只在这里）有自己的可视化动效检查器，不再按通用 INI 行展开。
@@ -523,7 +522,7 @@ export function populateBdaConfigInspector(): void {
   const info = currentBdaAppearance()
   if (isSkinInfoPath(appState.selectedPath) && appState.selectedDocument) {
     bdaConfigFieldsGroup.hidden = false
-    renderBdaMetadataEditor(bdaConfigFields, {
+    bdaEditor?.renderBdaMetadataEditor(bdaConfigFields, {
       entries: appState.selectedDocument.entries("").map(({ key, value }) => ({ key, value })),
       editable: isEditing(),
       label: translatedConfigLabel,
@@ -555,7 +554,7 @@ export function populateBdaConfigInspector(): void {
       return key ? [{ name, key }] : []
     })
     bdaConfigFieldsGroup.hidden = false
-    renderBdaLayoutEditor(bdaConfigFields, {
+    bdaEditor?.renderBdaLayoutEditor(bdaConfigFields, {
       appearance: info.appearance,
       panelName,
       keys: selectedKeys,
@@ -589,7 +588,7 @@ export function populateBdaConfigInspector(): void {
     syncMobileInspectorGroups()
     updateDirty()
   }
-  renderBdaConfigEditor(bdaConfigFields, {
+  bdaEditor?.renderBdaConfigEditor(bdaConfigFields, {
     path: appState.selectedPath,
     bytes,
     resolver: visualResolver(),

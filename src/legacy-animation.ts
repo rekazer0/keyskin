@@ -258,6 +258,30 @@ function updateAnimNum(document: IniDocument, previousMax = maxAnimIndex(documen
   }
 }
 
+export function isLegacyAnimationConfig(path: string): boolean {
+  return /^(?:light|dark)\/skin\/(?:res\/|(?:port|land)\/(?:res\/)?)anim\.ini$/i.test(path)
+}
+
+/** Android reads only BUILD_NUM children and only animation IDs covered by ANIM_NUM. */
+export function normalizeLegacyAnimationCounts(text: string): string {
+  let document = IniDocument.parse(text)
+  const sections = document.sections().filter(section => sectionIndex(section) !== undefined)
+  if (!sections.length) return text
+  if (!document.hasSection("GLOBAL")) {
+    const ending = text.match(/\r\n|\n|\r/)?.[0] ?? "\n"
+    document = IniDocument.parse(`[GLOBAL]${ending}${text}`)
+  }
+  updateAnimNum(document)
+  for (const section of sections) {
+    const list = document.get(section, "BUILD_LIST")
+    if (list === undefined) continue
+    const children = splitBuildList(list)
+    if (children.length && children.length !== list.split(",").length) document.set(section, "BUILD_LIST", children.join(","))
+    document.set(section, "BUILD_NUM", String(children.length))
+  }
+  return document.toString()
+}
+
 function applicableKeys(kind: LegacyAnimationKind, type: number | undefined): ReadonlySet<string> {
   if (kind !== "basic") return new Set(KIND_KEYS[kind])
   const basicType = type !== undefined && BASIC_TYPE_KEYS[type] ? type : 0
@@ -397,9 +421,12 @@ function repeatField(value: string | undefined): number {
 }
 
 /** BUILD_LIST 指向的 [ANIM*] 序号列表。 */
+function splitBuildList(value: string): string[] {
+  return value.split(",").map(part => part.trim()).filter(Boolean)
+}
+
 function buildList(entry: LegacyAnimationEntry): string[] {
-  return (entry.fields.find(([key]) => key === "BUILD_LIST")?.[1] ?? "")
-    .split(",").map((part) => part.trim()).filter(Boolean)
+  return splitBuildList(entry.fields.find(([key]) => key === "BUILD_LIST")?.[1] ?? "")
 }
 
 function childrenOf(entry: LegacyAnimationEntry, entries: ReadonlyMap<string, LegacyAnimationEntry>): LegacyAnimationEntry[] {

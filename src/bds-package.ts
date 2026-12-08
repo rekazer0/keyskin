@@ -7,6 +7,7 @@ import { skinStylePaths } from "./font-files.ts"
 import { BAKED_IMAGE, packTiles } from "./font-bake.ts"
 import { type TileRect } from "./tiles.ts"
 import { normalizeBdsStyles } from "./bds-styles.ts"
+import { isLegacyAnimationConfig, normalizeLegacyAnimationCounts } from "./legacy-animation.ts"
 
 /** 百度只加载 css 里先出现的这么多张图片，之后的图片整张不画。 */
 export const MAX_IMAGE_FILES = 128
@@ -43,6 +44,7 @@ export async function completeBdsPackage(archive: SkinArchive, compose: ComposeA
   for (const path of skinStylePaths(archive.names())) update(path, globalFirst(archive.getText(path)))
   for (const path of archive.names()) {
     if (/^(?:light|dark)\/skin\/.*\.til$/i.test(path)) update(path, withoutRedundantNinePatches(archive.getText(path)))
+    if (isLegacyAnimationConfig(path)) update(path, normalizeLegacyAnimationCounts(archive.getText(path)))
   }
 
   for (const theme of ["light", "dark"]) {
@@ -58,7 +60,7 @@ export async function completeBdsPackage(archive: SkinArchive, compose: ComposeA
       // 符号面板读 gen.ini 的 [MORE]：没有 SYM_LAYOUT 打不开，没有 FORE_STYLE 打开就崩溃。
       if (py9 && archive.getBytes(`${dir}gen.ini`)) update(`${dir}gen.ini`, withMoreDefaults(archive.getText(`${dir}gen.ini`), py9.get("LIST", "FORE_STYLE")))
       for (const path of archive.names()) {
-        if (!path.startsWith(dir) || !/^[^/]+\.ini$/.test(path.slice(dir.length)) || /\/logo\.ini$/.test(path)) continue
+        if (!path.startsWith(dir) || !/^[^/]+\.ini$/.test(path.slice(dir.length)) || /\/(?:logo|anim)\.ini$/i.test(path)) continue
         update(path, withInheritedSections(archive.getText(path)))
       }
     }

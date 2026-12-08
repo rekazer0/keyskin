@@ -48,6 +48,7 @@ type LegacyAnimationEffect = {
   frames: LegacyAnimationFrame[]
   particles: LegacyParticleEmitter[]
   parallel: boolean
+  removeOnFinish: boolean
 }
 
 export type LegacyAnimation = Map<string, LegacyAnimationEffect>
@@ -268,7 +269,9 @@ export function parseLegacyAnimation(
       if (!parallel) start += delay + animationDuration(parsed)
       return [parsed]
     })
-    if (frames.length || particles.length) result.set(styleID, { frames, particles, parallel })
+    if (frames.length || particles.length) {
+      result.set(styleID, { frames, particles, parallel, removeOnFinish: animations.get(build, "REMOVE")?.trim() === "1" })
+    }
   }
   return result
 }
@@ -336,11 +339,11 @@ export function legacyAnimationMotion(
   styleID: string | undefined,
   elapsed: number,
   size: Pick<Rect, "width" | "height">,
-  relativeSize = size,
+  { relativeSize = size, holdEnd = false } = {},
 ): Motion | undefined {
   const effect = styleID ? animation?.get(styleID) : undefined
   if (!effect?.frames.length || elapsed < 0 ||
-    elapsed > Math.max(...effect.frames.map((frame) => frame.start + frame.delay + animationDuration(frame)))) return
+    (!holdEnd || effect.removeOnFinish) && elapsed > Math.max(...effect.frames.map((frame) => frame.start + frame.delay + animationDuration(frame)))) return
   const sample = (type: LegacyAnimationFrame["type"]) => sampleLegacyProperty(effect, elapsed, type, relativeSize)
   const scale = sample("scale"), rotate = sample("rotate")
   const pivot = scale?.pivot ?? rotate?.pivot

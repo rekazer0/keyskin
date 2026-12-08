@@ -1,0 +1,34 @@
+import { appState } from "./state"
+
+export let aiWorkspace: typeof import("./ai-panel") | undefined
+let loading: Promise<typeof import("./ai-panel")> | undefined
+let editingModels = false
+let modelLoading: Promise<typeof import("./model-preferences")> | undefined
+let models: typeof import("./model-preferences") | undefined
+
+export function loadModelPreferences() {
+  return modelLoading ??= import("./model-preferences").then(module => {
+    models = module
+    if (editingModels) module.modelSettings.begin()
+    return module
+  }).catch(error => { modelLoading = undefined; throw error })
+}
+
+export function loadAiWorkspace() {
+  return loading ??= Promise.all([import("./ai-panel"), appState.savedModels.length ? models : loadModelPreferences()]).then(([module, preferences]) => {
+    module.wireAiPanel()
+    aiWorkspace = module
+    if (preferences) module.syncModelProfiles(preferences.profiles)
+    return module
+  }).catch(error => { loading = undefined; throw error })
+}
+
+export const modelSettingsDraft = {
+  begin() { editingModels = true; models?.modelSettings.begin() },
+  cancel() {
+    if (editingModels) models?.modelSettings.cancel()
+    editingModels = false
+  },
+  dirty() { return models?.modelSettings.dirty() ?? false },
+  async save() { await models?.modelSettings.save(); editingModels = false },
+}

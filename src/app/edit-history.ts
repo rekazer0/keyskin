@@ -1,5 +1,5 @@
 import { isSoundPath } from "../sounds"
-import { canvasWrap, mode, theme, resourceSearch, dirty, undoButton, redoButton, sourceName, documentName, mobileDocumentStatus, shareDocumentStatus } from "./dom"
+import { canvasWrap, mode, theme, resourceSearch, dirty, undoButton, redoButton, sourceName, documentName, shareDocumentStatus } from "./dom"
 import { appState } from "./state"
 import { ask } from "./ask"
 import { flushNumberInputWheel, numberInputGesture } from "../number-input-wheel.ts"
@@ -7,7 +7,7 @@ import { flushSourceAutosave, scheduleSourceAutosave } from "./source-workspace"
 import { showError } from "./file-operations"
 import { keySoundBuffers, recordChange, mobilePortraitQuery, pendingSourcePaths, releaseKeySound } from "./canvas-interaction"
 import { saveArchive, currentExportFormat } from "./archive-io"
-import { acceptAiDraftPreview, discardAiDesignDraft } from "./ai-panel"
+import { aiWorkspace } from "./ai-workspace"
 import { type Change } from "../history.ts"
 import { insertedTextRange } from "../highlight.ts"
 import { IniDocument } from "../ini.ts"
@@ -25,7 +25,7 @@ import { openResources } from "./resource-navigation"
 import { decodedBdaEditorSource } from "../bda-source.ts"
 import { isSsfBoardPath, sourceEditPath } from "./ssf-documents"
 import { sxiPointer } from "./sxi-documents"
-import { openShareDialog } from "./mobile-export"
+import { loadShareDialog as openShareDialog } from "./export-entry"
 
 export function isEditing(): boolean {
   return mode.value === "edit"
@@ -63,7 +63,7 @@ export async function prepareDocumentReplacement(intent: "open" | "leave" = "lea
     })
     if (decision === "export") {
       canvasWrap.classList.remove("empty")
-      openShareDialog(true)
+      await openShareDialog(true)
     }
     return decision === "discard"
   }
@@ -89,8 +89,6 @@ export function updateDirty(): void {
   dirty.hidden = !unsaved
   if (unsaved) dirty.title = saveStatus
   if (shareDocumentStatus.textContent !== saveStatus) shareDocumentStatus.textContent = saveStatus
-  const status = appState.archive ? `${appState.archive.format.toUpperCase()} · ${saveStatus}` : "本地编辑 · 文件仅在本机处理"
-  if (mobileDocumentStatus.textContent !== status) mobileDocumentStatus.textContent = status
 }
 
 export function updateHistoryButtons(): void {
@@ -100,7 +98,7 @@ export function updateHistoryButtons(): void {
 
 export function commitText(path: string, before: string, after: string, coalesce = false): void {
   if (!appState.archive || before === after) return
-  acceptAiDraftPreview()
+  aiWorkspace?.acceptAiDraftPreview()
   appState.sourceHistoryHighlight = undefined
   appState.archive.setText(path, after)
   recordChange(appState.undoStack, { kind: "text", path, before, after }, numberInputGesture(), coalesce)
@@ -111,7 +109,7 @@ export function commitText(path: string, before: string, after: string, coalesce
 
 export function commitBytes(path: string, before: Uint8Array | undefined, after: Uint8Array): void {
   if (!appState.archive || before && before.length === after.length && before.every((byte, index) => byte === after[index])) return
-  acceptAiDraftPreview()
+  aiWorkspace?.acceptAiDraftPreview()
   appState.archive.setBytes(path, after)
   recordChange(appState.undoStack, { kind: "bytes", path, before, after }, numberInputGesture())
   appState.redoStack = []
@@ -121,7 +119,7 @@ export function commitBytes(path: string, before: Uint8Array | undefined, after:
 
 export function commitBatch(changes: Change[]): void {
   if (!appState.archive || !changes.length) return
-  acceptAiDraftPreview()
+  aiWorkspace?.acceptAiDraftPreview()
   for (const change of changes) {
     if (change.kind === "text") appState.archive.setText(change.path, change.after)
     else if (change.kind === "bytes") {
@@ -240,7 +238,7 @@ function refreshHistorySelection(): void {
 
 export function undo(): void {
   flushNumberInputWheel()
-  if (appState.aiDraftPreview) return discardAiDesignDraft("已撤销 AI 草稿预览 · 未修改皮肤")
+  if (appState.aiDraftPreview) return aiWorkspace?.discardAiDesignDraft("已撤销 AI 草稿预览 · 未修改皮肤")
   const change = appState.undoStack.pop()
   if (!change) return
   appState.sourceHistoryHighlight = undefined
@@ -251,7 +249,7 @@ export function undo(): void {
 
 export function redo(): void {
   flushNumberInputWheel()
-  if (appState.aiDraftPreview) discardAiDesignDraft("AI 草稿预览已丢弃")
+  if (appState.aiDraftPreview) aiWorkspace?.discardAiDesignDraft("AI 草稿预览已丢弃")
   const change = appState.redoStack.pop()
   if (!change) return
   appState.sourceHistoryHighlight = undefined

@@ -12,6 +12,8 @@ export async function openEditorTemplate(page, template = 'default-android', { p
   if (await page.locator('#mobile-welcome-new').isVisible()) {
     await page.locator('#mobile-welcome-new').click()
     await page.locator(`#new-project-dialog [data-template="${template}"]`).click()
+    const create = page.locator('#new-project-dialog button[value="create"]')
+    if (await create.isVisible()) await create.click()
   } else {
     await page.locator(`#new-project-form [data-template="${template}"]`).click()
   }
@@ -19,8 +21,12 @@ export async function openEditorTemplate(page, template = 'default-android', { p
   await page.waitForFunction(() => !document.querySelector('#open').disabled && (!document.querySelector('#file-operation-dialog').open || !document.querySelector('#file-operation-close').disabled))
   const close = page.locator('#file-operation-dialog[open] #file-operation-close')
   if (await close.isVisible()) await close.click()
-  const edit = page.locator('.mobile-preview-return')
-  if (!preview && await edit.isVisible()) await edit.click()
+  if (!preview && await page.locator('#mobile-back').isVisible()) {
+    await page.evaluate(async () => {
+      const { selectChoice } = await import('/src/app/mobile-layout.ts')
+      await selectChoice(document.querySelector('#mode'), 'edit')
+    })
+  }
 }
 
 // 手机默认只露出拖柄；检查字段之前要展开属性面板。

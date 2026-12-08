@@ -1,3 +1,4 @@
+import { dismissStartupDisclaimer } from './helpers/open-editor-template.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { strToU8, unzipSync, zipSync } from 'fflate'
@@ -21,10 +22,10 @@ for (const status of ['status1', 'status2']) {
 }
 try {
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+  await dismissStartupDisclaimer(page)
   await page.locator('#browser-open').setInputFiles({ name: sample?.split('/').pop() ?? '搜狗骨架.ssf', mimeType: 'application/octet-stream', buffer: sample ? readFileSync(sample) : Buffer.from(zipSync(files)) })
-  await page.waitForFunction(async () => {
-    const { appState } = await import('/src/app/state.ts')
-    return appState.archive?.format === 'ssf' && !document.querySelector('#open').disabled &&
+  await page.waitForFunction(() => {
+    return document.documentElement.dataset.archiveFormat === 'ssf' && !document.querySelector('#open').disabled &&
       (!document.querySelector('#file-operation-dialog').open || !document.querySelector('#file-operation-close').disabled)
   })
   const close = page.locator('#file-operation-dialog[open] #file-operation-close')
@@ -74,7 +75,7 @@ try {
     for (const orientation of ['port', 'land']) {
       await choose('orientation', orientation)
       for (const name of layouts) {
-        await page.locator(`.sidebar-overview button[data-path="${theme}/skin/${orientation}/${name}"]`).click()
+        await page.locator("#preview-layout").selectOption(`${theme}/skin/${orientation}/${name}`)
         const result = await state()
         assert.match(result.path, new RegExp(`${theme}/skin/${orientation}/${name.replace('.', '\\.')}$`))
         assert.ok(result.keys.length > 10, `${result.path}: missing keys`)
@@ -95,8 +96,7 @@ try {
     await choose('theme', theme)
     await choose('orientation', orientation)
     for (const button of await page.locator('#files .sidebar-overview button.nav-layout').all()) {
-      if (!await button.isVisible()) await page.locator('.nav-layout-more > summary').click()
-      await button.click()
+      await page.locator('#preview-layout').selectOption(await button.getAttribute('data-path'))
       const result = await state()
       assert.ok(result.keys.length > 0, `${result.path}: no keys`)
       assert.ok(result.keys.every(({ rect }) => rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= result.width + 2 && rect.y + rect.height <= result.height + 2), `${result.path}: keys overflow`)
@@ -118,12 +118,12 @@ try {
   }
   await choose('orientation', 'port')
   await choose('theme', 'light')
-  await page.locator('#files .nav-group[data-overview-group="键盘布局"]').getByText('英文全键', { exact: true }).click()
+  await page.locator('#preview-layout').selectOption({ label: '英文全键' })
   assert.match((await state()).path, /light\/skin\/port\/en_26\.ini$/)
   await choose('theme', 'dark')
   assert.match((await state()).path, /dark\/skin\/port\/en_26\.ini$/)
   await choose('theme', 'light')
-  await page.locator('.sidebar-overview button[data-path="light/skin/port/py_9.ini"]').click()
+  await page.locator('#preview-layout').selectOption('light/skin/port/py_9.ini')
   // Selection must edit the very same Sogou class as the canvas, including new function slots.
   for (const action of ['F36', 'F40', 'F1', 'F6', 'F38', 'F16', 'F39']) {
     const result = await state()

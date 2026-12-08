@@ -1,9 +1,9 @@
 import { emptyState, searchField } from "../dom-element"
 import { appState } from "./state"
-import { sidebarViewButtons, files, mobileAppMore, sourceFileToolbar, sourceFileSearchToggle, sourceFileSearch, sourceMultiselect, sourceUploadReplace, sourceUploadButton, sourceDownloadButton, sourceCopyButton, sourcePasteButton, sourceMoveButton, sourceRenameButton, sourceDeleteButton } from "./dom"
+import { sidebarViewButtons, files, sourceFileToolbar, sourceFileSearchToggle, sourceFileSearch, sourceMultiselect, sourceUploadReplace, sourceUploadButton, sourceDownloadButton, sourceCopyButton, sourcePasteButton, sourceMoveButton, sourceRenameButton, sourceDeleteButton } from "./dom"
 import { isEditing, updateDirty, commitBatch } from "./edit-history"
 import { type SourceTransfer, type SourceUpload } from "./types"
-import { renderFiles } from "./file-tree"
+import { renderFiles, renderSourceTree } from "./file-tree"
 import { selectFile } from "./navigation"
 import { mobilePortraitQuery } from "./canvas-interaction"
 import { setMobilePane } from "./mobile-layout"
@@ -22,6 +22,7 @@ export function setRowSelected(row: HTMLElement | undefined, on: boolean): void 
 }
 
 export function setSidebarView(view: "overview" | "source"): void {
+  if (view === "source") renderSourceTree()
   appState.sidebarView = view
   for (const button of sidebarViewButtons) {
     const on = button.dataset.sidebarView === view
@@ -89,7 +90,7 @@ export function openSourceFile(path: string): boolean {
   selectFile(path, "source")
   if (mobilePortraitQuery.matches) {
     if (appState.archive?.isImage(path)) setMobilePane("inspector")
-    else mobileAppMore.querySelector<HTMLButtonElement>('[data-mobile-action="mobile-source-view"]')?.click()
+    else document.querySelector<HTMLButtonElement>("#mobile-source-view")?.click()
   }
   return true
 }
@@ -229,6 +230,7 @@ export function commitSourceUploads(uploads: SourceUpload[], folder: string): bo
 }
 
 export function ensureSourcePathRendered(path: string): void {
+  renderSourceTree()
   const parts = path.split("/").slice(0, -1)
   for (let index = 1; index <= parts.length; index += 1) {
     const folderPath = parts.slice(0, index).join("/")

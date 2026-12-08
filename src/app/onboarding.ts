@@ -1,6 +1,6 @@
 import { canvasWrap, mode, toolbarMenus } from "./dom"
 import { appState } from "./state"
-import { mobilePortraitQuery } from "./canvas-interaction"
+import { mobilePortraitQuery } from "./platform"
 import { runTour, type TourStep } from "../tour.ts"
 import { shortcutLabel } from "../dom-element"
 
@@ -46,7 +46,7 @@ function onboardingSteps(compact: boolean): TourStep[] {
       when: hasSkin,
     },
     {
-      target: compact ? ["#mobile-app-more > summary"] : [".preview-toolbar"],
+      target: compact ? ["#mobile-canvas-options"] : [".preview-toolbar"],
       title: "预览选项",
       body: compact
         ? "在更多菜单的「画布选项」中切换辅助线、预览设备、方向和浅色 / 深色。"
@@ -54,7 +54,7 @@ function onboardingSteps(compact: boolean): TourStep[] {
       when: hasSkin,
     },
     {
-      target: compact ? ["#mobile-app-more > summary"] : ['[data-mode-choice="edit"]'],
+      target: compact ? ["#mobile-canvas-options"] : ['[data-mode-choice="edit"]'],
       title: "切换到编辑模式",
       body: compact ? "打开皮肤后可以直接编辑。在更多菜单中切换「工作模式」模拟输入，再点「返回编辑」继续修改。" : "打开皮肤后默认处于「交互预览」，配置只读。切换到「编辑模式」后才能选中、拖动和修改按键。",
       action: { hint: compact ? "在更多菜单中切换「工作模式」" : "点击右上角的「编辑模式」", done: () => mode.value === "edit" },
@@ -79,9 +79,9 @@ function onboardingSteps(compact: boolean): TourStep[] {
     },
     compact
       ? {
-          target: ["#mobile-project-toggle"],
-          title: "项目文件与布局",
-          body: "左上角打开项目侧栏，可以切换布局和源文件；底部「资源」管理样式、图片与音效。画布和属性始终同屏；点击或拖动分隔手柄调整画布比例。",
+          target: ["#mobile-more"],
+          title: "工作台",
+          body: "右上角打开工作台，进入资源库、动画设计、源代码和设置；画布与属性始终同屏，拖动分隔手柄调整比例。",
           when: hasSkin,
         }
       : {
@@ -91,12 +91,12 @@ function onboardingSteps(compact: boolean): TourStep[] {
           when: hasSkin,
         },
     {
-      target: compact ? ["#mobile-app-more"] : ["#workspace-navigation [data-settings-entry='settings']"],
+      target: compact ? ["#mobile-more"] : ["#workspace-navigation [data-settings-entry='settings']"],
       title: "设置",
       body: "外观主题、强调色、默认预览设备、画布背景等偏好都在这里调整。",
     },
     {
-      target: compact ? ["#mobile-app-more > summary"] : ["#workspace-export"],
+      target: compact ? ["#mobile-more"] : ["#workspace-export"],
       title: "保存与导出",
       body: compact ? "顶部保存按钮保存当前皮肤；更多菜单打开分享与导出弹窗。" : "左侧「分享」集中管理保存、分享到输入法、ADB 与各格式导出。",
       action: { hint: compact ? "打开更多，选择「保存、分享与另存为」" : "点击左侧「分享」", done: () => document.querySelector<HTMLDialogElement>("#share-dialog")!.open },

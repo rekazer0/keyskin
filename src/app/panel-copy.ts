@@ -3,6 +3,11 @@
 // and its image folders with the parts they belong to; a Sogou skin copies its own files and lists a
 // copied resolution folder.
 
+import { panelSizeFrom } from "./panel-size"
+import { bindDialog } from "./ask"
+import { closeDialog } from "../motion"
+import { panelScaleForm } from "./dom"
+import { runFileOperation } from "./file-operations"
 import { IniDocument } from "../ini.ts"
 import { appState } from "./state"
 import { panelCopySource, panelSourceWidth, panelSourceHeight, panelTargetWidth, panelTargetHeight, panelScaleEnabled, panelScaleOptions, panelCopyTarget, panelScaleSummary, panelCopySourceOptions, panelCopyTargetOptions, theme, orientation, layout, panelScaleDialog, mobilePanelScaleMode, mobilePanelResolution, mobilePanelResolutionField } from "./dom"
@@ -21,13 +26,6 @@ import { scaleSsfLook } from "../ssf/ssf-resolutions.ts"
 import { listSsfResolutionInTheme, listSsfResolutionInTime, ssfResolutionFolder } from "../ssf/ssf-panel-copy.ts"
 import { ssfPackage, ssfSkeleton } from "./ssf-documents"
 import { isSxiBoardAddress, palmBoardTypes, palmSkin, PALM_SHARED_BOARD, palmOrientation, palmTheme, refreshSxiDocument, sxiBoardAddress, sxiPointer } from "./sxi-documents"
-
-export function panelSizeFrom(document: IniDocument | undefined): [number, number] | undefined {
-  const size = document?.get("PANEL", "SIZE")?.split(",").map(Number)
-  return size?.length === 2 && size.every((value) => Number.isFinite(value) && value > 0)
-    ? size as [number, number]
-    : undefined
-}
 
 /** A Sogou folder's panel: its screen width, as tall as the official skeleton's keyboard at that width. */
 function ssfPanelSize(path: string): [number, number] | undefined {
@@ -81,7 +79,7 @@ function panelCopySourceSize(): [number, number] | undefined {
   }
 }
 
-export function updatePanelCopyForm(): void {
+function updatePanelCopyForm(): void {
   if (!appState.archive) return
   const sourceSize = panelCopySourceSize()
   panelSourceWidth.value = sourceSize ? String(sourceSize[0]) : ""
@@ -253,3 +251,22 @@ export async function copyPanel(): Promise<boolean> {
   updateDevicePreview()
   return true
 }
+
+bindDialog(panelScaleDialog)
+panelCopySource.addEventListener("input", () => {
+  panelTargetWidth.value = ""
+  panelTargetHeight.value = ""
+  updatePanelCopyForm()
+})
+panelCopyTarget.addEventListener("input", updatePanelCopyForm)
+panelScaleEnabled.addEventListener("change", updatePanelCopyForm)
+mobilePanelScaleMode.addEventListener("change", () => {
+  panelScaleEnabled.checked = mobilePanelScaleMode.value === "scale"
+  updatePanelCopyForm()
+})
+panelScaleForm.addEventListener("submit", (event) => {
+  if ((event.submitter as HTMLButtonElement | null)?.value !== "copy") return
+  event.preventDefault()
+  closeDialog(panelScaleDialog)
+  void runFileOperation("复制面板", copyPanel)
+})

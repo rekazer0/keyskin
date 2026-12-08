@@ -1,5 +1,5 @@
 import { exportTargets, isAndroidTauri } from "./canvas-interaction"
-import { $, mobileExportOpen, mobileShareButton, systemShareButton, shareDialog, mobileExportFormats, documentName, adbShareButton, saveButton, fileOperationDialog, fileOperationClose, shareTitle, shareDocumentName, shareDocumentFormat, shareAdbAction, shareExport, shareExportPsd, shareDesignHint, shareExportName, shareResourceCheck } from "./dom"
+import { $, mobileShareButton, systemShareButton, shareDialog, mobileExportFormats, documentName, adbShareButton, saveButton, fileOperationDialog, fileOperationClose, shareTitle, shareDocumentName, shareDocumentFormat, shareAdbAction, shareExport, shareExportPsd, shareDesignHint, shareExportName, shareResourceCheck } from "./dom"
 import { currentExportFormat, saveArchive } from "./archive-io"
 import { runFileOperation } from "./file-operations"
 import { shareArchiveToMobile } from "./system-share"
@@ -17,6 +17,7 @@ import { commitTextChanges } from "./edit-history"
 
 export function openShareDialog(focusExport = false): void {
   if (shareDialog.open || !appState.archive) return
+  wireMobileExport()
   shareDialog.showModal()
   shareDialog.dataset.focusExport = String(focusExport)
   shareTitle.focus({ preventScroll: true })
@@ -135,7 +136,10 @@ function setupFormatCheck() {
   return { check, sync: () => { repair.disabled = inventory.disabled = appState.fileOperationRunning } }
 }
 
-export function wireMobileExport(): void {
+let wired = false
+function wireMobileExport(): void {
+  if (wired) return
+  wired = true
   const shareHint = mobileShareButton.closest(".ui-share-action")!.querySelector("small")!
   const systemShareRow = systemShareButton.closest<HTMLElement>(".ui-share-action")!
   const supportedHint = shareHint.textContent
@@ -166,7 +170,6 @@ export function wireMobileExport(): void {
     const designUnsupported = format === "it" || format === "itx"
     shareExportPsd.disabled = !format || designUnsupported || appState.fileOperationRunning
     shareDesignHint.textContent = designUnsupported ? "暂不支持讯飞布局导出" : designHint
-    mobileExportOpen.disabled = !appState.archive || exportTargets.every(input => input.disabled)
     for (const input of exportTargets) input.closest("label")!.setAttribute("aria-disabled", String(input.disabled))
     shareAdbAction.hidden = adbShareButton.hidden
     shareDocumentName.textContent = documentName.textContent
@@ -190,8 +193,6 @@ export function wireMobileExport(): void {
     event.preventDefault()
     close()
   })
-  mobileExportOpen.addEventListener("click", () => openShareDialog(true))
-  $("#workspace-export").addEventListener("click", () => openShareDialog())
   // 「系统分享」把「格式」里选中的格式交给系统分享面板，不做平台限制。
   systemShareButton.addEventListener("click", () => {
     if (systemShareButton.disabled) return

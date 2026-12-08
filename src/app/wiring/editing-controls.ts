@@ -1,11 +1,9 @@
 import { source, keyboardFields, layoutActionButtons, preview, inspectorTabButtons, mobilePortraitQuery, activateSkinState, selectCandidateBar } from "../canvas-interaction"
-import { bindDialog } from "../ask.ts"
 import { renderResourceCatalogSearch } from "../resource-page"
 import { searchField } from "../../dom-element.ts"
-import { closeDialog } from "../../motion.ts"
 import { type SourceEditorValueClick } from "../../lazy-source-editor.ts"
 import { openSourceColorPicker, openSourceStyleDefinition, openSourceStylePicker, scheduleSourceSearch, closeSourceFind, findSourceMatch, openSourceFind, syncSourceFindBarOffset, replaceSourceMatches, updateInspectorView, updateSourceHighlight, toggleInspectorSource } from "../source-panel"
-import { settingsWorkspace, sourceSearch, sourceSearchPrevious, sourceSearchNext, sourceFindToggle, sourceEditor, sourceReplaceToggle, sourceReplaceRow, sourceReplacement, sourceReplace, sourceReplaceAll, keyFields, toolbarFields, skinFields, gapFields, quickInspector, mobileKeyCopy, mobileKeyDelete, aiDesignPanel, aiDesignStatus, theme, orientation, mode, eventLog, modeChoiceButtons, mobileChoiceButtons, toggleGuides, mobilePreviewGuides, newTileButton, duplicateTileButton, deleteTileButton, resourceBackButton, resourceSearch, resourceCategory, bdaTileUsage, tileModeButtons, atlasCanvas, tileSourceFields, tileInnerFields, skinState, panelScaleButton, adaptIos26Button, panelCopySource, panelTargetWidth, panelTargetHeight, panelCopyTarget, panelScaleEnabled, panelScaleForm, panelScaleDialog, candidateArea, fontImportInput } from "../dom"
+import { settingsWorkspace, sourceSearch, sourceSearchPrevious, sourceSearchNext, sourceFindToggle, sourceEditor, sourceReplaceToggle, sourceReplaceRow, sourceReplacement, sourceReplace, sourceReplaceAll, keyFields, toolbarFields, skinFields, gapFields, quickInspector, mobileKeyCopy, mobileKeyDelete, aiDesignPanel, aiDesignStatus, theme, orientation, mode, eventLog, modeChoiceButtons, mobileChoiceButtons, toggleGuides, newTileButton, duplicateTileButton, deleteTileButton, resourceBackButton, resourceSearch, resourceCategory, bdaTileUsage, tileModeButtons, atlasCanvas, tileSourceFields, tileInnerFields, skinState, panelScaleButton, adaptIos26Button, candidateArea, fontImportInput } from "../dom"
 import { appState } from "../state"
 import { resourceSourceToggle } from "../dom"
 import { resizeMobileInspector } from "../mobile-inspector"
@@ -15,8 +13,8 @@ import { applyExactGap, applyLayoutAction, duplicateSelectedKeys, deleteSelected
 import { shouldClearMixedInput } from "../../mixed-input.ts"
 import { syncCandidateSelection, updateDevicePreview, refreshPreview, setGuidesVisible } from "../preview-render"
 import { setMobilePane, syncSegmentedControls, applyModeState, selectChoice, setMobileInspectorGroup, requestEditMode, showMissingThemeLayout } from "../mobile-layout"
-import { ensureAiChat, aiDesignErrorMessage } from "../ai-panel"
-import { switchSsfPreviewLayout } from "../ssf-preview"
+import { loadAiWorkspace } from "../ai-workspace"
+import { sogouPreview } from "../format-modules"
 import { preferredPalmBoard, switchPalmLayout } from "../sxi-documents"
 import { preferredPath, createMissingVariant, bdaAvailableLayoutPaths, bdaAppearanceStyleGroups, bdaAppearanceStylePath } from "../bda-documents"
 import { renderFiles } from "../file-tree"
@@ -29,10 +27,9 @@ import { selectStyleResource, showResourceList, renderResourceInspector, renderS
 import { revealSourceFile } from "../source-files"
 import { type BdaAppearanceStyleGroup } from "../../bda.ts"
 import { tileSliceAt, tileRectFromPoints, moveTileRect, resizeTileSlice, tileCorners, type TilePoint, type TileSlice } from "../../tiles.ts"
-import { runFileOperation, adaptArchiveForIos26, showError } from "../file-operations"
-import { openPanelCopyDialog, updatePanelCopyForm, copyPanel } from "../panel-copy"
+import { runFileOperation, showError } from "../file-operations"
 import { inspectorSourceToggle } from "../dom"
-import { layoutConversionButton, mobilePanelScaleMode } from "../dom"
+import { layoutConversionButton } from "../dom"
 import { bindAtlasStretchGuides } from "../atlas-tile-preview"
 
 /** 源码编辑器、属性字段、主题与方向、资源与键盘图替换。只在启动时由 main.ts 按顺序调用一次。 */
@@ -136,8 +133,8 @@ export function wireEditingControls(): void {
       if (!quickInspector.hidden) populateKeyInspector()
       if (appState.inspectorTab === "source") scrollSelectedSource()
       if (!aiDesignPanel.hidden) {
-        void ensureAiChat()
-          .catch((error) => { aiDesignStatus.textContent = aiDesignErrorMessage(error) })
+        void loadAiWorkspace().then(ai => ai.ensureAiChat().catch(error => { aiDesignStatus.textContent = ai.aiDesignErrorMessage(error) }))
+          .catch(error => { aiDesignStatus.textContent = String(error) })
       }
     })
   }
@@ -149,7 +146,7 @@ export function wireEditingControls(): void {
       let path = preferredPath()
       // 切换外观或横竖屏时，搜狗皮肤停留在当前键盘（概览里选的可能不是 9 / 26 键）。
       if (appState.archive?.format === "ssf") {
-        return switchSsfPreviewLayout(path.replace(/[^/]+$/, appState.layoutPath.split("/").pop()!))
+        return sogouPreview!.switchSsfPreviewLayout(path.replace(/[^/]+$/, appState.layoutPath.split("/").pop()!))
       }
       if (archive?.format === "sxi") {
         if (browsing && !preferredPalmBoard()) orientation.value = otherOrientation
@@ -232,9 +229,7 @@ export function wireEditingControls(): void {
       selectChoice(select, next)
     })
   }
-  for (const button of [toggleGuides, mobilePreviewGuides]) {
-    button.addEventListener("click", () => setGuidesVisible(!appState.guidesVisible))
-  }
+  toggleGuides.addEventListener("click", () => setGuidesVisible(!appState.guidesVisible))
   newTileButton.addEventListener("click", () => {
     if (!appState.selectedResourcePath || !isEditing()) return
     setDrawingTile(!appState.drawingTile)
@@ -427,7 +422,12 @@ export function wireEditingControls(): void {
     const state = skinState.value ? Number(skinState.value) : undefined
     activateSkinState(state)
   })
-  panelScaleButton.addEventListener("click", openPanelCopyDialog)
+  panelScaleButton.addEventListener("click", () => {
+    const archive = appState.archive
+    void import("../panel-copy").then(module => {
+      if (archive === appState.archive) module.openPanelCopyDialog()
+    }).catch(error => showError(error, "加载面板复制"))
+  })
   layoutConversionButton.addEventListener("click", () => {
     const archive = appState.archive
     void import("../layout-conversion").then(({ openLayoutConversionDialog }) => {
@@ -435,25 +435,7 @@ export function wireEditingControls(): void {
     }).catch(error => showError(error, "加载布局转换"))
   })
   // 适配走撤销栈，不再确认（DESIGN.md §7）。
-  adaptIos26Button.addEventListener("click", () => void runFileOperation("适配 iOS 26", adaptArchiveForIos26))
-  bindDialog(panelScaleDialog)
-  panelCopySource.addEventListener("input", () => {
-    panelTargetWidth.value = ""
-    panelTargetHeight.value = ""
-    updatePanelCopyForm()
-  })
-  panelCopyTarget.addEventListener("input", updatePanelCopyForm)
-  panelScaleEnabled.addEventListener("change", updatePanelCopyForm)
-  mobilePanelScaleMode.addEventListener("change", () => {
-    panelScaleEnabled.checked = mobilePanelScaleMode.value === "scale"
-    updatePanelCopyForm()
-  })
-  panelScaleForm.addEventListener("submit", (event) => {
-    if ((event.submitter as HTMLButtonElement | null)?.value !== "copy") return
-    event.preventDefault()
-    closeDialog(panelScaleDialog)
-    void runFileOperation("复制面板", copyPanel)
-  })
+  adaptIos26Button.addEventListener("click", () => void runFileOperation("适配 iOS 26", async () => (await import("../ios26-action")).adaptArchiveForIos26()))
   candidateArea.addEventListener("keydown", (event) => {
     if (event.target instanceof HTMLElement && event.target.id === "candidate-input" && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault()

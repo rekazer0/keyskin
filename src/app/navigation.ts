@@ -18,7 +18,7 @@ import { isSxiBoardAddress, isSxiSourcePath, showSxiSource, sxiPointer } from ".
 import { ensureSourcePathRendered, setRowSelected, setSidebarView, updateSourceFileActions } from "./source-files"
 import { syncPreviewLayoutSelection } from "./sidebar-layouts"
 import { dismissLayoutOverview } from "./layout-overview"
-import { syncAiDesignContext } from "./ai-panel"
+import { aiWorkspace } from "./ai-workspace"
 
 export function syncSkinInfoPreview(): boolean {
   const { selectedPath, resourceConfigActive, animationDesignMode } = appState
@@ -254,7 +254,7 @@ export function selectFile(
   updateInspectorView()
   if (appState.resourceConfigActive) renderResourceInspector()
   if (!quickInspector.hidden) populateKeyInspector()
-  else if (appState.inspectorTab === "ai") syncAiDesignContext()
+  else if (appState.inspectorTab === "ai") aiWorkspace?.syncAiDesignContext()
   setRowSelected(appState.selectedFileButton, true)
   updateSourceFileActions()
   updateSourceSearchStatus()

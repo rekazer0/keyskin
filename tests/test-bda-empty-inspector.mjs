@@ -1,3 +1,4 @@
+import { dismissStartupDisclaimer } from './helpers/open-editor-template.mjs'
 import assert from 'node:assert/strict'
 import { pickStyleReference } from '../tests/helpers/style-reference-picker.mjs'
 import { readFileSync } from 'node:fs'
@@ -34,6 +35,7 @@ const candidate = (selected) => page.evaluate(async (selected) => {
 }, selected)
 try {
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+  await dismissStartupDisclaimer(page)
   await page.locator('#browser-open').setInputFiles({ name: 'empty-capabilities.bda', mimeType: 'application/octet-stream', buffer: Buffer.from(archive.toBytes('bda')) })
   await page.waitForFunction(() => !document.querySelector('#open').disabled)
   const close = page.locator('#file-operation-dialog[open] #file-operation-close')

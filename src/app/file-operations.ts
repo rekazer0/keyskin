@@ -1,13 +1,8 @@
 import { fileOperationLog, fileOperationLogLines, fileOperationLogExport, fileOperationLogStatus, adbShareButton, shareDialog, shareOperation } from "./dom"
-import { IniDocument } from "../ini.ts"
 import { appState } from "./state"
-import { newButton, openButton, saveButton, mobileShareButton, systemShareButton, eventLog, fileOperationDialog, fileOperationProgress, fileOperationPercent, fileOperationDetail, fileOperationTitle, fileOperationIcon, fileOperationResult, fileOperationClose, fileOperationCancel, workspaceImage, assetImage, deviceShell, workspaceImageFigure, sourceEditor, asset, sourceName, assetBackButton } from "./dom"
+import { mobileExportOpen, newButton, openButton, saveButton, mobileShareButton, systemShareButton, eventLog, fileOperationDialog, fileOperationProgress, fileOperationPercent, fileOperationDetail, fileOperationTitle, fileOperationIcon, fileOperationResult, fileOperationClose, fileOperationCancel, workspaceImage, assetImage, deviceShell, workspaceImageFigure, sourceEditor, asset, sourceName, assetBackButton } from "./dom"
 import { alphaMask } from "../layout-scan.ts"
 import { updatePanelToolButtons } from "./mobile-layout"
-import { renderFiles } from "./file-tree"
-import { selectFile } from "./navigation"
-import { updateDirty, commitBatch, commitTextChanges } from "./edit-history"
-import { refreshPreview } from "./preview-render"
 import { updateSourceFileActions } from "./source-files"
 import { exportTargets, isTauri, LARGE_SKIN_BYTES } from "./canvas-interaction"
 import { operationError, operationErrorDetail, operationErrorLog, operationLogText } from "../operations.ts"
@@ -17,15 +12,6 @@ import { animateProgress, closeDialog } from "../motion.ts"
 import { invoke, Channel } from "@tauri-apps/api/core"
 import { save } from "@tauri-apps/plugin-dialog"
 import { writeNativePath } from "./archive-io"
-import { adaptIos26Variant, adaptIos26KeyboardLayout } from "../ios26.ts"
-import { adaptBdaForIos26 } from "../bda-ios26.ts"
-import { refreshBdaLayout, refreshSelectedBdaSource } from "./bda-documents"
-import { populateKeyInspector } from "./key-inspector"
-import { adaptSxiForIos26 } from "../palm/sxi-ios26.ts"
-import { SXI_SKIN_PATH } from "../palm/sxi-json.ts"
-import { adaptSsfSkinForIos26, isSsfSkinFile } from "../ssf/ssf-ios26.ts"
-import { refreshSxiDocument } from "./sxi-documents"
-import { type Change } from "../history.ts"
 import { replaceImagePreviewURL } from "../image-preview.ts"
 import { clearImagePreviewError } from "./resource-inspector"
 import { createIcon } from "../icons.ts"
@@ -94,6 +80,7 @@ function setFileOperationBusy(busy: boolean): void {
   newButton.disabled = busy
   openButton.disabled = busy
   saveButton.disabled = busy || !appState.archive
+  mobileExportOpen.disabled = busy || !appState.archive
   mobileShareButton.disabled = busy || !appState.archive
   systemShareButton.disabled = busy || !appState.archive
   adbShareButton.disabled = busy || !appState.archive
@@ -128,7 +115,10 @@ function scrollOperationLog(): void {
   } else fileOperationLogLines.scrollTop = fileOperationLogLines.scrollHeight
 }
 
-export function wireFileOperationLog(): void {
+let logWired = false
+function wireFileOperationLog(): void {
+  if (logWired) return
+  logWired = true
   fileOperationLog.addEventListener("toggle", () => {
     if (fileOperationLog.open) scrollOperationLog()
   })
@@ -268,92 +258,12 @@ export function waitForInterfacePaint(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
 }
 
-function ios26StylePath(genPath: string): string | undefined {
-  if (!appState.archive) return
-  const directory = genPath.slice(0, genPath.lastIndexOf("/"))
-  const themeRoot = genPath.split("/").slice(0, 2).join("/")
-  return [`${directory}/res/default.css`, `${themeRoot}/res/default.css`]
-    .find((path) => appState.archive?.isText(path))
-}
-
-export function adaptArchiveForIos26(): boolean {
-  const archive = appState.archive
-  if (!archive) return false
-  if (archive.format === "bda") {
-    const paths = archive.names().filter((path) => /\/(?:\d*)appearanceConfig$/i.test(path))
-    if (!paths.length) throw new Error("没有找到可适配的 BDA 外观配置。")
-    const changes = paths.flatMap((path) => {
-      const before = archive.getBytes(path)!
-      const after = adaptBdaForIos26(before)
-      return before === after ? [] : [{ kind: "bytes" as const, path, before, after }]
-    })
-    if (changes.length) {
-      commitBatch(changes)
-      refreshBdaLayout(appState.layoutPath)
-      refreshSelectedBdaSource()
-      renderFiles()
-      refreshPreview()
-      populateKeyInspector()
-      updateDirty()
-    }
-    return true
-  }
-  if (archive.format === "sxi") {
-    commitTextChanges([{ path: SXI_SKIN_PATH, before: archive.getText(SXI_SKIN_PATH), after: adaptSxiForIos26(archive.getText(SXI_SKIN_PATH)) }])
-    refreshSxiDocument()
-    return true
-  }
-  if (archive.format === "ssf") {
-    const looks = archive.names().filter(isSsfSkinFile)
-    if (!looks.length) throw new Error("没有找到可适配的 phoneSkin.ini。")
-    commitTextChanges(looks.map((path) => ({ path, before: archive.getText(path), after: adaptSsfSkinForIos26(archive.getText(path)) })))
-    return true
-  }
-  const staged = new Map<string, string>()
-  let variants = 0
-  const text = (path: string) => staged.get(path) ?? archive.getText(path)
-  for (const genPath of archive.names().filter((path) => /\/(?:port|land)\/gen\.ini$/i.test(path))) {
-    const directory = genPath.slice(0, genPath.lastIndexOf("/"))
-    const gen = IniDocument.parse(text(genPath))
-    const candidateName = gen.get("CAND", "LAYOUT_NAME") ?? "cand1"
-    const candidatePath = `${directory}/${candidateName.replace(/\.cnd$/i, "")}.cnd`
-    const stylePath = ios26StylePath(genPath)
-    if (!archive.isText(candidatePath) || !stylePath) continue
-    variants++
-    const adapted = adaptIos26Variant(text(candidatePath), text(genPath), text(stylePath))
-    staged.set(candidatePath, adapted.candidate)
-    staged.set(genPath, adapted.general)
-    staged.set(stylePath, adapted.styles)
-    for (const path of archive.names().filter((path) => path.startsWith(`${directory}/`) && /\.ini$/i.test(path))) {
-      if (!archive.isText(path)) continue
-      const name = path.slice(directory.length + 1)
-      staged.set(path, adaptIos26KeyboardLayout(
-        name,
-        text(path),
-        adapted.panelStyle,
-        gen.get("MORE", "SYM_LAYOUT") ?? "symbol",
-      ))
-    }
-  }
-  const changes: Change[] = [...staged].flatMap(([path, after]) => {
-    const before = archive.getText(path)
-    return before === after ? [] : [{ kind: "text" as const, path, before, after }]
-  })
-  if (!variants) throw new Error("没有找到可适配的候选栏和通用配置。")
-  if (!changes.length) return true
-  commitBatch(changes)
-  renderFiles()
-  if (appState.selectedPath && archive.isText(appState.selectedPath)) selectFile(appState.selectedPath)
-  refreshPreview()
-  updateDirty()
-  return true
-}
-
 export async function runFileOperation(
   action: string,
   operation: () => boolean | Promise<boolean>,
   cancelOperation?: () => void | Promise<void>,
 ): Promise<void> {
+  wireFileOperationLog()
   if (appState.fileOperationRunning) {
     // 拖入、最近打开、模板卡片在上一个操作结束前也能触发：给出提示，不再静默忽略。
     showStatus(`正在${appState.currentFileOperation}，请稍后再${action}`, "progress")

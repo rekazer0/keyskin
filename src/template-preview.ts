@@ -1,6 +1,5 @@
-import { builtInProjectTemplatePreviewURL, loadBuiltInProjectTemplate } from "./operations.ts"
-import { SkinArchive } from "./skin.ts"
-import { readArchiveEntry } from "./skin-zip.ts"
+import { builtInProjectTemplatePreviewURL } from "./operations.ts"
+import type { SkinArchive } from "./skin.ts"
 import { createIcon } from "./icons.ts"
 
 const SXI_PREVIEW_PATH = "preview.png"
@@ -23,18 +22,16 @@ function demoImageType(bytes: Uint8Array): string {
   return "image/png"
 }
 
-function yieldPreviewTask(): Promise<void> {
-  return new Promise((resolve) => window.setTimeout(resolve, 0))
-}
-
 /**
  * 只抽 demo 图：先按本地文件头就地取（不解整包），大小写在数据描述符里的包
  * 才退回整包解压。
  */
 async function demoImageBytes(bytes: Uint8Array): Promise<Uint8Array | undefined> {
   // 手心 .sxi 的总预览图是包根的 preview.png，优先于各外观下的 demo 图。
+  const { readArchiveEntry } = await import("./skin-zip.ts")
   const entry = readArchiveEntry(bytes, (name) => name === SXI_PREVIEW_PATH) ?? readArchiveEntry(bytes, isDemoImagePath)
   if (entry) return entry.data
+  const { SkinArchive } = await import("./skin.ts")
   return demoImageBytesFrom(await SkinArchive.openAsync(bytes))
 }
 
@@ -153,14 +150,9 @@ async function hydrateTemplateCard(card: HTMLButtonElement): Promise<void> {
 
 export async function renderBuiltInTemplatePreview(id: string, host: HTMLElement): Promise<HTMLImageElement | undefined> {
   const staticURL = builtInProjectTemplatePreviewURL(id)
-  for (let attempt = 0; attempt < 2; attempt++) {
-    await yieldPreviewTask()
-    try {
-      if (staticURL) return await showPreviewImage(host, previewImageElement(staticURL))
-      return await renderBlobPreview(await archiveDemoImage(await loadBuiltInProjectTemplate(id)), host)
-    } catch {
-      if (!staticURL) break
-    }
+  if (staticURL) {
+    try { return await showPreviewImage(host, previewImageElement(staticURL)) }
+    catch { /* Keep the file picker usable if the thumbnail is missing. */ }
   }
   showMissingPreview(host)
 }

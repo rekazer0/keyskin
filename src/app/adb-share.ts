@@ -2,12 +2,8 @@ import { invoke, Channel } from "@tauri-apps/api/core"
 import { adbShareButton, settingsAdbNav, settingsAdbPanel, settingsWorkspace, adbExecutable, adbSerial, adbHost, adbPort, adbPairPort, adbPairCode, adbPairButton, adbPairStatus, adbDirectory, adbPackage, adbActivity, adbTestButton, adbTestStatus } from "./dom"
 import { documentName } from "./dom"
 import { exportName, skinFileName } from "../export"
-import { isTauri } from "./canvas-interaction"
+import { supportsAdb } from "./platform"
 import { appState } from "./state"
-import { setAdbPreviewScreen } from "./preview-render"
-import { exportArchive } from "./archive-io"
-import { runFileOperation, showFileOperationProgress, updateFileOperationProgress, logShareExport } from "./file-operations"
-import { prepareSogouShare, prepareShouXinShare } from "../adb-package.ts"
 import { invokeBinary } from "../native-binary.ts"
 
 /** 手机端输入法决定能安装的皮肤格式；包名前缀与 Rust 端 SkinTarget 一致。 */
@@ -21,10 +17,11 @@ function adbTarget(packageName: string): AdbTarget {
 }
 
 /** Windows/macOS only: web and mobile clients must not expose native process execution. */
+let wired = false
 export function wireAdbShare(): void {
-  const supported = isTauri() && /Windows NT|Macintosh/.test(navigator.userAgent)
-    && !/Android|iPhone|iPad|iPod/.test(navigator.userAgent)
-    && !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+  if (wired) return
+  wired = true
+  const supported = supportsAdb()
   adbShareButton.hidden = !supported
   settingsAdbNav.hidden = !supported
   settingsAdbPanel.toggleAttribute("data-platform-hidden", !supported)
@@ -56,7 +53,7 @@ export function wireAdbShare(): void {
     control.value = localStorage.getItem(control.id) ?? defaults[index]
     control.addEventListener("change", () => localStorage.setItem(control.id, control.value.trim()))
     control.addEventListener("input", () => {
-      if ([adbExecutable, adbSerial, adbHost, adbPort].includes(control)) setAdbPreviewScreen()
+      if (appState.archive && [adbExecutable, adbSerial, adbHost, adbPort].includes(control)) void import("./preview-render").then(module => module.setAdbPreviewScreen())
       adbTestStatus.textContent = "参数已更改，请重新测试连接"
       adbPairStatus.textContent = "参数已更改；已配对设备无需重复配对，可直接测试连接"
     })
@@ -104,7 +101,8 @@ export function wireAdbShare(): void {
       busy(false)
     }
   })
-  adbShareButton.addEventListener("click", () => {
+  adbShareButton.addEventListener("click", async () => {
+    const { runFileOperation, showFileOperationProgress, updateFileOperationProgress, logShareExport } = await import("./file-operations")
     // 导出在本机完成、推送在设备上完成：导出期间点取消就不再开始推送。
     let cancelRequested = false
     void runFileOperation("分享到 ADB", async () => {
@@ -115,17 +113,17 @@ export function wireAdbShare(): void {
       logShareExport(`分享方式：ADB · ${format.toUpperCase()}`)
       const exportedName = exportName(documentName.textContent?.trim() || "未命名皮肤", format)
       let name = skinFileName(exportedName.slice(0, -(format.length + 1)), format)
-      const result = await exportArchive(format, format === "bda" ? "android" : undefined)
+      const result = await (await import("./archive-io")).exportArchive(format, format === "bda" ? "android" : undefined)
       if (!result || cancelRequested) return false
       let bytes = result.bytes
       if (format === "ssf") {
         logShareExport("正在生成搜狗安装包")
-        const prepared = prepareSogouShare(bytes)
+        const prepared = (await import("../adb-package.ts")).prepareSogouShare(bytes)
         bytes = prepared.bytes
         name = prepared.name
       } else if (format === "sxi") {
         logShareExport("正在生成手心安装包")
-        const prepared = await prepareShouXinShare(bytes)
+        const prepared = await (await import("../adb-package.ts")).prepareShouXinShare(bytes)
         bytes = prepared.bytes
         name = prepared.name
       }
@@ -136,7 +134,7 @@ export function wireAdbShare(): void {
       logShareExport(`推送文件：${name} · ${bytes.byteLength} bytes`)
       const screen = await invokeBinary<[number, number] | null>("share_skin_adb", bytes, { settings: config, name, format, progress })
       if (format === "bds" && !cancelRequested) {
-        setAdbPreviewScreen(screen ?? undefined)
+        ;(await import("./preview-render")).setAdbPreviewScreen(screen ?? undefined)
         if (screen) logShareExport(`目标屏幕：${screen.join(" × ")}`)
       }
       logShareExport("ADB 推送及导入流程已返回")

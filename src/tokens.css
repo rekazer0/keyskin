@@ -320,19 +320,8 @@
 @media (max-width: 760px) {
   :root, :root.macos { --titlebar-height: calc(48px + var(--safe-area-top)); }
   /* 手机：控件抬到手指尺寸（44 触控目标）。与桌面同名同档，不另起一套控件 */
-  :root { --tool-tile-min-width: 76px; --control-height-sm: 28px; --control-height-md: 36px; --control-height-lg: 44px; --mobile-workspace-height: calc(var(--viewport-height) - var(--titlebar-height) - var(--mobile-navigation-height)); --mobile-inspector-split: min(calc(var(--mobile-workspace-height) / 2), 324px); --mobile-page-gutter: 12px; --mobile-preview-height: var(--mobile-inspector-split); --style-card-width: 128px; --style-reference-height: 88px; --style-reference-meta-width: 48px; }
+  :root { --tool-tile-min-width: 76px; --control-height-sm: 28px; --control-height-md: 36px; --control-height-lg: 44px; --mobile-workspace-height: calc(var(--viewport-height) - var(--titlebar-height)); --mobile-inspector-split: min(calc(var(--mobile-workspace-height) / 2), 324px); --mobile-page-gutter: 20px; --mobile-preview-height: var(--mobile-inspector-split); --style-card-width: 158px; --style-reference-height: 88px; --style-reference-meta-width: 48px; }
   :root { --ai-chat-input-min-height: var(--control-height-lg); --ai-chat-input-max-height: 30vh; }
-  :root[data-mobile-resource-list="true"] { --mobile-preview-height: 0px; }
-  :root[data-mobile-dock="true"] {
-    --mobile-dock-grip-inset: var(--space-xs);
-    --_mobile-dock-peek: calc(var(--mobile-dock-grip-inset) + var(--mobile-control-height) + var(--space-xs));
-    --_mobile-dock-max-canvas: max(0px, calc(var(--mobile-workspace-height) - var(--_mobile-dock-peek)));
-    --_mobile-dock-min-canvas: min(calc(var(--mobile-control-height) * 3 + var(--space-lg)), var(--_mobile-dock-max-canvas));
-    --_mobile-dock-target: var(--mobile-inspector-split);
-    --mobile-preview-height: clamp(var(--_mobile-dock-min-canvas), var(--_mobile-dock-drag, var(--_mobile-dock-target)), var(--_mobile-dock-max-canvas));
-  }
-  :root[data-mobile-dock="true"][data-mobile-panel="expanded"] { --_mobile-dock-target: calc(var(--mobile-workspace-height) * .32); }
-  :root[data-mobile-dock="true"][data-mobile-panel="peek"] { --_mobile-dock-target: var(--_mobile-dock-max-canvas); }
 }
 
 @media (max-width: 760px) and (orientation: portrait) {
@@ -353,11 +342,6 @@
       --safe-area-left: var(--android-overlap-left, env(safe-area-inset-left, 0px));
       --safe-area-right: var(--android-overlap-right, env(safe-area-inset-right, 0px));
       --mobile-inspector-split: calc(var(--mobile-workspace-height) / 2);
-    }
-    :root[data-mobile-dock="true"] {
-      --_mobile-dock-max-canvas: calc(var(--mobile-workspace-height) - var(--_mobile-dock-peek));
-      --_mobile-dock-min-canvas: calc(var(--mobile-control-height) * 2);
-      --mobile-preview-height: var(--_mobile-dock-drag, var(--_mobile-dock-target));
     }
   }
 }
@@ -523,91 +507,86 @@
 }
 }
 
-/* 移动工作室复用默认控件字号、圆角和图标尺寸。 */
+/* 移动端：单一的设计语言（keyskin-mobile-redesign.pen）。只覆盖尺寸与配色，不改变控件语义。 */
 @media (max-width: 760px) {
   :root {
     --font-mono: "IBM Plex Mono", "Noto Sans SC Variable", ui-monospace, monospace;
-    --font-size-title: 16px;
+    --font-size-title: 17px;
     --font-size-homesection: 15px;
     --font-size-homeaction: 14px;
-    --radius-home: 20px;
+    --font-size-page: 22px;
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --radius-xl: 18px;
+    --radius-home: 18px;
     --radius-homepreview: 10px;
-    --mobile-home-preview-height: 240px;
+    --mobile-sheet-radius: 22px;
+    --mobile-home-preview-height: 148px;
     --mobile-design-checker-size: 48px;
-    --mobile-header-height: 60px;
-    --mobile-nav-capsule-height: calc(var(--mobile-control-height) + var(--space-xs) * 2);
-    --mobile-editor-rail-width: 52px;
+    --mobile-header-height: 48px;
+    --mobile-toolbar-height: 44px;
+    --mobile-editor-rail-width: 72px;
+    --mobile-rail-item-height: 56px;
     --mobile-atlas-stage-height: 300px;
     --mobile-atlas-result-height: 72px;
     --mobile-typography-preview-height: 148px;
     --about-logo-size: 56px;
-    --font-size-page: 24px;
     --mobile-page-padding: 20px;
     --mobile-page-left: max(var(--mobile-page-padding), var(--safe-area-left));
     --mobile-page-right: max(var(--mobile-page-padding), var(--safe-area-right));
     --mobile-picker-height: 60%;
-    --mobile-navigation-edge-gap: calc(var(--space-sm) + var(--safe-area-bottom));
-    --mobile-navigation-footprint: calc(var(--mobile-nav-capsule-height) + var(--mobile-navigation-edge-gap));
-    --mobile-navigation-height: calc(var(--mobile-navigation-footprint) + var(--space-md));
-    --mobile-preview-action-offset: calc(var(--mobile-navigation-footprint) + var(--space-xs));
-    --mobile-preview-bottom-inset: calc(var(--mobile-preview-action-offset) + var(--mobile-control-height) + var(--space-xs));
-    --mobile-navigation-surface: var(--panel);
-    --mobile-navigation-filter: blur(20px);
-    --mobile-document-title-width: 180px;
     --mobile-control-height: 44px;
     --mobile-primary-height: 56px;
-    --mobile-sidebar-width: 352px;
-    --state-ok: #27846D;
-    --line: #E4E9F19E;
-    --line-soft: #E4E9F18C;
-    --line-strong: #D3DCE9B2;
-    --text: #1C2331;
-    --secondary: #667182;
-    --tertiary: #777D90;
-    --accent: #3a6df0;
-    --accent-soft: #EAF0FF;
-    --material-window: #F7F9FB;
-    --material-toolbar: #F7F9FB;
+    --style-card-width: 158px;
+    --line: #E1E1E6;
+    --line-soft: #EEEEF1;
+    --line-strong: #D3D5DB;
+    --text: #14161A;
+    --secondary: #5B6069;
+    --tertiary: #8E939C;
+    --accent: #2B59FF;
+    --accent-fill: var(--accent);
+    --accent-soft: #E7EDFF;
+    --on-accent: #FFFFFF;
+    --material-window: #F1F1F3;
+    --material-toolbar: #F1F1F3;
     --material-sidebar: #FFFFFF;
     --material-inspector: #FFFFFF;
     --material-panel: #FFFFFF;
     --material-menu: #FFFFFF;
-    --material-content: #F1F4F9;
-    --material-control: #F1F4F9;
-    --canvas: #F7F9FB;
-    --canvas-surface: #F7F9FB;
+    --material-content: #F6F6F7;
+    --material-control: #EDEDF0;
+    --canvas: #E9E9EC;
+    --canvas-surface: #E9E9EC;
   }
   :root[data-app-theme="dark"] {
-    --line: #2A30389E;
-    --line-soft: #1E232A8C;
-    --text: #F4F6F8;
-    --secondary: #9AA3AF;
-    --tertiary: #7C8590;
-    --accent: #7a9bff;
-    --accent-soft: #1d2740;
-    --material-window: #171D27;
-    --material-toolbar: #171D27;
-    --material-sidebar: #0B0C0E;
-    --material-inspector: #0B0C0E;
-    --material-panel: #202833;
-    --material-menu: #14171B;
-    --material-content: #29323E;
-    --material-control: #242932;
-    --canvas: #0B0C0E;
-    --canvas-surface: #0B0C0E;
+    --line: #2D3138;
+    --line-soft: #22252A;
+    --line-strong: #3A3F47;
+    --text: #F3F4F6;
+    --secondary: #A5AAB3;
+    --tertiary: #6F747D;
+    --accent: #7C93FF;
+    --accent-soft: #1C2545;
+    --on-accent: #0B1020;
+    --material-window: #0E0F12;
+    --material-toolbar: #0E0F12;
+    --material-sidebar: #17191D;
+    --material-inspector: #17191D;
+    --material-panel: #17191D;
+    --material-menu: #1E2126;
+    --material-content: #1E2126;
+    --material-control: #272B31;
+    --canvas: #0A0B0D;
+    --canvas-surface: #0A0B0D;
   }
 }
 
 @media (max-width: 760px) and (orientation: portrait) {
-  @supports (width: max(1px, 2px)) {
-    :root { --mobile-navigation-edge-gap: max(var(--space-sm), var(--safe-area-bottom)); }
-  }
-  @supports (color: color-mix(in srgb, currentColor, transparent)) {
-    :root { --mobile-navigation-surface: color-mix(in srgb, var(--panel) 76%, transparent); }
-  }
-  :root[data-keyboard-open="true"] { --mobile-preview-bottom-inset: 0px; --mobile-navigation-height: 0px; --viewport-height: var(--keyboard-viewport-height, 100vh); }
+  :root[data-keyboard-open="true"] { --viewport-height: var(--keyboard-viewport-height, 100vh); }
   @supports not (background: color-mix(in srgb, currentColor, transparent)) {
-    :root { --mobile-navigation-surface: var(--panel); --mobile-navigation-filter: none; --focus-ring: 0 0 0 3px var(--accent); }
+    :root { --focus-ring: 0 0 0 3px var(--accent); }
   }
 }
 

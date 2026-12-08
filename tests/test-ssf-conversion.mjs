@@ -227,7 +227,7 @@ try {
       const { ssfToBaiduFiles } = await import("/src/ssf/ssf-to-baidu.ts")
       const { zipSync } = await import("/node_modules/fflate/esm/browser.js")
       const pkg = documentPackage(window.ssfConversionSource)
-      const files = ssfToBaiduFiles(pkg, appState.ssfTemplates.sogou, Number(pkg.resolution), format).files
+      const files = ssfToBaiduFiles(pkg, appState.sogouTemplate, Number(pkg.resolution), format).files
       // SSF_* values are editor hints; target packages deliberately omit them.
       const { IniDocument } = await import('/src/ini.ts')
       for (const [path, bytes] of files) if (/\.(ini|cnd|css)$/i.test(path)) {

@@ -1,32 +1,22 @@
-import { ask } from "../ask"
 import { isLayerImagePath } from "../preview-layer-files"
 import { wireSourceFileMenu } from "../source-file-menu"
-import { wireAiSessions } from "../ai-sessions"
-import { openShareDialog, wireMobileExport } from "../mobile-export"
+import { loadShareDialog as openShareDialog } from "../export-entry"
 import { wirePinnedToolbar } from "../pinned-toolbar"
-import { wireAdbShare } from "../adb-share"
 import { sourceEditPath } from "../ssf-documents"
 import { requestEditMode, setMobilePane } from "../mobile-layout"
-import { sourcePasteButton, sourceMoveButton, toolbarMenus, newButton, openButton, browserOpen, $, saveButton, mobileShareButton, checkUpdateButton, aboutDiagnostics, exportLogsButton, exportLogsStatus, copyQqGroupButton, settingsEntryButtons, settingsWorkspace, settingsModelNav, settingsStorageSection, settingsModelSection, aiDraftApply, aiDraftCancel, sourceDirectoryEnabled, sourceDirectory, chooseSourceDirectory, resetSourceDirectory, sourceDirectoryStatus, sidebarViewButtons, defaultDevice, device, canvasBackground, hintPreviewEnabled, editorCrosshair, editorCoordinateSnap, appTheme, interfaceTheme, sourceFontSize, windowMaterial, windowMaterialOpacity, overviewMetaVisible, files, sourceCompletionEnabled, sourceValueHintsEnabled, sourceLineExplanationEnabled, undoButton, redoButton, fileOperationDialog, canvasWrap, replaceAssetButton, imageOpen, assetBackButton, sourceColorPicker } from "../dom"
+import { $, mobileExportOpen, sourcePasteButton, sourceMoveButton, toolbarMenus, saveButton, mobileShareButton, settingsWorkspace, sidebarViewButtons, undoButton, redoButton, fileOperationDialog, canvasWrap, replaceAssetButton, imageOpen, assetBackButton, sourceColorPicker } from "../dom"
 import { appState } from "../state"
-import { isEditing, commitBatch, prepareDocumentReplacement, undo, redo, commitBytes, updateDirty, commitText } from "../edit-history"
+import { isEditing, commitBatch, undo, redo, commitBytes, updateDirty, commitText } from "../edit-history"
 import { wireSourceFileSearch, sourceTargetFolder, sourceCopyPath, refreshAfterSourceMutation, setSourceTransfer, setSidebarView, revealSourceFile, setSourceDropTarget } from "../source-files"
 import { type Change } from "../../history.ts"
-import { preview, source, scheduleSelectionInspectorSync, mobilePortraitQuery, isTauri, settingsNavItems, isAndroidTauri, isAndroidWeb, isIOSWeb, LAST_SOURCE_WORKSPACE_KEY, currentDeviceValue } from "../canvas-interaction"
-import { startNewDocument, wireNewProjectChooser } from "../new-document"
-import { runFileOperation, readBrowserSkinFile, showImage, showError, wireFileOperationLog } from "../file-operations"
-import { openNative, saveArchive, currentExportFormat, writeToChosenFile, isSupportedSkinPath, loadDroppedFile, openSkinBytes, UNSUPPORTED_SKIN_MESSAGE } from "../archive-io"
-import { shareArchiveToMobile } from "../system-share"
-import { renderRecentFiles, wireRecentPage } from "../recent-files"
+import { preview, source, scheduleSelectionInspectorSync } from "../canvas-interaction"
+import { runFileOperation, showImage, showError } from "../file-operations"
+import { saveArchive, currentExportFormat, isSupportedSkinPath, loadDroppedFile } from "../archive-io"
+import { renderRecentFiles } from "../recent-files"
 import { dismissLayoutOverview } from "../layout-overview"
-import { refreshUpdateStatus, settingsController, showSettingsPage, nativeSettings, savedDefaultDevice, applyCanvasBackground, initialCanvasBackground, applyEditorCrosshairSetting, applyAppTheme, systemTheme, savedSourceFontSize, applySourceFontSize, saveSourceFontSize, initializeWindowMaterial, handleWindowMaterialError, applyWindowMaterialWithRetry, currentWindowMaterialOpacity, applyWindowMaterialOpacity, startWindowsWindowDrag, restoreWindowMaterialAfterDrag, applySourceEditorFeatures } from "../preferences"
-import { clientLogZip, clientLog } from "../../client-log.ts"
-import { applyAiDesignDraft, discardAiDesignDraft, toggleAiDraftComparison } from "../ai-panel"
-import { activateSourceWorkspace, chooseAndroidSourceDirectory, applySourceDirectory } from "../source-workspace"
-import { invoke } from "@tauri-apps/api/core"
-import { open } from "@tauri-apps/plugin-dialog"
-import { canvasDeviceValue, type CanvasBackground } from "../../canvas-background.ts"
-import { updateDevicePreview, refreshPreview } from "../preview-render"
+import { applyEditorCrosshairSetting, applySourceEditorFeatures } from "../preferences"
+import { wireCanvasPreferences } from "../canvas-preferences"
+import { setGuidesVisible, updateDevicePreview, refreshPreview } from "../preview-render"
 import { selectFile } from "../navigation"
 import { isBdaAppearancePartPath, commitBdaSourceEdit } from "../bda-documents"
 import { commitSxiSourceEdit, isSxiSourcePath } from "../sxi-documents"
@@ -40,8 +30,15 @@ import { keyEventElement } from "../key-editing"
 
 /** 源文件工具栏、源码目录、设置项、窗口事件与拖放。只在启动时由 main.ts 按顺序调用一次。 */
 export function wireFilesAndSettings(): void {
+  wireCanvasPreferences()
+  document.addEventListener("canvas-preference-change", () => { updateDevicePreview(); refreshPreview() })
+  document.addEventListener("editor-crosshair-change", applyEditorCrosshairSetting)
+  document.addEventListener("source-features-change", applySourceEditorFeatures)
+  document.addEventListener("settings-guides-change", () => setGuidesVisible($("#settings-layout-guides").matches(":checked")))
+  setGuidesVisible(localStorage.getItem("settings-layout-guides") === "true")
+  applyEditorCrosshairSetting()
+  applySourceEditorFeatures()
   wirePinnedToolbar()
-  wireAdbShare()
   wireSourceFileMenu()
   wireSourceFileSearch()
   for (const button of [sourcePasteButton, sourceMoveButton]) {
@@ -123,16 +120,6 @@ export function wireFilesAndSettings(): void {
     event.preventDefault()
     if (!event.repeat && settingsWorkspace.hidden && !appState.fileOperationRunning && !document.querySelector("dialog[open]")) openShareDialog()
   })
-  wireNewProjectChooser()
-  newButton.addEventListener("click", () => void startNewDocument())
-  openButton.addEventListener("click", () => {
-    if (isTauri()) void runFileOperation("打开", openNative)
-    // 文件选择框必须在点击里同步弹出：先等导出确认再 click()，移动端浏览器会因失去用户手势而拦掉选择框。
-    else browserOpen.click()
-  })
-  wireRecentPage()
-  $("#welcome-recent-open")?.addEventListener("click", () => openButton.click())
-  $("#mobile-welcome-open").addEventListener("click", () => openButton.click())
   // 回到启动页但不关闭当前皮肤；打开别的皮肤时再询问是否导出。
   $("#recent-files")?.addEventListener("click", () => {
     dismissLayoutOverview()
@@ -140,334 +127,21 @@ export function wireFilesAndSettings(): void {
     setMobilePane("canvas")
     renderRecentFiles()
   })
-  renderRecentFiles()
-  saveButton.addEventListener("click", () => {
-    openShareDialog()
+  saveButton.addEventListener("click", async () => {
+    await openShareDialog()
     void runFileOperation("保存", () => saveArchive(false, currentExportFormat()))
   })
-  mobileShareButton.addEventListener("click", () => {
-    openShareDialog()
-    void runFileOperation("分享皮肤", shareArchiveToMobile)
+  mobileShareButton.addEventListener("click", async () => {
+    await openShareDialog()
+    void runFileOperation("分享皮肤", async () => (await import("../system-share")).shareArchiveToMobile())
   })
-  wireMobileExport()
-  wireFileOperationLog()
-  checkUpdateButton.addEventListener("click", () => void refreshUpdateStatus())
-  aboutDiagnostics.hidden = !isTauri()
-  exportLogsButton.addEventListener("click", () => void runFileOperation("导出日志", async () => {
-    exportLogsButton.disabled = true
-    exportLogsStatus.textContent = "正在整理日志…"
-    try {
-      const date = new Date().toISOString().slice(0, 10)
-      const path = await writeToChosenFile(`keyskin-logs-${date}.zip`, await clientLogZip(), "诊断日志")
-      exportLogsStatus.textContent = path ? "日志已导出。" : "已取消导出。"
-      return Boolean(path)
-    } catch (error) {
-      exportLogsStatus.textContent = `导出失败：${error instanceof Error ? error.message : String(error)}`
-      clientLog.error("logs.export_failed", {}, error)
-      throw error
-    } finally {
-      exportLogsButton.disabled = false
-    }
-  }))
-  // 连点时第二次读到的是「已复制」：原文案只在绑定时取一次。
-  const qqGroupLabel = copyQqGroupButton.textContent ?? "复制 QQ 群号"
-  let qqGroupReset = 0
-  copyQqGroupButton.addEventListener("click", async () => {
-    const value = "228040912"
-    try {
-      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value)
-      else throw new Error("clipboard unavailable")
-    } catch {
-      const fallback = document.createElement("textarea")
-      fallback.value = value
-      fallback.style.position = "fixed"
-      fallback.style.opacity = "0"
-      document.body.append(fallback)
-      fallback.select()
-      document.execCommand("copy")
-      fallback.remove()
-    }
-    copyQqGroupButton.textContent = "QQ群号已复制"
-    window.clearTimeout(qqGroupReset)
-    qqGroupReset = window.setTimeout(() => { copyQqGroupButton.textContent = qqGroupLabel }, 1400)
-  })
-  const settingsTitle = $("#settings-title")
-  let settingsTrigger: HTMLElement | undefined
-  let confirmingSettingsExit = false
-  settingsWorkspace.addEventListener("settings-exit", () => {
-    const fallback = $('[data-settings-entry="settings"]')
-    const button = settingsTrigger?.getClientRects().length ? settingsTrigger : fallback
-    button.focus({ preventScroll: true })
-  })
-  for (const button of settingsEntryButtons) {
-    button.addEventListener("click", () => {
-      const entry = button.dataset.settingsEntry!
-      const opening = settingsWorkspace.hidden
-      if (opening) {
-        settingsTrigger = button
-        settingsController.begin()
-        settingsWorkspace.hidden = false
-        settingsWorkspace.dispatchEvent(new Event("settings-enter"))
-      }
-      if (entry !== "settings") showSettingsPage(entry)
-      for (const menu of toolbarMenus) menu.open = false
-      if (opening || entry !== "settings") settingsTitle.focus({ preventScroll: true })
-    })
-  }
-  const leaveSettings = async (next?: HTMLButtonElement) => {
-    if (settingsWorkspace.hidden || settingsController.isSaving() || confirmingSettingsExit) return
-    if (settingsController.dirty()) {
-      confirmingSettingsExit = true
-      try {
-        if (await ask({ title: "放弃未保存的设置？", detail: "离开后，本次未保存的设置会恢复为之前的值。", actions: [
-          { label: "继续编辑", value: "cancel" }, { label: "放弃更改", value: "discard", variant: "danger" },
-        ] }) !== "discard") return
-      } finally { confirmingSettingsExit = false }
-    }
-    settingsController.cancel()
-    if (next) {
-      next.focus({ preventScroll: true })
-      next.click()
-    }
-  }
-  settingsWorkspace.addEventListener("settings-request-exit", () => void leaveSettings())
-  document.addEventListener("keydown", (event) => {
-    if (settingsWorkspace.hidden || document.querySelector("dialog[open]") || event.isComposing || event.defaultPrevented) return
-    if (event.key === "Escape") {
-      event.preventDefault()
-      if (mobilePortraitQuery.matches && settingsWorkspace.dataset.mobileSettings === "detail") $(".mobile-settings-back").click()
-      else void leaveSettings()
-    }
-  })
-  for (const nav of [$("#workspace-navigation"), $("#mobile-navigation")]) nav.addEventListener("click", (event) => {
-    if (settingsWorkspace.hidden) return
-    const button = (event.target as Element).closest<HTMLButtonElement>("[data-workspace-page], [data-mobile-page]")
-    if (!button) return
-    event.stopImmediatePropagation()
-    void leaveSettings(button)
-  }, true)
-  for (const button of settingsNavItems) {
-    button.addEventListener("click", () => showSettingsPage(button.dataset.settingsPage ?? "appearance"))
-    button.addEventListener("keydown", (event) => {
-      if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return
-      event.preventDefault()
-      const visibleItems = settingsNavItems.filter(item => !item.hidden)
-      const offset = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1
-      const index = visibleItems.indexOf(button)
-      const next = event.key === "Home" ? visibleItems[0] : event.key === "End" ? visibleItems.at(-1) : visibleItems[(index + offset + visibleItems.length) % visibleItems.length]
-      next?.focus()
-      next?.click()
-    })
-  }
-  settingsModelNav.hidden = !nativeSettings
-  if (!nativeSettings) settingsStorageSection.hidden = true
-  settingsModelSection.toggleAttribute("data-platform-hidden", !nativeSettings)
-  // 网页端拿不到文件路径，不记录最近打开；也没有模型设置，AI 设计用不了。
-  $(".welcome-recent")!.toggleAttribute("data-platform-hidden", !nativeSettings)
-  $('[data-inspector-tab="ai"]')!.hidden = !nativeSettings
-  showSettingsPage("appearance")
-  wireAiSessions()
-  aiDraftApply.addEventListener("click", () => applyAiDesignDraft())
-  $("#ai-draft-compare").addEventListener("click", toggleAiDraftComparison)
-  aiDraftCancel.addEventListener("click", () => {
-    discardAiDesignDraft("草稿已丢弃 · 本轮未修改皮肤，可调整要求后重试")
-  })
-  sourceDirectoryEnabled.addEventListener("change", () => void (async () => {
-    if (!sourceDirectoryEnabled.checked) {
-      if (isAndroidTauri()) localStorage.removeItem("source-directory-enabled")
-      else localStorage.setItem("source-directory-enabled", "false")
-      localStorage.removeItem(LAST_SOURCE_WORKSPACE_KEY)
-      appState.sourceWorkspacePendingArchive = undefined
-      await activateSourceWorkspace("", "")
-      sourceDirectory.disabled = true
-      chooseSourceDirectory.disabled = true
-      resetSourceDirectory.disabled = true
-      if (isAndroidTauri()) {
-        localStorage.removeItem("source-directory")
-        sourceDirectory.value = ""
-      }
-      sourceDirectoryStatus.textContent = "已关闭 · 不会写入源码文件"
-      return
-    }
-    if (isAndroidTauri()) {
-      const granted = await chooseAndroidSourceDirectory()
-      sourceDirectoryEnabled.checked = granted
-      sourceDirectory.disabled = !granted
-      chooseSourceDirectory.disabled = !granted
-      if (granted) localStorage.setItem("source-directory-enabled", "true")
-      else sourceDirectoryStatus.textContent = "未授权 · 不会写入源码文件"
-      return
-    }
-    localStorage.setItem("source-directory-enabled", "true")
-    sourceDirectory.disabled = false
-    chooseSourceDirectory.disabled = false
-    resetSourceDirectory.disabled = false
-    await applySourceDirectory(localStorage.getItem("source-directory"))
-  })())
-  sourceDirectory.addEventListener("change", () => void applySourceDirectory(sourceDirectory.value))
-  sourceDirectory.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter") return
-    event.preventDefault()
-    void applySourceDirectory(sourceDirectory.value)
-  })
-  chooseSourceDirectory.addEventListener("click", () => void (async () => {
-    if (isAndroidTauri()) {
-      await chooseAndroidSourceDirectory()
-      return
-    }
-    const path = await open({
-      multiple: false,
-      directory: true,
-      title: "选择皮肤源码保存目录",
-      defaultPath: sourceDirectory.value || undefined,
-    })
-    if (typeof path === "string") await applySourceDirectory(path)
-  })())
-  resetSourceDirectory.addEventListener("click", () => void applySourceDirectory(null))
+  mobileExportOpen.addEventListener("click", () => openShareDialog(true))
+  $("#workspace-export").addEventListener("click", () => openShareDialog())
   for (const button of sidebarViewButtons) {
     button.addEventListener("click", () => setSidebarView(button.dataset.sidebarView === "source" ? "source" : "overview"))
   }
-  defaultDevice.value = Array.from(defaultDevice.options).some((option) => option.value === savedDefaultDevice)
-    ? savedDefaultDevice!
-    : currentDeviceValue()
-  defaultDevice.addEventListener("change", () => {
-    localStorage.setItem("default-device", defaultDevice.value)
-  })
-  applyCanvasBackground(initialCanvasBackground)
-  if (currentDeviceValue() === "canvas") device.value = canvasDeviceValue(initialCanvasBackground)
-  canvasBackground.addEventListener("change", () => {
-    const background = canvasBackground.value as CanvasBackground
-    applyCanvasBackground(background)
-    if (currentDeviceValue() === "canvas") {
-      device.value = canvasDeviceValue(background)
-      updateDevicePreview()
-      refreshPreview()
-    }
-  })
-  hintPreviewEnabled.checked = localStorage.getItem("hint-preview-enabled") !== "off"
-  hintPreviewEnabled.addEventListener("change", () => {
-    localStorage.setItem("hint-preview-enabled", hintPreviewEnabled.checked ? "on" : "off")
-    refreshPreview()
-  })
-  editorCrosshair.checked = localStorage.getItem("editor-crosshair") !== "off"
-  editorCoordinateSnap.checked = localStorage.getItem("editor-coordinate-snap") !== "off"
-  applyEditorCrosshairSetting()
-  editorCrosshair.addEventListener("change", () => {
-    localStorage.setItem("editor-crosshair", editorCrosshair.checked ? "on" : "off")
-    applyEditorCrosshairSetting()
-  })
-  editorCoordinateSnap.addEventListener("change", () => {
-    localStorage.setItem("editor-coordinate-snap", editorCoordinateSnap.checked ? "on" : "off")
-  })
-  appTheme.value = localStorage.getItem("app-theme") ?? "system"
-  const savedInterfaceTheme = localStorage.getItem(interfaceTheme.id)
-  interfaceTheme.value = Array.from(interfaceTheme.options).some(option => option.value === savedInterfaceTheme) ? savedInterfaceTheme! : "default"
-  interfaceTheme.addEventListener("change", () => {
-    localStorage.setItem(interfaceTheme.id, interfaceTheme.value)
-    applyAppTheme()
-  })
-  applyAppTheme()
-  appTheme.addEventListener("change", () => {
-    localStorage.setItem("app-theme", appTheme.value)
-    applyAppTheme()
-  })
-  systemTheme.addEventListener("change", applyAppTheme)
-  if (savedSourceFontSize && Number.isFinite(Number(savedSourceFontSize)) && Number(savedSourceFontSize) >= 8 && Number(savedSourceFontSize) <= 32) {
-    sourceFontSize.value = savedSourceFontSize
-  }
-  applySourceFontSize()
-  sourceFontSize.addEventListener("input", applySourceFontSize)
-  sourceFontSize.addEventListener("change", saveSourceFontSize)
-  sourceFontSize.addEventListener("blur", saveSourceFontSize)
-  void initializeWindowMaterial().catch((error) => handleWindowMaterialError(error, "读取窗口材质"))
-  windowMaterial.addEventListener("change", () => {
-    localStorage.setItem("window-material", windowMaterial.checked ? "on" : "off")
-    void applyWindowMaterialWithRetry().catch((error) => handleWindowMaterialError(error, "切换窗口材质"))
-  })
-  windowMaterialOpacity.addEventListener("input", () => {
-    const storageKey = appState.windowMaterialKind === "acrylic" ? "window-acrylic-opacity" : "window-glass-opacity"
-    localStorage.setItem(storageKey, String(currentWindowMaterialOpacity()))
-    applyWindowMaterialOpacity()
-  })
-  windowMaterialOpacity.addEventListener("change", () => {
-    void applyWindowMaterialWithRetry().catch((error) => handleWindowMaterialError(error, "切换窗口材质"))
-  })
-  const isWindowDragTarget = (target: EventTarget | null): target is Element =>
-    target instanceof Element && Boolean(target.closest("[data-tauri-drag-region='deep']")) &&
-    !target.closest("[data-tauri-drag-region='false'], button, input, select, textarea, a, label, summary, [contenteditable]:not([contenteditable='false']), [tabindex]:not([tabindex='-1']), [role='button'], [role='link'], [role='menuitem'], [role='tab'], [role='checkbox'], [role='radio'], [role='switch'], [role='option']")
-  const isMacWindow = () => document.documentElement.classList.contains("macos") && isTauri()
-  document.addEventListener("pointerdown", (event) => {
-    if (!isMacWindow() || event.button !== 0 || event.pointerType !== "mouse" || !isWindowDragTarget(event.target)) return
-    // WKWebView can deliver IPC after AppKit's mouse-down has expired. Track
-    // the captured pointer instead of asking AppKit to replay that event.
-    const target = event.target
-    const { pointerId } = event
-    let { screenX, screenY } = event
-    const drag = new AbortController()
-    const move = (event: PointerEvent) => {
-      if (event.pointerId !== pointerId) return
-      const dx = event.screenX - screenX
-      const dy = event.screenY - screenY
-      screenX = event.screenX
-      screenY = event.screenY
-      if (dx || dy) void invoke("move_macos_window", { dx, dy }).catch(error => {
-        drag.abort()
-        showError(error, "拖动窗口")
-      })
-    }
-    target.setPointerCapture(pointerId)
-    document.addEventListener("pointermove", move, { capture: true, signal: drag.signal })
-    document.addEventListener("pointerup", move, { capture: true, signal: drag.signal })
-    document.addEventListener("lostpointercapture", (event) => {
-      if (event.pointerId === pointerId) drag.abort()
-    }, { capture: true, signal: drag.signal })
-  })
-  document.addEventListener("mousedown", (event) => {
-    if (event.button !== 0 || event.detail !== 1 || !isWindowDragTarget(event.target)) return
-    const windowsMaterial = document.documentElement.classList.contains("windows") &&
-      windowMaterial.checked && !event.target.closest(".ui-pinned-toolbar")
-    if (!isMacWindow() && !windowsMaterial) return
-    event.preventDefault()
-    event.stopImmediatePropagation()
-    if (windowsMaterial) void startWindowsWindowDrag()
-  }, true)
-  window.addEventListener("mouseup", () => {
-    if (appState.windowDragPointerDown) void restoreWindowMaterialAfterDrag()
-  }, true)
-  overviewMetaVisible.checked = localStorage.getItem("overview-meta-visible") === "on"
-  files.toggleAttribute("data-overview-meta", overviewMetaVisible.checked)
-  overviewMetaVisible.addEventListener("change", () => {
-    localStorage.setItem("overview-meta-visible", overviewMetaVisible.checked ? "on" : "off")
-    files.toggleAttribute("data-overview-meta", overviewMetaVisible.checked)
-  })
-  sourceCompletionEnabled.checked = localStorage.getItem("source-completion-enabled") === "on"
-  sourceValueHintsEnabled.checked = localStorage.getItem("source-value-hints-enabled") === "on"
-  sourceLineExplanationEnabled.checked = localStorage.getItem("source-line-explanation-enabled") === "on"
-  applySourceEditorFeatures()
-  for (const [input, key] of [
-    [sourceCompletionEnabled, "source-completion-enabled"],
-    [sourceValueHintsEnabled, "source-value-hints-enabled"],
-    [sourceLineExplanationEnabled, "source-line-explanation-enabled"],
-  ] as const) input.addEventListener("change", () => {
-    localStorage.setItem(key, input.checked ? "on" : "off")
-    applySourceEditorFeatures()
-  })
   undoButton.addEventListener("click", undo)
   redoButton.addEventListener("click", redo)
-  // Android 请求文档而不是媒体；用宽泛的 MIME 类型兼容自定义扩展名。
-  if (isAndroidWeb()) browserOpen.accept = "application/*"
-  else if (isIOSWeb()) browserOpen.removeAttribute("accept")
-  browserOpen.addEventListener("change", async () => {
-    const file = browserOpen.files?.[0]
-    if (file) {
-      await runFileOperation("打开", async () => {
-        if (!isSupportedSkinPath(file.name)) throw new Error(UNSUPPORTED_SKIN_MESSAGE)
-        if (!(await prepareDocumentReplacement("open"))) return false
-        return openSkinBytes(await readBrowserSkinFile(file), file.name)
-      })
-    }
-    browserOpen.value = ""
-  })
   fileOperationDialog.addEventListener("cancel", (event) => {
     if (appState.fileOperationRunning) event.preventDefault()
   })

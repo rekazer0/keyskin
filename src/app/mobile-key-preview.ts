@@ -13,7 +13,7 @@ export function syncMobileKeyPreview(): void {
     selectedKeyName.textContent = layoutName
     const { width, height } = preview.logicalSize()
     selectedKeyContext.textContent = mobilePortraitQuery.matches && appState.archive
-      ? `${width} × ${height} · ${appState.archive.format.toUpperCase()}` : "轻点上方按键，开始编辑"
+      ? `${width} × ${height} · ${appState.archive.format.toUpperCase()}` : "点击画布中的按键，开始编辑"
   }
   if (appState.animationDesignMode !== "all") {
     const title = document.querySelector<HTMLElement>("#document-fields")?.dataset.mobileAnimationLabel

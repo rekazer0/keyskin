@@ -1,11 +1,11 @@
 import { appState } from "./state"
 import { sourcePathLookup, type SourceWriteSnapshot, writePendingSourcePaths, consumeSourceWriteSnapshot } from "../source-tree.ts"
-import { sourceWriteSnapshots, pendingSourcePaths, pendingSourceWatchPaths, isAndroidTauri, isTauri, LAST_SOURCE_WORKSPACE_KEY, sourceDirectoryEnabledBySettings } from "./canvas-interaction"
+import { sourceWriteSnapshots, pendingSourcePaths, pendingSourceWatchPaths, isAndroidTauri, isTauri, LAST_SOURCE_WORKSPACE_KEY } from "./canvas-interaction"
 import { SkinArchive } from "../skin.ts"
 import type { ExportFormat } from "../export.ts"
 import { type SourceFilePayload, type SourceChangePayload } from "./types"
 import { decodedBdaSource, applyDecodedBdaSource } from "../bda-source.ts"
-import { discardAiDesignDraft } from "./ai-panel"
+import { aiWorkspace } from "./ai-workspace"
 import { invoke, Channel } from "@tauri-apps/api/core"
 import { showError, showStatus } from "./file-operations"
 import { updateHistoryButtons, updateDirty } from "./edit-history"
@@ -16,8 +16,6 @@ import { selectFile } from "./navigation"
 import { refreshPreview } from "./preview-render"
 import { populateKeyInspector } from "./key-inspector"
 import { watch } from "@tauri-apps/plugin-fs"
-import { sourceDirectory, sourceDirectoryStatus, settingsStorageSection, sourceDirectoryEnabled, chooseSourceDirectory, resetSourceDirectory } from "./dom"
-import { ask } from "./ask.ts"
 
 function sourcePathForWorkspace(path: string): string {
   return appState.sourceWorkspacePrefix && path.startsWith(appState.sourceWorkspacePrefix)
@@ -84,7 +82,7 @@ export function sourceArchiveFromFiles(files: Array<{ path: string; data: Uint8A
 }
 
 export async function flushSourceAutosave(force = true): Promise<void> {
-  if (force && appState.aiDraftPreview) discardAiDesignDraft("保存源码前已丢弃未应用的 AI 草稿")
+  if (force && appState.aiDraftPreview) aiWorkspace?.discardAiDesignDraft("保存源码前已丢弃未应用的 AI 草稿")
   if (appState.sourceAutosaveTimer !== undefined) {
     clearTimeout(appState.sourceAutosaveTimer)
     appState.sourceAutosaveTimer = undefined
@@ -97,7 +95,7 @@ export async function flushSourceAutosave(force = true): Promise<void> {
       // A draft may have opened while this write was waiting in the queue.
       if (appState.aiDraftPreview) {
         if (!force) return scheduleSourceAutosave([])
-        discardAiDesignDraft("保存源码前已丢弃未应用的 AI 草稿")
+        aiWorkspace?.discardAiDesignDraft("保存源码前已丢弃未应用的 AI 草稿")
       }
       appState.sourceWriteInProgress = true
       try {
@@ -147,7 +145,7 @@ async function refreshExternalSourceFiles(workspace: string, paths: string[]): P
     ))
   }))
   if (appState.aiDraftPreview && changes.some(change => !ignored.has(change))) {
-    discardAiDesignDraft("源码文件在外部被修改，AI 草稿已丢弃")
+    aiWorkspace?.discardAiDesignDraft("源码文件在外部被修改，AI 草稿已丢弃")
   }
   const affected = new Set<string>()
   const present = new Set(changes.filter(change => !change.directory && change.data).map(change => resolvePath(change.path)))
@@ -245,76 +243,4 @@ export async function activateSourceWorkspace(path: string, prefix = "", keepPen
     if (typeof event.type === "object" && "access" in event.type) return
     queueSourceWatch(event.paths, path)
   }, { recursive: true, delayMs: 120 })
-}
-
-function setSourceDirectoryState(path: string, custom: boolean, error = ""): void {
-  sourceDirectory.value = path
-  sourceDirectory.closest("label")?.setAttribute("data-invalid", String(Boolean(error)))
-  sourceDirectoryStatus.textContent = error || (custom ? "自定义目录" : "内置目录")
-}
-
-export async function applySourceDirectory(path: string | null): Promise<void> {
-  if (!isTauri()) return
-  const custom = Boolean(path?.trim())
-  const previous = localStorage.getItem("source-directory")
-  try {
-    const resolved = await invoke<string>("prepare_source_directory", { path: custom ? path!.trim() : null })
-    if (custom) {
-      localStorage.setItem("source-directory", resolved)
-      if (isAndroidTauri() && previous !== resolved) {
-        localStorage.removeItem(LAST_SOURCE_WORKSPACE_KEY)
-        await activateSourceWorkspace("", "")
-      }
-    }
-    else localStorage.removeItem("source-directory")
-    setSourceDirectoryState(resolved, custom)
-  } catch (error) {
-    const text = error instanceof Error ? error.message : String(error)
-    setSourceDirectoryState(path ?? sourceDirectory.value, custom, `目录不可用：${text}`)
-  }
-}
-
-export async function initializeSourceDirectory(): Promise<void> {
-  if (!isTauri()) {
-    settingsStorageSection.hidden = true
-    return
-  }
-  const configured = localStorage.getItem("source-directory")
-  const enabled = sourceDirectoryEnabledBySettings() && (!isAndroidTauri() || Boolean(configured))
-  sourceDirectoryEnabled.checked = enabled
-  sourceDirectory.disabled = !enabled
-  chooseSourceDirectory.disabled = !enabled
-  resetSourceDirectory.disabled = !enabled
-  if (isAndroidTauri()) {
-    sourceDirectory.readOnly = true
-    sourceDirectory.placeholder = "/storage/emulated/0/KeySkin"
-    resetSourceDirectory.hidden = true
-    if (!enabled) {
-      localStorage.removeItem("source-directory-enabled")
-      localStorage.removeItem("source-directory")
-      localStorage.removeItem(LAST_SOURCE_WORKSPACE_KEY)
-      sourceDirectory.value = ""
-    }
-  }
-  if (!enabled) {
-    sourceDirectoryStatus.textContent = "已关闭 · 不会写入源码文件"
-    return
-  }
-  await applySourceDirectory(configured)
-}
-
-export async function chooseAndroidSourceDirectory(): Promise<boolean> {
-  try {
-    const choice = await ask({
-      title: "授权皮肤源码目录",
-      detail: "编辑器会把皮肤源码保存到你授权的文件夹，下一步请选择或新建 KeySkin 文件夹",
-      actions: [{ value: "cancel", label: "取消" }, { value: "choose", label: "选择文件夹", variant: "primary" }],
-    })
-    if (choice !== "choose") return false
-    await applySourceDirectory(await invoke<string>("pick_source_directory"))
-    return true
-  } catch (error) {
-    if (!String(error).toLowerCase().includes("cancel")) showError(error, "选择源码目录")
-    return false
-  }
 }

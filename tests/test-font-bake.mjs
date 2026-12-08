@@ -121,7 +121,7 @@ try {
 
     for (const choice of ['保留图片', '还原文字']) {
       await page.evaluate(() => {
-        window.restoreDone = import('/src/app/font-bake-export.ts').then(({ offerBakedFontRestore }) => offerBakedFontRestore(window.fontBakeArchive))
+        window.restoreDone = import('/src/app/font-restore.ts').then(({ offerBakedFontRestore }) => offerBakedFontRestore(window.fontBakeArchive))
       })
       const dialog = page.locator('dialog[open]').filter({ hasText: '还原按键文字？' })
       await dialog.waitFor()
@@ -179,7 +179,7 @@ try {
   assert.deepEqual(custom.images[1], ['bg,0', 'btn,0'])
 
   await page.evaluate(() => {
-    window.restoreDone = import('/src/app/font-bake-export.ts').then(({ offerBakedFontRestore }) => offerBakedFontRestore(window.fontBakeArchive))
+    window.restoreDone = import('/src/app/font-restore.ts').then(({ offerBakedFontRestore }) => offerBakedFontRestore(window.fontBakeArchive))
   })
   await page.getByRole('button', { name: '还原文字', exact: true }).click()
   await page.evaluate(() => window.restoreDone)

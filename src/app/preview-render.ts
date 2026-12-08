@@ -1,9 +1,8 @@
 import { syncPreviewLayoutSelection } from "./sidebar-layouts"
 import { appState } from "./state"
-import { rebuildSsfPreview } from "./ssf-preview"
 import { type TextVisual, canvasFontFamily } from "../atlas.ts"
 import { setSimulatedComposition, toolbarPreview, currentDeviceValue, deviceGeometryProperties, preview, previewDevicePixelWidth, resizeKeyboardPreviews, schedulePreviewInteractionFrame, paintPreviewInteraction, applySkinState, REFERENCE_PHONE_WIDTH_SCALE, deviceFrameProperties, mobileLayoutQuery } from "./canvas-interaction"
-import { simulatedOutput, skinState, candidateComposition, candidateInput, candidateInputText, candidateWords, candidateArea, toolbarStrip, deviceShell, orientation, theme, layout, hintPreviewEnabled, canvasWrap, toolbarCanvas, candidateBackgroundCanvas, candidateInputBackgroundCanvas, previewCanvas, panelStatus, previewZoomOut, previewZoomFit, previewZoomIn, previewExploded, $, skinStateControl, mobilePreviewGuides, mobilePreviewState, toggleGuides } from "./dom"
+import { simulatedOutput, skinState, candidateComposition, candidateInput, candidateInputText, candidateWords, candidateArea, toolbarStrip, deviceShell, orientation, theme, layout, hintPreviewEnabled, canvasWrap, toolbarCanvas, candidateBackgroundCanvas, candidateInputBackgroundCanvas, previewCanvas, panelStatus, previewZoomOut, previewZoomFit, previewZoomIn, previewExploded, $, skinStateControl, toggleGuides } from "./dom"
 import { candidatePreview } from "../simulation.ts"
 import { isConfiguredSymbolLayout, knownSkinStates, skinStateFallbackText, skinStateLabel } from "../actions.ts"
 import { cachedIniDocument } from "./style-document"
@@ -21,7 +20,8 @@ import { resolvePanelConfig, DEFAULT_BDA_PANEL_WIDTH, DEFAULT_BDA_PANEL_HEIGHT }
 import { resolveCandidateInputTextVisual, resolveCandidateTextVisuals } from "../candidate-style.ts"
 import { availableSkinStates, canvasFitWidth, previewScalePercent } from "../panel-tools.ts"
 import { populateKeyInspector } from "./key-inspector"
-import { nativeCandidateText, refreshNativeScenes, refreshPalmPreview, refreshXunfeiPreview } from "./native-preview"
+import { sogouPreview, palmPreview, xunfeiPreview } from "./format-modules"
+import { refreshNativeScenes } from "./native-preview"
 
 export function simulationLanguage(): "zh" | "en" {
   return /^en_/i.test(appState.layoutPath.split("/").pop() ?? "") ? "en" : "zh"
@@ -163,12 +163,12 @@ export function refreshPreview(): void {
   syncPreviewPixelWidth()
   requestAnimationFrame(() => canvasWrap.dispatchEvent(new Event("canvas-layer-refresh")))
   if (!appState.archive) return
-  rebuildSsfPreview()
+  if (appState.archive?.format === "ssf") sogouPreview?.rebuildSsfPreview()
   syncPreviewLayoutSelection()
   const currentArchive = appState.archive
   const composing = refreshSimulationState()
-  if (refreshPalmPreview()) return
-  if (refreshXunfeiPreview()) return
+  if (currentArchive?.format === "sxi" && palmPreview?.refreshPalmPreview()) return
+  if (xunfeiPreview?.refreshXunfeiPreview()) return
   const resolver = visualResolver()
   const context = keyboardContext()
   const toolbarSize = resolver ? refreshToolbarPreview(composing, resolver) : undefined
@@ -250,7 +250,7 @@ export function refreshPreview(): void {
       context.styles,
     )
     const skinFont = appState.archive.format === "ssf"
-    const native = nativeCandidateText(config.width)
+    const native = sogouPreview?.nativeCandidateText(config.width)
     const builtIn = resolveCandidateTextVisuals(candidateLayout, context.gen, resolver, skinFont)
     const inputVisual = merged(resolveCandidateInputTextVisual(context.gen, resolver, candidateLayout, inputBarInKeyboard(), skinFont), native?.input)
     const candidateVisual = merged(builtIn.normal, native?.words)
@@ -648,7 +648,6 @@ export function updatePanelTools(
   }
   skinState.replaceChildren(new Option("默认", ""), ...(inputActions.children.length ? [inputActions] : []), ...otherStates)
   skinStateControl.hidden = states.length === 0
-  mobilePreviewState.hidden = states.length === 0
   applySkinState(selectedState !== undefined && states.includes(selectedState) ? selectedState : undefined)
   requestAnimationFrame(() => {
     if (currentDeviceValue() === "canvas") return
@@ -737,9 +736,7 @@ export function updateDevicePreview(): void {
 export function setGuidesVisible(enabled: boolean): void {
   appState.guidesVisible = enabled
   ;($("#settings-layout-guides") as HTMLInputElement).checked = enabled
-  for (const button of [toggleGuides, mobilePreviewGuides]) {
-    button.setAttribute("aria-pressed", String(appState.guidesVisible))
-  }
+  toggleGuides.setAttribute("aria-pressed", String(appState.guidesVisible))
   preview.setGuides(appState.guidesVisible)
   toolbarPreview.setGuides(appState.guidesVisible)
 }

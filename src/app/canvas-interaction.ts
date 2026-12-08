@@ -1,4 +1,6 @@
-import { settingsWorkspace, $,  device, editorCrosshair, previewCoordinates, canvasWrap, previewCanvas, toolbarCanvas, editorCoordinateSnap, previewCoordinateX, previewCoordinateY, toolbarStrip, candidateBackgroundCanvas, skinState, skinStateValue, eventLog, theme, orientation, simulatedOutput, deviceControlIcon, mobileShareButton, shareTargetLabel, mobileUndoButton, undoButton, mobileRedoButton, redoButton } from "./dom"
+import { mobileLayoutQuery, mobilePortraitQuery } from "./platform"
+export { isTauri, isAndroidTauri, isIOSWeb, isAndroidWeb, mobileLayoutQuery, mobilePortraitQuery } from "./platform"
+import { $, device, editorCrosshair, previewCoordinates, canvasWrap, previewCanvas, toolbarCanvas, editorCoordinateSnap, previewCoordinateX, previewCoordinateY, toolbarStrip, candidateBackgroundCanvas, skinState, skinStateValue, eventLog, theme, orientation, simulatedOutput, deviceControlIcon, mobileShareButton, shareTargetLabel, mobileUndoButton, undoButton, mobileRedoButton, redoButton } from "./dom"
 import { LazySourceCodeEditor } from "../lazy-source-editor.ts"
 import { effectiveDeviceValue } from "../canvas-background.ts"
 import { deviceSpec } from "../devices.ts"
@@ -32,13 +34,6 @@ import { boardTypeFromIniFileName } from "../palm/palm-board-types.ts"
 import { createIcon } from "../icons"
 
 export const scrollbarIdleTimers = new WeakMap<HTMLElement, number>()
-
-export const settingsNavItems = Array.from(settingsWorkspace.querySelectorAll<HTMLButtonElement>("[data-settings-page]"))
-
-export const settingsPages = Array.from(settingsWorkspace.querySelectorAll<HTMLElement>("[data-settings-panel]"))
-
-export const mobileLayoutQuery = matchMedia("(max-width: 760px), (max-width: 950px) and (max-height: 600px)")
-export const mobilePortraitQuery = matchMedia("(max-width: 760px) and (orientation: portrait)")
 
 export const exportTargets = Array.from(
   document.querySelectorAll<HTMLInputElement>("[data-export-format]"),
@@ -75,12 +70,7 @@ export function previewDevicePixelWidth(): number | undefined {
   return orientation.value === "land" ? spec?.height : spec?.width
 }
 
-export const LAST_SOURCE_WORKSPACE_KEY = "last-source-workspace"
-
-export function sourceDirectoryEnabledBySettings(): boolean {
-  const stored = localStorage.getItem("source-directory-enabled")
-  return isAndroidTauri() ? stored === "true" : stored !== "false"
-}
+export { LAST_SOURCE_WORKSPACE_KEY, sourceDirectoryEnabledBySettings } from "./platform"
 
 export const pendingSourcePaths = new Set<string>()
 
@@ -692,23 +682,6 @@ function insertSimulatedText(text: string): void {
   simulatedOutput.focus()
   simulatedOutput.setSelectionRange(result.caret, result.caret)
   refreshSimulationPreview()
-}
-
-export function isTauri(): boolean {
-  return "__TAURI_INTERNALS__" in window
-}
-
-export function isAndroidTauri(): boolean {
-  return isTauri() && /Android/i.test(navigator.userAgent)
-}
-
-export function isAndroidWeb(): boolean {
-  return !isTauri() && /Android/i.test(navigator.userAgent)
-}
-
-export function isIOSWeb(): boolean {
-  return !isTauri() && (/iPad|iPhone|iPod/i.test(navigator.userAgent) ||
-    navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
 }
 
 function mobileShareLabel(): string {

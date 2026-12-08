@@ -138,7 +138,7 @@ export class Preview {
   devicePointWidth?: number // iOS @3x 工具栏图标按此逻辑宽度缩放。
   /** Android nine-slice key borders keep their source size in device pixels. */
   devicePixelWidth?: number
-  readonly legacyAnimationStates = new Map<string, { key: PreviewItem; startedAt: number; duration: number }>()
+  readonly legacyAnimationStates = new Map<string, { key: PreviewItem; startedAt: number; duration: number; motionDuration: number }>()
   get legacyAnimationState(): { key: PreviewItem; startedAt: number } | undefined {
     return [...this.legacyAnimationStates.values()].at(-1)
   }

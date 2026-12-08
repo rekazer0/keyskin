@@ -1,14 +1,13 @@
 import { openResourceImageParameters } from "../resource-image-preview"
 import { isLayerImagePath } from "../preview-layer-files"
-import { ask, bindDialog, confirmDeletion } from "../ask"
+import { bindDialog, confirmDeletion } from "../ask"
 import { renameResourceImage } from "../image-rename"
 import { ssfPackage, ssfTheme } from "../ssf-documents"
-import { settingsWorkspace, aiDesignChat, pickerDialog, pickerFrame, theme, orientation, $, inspectorResizeHandle, resourceGallery, resourceUploadButton, resourceUploadInput, resourceDownloadButton, resourceRenameButton, resourceDeleteButton, resourceDetail, resourceBackButton, device, clearSimulationButton, simulatedOutput, toolbarMenus, windowMaterial, mode } from "../dom"
+import { $, settingsWorkspace, aiDesignChat, pickerDialog, pickerFrame, theme, orientation, inspectorResizeHandle, resourceGallery, resourceUploadButton, resourceUploadInput, resourceDownloadButton, resourceRenameButton, resourceDeleteButton, resourceDetail, resourceBackButton, device, clearSimulationButton, simulatedOutput, toolbarMenus, mode } from "../dom"
 import { closeDialog } from "../../motion.ts"
 import { applyImageSliceSelection, resourcePickerPayload, selectImageResource, emitPickerView, emitToPicker, onPickerEvent } from "../image-pickers"
 import { appState } from "../state"
 import { isTauri, isAndroidTauri, mobilePortraitQuery, playSoundPath, syncDeviceControlIcon, clearSimulatedOutput } from "../canvas-interaction"
-import { listen } from "@tauri-apps/api/event"
 import { emitStyleLibrary, emitStyleLibraryPreview, emitStyleLibraryImage, applyStyleLibrarySelection, editStyleLibrarySelection, addStyleFromLibrary, duplicateStyle } from "../style-picker"
 import { canvasEditable, isEditing, updateDirty, commitBatch, redo, undo, hasUnsavedChanges, prepareDocumentReplacement } from "../edit-history"
 import { soundPathForFilename } from "../../sounds.ts"
@@ -24,39 +23,25 @@ import { type TileRect, duplicateTileSlice } from "../../tiles.ts"
 import { type Change } from "../../history.ts"
 import { showStatus, runFileOperation, showError } from "../file-operations"
 import { resourceRootPath } from "../layout-image-replace"
-import { isSupportedSkinPath, loadDroppedPath, loadDroppedSourceWorkspace, loadNativePath, restoreLastSourceWorkspace } from "../archive-io"
+import { isSupportedSkinPath, loadDroppedPath, loadDroppedSourceWorkspace } from "../archive-io"
 import { canvasBackgroundFromDevice } from "../../canvas-background.ts"
-import { applyCanvasBackground, applyWindowMaterialWithRetry, handleWindowMaterialError, sourceDirectoryInitialization } from "../preferences"
-import { syncAiDesignContext } from "../ai-panel"
+import { applyCanvasBackground } from "../preferences"
+import { aiWorkspace } from "../ai-workspace"
 import { isTextEditingTarget, deleteSelectedKeys, runKeyClipboardShortcut } from "../key-editing"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import { invoke } from "@tauri-apps/api/core"
-import { onBackButtonPress } from "@tauri-apps/api/app"
-import { getCurrentWebview } from "@tauri-apps/api/webview"
+import type { DragDropEvent } from "@tauri-apps/api/webview"
 import { setSourceDropTarget, sourceDropFolder, commitSourceUploads } from "../source-files"
 import { closeSourceFind, updateSourceHighlight, updateInspectorView } from "../source-panel"
 import { initInspectorShell } from "../../inspector-shell.ts"
 import { resourceWindow } from "../resource-grid-window"
 import { bindListboxKeys } from "../../dom-element.ts"
-import { startOnboarding, startOnboardingOnFirstLaunch } from "../onboarding"
 import { resizeMobileInspector } from "../mobile-inspector"
 import { closeLayoutOverview } from "../layout-overview"
 import { clearMobilePickerPreview, previewMobilePickerSelection } from "../mobile-picker-preview"
 
-const DISCLAIMER_SHOWN_KEY = "keyskin-disclaimer-shown"
-
-async function showStartupDisclaimer(): Promise<void> {
-  try { if (localStorage.getItem(DISCLAIMER_SHOWN_KEY)) return } catch {}
-  const title = $("#about-disclaimer-title")
-  const detail = [...$("#about-disclaimer-copy").querySelectorAll("p")].map((paragraph) => paragraph.textContent).join("\n\n")
-  const closed = ask({ title: title.textContent!, detail, actions: [{ value: "close", label: "我知道了", variant: "primary" }] })
-  try { localStorage.setItem(DISCLAIMER_SHOWN_KEY, "1") } catch {}
-  await closed
-}
-
 /** 样式图片资源、面板缩放、模拟输入与启动时的初始状态。只在启动时由 main.ts 按顺序调用一次。 */
 export function wireResourcesAndStartup(): void {
-  const disclaimer = showStartupDisclaimer()
   void onPickerEvent("picker-window-ready", () => {
     appState.pickerFrameReady = true
     void emitPickerView(appState.pickerRequestedView)
@@ -282,7 +267,7 @@ export function wireResourcesAndStartup(): void {
     const background = canvasBackgroundFromDevice(device.value)
     if (background) applyCanvasBackground(background)
     syncDeviceControlIcon()
-    syncAiDesignContext()
+    aiWorkspace?.syncAiDesignContext()
     updateDevicePreview()
     refreshPreview()
   })
@@ -362,7 +347,7 @@ export function wireResourcesAndStartup(): void {
   // 系统返回只退一层；仅在首页退出时询问未保存修改。
   if (isAndroidTauri()) {
     let backing = false
-    void onBackButtonPress(async () => {
+    document.addEventListener("native-back", async () => {
       if (backing) return
       const dialog = document.activeElement?.closest<HTMLDialogElement>("dialog[open]") ?? Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]")).at(-1)
       if (dialog) {
@@ -389,9 +374,9 @@ export function wireResourcesAndStartup(): void {
         }
         if (root.dataset.mobilePage !== "home") {
           const returningToEditor = root.dataset.mobilePage !== "edit" || appState.inspectorTab === "source"
-          if (returningToEditor) $("#mobile-navigation [data-mobile-page=edit]").click()
+          if (returningToEditor) $("#mobile-back").click()
           else if (mode.value === "edit" && root.dataset.mobilePanel !== "peek") resizeMobileInspector(root.dataset.mobilePanel === "expanded" ? 50 : 90)
-          else $("#mobile-navigation [data-mobile-page=home]").click()
+          else $("#mobile-back").click()
           return
         }
       }
@@ -408,12 +393,6 @@ export function wireResourcesAndStartup(): void {
       clearTimeout(appState.fitCanvasDebounce)
       movingDebounce = setTimeout(() => { fitCanvasPreview() }, 300)
     })
-    // AppKit tracks activation itself; only the Windows material needs focus recovery.
-    if (document.documentElement.classList.contains("windows")) void getCurrentWindow().onFocusChanged(({ payload: focused }) => {
-      if (focused && windowMaterial.checked && !appState.windowDragPointerDown && !appState.windowDragMaterialDisabled) {
-        void applyWindowMaterialWithRetry().catch((error) => handleWindowMaterialError(error, "恢复窗口材质"))
-      }
-    })
     let destroyingWindow = false
     void getCurrentWindow().onCloseRequested(async (event) => {
       if (destroyingWindow) return
@@ -423,93 +402,72 @@ export function wireResourcesAndStartup(): void {
       destroyingWindow = true
       void invoke("quit_app")
     })
-    void (async () => {
-      // Wry sends AppKit points on macOS, but WebView2 sends physical pixels.
-      const scaleFactor = document.documentElement.classList.contains("macos") ? 1 : await getCurrentWindow().scaleFactor()
-      let layerImageDragged: string | undefined
-      await getCurrentWebview().onDragDropEvent((event) => {
-        const payload = event.payload
-        if (payload.type === "leave") {
-          layerImageDragged = undefined
-          appState.canvasLayerFiles?.clear()
-          setSourceDropTarget()
-          return
-        }
-        const clientX = payload.position.x / scaleFactor, clientY = payload.position.y / scaleFactor
-        const target = document.elementFromPoint(clientX, clientY)
-        const point = { clientX, clientY, target }
-        const folder = sourceDropFolder(target)
-        const read = (path: string) => async () => new Uint8Array(await invoke<ArrayBuffer>("read_file", { path }))
-        if (payload.type === "enter") layerImageDragged = payload.paths.find(isLayerImagePath)
-        if (payload.type === "enter" || payload.type === "over") {
-          if (layerImageDragged) appState.canvasLayerFiles?.over(point, layerImageDragged, read(layerImageDragged))
-          setSourceDropTarget(folder === undefined ? undefined : target)
-          return
-        }
+    // Wry sends AppKit points on macOS, but WebView2 sends physical pixels.
+    const scale = document.documentElement.classList.contains("macos") ? 1 : getCurrentWindow().scaleFactor().catch(() => window.devicePixelRatio)
+    let layerImageDragged: string | undefined
+    document.addEventListener("native-drag-drop", async (event) => {
+      const scaleFactor = await scale
+      const payload = (event as CustomEvent<DragDropEvent>).detail
+      if (payload.type === "leave") {
         layerImageDragged = undefined
-        setSourceDropTarget()
-        const image = payload.paths.find(isLayerImagePath)
-        if (image && appState.canvasLayerFiles?.drop(point, image, read(image))) return
         appState.canvasLayerFiles?.clear()
-        const archive = appState.archive
-        const uploadResources = resourceDropTarget(target)
-        void (async () => {
-          for (const path of payload.paths) {
-            if (await invoke<boolean>("path_is_directory", { path })) {
-              await runFileOperation("打开源码文件夹", () => loadDroppedSourceWorkspace(path))
-              return
-            }
-          }
-          const skin = payload.paths.find(isSupportedSkinPath)
-          if (skin) {
-            await runFileOperation("打开", () => loadDroppedPath(skin))
-            return
-          }
-          if (appState.archive !== archive) return
-          if (uploadResources) {
-            if (!isEditing()) return
-            await runFileOperation("上传资源", async () => {
-              const files = await Promise.all(payload.paths.map(async path => new File(
-                [new Uint8Array(await invoke<ArrayBuffer>("read_file", { path }))], path.split(/[\\/]/).pop()!,
-              )))
-              return appState.archive === archive && uploadResourceFiles(files, "drop")
-            })
-            return
-          }
-          if (folder !== undefined && appState.archive && isEditing()) {
-            await runFileOperation("上传文件", async () => commitSourceUploads(
-              await Promise.all(payload.paths.map(async (path) => ({
-                name: path,
-                bytes: new Uint8Array(await invoke<ArrayBuffer>("read_file", { path })),
-              }))),
-              folder,
-            ))
-            return
-          }
-        })().catch((error) => showError(error, "处理拖入文件"))
-      })
-    })()
-    void listen<string[]>("opened", async (event) => {
-      const path = event.payload[0]
-      await disclaimer
-      if (path && (await prepareDocumentReplacement("open"))) {
-        void runFileOperation("打开", () => loadNativePath(path))
+        setSourceDropTarget()
+        return
       }
-    })
-    void invoke<string[]>("take_opened_files")
-      .then(async (paths) => {
-        await disclaimer
-        if (paths[0]) {
-          await runFileOperation("打开", () => loadNativePath(paths[0]))
+      const clientX = payload.position.x / scaleFactor, clientY = payload.position.y / scaleFactor
+      const target = document.elementFromPoint(clientX, clientY)
+      const point = { clientX, clientY, target }
+      const folder = sourceDropFolder(target)
+      const read = (path: string) => async () => new Uint8Array(await invoke<ArrayBuffer>("read_file", { path }))
+      if (payload.type === "enter") layerImageDragged = payload.paths.find(isLayerImagePath)
+      if (payload.type === "enter" || payload.type === "over") {
+        if (layerImageDragged) appState.canvasLayerFiles?.over(point, layerImageDragged, read(layerImageDragged))
+        setSourceDropTarget(folder === undefined ? undefined : target)
+        return
+      }
+      layerImageDragged = undefined
+      setSourceDropTarget()
+      const image = payload.paths.find(isLayerImagePath)
+      if (image && appState.canvasLayerFiles?.drop(point, image, read(image))) return
+      appState.canvasLayerFiles?.clear()
+      const archive = appState.archive
+      const uploadResources = resourceDropTarget(target)
+      void (async () => {
+        for (const path of payload.paths) {
+          if (await invoke<boolean>("path_is_directory", { path })) {
+            await runFileOperation("打开源码文件夹", () => loadDroppedSourceWorkspace(path))
+            return
+          }
+        }
+        const skin = payload.paths.find(isSupportedSkinPath)
+        if (skin) {
+          await runFileOperation("打开", () => loadDroppedPath(skin))
           return
         }
-        await sourceDirectoryInitialization
-        await restoreLastSourceWorkspace()
-      })
-      .catch((error) => showError(error, "读取启动文件"))
+        if (appState.archive !== archive) return
+        if (uploadResources) {
+          if (!isEditing()) return
+          await runFileOperation("上传资源", async () => {
+            const files = await Promise.all(payload.paths.map(async path => new File(
+              [new Uint8Array(await invoke<ArrayBuffer>("read_file", { path }))], path.split(/[\\/]/).pop()!,
+            )))
+            return appState.archive === archive && uploadResourceFiles(files, "drop")
+          })
+          return
+        }
+        if (folder !== undefined && appState.archive && isEditing()) {
+          await runFileOperation("上传文件", async () => commitSourceUploads(
+            await Promise.all(payload.paths.map(async (path) => ({
+              name: path,
+              bytes: new Uint8Array(await invoke<ArrayBuffer>("read_file", { path })),
+            }))),
+            folder,
+          ))
+          return
+        }
+      })().catch((error) => showError(error, "处理拖入文件"))
+    })
   }
-  // 初始化性能优化
-
   mode.value = "preview"
   applyModeState()
   syncDeviceControlIcon()
@@ -518,7 +476,4 @@ export function wireResourcesAndStartup(): void {
   updateInspectorView()
   // 检查器外壳：搜索 / 状态作用域 / 常驻动作条 / 分区折叠
   initInspectorShell()
-  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-start-tour]")) button.addEventListener("click", startOnboarding)
-  // 电脑版与安卓版首次打开时自动播放使用教程
-  if (isTauri()) void disclaimer.then(() => requestAnimationFrame(startOnboardingOnFirstLaunch))
 }

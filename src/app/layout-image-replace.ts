@@ -18,8 +18,6 @@ import { refreshPreview } from "./preview-render"
 import { nextTileIndex, updateTileSlice, withTileHeader, type TileRect } from "../tiles.ts"
 import { populateKeyInspector } from "./key-inspector"
 import { styleConfigDocument } from "./style-picker"
-import { replaceSsfLayoutImage, replaceSxiLayoutImage } from "./layout-image-native"
-import { replaceBdaLayoutImage } from "./layout-image-bda"
 import { applyTextResizes, type TextResize } from "./canvas-text-resize"
 
 export function resourceRootPath(): string {
@@ -186,9 +184,9 @@ export async function replaceLayoutImage(input: LayoutImageInput, highlight?: La
   const { target, layer } = input
   const archive = appState.archive
   if (!archive) return
-  if (archive.format === "bda") return replaceBdaLayoutImage(input)
-  if (archive.format === "sxi") return replaceSxiLayoutImage(input)
-  if (archive.format === "ssf") return replaceSsfLayoutImage(input)
+  if (archive.format === "bda") return (await import("./layout-image-bda")).replaceBdaLayoutImage(input)
+  if (archive.format === "sxi") return (await import("./layout-image-native")).replaceSxiLayoutImage(input)
+  if (archive.format === "ssf") return (await import("./layout-image-native")).replaceSsfLayoutImage(input)
   const layout = currentLayoutDocument()
   const styles = styleConfigDocument()
   const stylePath = styleConfigPath()

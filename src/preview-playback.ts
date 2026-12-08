@@ -101,16 +101,15 @@ export function syncLegacyPanelAnimation(self: Preview, restart = false): void {
 }
 
 function playLegacyAnimation(self: Preview, key: PreviewItem): void {
-  const duration = Math.max(0, ...keyAnimationStyles(key, self.panelAnimationStyle).flatMap((style) => {
-    const effect = self.legacyAnimation?.get(style)
-    return [
-      ...effect?.frames.map((frame) => frame.start + frame.delay + animationDuration(frame)) ?? [],
-      ...effect?.particles.map(particleDuration) ?? [],
-    ]
-  }))
+  const motionStyles = new Set([key.animStyle, key.backAnimStyle, key.foreAnimStyle, ...key.foreAnimStyles])
+  const motionDuration = Math.max(0, ...[...motionStyles].flatMap(style => style
+    ? self.legacyAnimation?.get(style)?.frames.map(frame => frame.start + frame.delay + animationDuration(frame)) ?? []
+    : []))
+  const duration = Math.max(motionDuration, ...keyAnimationStyles(key, self.panelAnimationStyle).flatMap(style =>
+    self.legacyAnimation?.get(style)?.particles.map(particleDuration) ?? []))
   // A new press restarts this key, without cancelling animations on other keys.
   self.legacyAnimationStates.delete(key.section)
-  if (duration) self.legacyAnimationStates.set(key.section, { key, startedAt: Date.now(), duration })
+  if (duration) self.legacyAnimationStates.set(key.section, { key, startedAt: Date.now(), duration, motionDuration })
   if (self.legacyAnimationTimer) window.cancelAnimationFrame(self.legacyAnimationTimer)
   const tick = () => {
     for (const [section, state] of self.legacyAnimationStates) {

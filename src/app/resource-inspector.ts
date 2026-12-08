@@ -14,7 +14,7 @@ import { selectFile } from "./navigation"
 import { populateTileInspector, drawAtlas, loadTiles, syncAtlasWorkspace, setDrawingTile } from "./tile-editing"
 import { styleConfigPath, setSourceValue, scrollSelectedSource } from "./config-context"
 import { IniDocument } from "../ini.ts"
-import { renderBdaStyleEditor } from "../bda-editor.ts"
+import { bdaEditor } from "./format-modules"
 import { drawVisualPreview, parseColor, retinaThumbnail, thumbnailRecycler, type VisualResolver } from "../atlas.ts"
 import { argbColor } from "../native-scene.ts"
 import { translatedConfigLabel } from "./document-inspector"
@@ -140,7 +140,7 @@ export async function renderStyleResourceDetail(embedded?: {
     styleResourceDetail.hidden = appState.inspectorTab === "source"
     soundResourceDetail.hidden = true
     styleDetailPreviews.hidden = true
-    renderBdaStyleEditor(fieldsHost, {
+    bdaEditor?.renderBdaStyleEditor(fieldsHost, {
       appearance: appearanceInfo.appearance,
       ref,
       resolver: visualResolver(),

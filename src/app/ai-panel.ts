@@ -2,7 +2,7 @@ import { SkinArchive } from "../skin.ts"
 import { type AiSkinEditableFile, type AiSkinDraftChange } from "../ai-skin-workspace.ts"
 import { bdaConfigPath } from "../bda.ts"
 import { bdaDecodedSourceEditable, decodedBdaEditorSource, applyDecodedBdaSource } from "../bda-source.ts"
-import { theme, orientation, previewCanvas, selectedKeyName, aiContextKey, aiContextPreview, aiDesignModel, aiDesignPanel, aiDesignStatus, documentName, layout, device, aiDesignThinking, aiDraftPanel, aiDesignChat, aiDesignSend, aiDraftFiles, aiDraftSummary, aiNewSession, aiDraftApply, aiDraftCancel, aiModelSettings, aiDesignIntensity, aiDesignScope, $ } from "./dom"
+import { $, theme, orientation, previewCanvas, selectedKeyName, aiContextKey, aiContextPreview, aiDesignModel, aiDesignPanel, aiDesignStatus, documentName, layout, device, aiDesignThinking, aiDraftPanel, aiDesignChat, aiDesignSend, aiDraftFiles, aiDraftSummary, aiNewSession, aiDraftApply, aiDraftCancel, aiModelSettings, aiDesignIntensity, aiDesignScope } from "./dom"
 import { appState } from "./state"
 import { preferredPath, refreshBdaLayout } from "./bda-documents"
 import { genConfigPath, styleConfigPath, effectiveKeyValue } from "./config-context"
@@ -19,7 +19,7 @@ import { renderFiles } from "./file-tree"
 import { selectFile } from "./navigation"
 import { keyboardSnapshot, refreshPreview } from "./preview-render"
 import { populateKeyInspector } from "./key-inspector"
-import { type ModelConfiguration, groupModelConfigurations, modelHost, modelConfigurationKey, initializeModelSettings } from "../model-settings.ts"
+import { type ModelConfiguration, groupModelConfigurations, modelHost, modelConfigurationKey } from "../model-settings.ts"
 import { modelProviderPreset } from "../model-providers.ts"
 import { symbolSpan } from "../icons"
 import { ssfSelectedBindings, ssfSkinPath, ssfThemeFolder, SSF_SOUNDS_PATH } from "./ssf-documents"
@@ -30,7 +30,7 @@ import { palmTileSlices } from "../palm/palm-style-edit.ts"
 import { tileSlices } from "../tiles.ts"
 import { invoke } from "@tauri-apps/api/core"
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core"
-import { recordAiApplication, syncAiSessionControls } from "./ai-sessions"
+import { recordAiApplication, syncAiSessionControls, wireAiSessions } from "./ai-sessions"
 
 /** Files a panel-scoped request may change: a Sogou look keeps every key class in its own folder. */
 function aiPanelFiles(target: SkinArchive): Set<string | undefined> {
@@ -116,7 +116,7 @@ function aiWantsVariants(prompt: string): boolean {
 }
 
 /** The scope chip: the current panel (default) or the whole skin. */
-export function setAiDesignScope(project: boolean): void {
+function setAiDesignScope(project: boolean): void {
   aiDesignScope.setAttribute("aria-pressed", String(project))
   aiDesignScope.textContent = project ? "整个皮肤" : "当前面板"
   aiDesignScope.title = project ? "AI 可以修改整个皮肤的所有面板，点击改为只改当前面板" : "AI 只修改当前面板及其引用的样式，点击改为整个皮肤"
@@ -546,7 +546,7 @@ export function revertAiDraftPreview(): void {
 }
 
 /** 在同一份画布切换原稿与已勾选草稿，不写入撤销记录。 */
-export function toggleAiDraftComparison(): void {
+function toggleAiDraftComparison(): void {
   const draft = appState.aiDesignDraft
   if (!draft || draft.variants?.length || appState.aiDesignBusy) return
   const original = Boolean(appState.aiDraftPreview)
@@ -652,7 +652,7 @@ export function syncAiDesignControls(): void {
 const AI_DESIGN_MODEL_KEY = "ai-design-model"
 
 /** The chat stays on the model the user picked last, across restarts. */
-export function rememberAiDesignModel(): void {
+function rememberAiDesignModel(): void {
   const selected = appState.savedModels[Number(aiDesignModel.value)]
   try {
     if (selected) localStorage.setItem(AI_DESIGN_MODEL_KEY, modelConfigurationKey(selected))
@@ -694,7 +694,7 @@ function syncAiDesignThinking(): void {
   })
 }
 
-function syncModelProfiles(all: ModelConfiguration[]): void {
+export function syncModelProfiles(all: ModelConfiguration[]): void {
   const current = appState.savedModels[Number(aiDesignModel.value)]
   let remembered: string | null = null
   try { remembered = localStorage.getItem(AI_DESIGN_MODEL_KEY) } catch {}
@@ -718,7 +718,6 @@ function syncModelProfiles(all: ModelConfiguration[]): void {
   const key = current ? modelConfigurationKey(current) : remembered
   const index = key ? models.findIndex((model) => modelConfigurationKey(model) === key) : -1
   if (models.length) aiDesignModel.value = String(Math.max(index, 0))
-  $('#mobile-navigation [data-mobile-page="ai"]').hidden = models.length === 0
   aiDesignModel.hidden = models.length === 0
   aiDesignThinking.hidden = aiDesignIntensity.hidden = aiDesignModel.hidden
   aiModelSettings.hidden = models.length > 0
@@ -727,8 +726,18 @@ function syncModelProfiles(all: ModelConfiguration[]): void {
   syncAiDesignControls()
 }
 
-export const modelSettings = initializeModelSettings($("#settings-model-section"), {
-  desktop: isTauri(),
-  icon: symbolSpan,
-  onSaved: syncModelProfiles,
-})
+export function wireAiPanel(): void {
+  aiDesignThinking.addEventListener("change", () => localStorage.setItem("ai-thinking-level", aiDesignThinking.value))
+  aiDesignIntensity.value = localStorage.getItem("ai-design-intensity") || "balanced"
+  if (!aiDesignIntensity.value) aiDesignIntensity.value = "balanced"
+  aiDesignIntensity.addEventListener("change", () => localStorage.setItem("ai-design-intensity", aiDesignIntensity.value))
+  aiDesignScope.addEventListener("click", () => setAiDesignScope(aiDesignScope.getAttribute("aria-pressed") !== "true"))
+  aiDesignModel.addEventListener("change", rememberAiDesignModel)
+  wireAiSessions()
+  aiDraftApply.addEventListener("click", () => applyAiDesignDraft())
+  $("#ai-draft-compare").addEventListener("click", toggleAiDraftComparison)
+  aiDraftCancel.addEventListener("click", () => {
+    discardAiDesignDraft("草稿已丢弃 · 本轮未修改皮肤，可调整要求后重试")
+  })
+  syncAiDesignContext()
+}
