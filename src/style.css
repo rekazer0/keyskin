@@ -2452,24 +2452,23 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
 
 /* 移动端专用入口由各自的断点显示。 */
 #mobile-inspector-resize,
+#mobile-editor-toolbar,
 #mobile-canvas-options,
-.mobile-inspector-collapse,
 .mobile-home-header,
 .mobile-current-card,
 .mobile-home-empty,
 .mobile-supported,
 .mobile-route-copy,
 .mobile-back,
-.mobile-more { display: none; }
+.mobile-more,
+.mobile-route-copy small:empty { display: none; }
 
 @media (max-width: 760px) and (orientation: portrait) {
   html {
-    --_mobile-canvas-ratio: 0.5;
-    --_mobile-canvas-height: calc((var(--viewport-height) - var(--titlebar-height) - var(--mobile-toolbar-height)) * var(--_mobile-canvas-ratio));
+    --_mobile-inspector-top: calc(var(--titlebar-height) + var(--_mobile-canvas-height) + var(--mobile-toolbar-height));
+    --_mobile-canvas-height: calc((var(--viewport-height) - var(--titlebar-height) - var(--mobile-toolbar-height)) * var(--_mobile-canvas-ratio, 0.5));
     --_mobile-page-bottom: calc(var(--space-xl) + var(--safe-area-bottom));
   }
-  html[data-mobile-panel="expanded"] { --_mobile-canvas-ratio: 0.12; }
-  html[data-mobile-panel="peek"] { --_mobile-canvas-ratio: 0.68; }
   html, body.app-window { width: 100%; height: var(--viewport-height); overflow: hidden; background: var(--window); }
   body.app-window main { position: relative; display: block; width: 100%; height: var(--viewport-height); overflow: hidden; }
   #workspace-navigation, main > aside, #project-sidebar, .workspace-status, .preview-zoom-control, .inspector-resize-handle, #pinned-toolbar { display: none; }
@@ -2488,6 +2487,7 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   .mobile-more { margin-right: calc((var(--mobile-control-height) - var(--icon-size-lg)) / -2); }
   .mobile-route-copy { display: grid; flex: 1; min-width: 0; gap: var(--space-2xs); }
   .mobile-route-copy strong { min-width: 0; overflow: hidden; color: var(--text); font-size: var(--font-size-title); font-weight: var(--font-weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
+  :root[data-mobile-page="edit"] .mobile-route-copy strong { font-size: var(--font-size-lg); }
   .mobile-route-copy small { min-width: 0; overflow: hidden; color: var(--tertiary); font-family: var(--font-mono); font-size: var(--font-size-xs); text-overflow: ellipsis; white-space: nowrap; }
   .mobile-quick-actions { display: flex; flex: none; gap: 0; margin-left: auto; }
   .mobile-quick-actions .ui-icon-button { --_height: var(--mobile-control-height); width: var(--mobile-control-height); }
@@ -2495,61 +2495,114 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   /* 有画布工具行的页面：顶栏与工具行是同一块表面，只在工具行下方分隔。 */
   :root:is([data-mobile-page="edit"], [data-mobile-page="animation"]) .titlebar { background: var(--panel); }
 
-  /* 编辑：画布在上，检查器在下，两者始终同屏。 */
+  /* 编辑默认画布在上、检查器在下；属性全屏不改拖动高度。 */
   :root[data-mobile-page="edit"] main > .workspace { position: absolute; inset: var(--titlebar-height) 0 auto; display: grid; grid-template-rows: var(--mobile-toolbar-height) minmax(0, 1fr); width: 100%; height: calc(var(--_mobile-canvas-height) + var(--mobile-toolbar-height)); border: 0; background: var(--window); }
-  :root[data-mobile-page="edit"] .canvas-wrap { min-height: 0; margin: 0; padding: var(--space-md); border: 0; border-radius: 0; background: var(--canvas); }
+  :root[data-mobile-page="edit"] .canvas-wrap { min-height: 0; margin: 0; padding: var(--space-md); border: 0; border-radius: 0; }
   :root[data-mobile-page="edit"] .canvas-wrap.empty { display: none; }
   :root[data-mobile-page="edit"] .device-shell { margin: 0 auto; }
-  /* 检查器是从底部升起的面板：顶部圆角，拖柄在面板内侧。 */
-  :root[data-mobile-page="edit"] main > .source { position: absolute; inset: calc(var(--titlebar-height) + var(--_mobile-canvas-height) + var(--mobile-toolbar-height)) 0 0; display: flex; flex-direction: column; width: 100%; height: auto; border: 0; border-top: 1px solid var(--line); border-radius: var(--radius-xl) var(--radius-xl) 0 0; background: var(--panel); }
-  #mobile-inspector-resize { position: absolute; z-index: 8; top: calc(var(--titlebar-height) + var(--_mobile-canvas-height) + var(--mobile-toolbar-height) - var(--space-sm)); left: 0; display: grid; place-items: center; width: 100%; height: var(--space-2xl); padding: 0; border: 0; background: transparent; touch-action: none; }
-  :root:not([data-mobile-page="edit"]) #mobile-inspector-resize { display: none; }
-  #mobile-inspector-resize > span { width: var(--space-2xl); height: var(--space-xs); border-radius: var(--radius-full); background: var(--line-strong); }
-  #mobile-inspector-resize:focus-visible > span { background: var(--accent); }
+  /* 从画布顶部对齐棋盘格，只把背景延伸到检查器圆角后方。 */
+  :root[data-mobile-page="edit"]:not([data-mobile-inspector-fullscreen], [data-keyboard-open="true"]:has(#quick-inspector :focus)) main:has(> .workspace .canvas-wrap:not(.empty))::before {
+    content: "";
+    position: absolute;
+    inset: calc(var(--titlebar-height) + var(--mobile-toolbar-height)) 0 auto;
+    height: calc(var(--_mobile-canvas-height) + var(--radius-xl));
+    clip-path: inset(var(--_mobile-canvas-height) 0 0);
+    background: var(--preview-canvas-background);
+    pointer-events: none;
+  }
+  /* 检查器是从底部升起的面板：顶部圆角。 */
+  :root[data-mobile-page="edit"] main > .source { position: absolute; inset: var(--_mobile-inspector-top) 0 0; display: flex; flex-direction: column; width: 100%; height: auto; border: 0; border-top: 1px solid var(--line); border-radius: var(--radius-xl) var(--radius-xl) 0 0; background: var(--panel); }
+  :root[data-mobile-page="edit"][data-keyboard-open="true"]:has(#quick-inspector :focus) :is(main > .workspace, #mobile-inspector-resize) { display: none; }
+  :root[data-mobile-page="edit"][data-keyboard-open="true"]:not([data-mobile-inspector-fullscreen]):has(#quick-inspector :focus) main > .source { inset-block-start: var(--titlebar-height); }
 
-  .preview-toolbar { display: flex; align-items: center; gap: var(--space-sm); width: 100%; height: var(--mobile-toolbar-height); padding: 0 var(--mobile-page-right) 0 var(--mobile-page-left); border: 0; border-bottom: 1px solid var(--line-soft); background: var(--panel); box-shadow: none; }
+  .preview-toolbar { display: flex; align-items: flex-start; z-index: 1; gap: var(--space-xs); width: 100%; height: var(--mobile-toolbar-height); padding: 0 var(--safe-area-right) 0 var(--safe-area-left); border: 0; border-bottom: 1px solid var(--line-soft); background: var(--panel); box-shadow: none; }
   .preview-toolbar-start { display: none; }
-  .preview-toolbar-end { display: flex; flex: none; align-items: center; gap: var(--space-xs); }
-  /* 工具行里的下拉与图标按钮同高、同圆角、同底色。 */
-  .preview-toolbar #preview-layout-control { display: flex; flex: 1; min-width: 0; min-height: 0; height: var(--control-height-md); border-radius: var(--radius-md); }
-  .preview-toolbar #preview-layout-control select { min-width: 0; font-size: var(--font-size-md); font-weight: var(--font-weight-medium); }
+  .preview-toolbar-end { display: flex; flex: none; align-items: center; gap: 0; }
+  .preview-toolbar:has(> .preview-toolbar-end > .ui-canvas-layer-status:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--mobile-control-height) auto minmax(0, 1fr) var(--mobile-control-height);
+    gap: 0;
+  }
+  .preview-toolbar-end:has(> .ui-canvas-layer-status:not([hidden])) { display: contents; }
+  .preview-toolbar > #preview-layout-control { grid-column: 1; }
+  .preview-toolbar [data-mobile-choice="orientation"] { grid-column: 2; }
+  .preview-toolbar .ui-canvas-layer-status { grid-column: 3; }
+  .preview-toolbar [data-mobile-choice="theme"] { grid-column: 4; justify-self: end; }
+  .preview-toolbar #mobile-canvas-options { grid-column: 5; }
+  /* 底色高 32px；44px 触控区向下延伸到画布留白。 */
+  .preview-toolbar :is(#preview-layout-control, .preview-choice, #mobile-canvas-options, .ui-canvas-layer-status) {
+    --_control-inset: calc((var(--mobile-control-height) - var(--space-2xl)) / 2);
+    height: var(--mobile-control-height);
+    border-block: var(--_control-inset) solid transparent;
+    background-clip: padding-box;
+  }
+  .preview-toolbar #preview-layout-control { display: flex; flex: 1; min-width: 0; min-height: 0; padding-inline: var(--space-xs) 0; border-radius: var(--radius-md); }
+  .preview-toolbar #preview-layout-control::after { right: var(--space-xs); }
+  .preview-toolbar #preview-layout-control select { min-width: 0; padding-right: var(--space-md); height: var(--mobile-control-height); font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); }
   .preview-toolbar :is(#toggle-guides, #device-control, #skin-state-control, #preview-layer-press, .preview-mode-control) { display: none; }
-  .preview-toolbar :is(.preview-choice, #mobile-canvas-options, .ui-canvas-layer-status) { display: grid; place-items: center; flex: none; width: var(--control-height-md); min-width: 0; height: var(--control-height-md); --_height: var(--control-height-md); padding: 0; border: 0; border-radius: var(--radius-md); background: var(--material-content); color: var(--text); }
-  .preview-toolbar .ui-canvas-layer-status > :is(span, strong, .ui-icon:last-child) { display: none; }
+  .preview-toolbar :is(.preview-choice, #mobile-canvas-options) { display: grid; place-items: center; flex: none; --_height: var(--mobile-control-height); border-inline: var(--_inline-inset, 0) solid transparent; border-radius: var(--radius-md); }
+  .preview-toolbar .preview-choice { --_inline-inset: var(--_control-inset); }
   .preview-toolbar :is(.preview-choice, #mobile-canvas-options, .ui-canvas-layer-status) .ui-icon { width: var(--icon-size-md); height: var(--icon-size-md); }
 
-  /* 检查器：对象头、内容、右侧分组栏。 */
-  /* 对象头与属性区之间一条通栏分隔线；分组栏的竖线从这里接下去。 */
-  :root[data-mobile-page] .source > .pane-heading, :root[data-mobile-page] .source:has(#quick-inspector[hidden]) > .pane-heading { display: block; flex: none; padding: var(--space-lg) var(--mobile-page-right) var(--space-md) var(--mobile-page-left); border: 0; border-bottom: 1px solid var(--line-soft); background: transparent; }
-  :root[data-mobile-page] .source .inspector-view-controls { display: block; }
-  :root[data-mobile-page] .source .inspector-tabs { display: none; }
-  :root[data-mobile-page] .source .key-inspector-title { display: flex; align-items: center; gap: var(--space-sm); padding: 0; }
-  :root[data-mobile-page] .source .ui-inspector-object { min-height: var(--mobile-control-height); padding: 0; border: 0; }
-  :root[data-mobile-page] .source .ui-inspector-object-icon { width: var(--control-height-lg); height: var(--control-height-lg); border-radius: var(--radius-md); background: var(--content); color: var(--text); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
-  :root[data-mobile-page] .source .ui-inspector-object-copy { min-width: 0; gap: var(--space-2xs); }
-  :root[data-mobile-page] .source .ui-inspector-object-name strong { font-size: var(--font-size-title); font-weight: var(--font-weight-semibold); }
-  :root[data-mobile-page] .source .ui-inspector-object-context { color: var(--tertiary); font-family: var(--font-mono); font-size: var(--font-size-xs); }
-  :root[data-mobile-page] .source .ui-inspector-object :is(button, summary) { --_height: var(--control-height-lg); }
-  :root[data-mobile-page="edit"] .mobile-inspector-collapse { display: inline-flex; }
-  :root[data-mobile-page] .source .key-inspector-title > .ui-icon-button:last-child { margin-right: calc((var(--control-height-lg) - var(--icon-size-md)) / -2); }
-  :root[data-mobile-page] .source #mobile-inspector-groups { gap: var(--space-xs); padding-top: 0; }
+  /* 页签栏是所有编辑页共用的首行，正文和分组栏各自滚动。 */
+  :root[data-mobile-page] .source > .pane-heading { display: none; }
+  :root[data-mobile-page="animation"] .source > .pane-heading:has(#animation-object-heading:not(:empty)) { display: block; }
+  :root[data-mobile-page="animation"] .source > .pane-heading .inspector-view-controls { display: none; }
+  #mobile-editor-toolbar { display: flex; position: relative; z-index: 2; flex: none; align-items: flex-start; height: calc(var(--control-height-md) + 1px); padding-inline: var(--mobile-page-left) var(--mobile-page-right); border-bottom: 1px solid var(--line-soft); background: var(--panel); }
+  #mobile-editor-tabs.ui-segmented { display: flex; flex: 1; min-width: 0; --_height: var(--mobile-control-height); touch-action: pan-y; }
+  #mobile-editor-tabs.ui-segmented::after { display: none; }
+  #mobile-editor-tabs > button { min-width: var(--mobile-control-height); padding: 0 0 calc(var(--mobile-control-height) - var(--control-height-md)); }
+  #mobile-editor-tabs > button[aria-pressed="true"]::after { margin-bottom: calc(var(--mobile-control-height) - var(--control-height-md)); }
+  #mobile-editor-toolbar > .ui-icon-button {
+    --_height: var(--mobile-control-height);
+    position: relative;
+    isolation: isolate;
+    flex: none;
+    padding-bottom: calc(var(--mobile-control-height) - var(--control-height-md));
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  /* 状态底色收在页签栏内，按钮本身保留完整的触控区。 */
+  #mobile-editor-toolbar > .ui-icon-button::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: var(--space-xs) var(--space-sm) var(--space-md);
+    border-radius: var(--radius-button);
+    pointer-events: none;
+    transition: background-color var(--duration-fast) var(--ease-standard);
+  }
+  #mobile-editor-toolbar > .ui-icon-button > .ui-icon { width: var(--icon-size-md); height: var(--icon-size-md); }
+  @media (hover: hover) {
+    #mobile-editor-toolbar > .ui-icon-button:hover::before { background: var(--hover); }
+  }
+  #mobile-editor-toolbar > .ui-icon-button:active::before { background: color-mix(in srgb, var(--text) 10%, transparent); }
+  #mobile-editor-toolbar > .ui-icon-button[aria-pressed="true"]::before { background: var(--accent-soft); }
+  #mobile-editor-toolbar > .ui-icon-button:focus-visible { box-shadow: none; }
+  #mobile-editor-toolbar > .ui-icon-button:focus-visible::before { box-shadow: var(--focus-ring); }
+  #mobile-editor-toolbar > .ui-icon-button:last-child { margin-right: calc((var(--mobile-control-height) - var(--icon-size-md)) / -2); }
+  :root[data-mobile-page="edit"] #mobile-inspector-resize { display: flex; flex: none; align-self: center; }
+  :root[data-mobile-page] .source #mobile-inspector-groups { justify-items: center; gap: var(--space-xs); padding-top: 0; }
   :root[data-mobile-page] .source #mobile-inspector-groups::before { display: none; }
   /* 分组多于可视高度时底边渐隐，提示分类栏还能滚动。 */
-  :root[data-mobile-page] .source .inspector-rail { width: var(--mobile-editor-rail-width); margin-right: 0; padding: var(--space-sm) var(--space-xs) var(--space-xl); border-left: 1px solid var(--line-soft); -webkit-mask-image: linear-gradient(to bottom, var(--text) calc(100% - var(--space-xl)), transparent); mask-image: linear-gradient(to bottom, var(--text) calc(100% - var(--space-xl)), transparent); }
+  :root[data-mobile-page] .source .inspector-rail { width: var(--mobile-editor-rail-width); margin-right: 0; padding: var(--space-sm) 0 var(--space-xl); border-left: 1px solid var(--line-soft); -webkit-mask-image: linear-gradient(to bottom, var(--text) calc(100% - var(--space-xl)), transparent); mask-image: linear-gradient(to bottom, var(--text) calc(100% - var(--space-xl)), transparent); }
   :root[data-mobile-page] .source .inspector-rail::before { display: none; }
   :root[data-mobile-page] .source .inspector-rail > .inspector-filter-open { display: none; }
-  :root[data-mobile-page] .source #mobile-inspector-groups > button { min-height: var(--mobile-rail-item-height); gap: var(--space-xs); padding: var(--space-xs) var(--space-2xs); border-radius: var(--radius-md); font-size: var(--font-size-xs); }
+  :root[data-mobile-page] .source #mobile-inspector-groups > button { width: var(--mobile-control-height); min-height: var(--mobile-rail-item-height); gap: var(--space-xs); padding: var(--space-xs) var(--space-2xs); border-radius: var(--radius-md); font-size: var(--font-size-xs); }
+  :root[data-mobile-page] .source #mobile-inspector-groups .inspector-group-label { max-width: 2em; }
   :root[data-mobile-page] .source #mobile-inspector-groups > button > .ui-icon { width: var(--icon-size-lg); height: var(--icon-size-lg); }
   :root[data-mobile-page] .source #mobile-inspector-groups > button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: var(--font-weight-medium); }
-  /* 属性区：分组之间只用顶边细线分隔（与对象头的通栏线重合处被滚动区裁掉），不再叠加底边线。 */
-  :root[data-mobile-page] .source #quick-inspector { --_rail-width: var(--mobile-editor-rail-width); padding: 0 var(--mobile-page-right) var(--page-bottom, var(--_mobile-page-bottom)) var(--mobile-page-left); }
+  /* 属性区：只在分组之间画细线，不在页签下重复分隔。 */
+  :root[data-mobile-page] .source #quick-inspector { --_rail-width: var(--mobile-editor-rail-width); padding: 0 var(--safe-area-right) var(--page-bottom, var(--_mobile-page-bottom)) var(--mobile-page-left); }
   :root[data-mobile-page] .source #quick-inspector .ui-section { gap: var(--space-md); padding: var(--space-md) var(--space-md) var(--space-lg) 0; border-bottom: 0; }
   :root[data-mobile-page] .source #quick-inspector .ui-section::before { inset-inline: 0 var(--space-md); }
+  :root[data-mobile-page] .source #quick-inspector [data-mobile-inspector-group="0"]::before,
   :root[data-mobile-page][data-inspector-grouped-display] .source #quick-inspector:not([data-filtering]) .mobile-inspector-managed::before { display: none; }
   :root[data-mobile-page] .source #quick-inspector .ui-section > h3 { min-height: var(--space-2xl); align-items: center; color: var(--text); font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); }
-  :root[data-mobile-page] .source #quick-inspector .ui-field { grid-template-columns: 78px minmax(0, 1fr); gap: var(--space-sm); min-height: var(--mobile-control-height); align-items: center; }
+  :root[data-mobile-page] .source #quick-inspector .ui-field:where(:not(.style-reference-field)) { grid-template-columns: 78px minmax(0, 1fr); gap: var(--space-sm); min-height: var(--mobile-control-height); align-items: center; }
   :root[data-mobile-page] .source #quick-inspector .ui-field > span { color: var(--secondary); font-size: var(--font-size-sm); }
-  :root[data-mobile-page] .source #quick-inspector :is(.ui-input, input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"]), select) { min-height: var(--control-height-lg); height: var(--control-height-lg); border-radius: var(--radius-md); background: var(--content); border-color: transparent; }
+  :root[data-mobile-page] .source #quick-inspector :is(.ui-input, input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"], .ui-style-ref-number), select) { min-height: var(--control-height-lg); height: var(--control-height-lg); border-radius: var(--radius-md); background: var(--content); border-color: transparent; }
   :root[data-mobile-page] .source #quick-inspector .ui-field-pair { gap: var(--space-xs); }
   :root[data-mobile-page] .source .inspector-filter { display: none; }
   :root[data-mobile-page] .source .mobile-key-layout-actions:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-md); padding-top: var(--space-xs); }
@@ -2571,12 +2624,11 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   :root[data-mobile-page="home"] .welcome-note { display: none; }
   .mobile-home-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); min-height: calc(var(--mobile-header-height) + var(--space-lg)); padding-top: var(--safe-area-top); }
   .mobile-brand { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
-  .mobile-brand-mark { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--radius-md); background: var(--text); color: var(--panel); }
-  .mobile-brand-mark .ui-icon { width: var(--icon-size-lg); height: var(--icon-size-lg); }
+  .mobile-brand-mark { flex: none; width: var(--control-height-lg); height: var(--control-height-lg); }
   .mobile-brand h1 { margin: 0; color: var(--text); font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); line-height: 1.3; }
   .mobile-brand p { margin: 0; color: var(--tertiary); font-size: var(--font-size-xs); line-height: 1.4; }
   .mobile-home-actions { display: flex; flex: none; gap: var(--space-sm); }
-  .mobile-home-actions .ui-icon-button { width: 36px; height: 36px; --_height: 36px; border-radius: var(--radius-md); }
+  .mobile-home-actions .ui-icon { width: var(--icon-size-lg); height: var(--icon-size-lg); }
   .mobile-current-card { display: block; margin-top: var(--space-md); }
   .mobile-current-card[hidden], .mobile-template-card[hidden], .mobile-home-empty[hidden] { display: none; }
   .mobile-current-button { display: block; width: 100%; padding: var(--space-md); border: 1px solid var(--line); border-radius: var(--radius-xl); background: var(--panel); color: var(--text); font: inherit; text-align: left; }
@@ -2646,9 +2698,7 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   :root[data-mobile-page="ai"] .titlebar { display: flex; }
   :root:is([data-mobile-page="resources"], [data-mobile-page="source"], [data-mobile-page="ai"]) main > .workspace { display: none; }
   :root:is([data-mobile-page="resources"], [data-mobile-page="source"], [data-mobile-page="ai"]) main > .source { position: absolute; inset: var(--titlebar-height) 0 0; display: flex; flex-direction: column; width: 100%; height: auto; border: 0; border-radius: 0; background: var(--window); }
-  :root:is([data-mobile-page="resources"], [data-mobile-page="source"], [data-mobile-page="ai"]) .source > .pane-heading { display: none; }
   :root:is([data-mobile-page="resources"], [data-mobile-page="source"], [data-mobile-page="ai"]) .source .inspector-rail { display: none; }
-  :root:is([data-mobile-page="resources"], [data-mobile-page="source"], [data-mobile-page="ai"]) #mobile-inspector-resize { display: none; }
   :root[data-mobile-page="source"] #quick-inspector,
   :root[data-mobile-page="ai"] #quick-inspector,
   :root[data-mobile-page="source"] #resource-inspector,
@@ -2695,9 +2745,10 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   /* 动画：画布与播放条同屏，检查器收起为参数区。 */
   :root[data-mobile-page="animation"] main > .workspace { position: absolute; inset: var(--titlebar-height) 0 auto; display: grid; grid-template-rows: var(--mobile-toolbar-height) minmax(0, 1fr); width: 100%; height: calc((var(--viewport-height) - var(--titlebar-height)) / 2 + var(--mobile-toolbar-height)); border: 0; background: var(--window); }
   :root[data-mobile-page="animation"] .preview-toolbar { display: flex; }
-  :root[data-mobile-page="animation"] .canvas-wrap { min-height: 0; margin: 0; padding: var(--space-md); border: 0; border-radius: 0; background: var(--canvas); }
+  :root[data-mobile-page="animation"] .canvas-wrap { min-height: 0; margin: 0; padding: var(--space-md); border: 0; border-radius: 0; }
   :root[data-mobile-page="animation"] main > .source { position: absolute; inset: calc(var(--titlebar-height) + (var(--viewport-height) - var(--titlebar-height)) / 2 + var(--mobile-toolbar-height)) 0 0; display: flex; flex-direction: column; width: 100%; height: auto; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: var(--panel); }
-  :root[data-mobile-page="animation"] #mobile-inspector-resize { display: none; }
+  :root[data-mobile-page][data-mobile-inspector-fullscreen] :is(.titlebar, main > .workspace, #mobile-inspector-resize) { display: none; }
+  :root[data-mobile-page][data-mobile-inspector-fullscreen] main > .source { inset: 0; padding-top: var(--safe-area-top); border: 0; border-radius: 0; }
   :root[data-mobile-page="animation"] .animation-stage { display: flex; }
   :root[data-mobile-page="animation"] .animation-library { display: none; }
 
@@ -2762,6 +2813,7 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   html { --_mobile-canvas-ratio: 1; }
   #workspace-navigation, main > aside, #project-sidebar, #pinned-toolbar, .workspace-status { display: none; }
   body.app-window main { position: absolute; inset: var(--titlebar-height) 0 0; display: block; width: 100%; height: auto; overflow: hidden; }
+  :root[data-keyboard-open="true"]:has(#quick-inspector :focus) body.app-window main { max-height: calc(var(--keyboard-viewport-height) - var(--titlebar-height)); }
   .titlebar { position: fixed; z-index: 20; inset: 0 0 auto; display: flex; height: var(--titlebar-height); padding: var(--safe-area-top) var(--space-md) 0 var(--space-md); background: var(--window); }
   .titlebar-left { display: flex; flex: none; }
   .titlebar-left .ui-pinned-toolbar-slot { display: none; }

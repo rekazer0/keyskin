@@ -41,7 +41,7 @@ function onboardingSteps(compact: boolean): TourStep[] {
       target: [".canvas-wrap"],
       title: "画布：实时预览",
       body: compact
-        ? "上半屏是键盘的实际效果。「交互预览」模式下轻点按键会模拟打字，双指可以缩放画布。"
+        ? "上半屏是键盘的实际效果。「预览」模式下轻点按键会模拟打字，双指可以缩放画布。"
         : "这里显示键盘的实际效果。「交互预览」模式下点击按键会模拟打字；滚轮或右下角的按钮可以缩放画布。",
       when: hasSkin,
     },
@@ -55,9 +55,10 @@ function onboardingSteps(compact: boolean): TourStep[] {
     },
     {
       target: compact ? ["#mobile-canvas-options"] : ['[data-mode-choice="edit"]'],
-      title: "切换到编辑模式",
-      body: compact ? "打开皮肤后可以直接编辑。在更多菜单中切换「工作模式」模拟输入，再点「返回编辑」继续修改。" : "打开皮肤后默认处于「交互预览」，配置只读。切换到「编辑模式」后才能选中、拖动和修改按键。",
-      action: { hint: compact ? "在更多菜单中切换「工作模式」" : "点击右上角的「编辑模式」", done: () => mode.value === "edit" },
+      title: "编辑与预览",
+      body: compact
+        ? "打开皮肤后可直接编辑。在「画布选项 → 模式」中选择「预览」模拟输入，选回「编辑」继续修改。"
+        : "打开皮肤后可直接编辑。选择「交互预览」模拟输入，选回「编辑模式」继续修改。",
       when: hasSkin,
     },
     {

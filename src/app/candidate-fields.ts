@@ -1,5 +1,5 @@
 import { resolveCandidateRect } from "../candidate-style.ts"
-import { textDocument } from "./bda-documents"
+import { textDocument } from "./document-context"
 import { genConfigPath, toolbarConfigPath } from "./config-context"
 import { field, section } from "./property-rows"
 

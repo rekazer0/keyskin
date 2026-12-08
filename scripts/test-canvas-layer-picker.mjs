@@ -27,6 +27,14 @@ try {
     const option = name => picker.getByRole('option', { name, exact: true })
     const add = picker.getByRole('button', { name: '新建图层' })
     const close = () => picker.waitFor({ state: 'detached' })
+    const assertLayerBackground = panelOnly => picker.evaluate((dialog, panelOnly) => {
+      const background = node => {
+        const { backgroundColor, backgroundImage, backgroundSize } = getComputedStyle(node)
+        return [backgroundColor, backgroundImage, backgroundSize].join('|')
+      }
+      const source = document.querySelector(panelOnly ? '#device-shell' : '.canvas-wrap')
+      return [...dialog.querySelectorAll('.ui-layer-preview-stage')].every(stage => background(stage) === background(source))
+    }, panelOnly).then(matches => assert.ok(matches, 'all layer stages reuse the editor background'))
     const revision = () => page.evaluate(async () => (await import('/src/app/state.ts')).appState.archive.revision)
     const unedited = await revision()
     const screenshot = async state => {
@@ -39,8 +47,12 @@ try {
       await canvas.press(key)
       assert.equal(await canvas.evaluate(element => element === document.activeElement), false, 'Tab moves focus in interactive preview')
     }
-    if (mobile) await page.getByRole('button', { name: '开始编辑', exact: true }).tap()
-    else await mode.selectOption('edit', { force: true })
+    if (mobile) {
+      await page.locator('#mobile-canvas-options').tap()
+      const options = page.getByRole('dialog', { name: '画布选项' })
+      await options.getByRole('button', { name: '编辑', exact: true }).tap()
+      await options.getByRole('button', { name: '关闭', exact: true }).tap()
+    } else await mode.selectOption('edit', { force: true })
     await trigger.waitFor()
     assert.equal(await picker.count(), 0, 'no modal before activating the trigger')
     assert.equal(await trigger.locator('strong').textContent(), '整体')
@@ -60,10 +72,13 @@ try {
     const box = await picker.boundingBox()
     const { width, height } = page.viewportSize()
     assert.ok(box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= height)
+    await assertLayerBackground(false)
     await screenshot('open')
 
     if (mobile) {
       assert.equal(await picker.evaluate(dialog => getComputedStyle(dialog).position), 'fixed')
+      const heading = await picker.locator('.ui-dialog-title').boundingBox()
+      assert.ok(Math.abs(heading.x + heading.width / 2 - width / 2) < 1, 'mobile layer menu heading is centered')
       assert.ok(await picker.locator('.ui-layer-strip').evaluate(strip => strip.scrollWidth > strip.clientWidth))
       await add.tap()
       await close()
@@ -73,6 +88,17 @@ try {
       await option('整体').tap()
       await close()
       assert.equal(await trigger.locator('strong').textContent(), '整体')
+
+      await trigger.evaluate(async button => {
+        const { openCanvasLayerPicker } = await import('/src/app/canvas-layer-picker.ts')
+        openCanvasLayerPicker(button, ['overall', 'keyboard'], 'overall', false, 0, () => {})
+      })
+      const first = await option('整体').boundingBox()
+      const last = await add.boundingBox()
+      assert.ok(Math.abs(first.x + last.x + last.width - width) < 2, 'layer cards and add button center together when they fit')
+      await screenshot('centered')
+      await picker.getByRole('button', { name: '关闭' }).tap()
+      await close()
     } else {
       await option('整体').press('ArrowRight')
       assert.equal(await option('键盘背景').getAttribute('aria-selected'), 'true')
@@ -99,6 +125,24 @@ try {
       await page.keyboard.press('Enter')
       await close()
       assert.equal(await trigger.locator('strong').textContent(), '整体', 'Enter confirms the selected card')
+    }
+    if (!legacy) {
+      for (const background of ['dark', 'checkerboard-soft', 'checkerboard-panel', 'checkerboard']) {
+        if (mobile) {
+          await page.locator('#mobile-canvas-options').tap()
+          const options = page.getByRole('dialog', { name: '画布选项' })
+          await options.getByRole('combobox', { name: '设备与画布背景' }).selectOption(`canvas-${background}`)
+          await options.getByRole('button', { name: '关闭', exact: true }).tap()
+          await trigger.tap()
+        } else {
+          await page.locator('#device').selectOption(`canvas-${background}`)
+          await trigger.click()
+        }
+        assert.equal(await page.locator('.canvas-wrap').getAttribute('data-background'), background)
+        await assertLayerBackground(background === 'checkerboard-panel')
+        await picker.getByRole('button', { name: '关闭', exact: true }).click()
+        await close()
+      }
     }
     assert.equal(await revision(), unedited, 'layer selection and empty slots do not write skin data')
     if (!mobile) {

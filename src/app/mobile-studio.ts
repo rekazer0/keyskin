@@ -1,17 +1,18 @@
 import { syncMobileHome } from "./mobile-home"
-import { mobileLayoutQuery } from "./canvas-interaction"
+import { mobileLayoutQuery, mobilePortraitQuery } from "./canvas-interaction"
 import { setMobilePane, selectChoice } from "./mobile-layout"
-import { resizeMobileInspector } from "./mobile-inspector"
+import { exitMobileInspectorFullscreen } from "./mobile-inspector"
 import { selectFile } from "./navigation"
 import { setSidebarView } from "./source-files"
 import { appState } from "./state"
 import { showResourceList } from "./resource-inspector"
 import { openResources } from "./resource-navigation"
-import { closeDialog } from "../motion"
+import { closeDialog, playEnter } from "../motion"
 import { bindDialog } from "./ask"
 import { wireMobileWorkbench, openCanvasOptions, type WorkbenchPage } from "./mobile-workbench"
-import { $, canvasWrap, mode, settingsWorkspace, files, inspectorTabs, quickInspector, sourceEditor, documentName, mobileBack, mobileMore, mobileRouteTitle, mobileRouteSubtitle, workspaceImageFigure, resourceInspector, previewLayout, dirty, mobileWorkbench, workspaceToolsDialog } from "./dom"
+import { $, canvasWrap, mode, settingsWorkspace, files, inspectorTabs, inspectorSourceToggle, quickInspector, sourceEditor, documentName, mobileBack, mobileMore, mobileRouteTitle, mobileRouteSubtitle, workspaceImageFigure, resourceInspector, previewLayout, dirty, mobileWorkbench, workspaceToolsDialog } from "./dom"
 import { element } from "../dom-element"
+import { bindNavigationKeys } from "./navigation-keys"
 
 type MobilePage = "home" | "edit" | "resources" | "animation" | "source" | "ai" | "settings"
 
@@ -19,17 +20,16 @@ function archivedFormat(): string {
   return appState.archive?.format.toUpperCase() ?? ""
 }
 
-function layoutLabel(): string {
-  const select = previewLayout
-  return select.selectedOptions[0]?.textContent?.trim() || select.value || ""
+function dockedSourceVisible(): boolean {
+  return mobilePortraitQuery.matches && !inspectorSourceToggle.hidden && !sourceEditor.hidden
 }
 
-export function mobilePage(): MobilePage {
+function mobilePage(): MobilePage {
   if (!settingsWorkspace.hidden) return "settings"
   if (!appState.archive || canvasWrap.classList.contains("empty")) return "home"
   if (appState.resourceConfigActive) return "resources"
   if (appState.animationDesignMode !== "all") return "animation"
-  if (!sourceEditor.hidden || appState.inspectorTab === "source") return "source"
+  if ((!sourceEditor.hidden || appState.inspectorTab === "source") && !dockedSourceVisible()) return "source"
   if (appState.inspectorTab === "ai") return "ai"
   return "edit"
 }
@@ -43,8 +43,7 @@ function syncRouteCopy(page: MobilePage): void {
   const name = documentName.textContent?.replace(/\.(?:bdi|bds|bda|ssf|mssf|sxi|it|itx)$/i, "").trim() || "未命名皮肤"
   const format = archivedFormat()
   if (page === "edit") {
-    const state = dirty.hidden ? "已保存" : "未保存"
-    setRouteCopy(name, [format, layoutLabel(), state].filter(Boolean).join(" · "))
+    setRouteCopy(name, "")
   } else if (page === "resources") {
     setRouteCopy("资源", [name, format].filter(Boolean).join(" · "))
   } else if (page === "animation") {
@@ -77,6 +76,7 @@ function goEdit(): void {
   canvasWrap.classList.remove("empty")
   const layoutPath = appState.layoutPath
   if (layoutPath && (appState.resourceConfigActive || appState.animationDesignMode !== "all" || appState.selectedPath !== layoutPath)) {
+    appState.animationDesignMode = "all"
     selectFile(layoutPath, "overview")
   }
   setSidebarView("overview")
@@ -85,7 +85,6 @@ function goEdit(): void {
   if (properties && properties.getAttribute("aria-selected") !== "true") properties.click()
   void selectChoice(mode, "edit")
   setMobilePane("inspector")
-  resizeMobileInspector(50)
 }
 
 function openAnimation(): void {
@@ -116,6 +115,7 @@ function openAi(): void {
 
 function openPage(page: WorkbenchPage): void {
   if (page === "resources") {
+    if (appState.animationDesignMode !== "all") goEdit()
     if (!appState.resourceConfigActive) openResources("style")
     inspectorTabs.querySelector<HTMLButtonElement>('[data-inspector-tab="properties"]')?.click()
     if (appState.resourceConfigActive) showResourceList()
@@ -124,6 +124,7 @@ function openPage(page: WorkbenchPage): void {
   } else if (page === "source") {
     openSource()
   } else if (page === "ai") {
+    if (appState.resourceConfigActive || appState.animationDesignMode !== "all") goEdit()
     openAi()
   } else if (page === "tools") {
     workspaceToolsDialog.showModal()
@@ -197,6 +198,10 @@ function back(): void {
     goEdit()
     return
   }
+  if (dockedSourceVisible()) {
+    inspectorSourceToggle.click()
+    return
+  }
   goHome()
 }
 
@@ -230,15 +235,66 @@ export function wireMobileStudio(): void {
   bindDialog(mobileWorkbench)
   mobileBack.addEventListener("click", back)
 
+  const editorTabs = $("#mobile-editor-tabs")
+  const tabs = [...editorTabs.querySelectorAll<HTMLButtonElement>("button")]
+  const editorSource = $<HTMLButtonElement>("#mobile-editor-source")
+  editorSource.addEventListener("click", () => {
+    const page = mobilePage()
+    if (page === "edit" && !inspectorSourceToggle.hidden) inspectorSourceToggle.click()
+    else if (page === "source") goEdit()
+    else {
+      if (page === "resources" || page === "animation") goEdit()
+      openSource()
+    }
+  })
+  bindNavigationKeys(editorTabs, "button", true)
+  for (const tab of tabs) tab.addEventListener("click", () => {
+    const page = tab.dataset.mobileEditorPage as "edit" | "resources" | "animation" | "ai"
+    if (page === "edit") {
+      if (dockedSourceVisible()) inspectorSourceToggle.click()
+      else if (mobilePage() !== "edit") goEdit()
+    } else if (page !== mobilePage()) openPage(page)
+  })
+  let swipe: { id: number; x: number; y: number } | undefined
+  let suppressTap = false
+  editorTabs.addEventListener("pointerdown", event => {
+    if (!event.isPrimary) return
+    suppressTap = false
+    if (event.pointerType !== "mouse") swipe = { id: event.pointerId, x: event.clientX, y: event.clientY }
+  })
+  editorTabs.addEventListener("pointercancel", event => { if (swipe?.id === event.pointerId) swipe = undefined })
+  editorTabs.addEventListener("pointerup", event => {
+    if (swipe?.id !== event.pointerId) return
+    const dx = event.clientX - swipe.x, dy = event.clientY - swipe.y
+    swipe = undefined
+    if (Math.abs(dx) < 32 || Math.abs(dx) < Math.abs(dy) * 1.5) return
+    suppressTap = true
+    const current = tabs.findIndex(tab => tab.ariaPressed === "true")
+    if (current >= 0) tabs[current + (dx < 0 ? 1 : -1)]?.click()
+  })
+  editorTabs.addEventListener("click", event => {
+    if (suppressTap && event.detail) event.stopImmediatePropagation()
+  }, true)
 
+  let previousView: MobilePage | undefined
   const sync = () => {
+    const page = mobilePage()
+    const dockedSource = dockedSourceVisible()
+    if (!mobilePortraitQuery.matches || page === "home" || page === "settings" || dockedSource) exitMobileInspectorFullscreen()
     if (!mobileLayoutQuery.matches) {
+      previousView = undefined
       document.documentElement.removeAttribute("data-mobile-page")
       return
     }
-    const page = mobilePage()
     const root = document.documentElement
     if (root.dataset.mobilePage !== page) root.dataset.mobilePage = page
+    const view = page === "edit" && dockedSource ? "source" : page
+    for (const tab of tabs) {
+      const selected = String(tab.dataset.mobileEditorPage === view)
+      if (tab.ariaPressed !== selected) tab.ariaPressed = selected
+    }
+    editorSource.ariaPressed = String(view === "source")
+    editorSource.title = editorSource.ariaLabel = view === "source" ? "返回属性" : "查看源代码"
     root.dataset.mobileWelcome = String(page === "home")
     root.toggleAttribute("data-mobile-settings-open", page === "settings")
     syncRouteCopy(page)
@@ -246,17 +302,16 @@ export function wireMobileStudio(): void {
     if (page === "source") syncSourceFiles()
     const editing = page === "edit"
     mobileBack.hidden = page === "home" || page === "settings"
-    mobileBack.setAttribute("aria-label", page === "edit" ? "返回首页" : "返回编辑")
+    mobileBack.setAttribute("aria-label", page === "edit" && !dockedSource ? "返回首页" : "返回编辑")
     mobileMore.hidden = !editing
     $("#mobile-undo").hidden = !editing
     $("#mobile-redo").hidden = !editing
     if (page === "resources" && resourceInspector.hidden) inspectorTabs.querySelector<HTMLButtonElement>('[data-inspector-tab="properties"]')?.click()
-    if (page === "edit") {
+    if (page === "edit" || page === "animation") {
       const layerStatus = document.querySelector<HTMLElement>(".ui-canvas-layer-status")
       if (layerStatus) {
-        // 工具行顺序：方向、外观、图层、画布选项（DESIGN.md §14）。
-        const options = $("#mobile-canvas-options")
-        if (options.previousElementSibling !== layerStatus) options.before(layerStatus)
+        const next = $(mobilePortraitQuery.matches ? '.preview-choice[data-mobile-choice="theme"]' : "#mobile-canvas-options")
+        if (next.previousElementSibling !== layerStatus) next.before(layerStatus)
       }
     }
     const detail = page === "resources" && !$("#resource-detail").hidden
@@ -270,10 +325,16 @@ export function wireMobileStudio(): void {
       const host = page === "resources" && detail ? $("#image-resource-detail") : quickInspector
       if (host && figure.parentElement !== host) host.prepend(figure)
     }
+    if (mobilePortraitQuery.matches && previousView && previousView !== view) {
+      const content = view === "resources" ? resourceInspector : view === "source" ? sourceEditor
+        : view === "ai" ? $("#ai-design-panel") : page === "edit" || page === "animation" ? quickInspector : null
+      playEnter(content, "slow")
+    }
+    previousView = view
   }
 
   const observer = new MutationObserver(sync)
-  for (const target of [canvasWrap, settingsWorkspace, resourceInspector, quickInspector, sourceEditor, dirty]) {
+  for (const target of [canvasWrap, settingsWorkspace, resourceInspector, quickInspector, sourceEditor, inspectorSourceToggle, dirty]) {
     observer.observe(target, { attributes: true, attributeFilter: ["class", "hidden", "aria-selected"] })
   }
   observer.observe(inspectorTabs, { subtree: true, attributes: true, attributeFilter: ["aria-selected"] })
@@ -284,6 +345,7 @@ export function wireMobileStudio(): void {
   previewLayout.addEventListener("change", sync)
   mode.addEventListener("change", sync)
   mobileLayoutQuery.addEventListener("change", sync)
+  mobilePortraitQuery.addEventListener("change", sync)
   settingsWorkspace.addEventListener("settings-enter", sync)
   sync()
 }

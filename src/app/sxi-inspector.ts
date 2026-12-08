@@ -247,3 +247,19 @@ export function sxiInspectorTitle(): { name: string; context: string } | undefin
     : owner === "key_fix" ? `状态按键 ${model[model.length - 1]}` : palmPartLabel(String(model[model.length - 1]))
   return { name: key, context: `${type} · ${model.slice(4).join(".")}` }
 }
+
+export { palmDropBinding } from "./sxi-animation-drop"
+export { PALM_SHARED_BOARD, commitSxiSourceEdit, isSxiBoardAddress, isSxiSourcePath, openPalmSkin, palmAnimationTableAddress, palmBoardTypes, palmCandidateAddress, palmOrientation, palmSkin, palmStyleTableAddress, palmTheme, palmThemes, preferredPalmBoard, refreshSxiDocument, showSxiSource, switchPalmLayout, sxiBoardAddress, sxiPointer } from "./sxi-documents"
+export { editSxi, renderSxiGroup, writeSxiValue } from "./sxi-fields"
+export { deletePalmKeys, mergePalmKeys, palmKeyRects, pastePalmKeys, snapshotPalmKeys, writePalmKeyRects } from "./sxi-keys"
+export { palmKeyForegrounds, palmKeyPointer, palmKeySound, palmStyle, palmStyleCategories, palmStyleIDs, palmStyleImage, palmStyleKind, palmStylePointer, palmStyleSound, palmValue, setPalmStyleImage } from "./sxi-styles"
+export { palmTextTargets, palmTextValues, writePalmText } from "./sxi-text"
+export { PalmBoard, list } from "../palm/palm-board.ts"
+export { boardTypeFromIniFileName } from "../palm/palm-board-types.ts"
+export { palmBoardLabel, palmFieldLabel } from "../palm/palm-labels.ts"
+export { palmPreviewClip } from "../palm/palm-preview-clip.ts"
+export { addPalmStyle, palmStyleLocation, palmTilePointer, palmTileSlices, remapPalmLayoutStyles, removePalmStyle, removePalmTile, setPalmTile, setPalmTiles } from "../palm/palm-style-edit.ts"
+export { PalmStyles } from "../palm/palm-styles.ts"
+export { PALM_ANIMATION_EVENTS } from "../palm/sxi-animation.ts"
+export { sxiSectionRanges } from "../palm/sxi-edit.ts"
+export { boardFileName } from "../palm/sxi-layout.ts"

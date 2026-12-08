@@ -1,3 +1,4 @@
+import { bdaEditor, palmInspector } from "./format-modules"
 import { bindListboxKeys, element, emptyState } from "../dom-element"
 import { releaseOnRemove } from "../dom-lifecycle"
 import { retinaThumbnail } from "../atlas"
@@ -8,17 +9,15 @@ import { imageResourceDetail, imageResourcePreview, imageResourcePreviewFrame, i
 import { selectResourceImage } from "./resource-inspector"
 import { bdaImageTiles, drawAtlas, populateTileInspector, resourceImageSlices } from "./tile-editing"
 import { section } from "./property-rows"
-import { currentBdaAppearance } from "./bda-documents"
 import { openImageParameters } from "./source-panel"
-import { palmTilePointer } from "../palm/palm-style-edit.ts"
 import { SXI_SKIN_PATH } from "../palm/sxi-json.ts"
 
 export function openResourceImageParameters(path: string, index: number, usage?: BdaTileUsage): void {
   if (appState.archive?.format === "bda") {
-    const appearancePath = currentBdaAppearance()?.path
+    const appearancePath = bdaEditor?.currentBdaAppearance()?.path
     if (usage && appearancePath) openImageParameters(appearancePath, ["imageStyles", String(usage.ref.key), usage.highlighted ? "highlightImage" : "normalImage"])
   } else if (appState.archive?.format === "sxi") {
-    const pointer = palmTilePointer(path)
+    const pointer = palmInspector?.palmTilePointer(path)
     if (pointer) openImageParameters(SXI_SKIN_PATH, pointer)
   } else {
     openImageParameters(path.replace(/\.png$/i, ".til"), `IMG${index}`)

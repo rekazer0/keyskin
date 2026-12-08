@@ -108,3 +108,13 @@ export function jsonPropertyAtOffset(source: string, offset: number): string | u
   return found
 }
 
+/** Range of a nested JSON property, addressed by keys from the root. */
+export function jsonFragmentRange(text: string, pointer: readonly string[]): readonly [number, number] | undefined {
+  let range: readonly [number, number] = [0, text.length]
+  for (const part of pointer) {
+    const inner = jsonPropertyRanges(text.slice(range[0], range[1]), [part])[0]
+    if (!inner) return
+    range = [range[0] + inner[0], range[0] + inner[1]]
+  }
+  return range
+}

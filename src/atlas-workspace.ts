@@ -112,7 +112,6 @@ export function createAtlasWorkspace(actions: {
   let sliceSignature = ""
   let stripArtwork: AtlasState["artwork"]
   const wrap = element("div", "atlas-surface ui-checker")
-  wrap.dataset.size = "lg"
   surface.append(wrap)
   stage.append(sourceBar, surface, sliceList)
   const result = element("section", "atlas-mobile-result")

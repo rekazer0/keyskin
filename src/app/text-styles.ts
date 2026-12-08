@@ -1,3 +1,4 @@
+import { bdaEditor, palmInspector } from "./format-modules"
 import { foregroundSlot } from "../preview-planes.ts"
 // 候选栏的「文字」分组，以及按键文字的写入。百度 BDS/BDI 写 default.css 的 STYLE 文字属性，
 // BDA 写 appearanceConfig 的文字样式，手心直接写 skin.json 样式的 s_1（sxi-text.ts）；
@@ -12,13 +13,11 @@ import { type BdaStyleRef } from "../bda.ts"
 import { element } from "../dom-element.ts"
 import { styleConfigPath, genConfigPath, isToolbarPath, effectiveToolbarSections } from "./config-context"
 import { commitTextChanges, isEditing } from "./edit-history"
-import { currentBdaAppearance, bdaAppearancePart } from "./bda-documents"
 import { bdaStyleValue, createBdaPanelTextStyle, updateBdaRefs } from "./key-inspector"
 import { typographyRows } from "./typography"
 import { styleFontChoices } from "./skin-fonts"
-import { selectedBdaTextRefs, canCreateBdaKeyText, createBdaKeyText } from "./bda-key-text"
 import { textStyleGroup, textStyleNote, textStyleRows, textStyleTargetSwitch, primaryCssFields } from "./dom"
-import { palmTextTargets, palmTextValues, writePalmText, type PalmText } from "./sxi-text"
+import { type PalmText } from "./sxi-text"
 import { createIcon } from "../icons"
 
 type TextProperty = "FONT_NAME" | "FONT_SIZE" | "FONT_WEIGHT" | "FONT_CLEARTYPE" | "NM_COLOR" | "HL_COLOR" | "BORDER_COLOR" | "BORDER_SIZE"
@@ -116,8 +115,8 @@ function cssTargets(): { scope: "candidate"; targets: TextTarget[] } | undefined
 }
 
 function bdaTargets(): { scope: "candidate"; targets: TextTarget[] } | undefined {
-  const info = currentBdaAppearance()
-  if (!info || bdaAppearancePart(appState.selectedPath)?.kind !== "panel" || appState.selectedPath !== appState.layoutPath) return
+  const info = bdaEditor?.currentBdaAppearance()
+  if (!info || bdaEditor?.bdaAppearancePart(appState.selectedPath)?.kind !== "panel" || appState.selectedPath !== appState.layoutPath) return
   const panel = info.appearance.panels.get(appState.selectedPath.split("/").pop()?.replace(/\.ini$/i, "") ?? "")
   if (!panel) return
   const text = (refs: Array<BdaStyleRef | undefined>) =>
@@ -135,7 +134,7 @@ function bdaTargets(): { scope: "candidate"; targets: TextTarget[] } | undefined
 }
 
 function palmTargets(): { scope: "candidate"; targets: TextTarget[] } | undefined {
-  const palm = palmTextTargets()
+  const palm = palmInspector!.palmTextTargets()
   if (!palm) return
   if (palm.scope === "candidate") {
     return {
@@ -160,16 +159,16 @@ function textTargets(): { scope: "candidate"; targets: TextTarget[] } | undefine
 
 function targetValues(target: TextTarget, property: TextProperty): string[] {
   // 候选栏只提供字号与颜色。
-  if (target.palm) return palmTextValues(target.palm, property as PalmProperty)
+  if (target.palm) return palmInspector!.palmTextValues(target.palm, property as PalmProperty)
   if (target.bda) {
-    const info = currentBdaAppearance()
+    const info = bdaEditor?.currentBdaAppearance()
     return info ? target.bda.map((ref) => bdaStyleValue(info.appearance, ref, property)) : []
   }
   return textRefValues(target.css ?? [], property)
 }
 
 function writeTarget(target: TextTarget, property: TextProperty, value: string): void {
-  if (target.palm) writePalmText(target.palm, property as PalmProperty, value)
+  if (target.palm) palmInspector!.writePalmText(target.palm, property as PalmProperty, value)
   else if (target.bda?.length) updateBdaRefs(target.bda, property, value)
   else if (target.bdaCreate) createBdaPanelTextStyle(target.bdaCreate.path, target.bdaCreate.copyFrom, property, value)
   else writeTextRefs(target.css ?? [], property, value)
@@ -195,13 +194,13 @@ export function baiduTypographyRows(values: (key: string) => string[], write: (k
 }
 
 export function renderBdaKeyTypography(container: HTMLElement, selected: boolean): boolean {
-  const info = selected ? currentBdaAppearance() : undefined
-  const refs = info ? selectedBdaTextRefs() : []
+  const info = selected ? bdaEditor?.currentBdaAppearance() : undefined
+  const refs = info ? bdaEditor!.selectedBdaTextRefs() : []
   const properties = ["CONTENT_TEXT", "FONT_NAME", "FONT_SIZE", "NM_COLOR", "HL_COLOR"]
   if (appState.previewLayerPressed && foregroundSlot(inspectorPreviewLayer()) !== undefined) properties.splice(properties.indexOf("NM_COLOR"), 1)
-  const rows = info && (refs.length || canCreateBdaKeyText()) ? baiduTypographyRows(key => refs.map(ref => bdaStyleValue(info.appearance, ref, key)), (key, value) => {
+  const rows = info && (refs.length || bdaEditor!.canCreateBdaKeyText()) ? baiduTypographyRows(key => refs.map(ref => bdaStyleValue(info.appearance, ref, key)), (key, value) => {
     if (refs.length) updateBdaRefs(refs, key, value)
-    else createBdaKeyText(key, value)
+    else bdaEditor!.createBdaKeyText(key, value)
   }, properties, isEditing()) : []
   for (const row of rows) {
     const key = row.dataset.documentKey

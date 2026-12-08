@@ -9,7 +9,6 @@ import { nativePickerWindow, pickerEmitter, pickerListener } from "./picker-chan
 import { imageResourceCard, soundStyleSample, styleAddCard, styleCard, styleCategory, styleFilterButtons, styleMatches, styleTypeOptions, styleUsageOptions, textStyleSample } from "./style-card"
 import { animationPlayer } from "./animation-player"
 import { emptyClip, iniPreviewClip } from "./animation-preview-model"
-import { SsfMotion } from "./ssf/ssf-motion"
 import type { SceneLayer, SceneLayers } from "./native-scene"
 import type { Rect } from "./preview-items"
 import { IniDocument } from "./ini"
@@ -91,6 +90,9 @@ const systemDark = matchMedia("(prefers-color-scheme: dark)")
 const syncTheme = () => { document.documentElement.dataset.appTheme = systemDark.matches ? "dark" : "light" }
 syncTheme()
 systemDark.addEventListener("change", syncTheme)
+const syncChecker = () => document.documentElement.toggleAttribute("data-soft-checker", localStorage.getItem("canvas-background") === "checkerboard-soft")
+syncChecker()
+window.addEventListener("storage", (event) => { if (!event.key || event.key === "canvas-background") syncChecker() })
 const title = $("#picker-title")
 const styleName = $("#picker-style")
 const count = $("#picker-count")
@@ -452,6 +454,7 @@ async function libraryAnimationPlayers(style: StyleLibraryPayload["styles"][numb
       return { ...layers, back: await hydrate(layers.back), fore: await hydrate(layers.fore) }
     }))
     const key = { ...data.key, layers: (pressed: boolean) => layers[Number(pressed)] }
+    const { SsfMotion } = await import("./ssf/ssf-motion")
     const motion = await SsfMotion.fromDocument({
       sogouWidth: data.sogouWidth, skin: IniDocument.parse(data.skin), keys: IniDocument.parse(data.keys),
       file: async name => name && data.images[name] ? visual(data.images[name]) : undefined,

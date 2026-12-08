@@ -2,19 +2,17 @@ import { appState } from "./state"
 import { source, preview } from "./canvas-interaction"
 import { candidateComposition, canvasWrap, newTileButton, atlasCanvas, resourceListView, resourceDetail, sourceName, quickInspector, files } from "./dom"
 import { setGuidesVisible, refreshPreview, syncCandidateSelection } from "./preview-render"
-import { bdaAppearancePart, currentBdaAppearance, bdaBasePath, refreshBdaLayout, isBdaVirtualTextPath, isBdaLayoutPath, isBdaAppearancePartPath, textDocument } from "./bda-documents"
+import { textDocument } from "./document-context"
 import { clearResourceWindow } from "./resource-grid-window"
 import { hideImageWorkspace, renderResourceInspector } from "./resource-inspector"
 import { IniDocument } from "../ini.ts"
 import { previewItems } from "../preview-items.ts"
 import { isSkinInfoPath, setSourceValue, showsLayoutProperties } from "./config-context"
-import { decodedBdaAppearancePart, decodedBdaSource, decodedBdaEditorSource, bdaDecodedSourceEditable } from "../bda-source.ts"
 import { showImage, showWorkspaceImage } from "./file-operations"
 import { isListCell } from "../layout.ts"
 import { updateInspectorView, updateSourceSearchStatus } from "./source-panel"
 import { populateKeyInspector } from "./key-inspector"
-import { isSsfBoardPath, sourceEditPath, ssfBoardDocument } from "./ssf-documents"
-import { isSxiBoardAddress, isSxiSourcePath, showSxiSource, sxiPointer } from "./sxi-documents"
+import { bdaEditor, palmInspector, sourceEditPath, sogouDocuments } from "./format-modules"
 import { ensureSourcePathRendered, setRowSelected, setSidebarView, updateSourceFileActions } from "./source-files"
 import { syncPreviewLayoutSelection } from "./sidebar-layouts"
 import { dismissLayoutOverview } from "./layout-overview"
@@ -46,9 +44,9 @@ export function selectPreviewBoard(path: string, variantChanged = false): void {
     animationPath = (rows.find(row => row.dataset.path === selectedPath) ?? rows.find(row => row.dataset.path))?.dataset.path ?? ""
     if (!animationPath) return selectFile(path)
   }
-  if (isBdaLayoutPath(path)) {
-    if (!refreshBdaLayout(path)) return
-  } else if (isSxiBoardAddress(path)) {
+  if (bdaEditor?.isBdaLayoutPath(path)) {
+    if (!bdaEditor!.refreshBdaLayout(path)) return
+  } else if (palmInspector?.isSxiBoardAddress(path)) {
     appState.layoutPath = path
     appState.layoutDocument = undefined
   } else {
@@ -131,32 +129,32 @@ export function selectFile(
     appState.selectedKeySections = []
     preview.setSelected(preview.animationView ? appState.animationKeys : [])
   }
-  const appearancePart = bdaAppearancePart(path)
+  const appearancePart = bdaEditor?.bdaAppearancePart(path)
   if (appearancePart) {
-    const info = currentBdaAppearance()
+    const info = bdaEditor?.currentBdaAppearance()
     if (!info) return
-    const basePath = bdaBasePath(path)
+    const basePath = bdaEditor!.bdaBasePath(path)
     const base = appearancePart.kind === "panel" && appState.bdaBase?.isText(basePath)
       ? IniDocument.parse(appState.bdaBase.getText(basePath))
       : undefined
     const previewLayout = Boolean(base && previewItems(base).some((item) => item.editable))
-    if (previewLayout && !refreshBdaLayout(path)) return
+    if (previewLayout && !bdaEditor!.refreshBdaLayout(path)) return
     appState.selectedDocument = previewLayout ? appState.layoutDocument : undefined
     if (previewLayout) {
       const existing = new Set(appState.layoutDocument?.sections())
       appState.selectedKeySections = appState.selectedKeySections.filter(section => existing.has(section))
       preview.setSelected(appState.selectedKeySections)
     }
-    setSourceValue(appearancePart.kind === "styles" ? decodedBdaEditorSource(info.path, info.bytes) : decodedBdaAppearancePart(info.bytes, appearancePart))
+    setSourceValue(appearancePart.kind === "styles" ? bdaEditor!.decodedBdaEditorSource(info.path, info.bytes) : bdaEditor!.decodedBdaAppearancePart(info.bytes, appearancePart))
     source.disabled = false
     const partName = appearancePart.kind === "panel" ? appearancePart.name : appearancePart.group
     sourceName.textContent = `${info.path} · ${partName} · 解码源码`
     appState.inspectorTab = "properties"
-  } else if (isBdaVirtualTextPath(path)) {
+  } else if (bdaEditor?.isBdaVirtualTextPath(path)) {
     const panelName = path.split("/").pop()?.replace(/\.ini$/i, "") ?? path
-    const base = IniDocument.parse(appState.bdaBase!.getText(bdaBasePath(path)))
-    const previewLayout = isBdaLayoutPath(path) && previewItems(base).some((item) => item.editable)
-    if (previewLayout && !refreshBdaLayout(path)) return
+    const base = IniDocument.parse(appState.bdaBase!.getText(bdaEditor!.bdaBasePath(path)))
+    const previewLayout = bdaEditor?.isBdaLayoutPath(path) && previewItems(base).some((item) => item.editable)
+    if (previewLayout && !bdaEditor!.refreshBdaLayout(path)) return
     if (previewLayout) appState.layoutPath = path
     appState.selectedDocument = previewLayout ? appState.layoutDocument : base
     if (previewLayout) {
@@ -164,16 +162,16 @@ export function selectFile(
       appState.selectedKeySections = appState.selectedKeySections.filter(section => existing.has(section))
       preview.setSelected(appState.selectedKeySections)
     }
-    const info = currentBdaAppearance()
-    setSourceValue(info ? decodedBdaSource(info.path, info.bytes, panelName) : "{}")
+    const info = bdaEditor?.currentBdaAppearance()
+    setSourceValue(info ? bdaEditor!.decodedBdaSource(info.path, info.bytes, panelName) : "{}")
     source.disabled = true
     sourceName.textContent = info ? `${info.path} · ${panelName} · 解码源码` : panelName
     appState.inspectorTab = "properties"
-  } else if (sxiPointer(path)) {
+  } else if (palmInspector?.sxiPointer(path)) {
     // A part of a Palm skin.json: the source editor shows skin.json, the inspector the part itself.
     appState.selectedDocument = undefined
-    showSxiSource(path)
-    if (isSxiBoardAddress(path)) {
+    palmInspector!.showSxiSource(path)
+    if (palmInspector?.isSxiBoardAddress(path)) {
       // Undo / redo reselect the same board: the key selection stays.
       const kept = path === appState.layoutPath ? appState.selectedKeySections : []
       appState.layoutPath = path
@@ -187,9 +185,9 @@ export function selectFile(
     appState.inspectorTab = "properties"
     appState.selectedDocument = undefined
     showImage(path)
-  } else if (appState.archive?.isText(path) || isSsfBoardPath(path)) {
+  } else if (appState.archive?.isText(path) || sogouDocuments?.isSsfBoardPath(path)) {
     // A Sogou board is a skeleton layout, not a file of the skin; its source is the skin's phoneSkin.ini.
-    appState.selectedDocument = ssfBoardDocument(path) ?? IniDocument.parse(appState.archive!.getText(path))
+    appState.selectedDocument = sogouDocuments?.ssfBoardDocument(path) ?? IniDocument.parse(appState.archive!.getText(path))
     const sourcePath = sourceEditPath(path)
     setSourceValue(appState.archive!.getText(sourcePath))
     source.disabled = false
@@ -215,11 +213,11 @@ export function selectFile(
     } else if (path !== appState.layoutPath) {
       appState.inspectorTab = "source"
     }
-    if (isSxiSourcePath(path)) showSxiSource(path)
+    if (palmInspector?.isSxiSourcePath(path)) palmInspector!.showSxiSource(path)
   } else if (appState.archive?.isBdaConfig(path)) {
     appState.selectedDocument = undefined
-    setSourceValue(decodedBdaEditorSource(path, appState.archive.getBytes(path)!))
-    source.disabled = !bdaDecodedSourceEditable(path)
+    setSourceValue(bdaEditor!.decodedBdaEditorSource(path, appState.archive.getBytes(path)!))
+    source.disabled = !bdaEditor!.bdaDecodedSourceEditable(path)
     sourceName.textContent = `${path} · 解码源码${source.disabled ? "（原始字段，只读）" : ""}`
     appState.inspectorTab = "properties"
   } else {
@@ -231,7 +229,7 @@ export function selectFile(
     refreshPreview()
   }
   if (preferredSidebarView === "source" && (
-    appState.archive?.isText(path) || appState.archive?.isBdaConfig(path) || isBdaAppearancePartPath(path)
+    appState.archive?.isText(path) || appState.archive?.isBdaConfig(path) || bdaEditor?.isBdaAppearancePartPath(path)
 ) && path !== appState.layoutPath && !showsLayoutProperties(path)) {
     appState.inspectorTab = "source"
   }

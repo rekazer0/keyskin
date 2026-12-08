@@ -1,23 +1,19 @@
+import { palmInspector, legacyInspector } from "./format-modules"
 import { type AnimationStyleItem, type AnimationStyleList } from "../animation-inspector.ts"
 import { section } from "./property-rows"
-import { PALM_ANIMATION_EVENTS } from "../palm/sxi-animation.ts"
 import { element } from "../dom-element.ts"
 import { styleCard } from "../style-card.ts"
 import { asObject } from "../palm/sxi-ini.ts"
 import { styleConfigPath } from "./config-context"
 import { documentFields, selectedKeyName, selectedKeyContext, selectedKeyPreview } from "./dom"
 import { createIcon } from "../icons.ts"
-import { writeSxiValue } from "./sxi-fields"
 import { isEditing } from "./edit-history"
 import { selectedAnimationStyle, selectAnimationStyle, previewStyleAnimation, openAnimation } from "./animation-resource"
 import { selectFile } from "./navigation"
 import { layoutLabel } from "./file-tree"
-import { styleAnimationPlayers, styleAnimationSummary } from "./legacy-animation-inspector"
 import { renderStyleResourceDetail } from "./resource-inspector"
 import { addStyle, canAddStyle, duplicateStyle, removeStyle, styleConfigDocument, styleKind } from "./style-picker"
 import { styleUsages } from "./style-references"
-import { openPalmSkin, sxiPointer } from "./sxi-documents"
-import { palmStyle, palmStylePointer } from "./sxi-styles"
 import { appState } from "./state"
 import { palmStyleAnimationStates } from "./style-card-preview"
 
@@ -29,8 +25,8 @@ export function animationStyleCard(item: AnimationStyleItem): HTMLElement {
   const card = styleCard({
     id: item.id, label: item.title, kind,
     animationPreview: true,
-    summary: styles ? styleAnimationSummary(item.id, styles) : item.detail,
-    animation: () => appState.archive?.format === "sxi" ? palmStyleAnimationStates(item.id).map(state => state.content) : styles ? styleAnimationPlayers(item.id, styles, true) : [],
+    summary: styles ? legacyInspector?.styleAnimationSummary(item.id, styles) : item.detail,
+    animation: () => appState.archive?.format === "sxi" ? palmStyleAnimationStates(item.id).map(state => state.content) : styles ? legacyInspector?.styleAnimationPlayers(item.id, styles, true) ?? [] : [],
     note,
   })
   card.title = `${item.title} · ${note}`
@@ -65,10 +61,10 @@ export function populateAnimationStyleInspector(syncRows: () => void): void {
   container.replaceChildren(...lists, ...Array.from(fields.children))
   const bindings = section("触发动画")
   if (appState.archive?.format === "sxi") {
-    for (const [event, eventLabel] of PALM_ANIMATION_EVENTS) {
-      const animation = asObject(palmStyle(id)?.s_5)?.[event]
+    for (const [event, eventLabel] of palmInspector!.PALM_ANIMATION_EVENTS) {
+      const animation = asObject(palmInspector!.palmStyle(id)?.s_5)?.[event]
       const row = element("div", "ui-field")
-      row.dataset.inspectorRowKey = JSON.stringify([palmStylePointer(id), "s_5", event])
+      row.dataset.inspectorRowKey = JSON.stringify([palmInspector!.palmStylePointer(id), "s_5", event])
       const label = element("span")
       label.textContent = eventLabel
       const control = element("span", "ui-input")
@@ -81,9 +77,9 @@ export function populateAnimationStyleInspector(syncRows: () => void): void {
       input.disabled = !isEditing()
       input.setAttribute("aria-label", `${eventLabel}动画编号`)
       input.addEventListener("change", () => {
-        const target = palmStylePointer(id)
+        const target = palmInspector!.palmStylePointer(id)
         if (!target || !isEditing() || !input.checkValidity()) return
-        writeSxiValue([target], ["s_5", event], input.value === "" ? undefined : Number(input.value))
+        palmInspector!.writeSxiValue([target], ["s_5", event], input.value === "" ? undefined : Number(input.value))
       })
       control.append(input)
       if (animation !== undefined) {
@@ -91,8 +87,8 @@ export function populateAnimationStyleInspector(syncRows: () => void): void {
         button.type = "button"
         button.textContent = `动画 ${animation}`
         button.addEventListener("click", () => {
-          const pointer = sxiPointer(appState.selectedPath)!
-          const themed = asObject(openPalmSkin()?.[pointer[0]])
+          const pointer = palmInspector?.sxiPointer(appState.selectedPath)!
+          const themed = asObject(palmInspector?.openPalmSkin()?.[pointer[0]])
           const table = { ...asObject(asObject(themed?.s_info)?.ss_2), ...asObject(asObject(themed?.[pointer[1]])?.ss_2) }
           openAnimation(appState.selectedPath, Boolean(asObject(table[String(animation)])?.a4), String(animation))
         })

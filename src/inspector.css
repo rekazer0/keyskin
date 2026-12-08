@@ -46,6 +46,8 @@
 }
 .source #quick-inspector::-webkit-scrollbar { display: none; }
 .source #quick-inspector[hidden] { display: none; }
+.source :is(#quick-inspector, #resource-detail) .ui-input:has(> :is(input, select, textarea):focus) { outline: 0; }
+.source :is(#quick-inspector, #resource-detail) :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"]), select, textarea):focus { outline: 0; color: var(--accent); }
 
 /* 就地查看源码时保留对象头，编辑器占满剩余空间。 */
 .source:has(> #source-editor:not([hidden])) #quick-inspector { display: none; }
@@ -297,7 +299,6 @@
 .source .inspector-gesture > small:empty { display: none; }
 @media (hover: hover) { .source .inspector-gesture:has(input:enabled):where(:not(:focus-within)):hover { border-color: var(--line-strong); background: var(--hover); } }
 .source .inspector-gesture:has(input:enabled):where(:not(:focus-within)):active { background: color-mix(in srgb, var(--text) 10%, transparent); }
-.source .inspector-gesture:has(> input:focus) { border-color: var(--secondary); }
 .source .inspector-gesture:has(> [role="button"]:focus-visible) { box-shadow: var(--focus-ring); }
 .source .inspector-gesture > .inspector-modified { top: var(--space-2xs); left: var(--space-2xs); margin-top: 0; }
 .source .inspector-gesture[data-gesture="HOLD"] { min-height: var(--mobile-control-height); margin-top: var(--space-xs); }
@@ -404,6 +405,11 @@
 .source .fore-style-reference-field { display: grid; grid-template-columns: var(--_label) minmax(0, 1fr); align-items: center; gap: var(--space-sm); }
 .source .bda-style-reference-label { overflow: hidden; color: var(--secondary); text-overflow: ellipsis; white-space: nowrap; }
 .source #primary-css-fields:empty { display: none; }
+
+@media (max-width: 760px), (max-width: 950px) and (max-height: 600px) {
+  .source .bda-edit-style-desktop,
+  .source .ui-style-ref-meta[data-variant="inline"] { display: none; }
+}
 
 @media (min-width: 761px) and (min-height: 601px), (min-width: 951px) {
   .source .mobile-key-layout-actions { display: none; }

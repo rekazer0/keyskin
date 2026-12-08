@@ -8,54 +8,29 @@
   will-change: transform;
 }
 
+.canvas-wrap[data-background] {
+  background: var(--preview-canvas-background);
+}
+
 .canvas-wrap[data-background="glass"] {
-  background: var(--content);
   -webkit-backdrop-filter: saturate(170%) blur(28px);
   backdrop-filter: saturate(170%) blur(28px);
 }
 
-.canvas-wrap[data-background="checkerboard"] {
-  background-color: var(--checker-light);
-  background-image: var(--checker-image);
-  background-position: 0 0, calc(var(--checker-size) / 2) calc(var(--checker-size) / 2);
-  background-size: var(--checker-size) var(--checker-size);
+.canvas-wrap:is([data-background="checkerboard"], [data-background="checkerboard-panel"], [data-background="checkerboard-soft"], [data-background="light-gray"], [data-background="white"]) {
   --_canvas-secondary: #5f6368;
 }
 
-/* 仅面板：外围纯色，透明格只铺在键盘面板范围内，像 Figma 的画板 */
-.canvas-wrap[data-background="checkerboard-panel"] {
-  background: var(--preview-canvas-checkerboard-panel);
-  --_canvas-secondary: #5f6368;
-}
-
-.canvas-wrap[data-background="checkerboard-soft"] {
-  background: var(--checker-soft-image), var(--checker-soft-light);
-  background-size: var(--checker-soft-size) var(--checker-soft-size);
-  --_canvas-secondary: #5f6368;
-}
-
+/* 仅面板：透明格只铺在键盘面板范围内。 */
 .canvas-wrap[data-background="checkerboard-panel"] .device-shell.canvas-only {
-  background: var(--checker-soft-image), var(--checker-soft-light);
-  background-size: var(--checker-soft-size) var(--checker-soft-size);
-}
-
-.canvas-wrap[data-background="light-gray"] {
-  background: var(--preview-canvas-light-gray);
-  --_canvas-secondary: #5f6368;
-}
-
-.canvas-wrap[data-background="white"] {
-  background: var(--preview-canvas-white);
-  --_canvas-secondary: #5f6368;
+  background: var(--preview-panel-background);
 }
 
 .canvas-wrap[data-background="gray"] {
-  background: var(--preview-canvas-gray);
   --_canvas-secondary: #303236;
 }
 
 .canvas-wrap[data-background="dark"] {
-  background: var(--preview-canvas-dark);
   --_canvas-secondary: #a6a9ae;
 }
 

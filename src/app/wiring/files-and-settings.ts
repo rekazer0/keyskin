@@ -2,7 +2,7 @@ import { isLayerImagePath } from "../preview-layer-files"
 import { wireSourceFileMenu } from "../source-file-menu"
 import { loadShareDialog as openShareDialog } from "../export-entry"
 import { wirePinnedToolbar } from "../pinned-toolbar"
-import { sourceEditPath } from "../ssf-documents"
+import { bdaEditor, palmInspector, sourceEditPath } from "../format-modules"
 import { requestEditMode, setMobilePane } from "../mobile-layout"
 import { $, mobileExportOpen, sourcePasteButton, sourceMoveButton, toolbarMenus, saveButton, mobileShareButton, settingsWorkspace, sidebarViewButtons, undoButton, redoButton, fileOperationDialog, canvasWrap, replaceAssetButton, imageOpen, assetBackButton, sourceColorPicker } from "../dom"
 import { appState } from "../state"
@@ -18,8 +18,6 @@ import { applyEditorCrosshairSetting, applySourceEditorFeatures } from "../prefe
 import { wireCanvasPreferences } from "../canvas-preferences"
 import { setGuidesVisible, updateDevicePreview, refreshPreview } from "../preview-render"
 import { selectFile } from "../navigation"
-import { isBdaAppearancePartPath, commitBdaSourceEdit } from "../bda-documents"
-import { commitSxiSourceEdit, isSxiSourcePath } from "../sxi-documents"
 import { scheduleSourceInputHighlight, applySourceColorPicker, selectKeyFromSourceOffset } from "../source-panel"
 import { IniDocument } from "../../ini.ts"
 import { tileSlices } from "../../tiles.ts"
@@ -193,7 +191,7 @@ export function wireFilesAndSettings(): void {
   })
   source.addEventListener("input", () => {
     if (!isEditing() || !appState.archive || !appState.selectedPath) return
-    if (appState.archive.isBdaConfig(appState.selectedPath) || isBdaAppearancePartPath(appState.selectedPath) || isSxiSourcePath(appState.selectedPath)) {
+    if (appState.archive.isBdaConfig(appState.selectedPath) || bdaEditor?.isBdaAppearancePartPath(appState.selectedPath) || palmInspector?.isSxiSourcePath(appState.selectedPath)) {
       scheduleSourceInputHighlight()
       return
     }
@@ -223,8 +221,8 @@ export function wireFilesAndSettings(): void {
     updateDirty()
     scheduleSourceInputHighlight(true)
   })
-  source.addEventListener("change", commitBdaSourceEdit)
-  source.addEventListener("change", commitSxiSourceEdit)
+  source.addEventListener("change", () => bdaEditor?.commitBdaSourceEdit())
+  source.addEventListener("change", () => palmInspector?.commitSxiSourceEdit())
   sourceColorPicker.addEventListener("change", applySourceColorPicker)
   /**
    * Reverse direction of the canvas ↔ source link: putting the caret inside a

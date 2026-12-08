@@ -1,5 +1,7 @@
 import { createIcon } from "./icons.ts"
 
+export const mobileLayoutMedia = "(max-width: 760px), (max-width: 950px) and (max-height: 600px)"
+
 /** `document.createElement` with an optional class, for inspector rows built at run time. */
 export function element<K extends keyof HTMLElementTagNameMap>(name: K, className?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(name)

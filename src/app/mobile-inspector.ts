@@ -1,11 +1,10 @@
-import { iconButton } from "../dom-element"
+import { createIcon } from "../icons"
 import { mobilePortraitQuery } from "./canvas-interaction"
 import { appState } from "./state"
-import { mobileInspectorResize, quickInspector, inspectorPane } from "./dom"
-import { cssTimeMs } from "../motion"
+import { mobileInspectorResize, mobileInspectorFullscreen, inspectorSourceToggle, quickInspector, inspectorPane, canvasWrap } from "./dom"
 import { wireGestureRecording } from "./gesture-recording"
 
-/** 同步停靠面板的选中对象，保留当前档位。 */
+/** 同步停靠面板的选中对象，保留当前高度。 */
 export function syncMobileInspectorDock(): boolean {
   const context = JSON.stringify([appState.selectedPath, appState.selectedKeySections, appState.selectedCandidate, appState.selectedToolbarSections])
   const changed = context !== appState.mobileInspectorContext
@@ -13,96 +12,75 @@ export function syncMobileInspectorDock(): boolean {
   return changed
 }
 
-const detents = [32, 50, 90] as const
-const detentLabels = ["探出", "半开", "全开"] as const
+const minHeight = 32
+const maxHeight = 90
+let panelHeight = 50
 
 export function resizeMobileInspector(value: number): void {
-  const index = value < 41 ? 0 : value < 70 ? 1 : 2
-  document.documentElement.dataset.mobilePanel = ["peek", "normal", "expanded"][index]
-  mobileInspectorResize.setAttribute("aria-valuenow", String(detents[index]))
-  mobileInspectorResize.setAttribute("aria-valuetext", detentLabels[index])
+  panelHeight = Math.max(minHeight, Math.min(maxHeight, value))
+  document.documentElement.style.setProperty("--_mobile-canvas-ratio", String(1 - panelHeight / 100))
+  mobileInspectorResize.setAttribute("aria-valuenow", String(Math.round(panelHeight * 10) / 10))
 }
 
-function cssPixels(root: HTMLElement, name: string): number {
-  return parseFloat(getComputedStyle(root).getPropertyValue(name)) || 0
+export function collapseMobileInspector(): boolean {
+  if (panelHeight === minHeight) return false
+  resizeMobileInspector(minHeight)
+  return true
+}
+
+function setFullscreen(active: boolean): void {
+  document.documentElement.toggleAttribute("data-mobile-inspector-fullscreen", active)
+  mobileInspectorFullscreen.title = mobileInspectorFullscreen.ariaLabel = active ? "退出全屏" : "全屏显示"
+  mobileInspectorFullscreen.replaceChildren(createIcon(active ? "chevron-down" : "maximize"))
+}
+
+export function exitMobileInspectorFullscreen(): boolean {
+  if (!document.documentElement.hasAttribute("data-mobile-inspector-fullscreen")) return false
+  setFullscreen(false)
+  return true
 }
 
 export function wireMobileInspector(): void {
   wireGestureRecording(quickInspector)
-  const root = document.documentElement
-  const header = inspectorPane.querySelector<HTMLElement>(".key-inspector-title")!
-  const collapse = iconButton("chevron-down", "收起属性", () => {
-    resizeMobileInspector(32)
-    mobileInspectorResize.focus({ preventScroll: true })
+  mobileInspectorFullscreen.addEventListener("click", () => {
+    if (exitMobileInspectorFullscreen()) return
+    if (appState.inspectorTab === "source" && !inspectorSourceToggle.hidden) inspectorSourceToggle.click()
+    setFullscreen(true)
   })
-  collapse.classList.add("mobile-inspector-collapse")
-  header.append(collapse)
-  resizeMobileInspector(50)
 
-  const currentIndex = () => detents.indexOf(Number(mobileInspectorResize.getAttribute("aria-valuenow")) as typeof detents[number])
-  const step = (amount: number) => resizeMobileInspector(detents[Math.max(0, Math.min(2, currentIndex() + amount))])
-  const available = () => Math.max(1, root.clientHeight - cssPixels(root, "--titlebar-height") - cssPixels(root, "--mobile-toolbar-height"))
-  const clampCanvas = (height: number) => Math.max(80, Math.min(available() - 120, height))
-  let drag: { id: number; y: number; top: number; moved: boolean } | undefined
-  let suppressClick = false
-  let clickTimer = 0
+  let drag: { id: number; startY: number; y: number; available: number; startHeight: number } | undefined
   let dragFrame = 0
-  let dragTop = 0
-  let dragCanvas = 0
+  const resizeFromPointer = (y: number) => {
+    if (drag) resizeMobileInspector(drag.startHeight + (drag.startY - y) / drag.available * 100)
+  }
   mobileInspectorResize.addEventListener("pointerdown", event => {
     if (!event.isPrimary || event.button !== 0 || !mobilePortraitQuery.matches) return
-    suppressClick = false
-    drag = { id: event.pointerId, y: event.clientY, top: mobileInspectorResize.offsetTop, moved: false }
-    dragTop = drag.top
-    dragCanvas = available() * 0.5
+    const available = inspectorPane.getBoundingClientRect().bottom - canvasWrap.getBoundingClientRect().top
+    if (available <= 0) return
+    drag = { id: event.pointerId, startY: event.clientY, y: event.clientY, available, startHeight: panelHeight }
     mobileInspectorResize.setPointerCapture(event.pointerId)
   })
   mobileInspectorResize.addEventListener("pointermove", event => {
     if (!drag || drag.id !== event.pointerId) return
-    const delta = event.clientY - drag.y
-    if (!drag.moved && Math.abs(delta) < 8) return
-    if (!drag.moved) {
-      drag.moved = true
-      clearTimeout(clickTimer)
-    }
-    dragTop = drag.top + delta
-    dragCanvas = clampCanvas(dragTop - cssPixels(root, "--titlebar-height") - cssPixels(root, "--mobile-toolbar-height") + 12)
+    drag.y = event.clientY
     if (!dragFrame) dragFrame = requestAnimationFrame(() => {
       dragFrame = 0
-      root.style.setProperty("--_mobile-canvas-height", `${dragCanvas}px`)
+      if (drag) resizeFromPointer(drag.y)
     })
   })
   const endDrag = (event: PointerEvent) => {
     if (!drag || drag.id !== event.pointerId) return
-    suppressClick = drag.moved
-    drag = undefined
     if (dragFrame) cancelAnimationFrame(dragFrame)
     dragFrame = 0
-    const ratio = dragCanvas / available()
-    const nearest = ratio < 0.31 ? 32 : ratio < 0.59 ? 50 : 90
-    root.style.removeProperty("--_mobile-canvas-height")
-    if (suppressClick) resizeMobileInspector(nearest)
+    if (event.type === "pointerup") resizeFromPointer(event.clientY)
+    else resizeMobileInspector(drag.startHeight)
+    drag = undefined
   }
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) mobileInspectorResize.addEventListener(type, endDrag)
   mobileInspectorResize.addEventListener("keydown", event => {
     if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return
     event.preventDefault()
-    clearTimeout(clickTimer)
-    if (event.key === "Home" || event.key === "End") resizeMobileInspector(event.key === "Home" ? 90 : 32)
-    else step(event.key === "ArrowUp" ? -1 : 1)
-  })
-  const toggle = () => resizeMobileInspector(currentIndex() === 0 ? 50 : 32)
-  mobileInspectorResize.addEventListener("click", event => {
-    if (event.detail === 0) toggle()
-    else if (!suppressClick) {
-      clearTimeout(clickTimer)
-      const delay = cssTimeMs(getComputedStyle(root).getPropertyValue("--double-click-delay"))
-      clickTimer = window.setTimeout(toggle, delay)
-    }
-    suppressClick = false
-  })
-  mobileInspectorResize.addEventListener("dblclick", () => {
-    clearTimeout(clickTimer)
-    resizeMobileInspector(32)
+    if (event.key === "Home" || event.key === "End") resizeMobileInspector(event.key === "Home" ? minHeight : maxHeight)
+    else resizeMobileInspector(panelHeight + (event.key === "ArrowUp" ? 1 : -1))
   })
 }

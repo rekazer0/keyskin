@@ -1,8 +1,7 @@
 import { cloneJson } from "../clone-json.ts"
-import { openMobileMotionPicker } from "./mobile-motion-picker.ts"
+import { bdaEditor, palmInspector, sogouDocuments, sogouInspector, legacyInspector } from "./format-modules"
 import { appState } from "./state"
-import { bdaStyleRef, bdaStyleID } from "../bda.ts"
-import { currentBdaAppearance, visualResolver } from "./bda-documents"
+import { visualResolver } from "./document-context"
 import { styleConfigPath } from "./config-context"
 import { IniDocument } from "../ini.ts"
 import { isStyleAnimationField } from "../legacy-animation.ts"
@@ -10,7 +9,6 @@ import { cachedIniDocument } from "./style-document"
 import { type StyleKind } from "./types"
 import { isStyleReferenceKey, styleReferenceForeground, styleWriteTarget, styleReferenceKey, openStyleReferenceEditor, refreshStyleReferenceThumbnail, layoutAnimationFields, styleUsages, replaceStyleReferences } from "./style-references"
 import { commitText, commitBytes, isEditing, updateDirty, updateHistoryButtons } from "./edit-history"
-import { addBdaStyle, updateBdaStyle } from "../bda-encode"
 import { updateBdaRefs } from "./key-inspector"
 import { bdaImageResourceID } from "./tile-editing"
 import { theme, orientation } from "./dom"
@@ -24,18 +22,10 @@ import { resourceImagePaths } from "../resources.ts"
 import { soundPathForFilename } from "../sounds.ts"
 import { type StyleLibraryPayload, type StyleLibraryVisual, type StyleLibraryPreview } from "../picker-window.ts"
 import { SkinArchive } from "../skin.ts"
-import { palmStyle, palmStyleCategories, palmStyleIDs, palmStyleKind, palmStyleSound } from "./sxi-styles"
-import { styleAnimationSources, styleAnimationSummary } from "./legacy-animation-inspector"
 import { nextStyleID } from "../layout-image.ts"
-import { addPalmStyle, removePalmStyle } from "../palm/palm-style-edit.ts"
-import { editSxi } from "./sxi-fields"
-import { openPalmSkin, palmOrientation, palmTheme } from "./sxi-documents"
 import { setSourceValue } from "./config-context"
 import { refreshPreview } from "./preview-render"
 import { asObject, type JsonObject } from "../palm/sxi-ini.ts"
-import { ssfSoundLibraryPayload } from "./ssf-media-fields"
-import { ssfPackage, ssfTheme, SSF_SOUNDS_PATH } from "./ssf-documents"
-import { editSsfAnimation, ssfAnimationLibraryPayload } from "./ssf-animation-picker"
 
 const recentStyleScope = () => `${theme.value}|${orientation.value}|${styleConfigPath()}`
 function rememberStyle(id: string): void {
@@ -48,21 +38,21 @@ function rememberStyle(id: string): void {
 }
 
 export function stylePickerLabel(styleID: string): string {
-  return appState.archive?.format === "bda" ? String(bdaStyleRef(styleID)?.key ?? styleID) : styleID
+  return appState.archive?.format === "bda" ? String(bdaEditor?.bdaStyleRef(styleID)?.key ?? styleID) : styleID
 }
 
 export function availableStyleIDs(): string[] {
   if (!appState.archive) return []
   if (appState.archive.format === "bda") {
-    const appearance = currentBdaAppearance()?.appearance
+    const appearance = bdaEditor?.currentBdaAppearance()?.appearance
     if (!appearance) return []
     return [
-      ...[...appearance.imageStyles.keys()].map((key) => bdaStyleID({ type: "image", key })),
-      ...[...appearance.colorStyles.keys()].map((key) => bdaStyleID({ type: "color", key })),
-      ...[...appearance.textStyles.keys()].map((key) => bdaStyleID({ type: "text", key })),
+      ...[...appearance.imageStyles.keys()].map((key) => bdaEditor!.bdaStyleID({ type: "image", key })),
+      ...[...appearance.colorStyles.keys()].map((key) => bdaEditor!.bdaStyleID({ type: "color", key })),
+      ...[...appearance.textStyles.keys()].map((key) => bdaEditor!.bdaStyleID({ type: "text", key })),
     ]
   }
-  if (appState.archive.format === "sxi") return palmStyleIDs()
+  if (appState.archive.format === "sxi") return palmInspector!.palmStyleIDs()
   return (styleConfigDocument()?.sections() ?? [])
     .flatMap((section) => section.match(/^STYLE(\d+)$/)?.[1] ?? [])
     .sort(new Intl.Collator(undefined, { numeric: true }).compare)
@@ -70,8 +60,8 @@ export function availableStyleIDs(): string[] {
 
 /** 按样式内容判定类型：动画优先，其次图片、文字、纯颜色和音效；INFO 只是备注，不算属性。 */
 export function styleKind(styleID: string, styles = styleConfigDocument()): StyleKind {
-  if (appState.archive?.format === "bda") return bdaStyleRef(styleID)?.type ?? "empty"
-  if (appState.archive?.format === "sxi") return palmStyleKind(styleID)
+  if (appState.archive?.format === "bda") return bdaEditor?.bdaStyleRef(styleID)?.type ?? "empty"
+  if (appState.archive?.format === "sxi") return palmInspector!.palmStyleKind(styleID)
   const keys = new Set(styles?.entries(`STYLE${styleID}`).filter((entry) => entry.key !== "INFO" && entry.value.trim()).map((entry) => entry.key) ?? [])
   const has = (pattern: RegExp) => [...keys].some((key) => pattern.test(key))
   if ([...keys].some(isStyleAnimationField)) return "anim"
@@ -84,14 +74,14 @@ export function styleKind(styleID: string, styles = styleConfigDocument()): Styl
 
 /** The press sound file a style plays: default.css PRESS_SOUND_PATH, or a Palm style's `s_4.path_1`. */
 export function styleSoundFile(styleID: string, styles = styleConfigDocument()): string | undefined {
-  if (appState.archive?.format === "sxi") return palmStyleSound(styleID)
+  if (appState.archive?.format === "sxi") return palmInspector!.palmStyleSound(styleID)
   return styles?.get(`STYLE${styleID}`, "PRESS_SOUND_PATH")?.trim() || undefined
 }
 
 /** Whether new styles can be added: BDI/BDS to their default.css, Palm to skin.json; BDA styles are typed. */
 export function canAddStyle(): boolean {
   const archive = appState.archive
-  return archive?.format === "sxi" ? Boolean(asObject(openPalmSkin()?.[palmTheme()])) : Boolean(archive?.isText(styleConfigPath()) && archive.format !== "bda")
+  return archive?.format === "sxi" ? Boolean(asObject(palmInspector?.openPalmSkin()?.[palmInspector!.palmTheme()])) : Boolean(archive?.isText(styleConfigPath()) && archive.format !== "bda")
 }
 
 /** default.css 的只读视图：检查器一次重建会问几十次，交给 style-document.ts 的缓存。 */
@@ -127,7 +117,7 @@ export function editStyleConfig(change: (styles: IniDocument) => void): boolean 
 export function addStyle(pressAnimation?: number): string | undefined {
   if (!canAddStyle() || !isEditing()) return
   let id: string | undefined
-  if (appState.archive?.format === "sxi") editSxi((skin) => { id = addPalmStyle(skin, palmTheme(), pressAnimation === undefined ? {} : { s_5: { "1": pressAnimation } }) })
+  if (appState.archive?.format === "sxi") palmInspector!.editSxi((skin) => { id = palmInspector!.addPalmStyle(skin, palmInspector!.palmTheme(), pressAnimation === undefined ? {} : { s_5: { "1": pressAnimation } }) })
   else editStyleConfig((styles) => {
     id = String(nextStyleID(styles))
     styles.appendSection(`STYLE${id}`, pressAnimation === undefined ? [] : [{ key: "PRESS_ANIM", value: String(pressAnimation) }])
@@ -139,10 +129,10 @@ export function addStyle(pressAnimation?: number): string | undefined {
 export function duplicateStyle(styleID: string): string | undefined {
   if (!canAddStyle() || !isEditing() || !availableStyleIDs().includes(styleID)) return
   let id: string | undefined
-  if (appState.archive?.format === "sxi") editSxi((skin) => {
-    const model = cloneJson(palmStyle(styleID, skin) ?? {}) as JsonObject
+  if (appState.archive?.format === "sxi") palmInspector!.editSxi((skin) => {
+    const model = cloneJson(palmInspector!.palmStyle(styleID, skin) ?? {}) as JsonObject
     delete model.id
-    id = addPalmStyle(skin, palmTheme(), model)
+    id = palmInspector!.addPalmStyle(skin, palmInspector!.palmTheme(), model)
   })
   else editStyleConfig((styles) => {
     id = String(nextStyleID(styles))
@@ -168,7 +158,7 @@ export function removeStyleIDs(candidates: string[]): number {
   if (!ids.length) return 0
   if (ids.includes(appState.selectedStyleID)) appState.selectedStyleID = ""
   if (ids.some(id => appState.selectedResourceGalleryPath === `STYLE${id}`)) appState.selectedResourceGalleryPath = ""
-  if (appState.archive?.format === "sxi") editSxi(skin => { for (const id of ids) removePalmStyle(skin, palmTheme(), palmOrientation(), id) })
+  if (appState.archive?.format === "sxi") palmInspector!.editSxi(skin => { for (const id of ids) palmInspector!.removePalmStyle(skin, palmInspector!.palmTheme(), palmInspector!.palmOrientation(), id) })
   else if (!editStyleConfig(styles => { styles.removeSections(ids.map(id => `STYLE${id}`)) })) return 0
   return ids.length
 }
@@ -182,7 +172,7 @@ function styleKindForKey(key: string): StyleKind | "all" {
 export function styleLibraryCategories(): Map<string, Set<string>> {
   const result = new Map<string, Set<string>>()
   if (appState.archive?.format === "sxi") {
-    for (const id of availableStyleIDs()) result.set(id, palmStyleCategories(id))
+    for (const id of availableStyleIDs()) result.set(id, palmInspector!.palmStyleCategories(id))
     return result
   }
   const prefix = `${theme.value}/skin/${orientation.value}/`
@@ -222,7 +212,7 @@ export function applyStyleLibrarySelection(toStyle = false, replaceAll = false):
   if (layoutAnimationFields.has(styleReferenceKey(target)) && (!selected.styleID || styleKind(selected.styleID) !== "anim")) return
   if (target.dataset.ssfAnimationPath && !selected.styleID) return
   if (selected.styleID) {
-    const ref = bdaStyleRef(selected.styleID)
+    const ref = bdaEditor?.bdaStyleRef(selected.styleID)
     if (target.dataset.bdaStyleType && ref?.type !== target.dataset.bdaStyleType) return
     if (replaceAll) {
       const currentID = target.value.split(",")[0]?.trim()
@@ -257,7 +247,7 @@ export function applyStyleLibrarySelection(toStyle = false, replaceAll = false):
       return
     }
     if (appState.archive?.format === "bda") {
-      const ref = bdaStyleRef(styleID)
+      const ref = bdaEditor?.bdaStyleRef(styleID)
       if (ref?.type !== "image") return
       if (updateBdaRefs([ref], appState.styleLibraryHighlighted ? "HL_IMG" : "NM_IMG", bdaImageResourceID(selected.imagePath))) {
         closeStylePicker()
@@ -279,18 +269,18 @@ export function createImageStyleReference(target: HTMLInputElement, currentID: s
   const previous = appState.undoStack.at(-1)
   let id: string | undefined
   if (appState.archive?.format === "bda") {
-    const info = currentBdaAppearance()
+    const info = bdaEditor?.currentBdaAppearance()
     if (!info) return false
-    const ref = bdaStyleRef(currentID)
-    const added = addBdaStyle(info.bytes, "image", ref?.type === "image" ? ref.key : undefined)
-    commitBytes(info.path, info.bytes, updateBdaStyle(added.bytes, added.ref, property, value))
-    id = bdaStyleID(added.ref)
+    const ref = bdaEditor?.bdaStyleRef(currentID)
+    const added = bdaEditor!.addBdaStyle(info.bytes, "image", ref?.type === "image" ? ref.key : undefined)
+    commitBytes(info.path, info.bytes, bdaEditor!.updateBdaStyle(added.bytes, added.ref, property, value))
+    id = bdaEditor!.bdaStyleID(added.ref)
   } else if (appState.archive?.format === "sxi") {
-    editSxi(skin => {
-      const model = cloneJson(palmStyle(currentID, skin) ?? {}) as JsonObject
+    palmInspector!.editSxi(skin => {
+      const model = cloneJson(palmInspector!.palmStyle(currentID, skin) ?? {}) as JsonObject
       delete model.id
       model.s_2 = { ...asObject(model.s_2), [property === "HL_IMG" ? "hl" : "normal"]: value }
-      id = addPalmStyle(skin, palmTheme(), model)
+      id = palmInspector!.addPalmStyle(skin, palmInspector!.palmTheme(), model)
     })
   } else editStyleConfig(styles => {
     id = String(nextStyleID(styles))
@@ -319,13 +309,13 @@ export function editStyleLibrarySelection(): void {
   closeStylePicker()
   const target = appState.stylePickerTarget
   if (selected.styleID && target?.dataset.ssfSound) {
-    const path = ssfPackage()?.soundPath(ssfTheme(), selected.styleID)
+    const path = sogouDocuments?.ssfPackage()?.soundPath(sogouDocuments.ssfTheme(), selected.styleID)
     if (path) {
-      selectFile(SSF_SOUNDS_PATH, "overview", "sound")
+      selectFile(sogouDocuments!.SSF_SOUNDS_PATH, "overview", "sound")
       appState.selectedSoundID = `file:${path}`
       renderResourceInspector()
     }
-  } else if (selected.styleID && target?.dataset.ssfAnimationPath) editSsfAnimation(target.dataset.ssfAnimationPath, target.dataset.ssfAnimationField!, selected.styleID)
+  } else if (selected.styleID && target?.dataset.ssfAnimationPath) sogouInspector?.editSsfAnimation(target.dataset.ssfAnimationPath, target.dataset.ssfAnimationField!, selected.styleID)
   else if (selected.styleID) openStyleReferenceEditor(selected.styleID)
   else if (selected.imagePath) selectFile(selected.imagePath, "overview")
 }
@@ -339,7 +329,14 @@ export function openStylePicker(input: HTMLInputElement, highlighted = false, in
   appState.styleLibrarySelected = undefined
   const animation = layoutAnimationFields.has(styleReferenceKey(input)) || Boolean(input.dataset.ssfAnimationPath)
   const openLibrary = (full: boolean) => void showPickerWindow("styles", "全部样式", 1100, 760, full)
-  if (!fullscreen && mobilePortraitQuery.matches && animation && ["bdi", "bds"].includes(appState.archive?.format ?? "")) openMobileMotionPicker(input, () => openLibrary(true))
+  if (!fullscreen && mobilePortraitQuery.matches && animation && ["bdi", "bds"].includes(appState.archive?.format ?? "")) {
+    const archive = appState.archive
+    void import("./mobile-motion-picker.ts").then(({ openMobileMotionPicker }) => {
+      if (appState.archive === archive && appState.stylePickerTarget === input) openMobileMotionPicker(input, () => openLibrary(true))
+    }).catch(() => {
+      if (appState.archive === archive && appState.stylePickerTarget === input) openLibrary(true)
+    })
+  }
   else openLibrary(fullscreen)
 }
 
@@ -381,8 +378,8 @@ function memo(make: () => string): () => string {
 
 async function nativeStyleLibraryPayload(sliceBack: boolean): Promise<StyleLibraryPayload | undefined> {
   const target = appState.stylePickerTarget
-  if (target?.dataset.ssfAnimationPath) return ssfAnimationLibraryPayload(target)
-  if (target?.dataset.ssfSound) return ssfSoundLibraryPayload(target)
+  if (target?.dataset.ssfAnimationPath) return sogouInspector?.ssfAnimationLibraryPayload(target)
+  if (target?.dataset.ssfSound) return sogouInspector?.ssfSoundLibraryPayload(target)
   const imageSelection = Boolean(appState.pickerTarget?.selectImage)
   if (!appState.archive || !target && !imageSelection) return
   const source = appState.archive
@@ -429,7 +426,7 @@ async function nativeStyleLibraryPayload(sliceBack: boolean): Promise<StyleLibra
       let preview = previews.get(styleID)
       if (!preview) {
         preview = (async () => {
-          const animation = styleKind(styleID, styles) === "anim" && styles ? styleAnimationSources(styleID, styles) : undefined
+          const animation = styleKind(styleID, styles) === "anim" && styles ? legacyInspector?.styleAnimationSources(styleID, styles) : undefined
           const particleVisuals: StyleLibraryPreview["particleVisuals"] = {}
           for (const id of animation?.particleIDs ?? []) particleVisuals[id] = wireVisual(await resolver.resolve(id, false).catch(() => undefined))
           const visuals = await Promise.all([false, true].map(pressed => resolver.resolve(styleID, pressed).catch(() => undefined)))
@@ -450,7 +447,7 @@ async function nativeStyleLibraryPayload(sliceBack: boolean): Promise<StyleLibra
     kind: animationOnly ? "anim" : styleKindForKey(key), currentID,
     imagesCompatible: !animationOnly && (!targetType || targetType === "image"),
     replaceReferences: Boolean(currentID && currentID !== "0" && !imageSelection && !animations),
-    applyToStyle: Boolean(currentID && ids.includes(currentID) && (!targetType || bdaStyleRef(currentID)?.type === "image")),
+    applyToStyle: Boolean(currentID && ids.includes(currentID) && (!targetType || bdaEditor?.bdaStyleRef(currentID)?.type === "image")),
     bitmaps: {}, animationText: "", animationFiles: {}, particleVisuals: {}, styles: [], images: [], sounds: [],
   }
   if (payload.soundOnly) {
@@ -461,7 +458,7 @@ async function nativeStyleLibraryPayload(sliceBack: boolean): Promise<StyleLibra
     return payload
   }
   // 只在发送时按引用字段筛选，缓存保持完整。
-  const compatible = (styleID: string, kind: string) => imageSelection ? kind === "image" : !targetType || bdaStyleRef(styleID)?.type === targetType
+  const compatible = (styleID: string, kind: string) => imageSelection ? kind === "image" : !targetType || bdaEditor?.bdaStyleRef(styleID)?.type === targetType
   const setCards = (styles: StyleLibraryPayload["styles"], imageList: StyleLibraryPayload["images"]) => {
     payload.styles = styles.flatMap(style => {
       const animation = animations?.get(style.styleID)
@@ -489,7 +486,7 @@ async function nativeStyleLibraryPayload(sliceBack: boolean): Promise<StyleLibra
       styleID, label: stylePickerLabel(styleID), kind, categories: [...uses], imagePaths, visuals: [],
       info: styles?.get(`STYLE${styleID}`, "INFO")?.trim() || undefined,
       compatible: true,
-      summary: kind === "anim" && styles ? styleAnimationSummary(styleID, styles) : undefined,
+      summary: kind === "anim" && styles ? legacyInspector?.styleAnimationSummary(styleID, styles) : undefined,
       textVisuals: kind === "text" ? [false, true].map(pressed => resolver?.resolveStyleText?.(styleID, pressed) ?? resolver?.resolveText(styleID, pressed)) : undefined,
       sound, soundPlayable: Boolean(sound && soundPathForFilename(names, theme.value, orientation.value, sound)),
     }

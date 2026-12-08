@@ -8,7 +8,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://api.github.com https://*.openai.com https://*.anthropic.com; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'"
     />
-    <link rel="icon" type="image/png" href="./favicon.png" />
+    <link rel="icon" type="image/png" href="./src-tauri/icons/64x64.png" />
     <title>键设 KeySkin v2.7.127</title>
     <!-- 预连接优化 -->
     <link rel="dns-prefetch" href="https://api.github.com" />
@@ -74,10 +74,10 @@
         </div>
         <button id="mobile-more" class="ui-icon-button mobile-more" type="button" aria-label="工作台" title="工作台" aria-haspopup="dialog" aria-controls="mobile-workbench"><span data-icon="ellipsis" aria-hidden="true"></span></button>
         <div class="mode-control ui-segmented" aria-label="工作模式">
-          <button type="button" data-mode-choice="edit" aria-pressed="false">编辑模式</button>
-          <button type="button" data-mode-choice="preview" aria-pressed="true">交互预览</button>
+          <button type="button" data-mode-choice="edit" aria-pressed="true">编辑模式</button>
+          <button type="button" data-mode-choice="preview" aria-pressed="false">交互预览</button>
         </div>
-        <select id="mode" hidden><option value="preview">交互预览</option><option value="edit">编辑模式</option></select>
+        <select id="mode" hidden><option value="preview">交互预览</option><option value="edit" selected>编辑模式</option></select>
         <div class="window-controls" aria-label="窗口">
           <button id="window-minimize" type="button" title="最小化" aria-label="最小化"><span class="system-symbol" data-icon="minus" aria-hidden="true"></span></button>
           <button id="window-maximize" type="button" title="最大化" aria-label="最大化">
@@ -237,12 +237,12 @@
             <div class="welcome-main">
               <header class="mobile-home-header">
                 <div class="mobile-brand">
-                  <span class="mobile-brand-mark" aria-hidden="true"><span data-icon="keyboard"></span></span>
+                  <img class="mobile-brand-mark" src="./src-tauri/icons/128x128.png" alt="" draggable="false">
                   <div><h1>键设</h1><p>键盘皮肤编辑器</p></div>
                 </div>
                 <div class="mobile-home-actions">
-                  <button id="mobile-welcome-open" class="ui-icon-button" type="button" aria-label="打开皮肤" title="打开皮肤"><span data-icon="folder-open" aria-hidden="true"></span></button>
-                  <button id="mobile-welcome-new" class="ui-icon-button" data-variant="primary" type="button" aria-label="新建皮肤" title="新建皮肤"><span data-icon="plus" aria-hidden="true"></span></button>
+                  <button id="mobile-welcome-open" class="ui-icon-button" data-variant="filled" data-size="lg" type="button" aria-label="打开皮肤" title="打开皮肤"><span data-icon="folder-open" aria-hidden="true"></span></button>
+                  <button id="mobile-welcome-new" class="ui-icon-button" data-variant="primary" data-size="lg" type="button" aria-label="新建皮肤" title="新建皮肤"><span data-icon="plus" aria-hidden="true"></span></button>
                 </div>
               </header>
               <section id="mobile-current-card" class="mobile-current-card" hidden>
@@ -383,8 +383,18 @@
       </section>
 
       <div class="inspector-resize-handle" id="inspector-resize-handle" aria-hidden="true"></div>
-      <button id="mobile-inspector-resize" class="ui-button" type="button" role="slider" aria-label="调整画布与属性高度" aria-orientation="vertical" aria-valuemin="32" aria-valuemax="90" aria-valuenow="50"><span aria-hidden="true"></span></button>
       <section class="source">
+        <button id="mobile-inspector-resize" class="ui-button" data-variant="resize-handle" type="button" role="slider" aria-label="调整画布与属性高度" aria-orientation="vertical" aria-valuemin="32" aria-valuemax="90" aria-valuenow="50"><span aria-hidden="true"></span></button>
+        <div id="mobile-editor-toolbar">
+          <nav id="mobile-editor-tabs" class="ui-segmented" data-variant="underline" aria-label="编辑工作区">
+            <button type="button" data-mobile-editor-page="edit" aria-pressed="true">属性</button>
+            <button type="button" data-mobile-editor-page="resources" aria-pressed="false">资源</button>
+            <button type="button" data-mobile-editor-page="animation" aria-pressed="false">动画</button>
+            <button type="button" data-mobile-editor-page="ai" aria-pressed="false">AI 设计</button>
+          </nav>
+          <button id="mobile-editor-source" class="ui-icon-button" data-size="lg" type="button" title="查看源代码" aria-label="查看源代码" aria-controls="source-editor" aria-pressed="false" data-icon="code-xml"></button>
+          <button id="mobile-inspector-fullscreen" class="ui-icon-button" data-size="lg" type="button" title="全屏显示" aria-label="全屏显示" data-icon="maximize"></button>
+        </div>
         <div class="pane-heading source-heading">
           <span id="source-name" hidden></span>
           <div class="inspector-view-controls">
@@ -659,7 +669,7 @@
             </div>
             <div id="image-resource-detail">
               <div id="image-resource-preview" class="image-resource-preview" hidden>
-                <div id="image-resource-preview-frame" class="ui-checker image-resource-preview-frame" data-size="lg"></div>
+                <div id="image-resource-preview-frame" class="ui-checker image-resource-preview-frame"></div>
                 <p id="image-resource-preview-note" class="ui-field-note"></p>
                 <div id="image-resource-slices" class="ui-resource-slices"></div>
               </div>

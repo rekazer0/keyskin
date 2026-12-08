@@ -1,5 +1,5 @@
+import { bdaEditor } from "./format-modules"
 import { IniDocument } from "../ini.ts"
-import { bdaPanelKeyName } from "../bda.ts"
 import { applyBdaLayoutImage } from "../bda-layout-image.ts"
 import { layoutKeyRects, planLayoutImage } from "../layout-image.ts"
 import { resolveCandidateRect } from "../candidate-style.ts"
@@ -8,7 +8,7 @@ import { type Change } from "../history.ts"
 import { preview } from "./canvas-interaction"
 import { appState } from "./state"
 import { orientation, theme } from "./dom"
-import { currentBdaAppearance, refreshBdaLayout, refreshSelectedBdaSource, textDocument } from "./bda-documents"
+import { textDocument } from "./document-context"
 import { effectiveKeySection, currentSkinState, genConfigPath, toolbarConfigPath } from "./config-context"
 import { commitBatch, updateDirty } from "./edit-history"
 import { composePng, fitPngTo, pngImage, showStatus } from "./file-operations"
@@ -19,7 +19,7 @@ import { panelSizeFrom } from "./panel-size"
 import { refreshPreview } from "./preview-render"
 
 export async function replaceBdaLayoutImage(input: LayoutImageInput): Promise<void> {
-  const info = currentBdaAppearance()
+  const info = bdaEditor?.currentBdaAppearance()
   const layout = appState.layoutDocument
   const archive = appState.archive
   const name = appState.layoutPath.split("/").pop()?.replace(/\.ini$/i, "") ?? ""
@@ -51,7 +51,7 @@ export async function replaceBdaLayoutImage(input: LayoutImageInput): Promise<vo
   const state = currentSkinState()
   const keyNames = new Map(plan.keys.map(({ section }) => {
     const names = [layout.get(section, "CENTER"), layout.get(section, "DOWN")]
-      .filter((value): value is string => Boolean(value)).map(bdaPanelKeyName)
+      .filter((value): value is string => Boolean(value)).map(bdaEditor!.bdaPanelKeyName)
     const stateName = state !== undefined && effectiveKeySection(section) !== section
       ? names.map((key) => `${key}_S${state}`).find((key) => panel.keys.has(key)) : undefined
     return [section, stateName ?? names.find((key) => panel.keys.has(key)) ?? names[0]]
@@ -78,8 +78,8 @@ export async function replaceBdaLayoutImage(input: LayoutImageInput): Promise<vo
   changes.push({ kind: "bytes", path: info.path, before: info.bytes, after: result.bytes })
   layer.check()
   commitBatch(changes)
-  refreshBdaLayout(appState.layoutPath)
-  refreshSelectedBdaSource()
+  bdaEditor!.refreshBdaLayout(appState.layoutPath)
+  bdaEditor?.refreshSelectedBdaSource()
   renderFiles()
   refreshPreview()
   populateKeyInspector()

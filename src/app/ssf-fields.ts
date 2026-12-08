@@ -14,7 +14,8 @@ import { commitBatch, commitText, isEditing, updateDirty } from "./edit-history"
 import { populateKeyInspector } from "./key-inspector"
 import { refreshPreview } from "./preview-render"
 import { openImageResourceChooser } from "./resource-inspector"
-import { sourceEditPath, ssfDocument, ssfPackage, ssfTheme } from "./ssf-documents"
+import { sourceEditPath } from "./format-modules"
+import { ssfDocument, ssfPackage, ssfTheme } from "./ssf-documents"
 import { chooseReferenceValue } from "./ask"
 import { appState } from "./state"
 import { styleCard, styleKindIcon, styleReferenceAddButton, styleReferenceCard } from "../style-card"
@@ -212,7 +213,10 @@ function referenceCard(label: string, reference: CardReference, target: SsfLocat
   }))
   const row = element("div", "ui-field style-reference-field")
   caption(row, reference.key, label)
-  row.append(styleReferenceCard({ name, kind: styleKindIcon("image"), reference: pressed ? undefined : { label: "更换样式", run: choose }, states, disabled: !isEditing(), remove: pressed ? undefined : {
+  row.append(styleReferenceCard({ name, kind: styleKindIcon("image"), reference: pressed ? undefined : { label: "更换样式", run: choose }, states, disabled: !isEditing(),
+    previewActions: [...pressed ? [] : [{ label: "更换样式", run: choose }], ...states.flatMap(state => [
+      { label: state.label, run: () => state.onClick(false) }, { label: state.editLabel, run: () => state.onClick(true) },
+    ])], remove: pressed ? undefined : {
     label: `移除${label}`,
     run: () => editTargets([{ path: reference.path, section: reference.section }], (document, target) => document.remove(target.section, reference.key)),
   } }))
@@ -260,7 +264,12 @@ function imageCard(label: string, keys: readonly string[], targets: SsfLocation[
     }
   })
   const configured = targets.some(target => keys.some(key => parseSsfImage(stateImage(ssfDocument(target.path), target.section, key))?.file))
-  if (configured) row.append(styleReferenceCard({ name: names, kind: styleKindIcon("image"), reference: { label: `更换${keys.length > 1 ? "正常" : ""}${label}`, run: states[0].onClick }, states, disabled: !isEditing() }))
+  if (configured) row.append(styleReferenceCard({ name: names, kind: styleKindIcon("image"), reference: { label: `更换${keys.length > 1 ? "正常" : ""}${label}`, run: states[0].onClick }, states, disabled: !isEditing(),
+    previewActions: states.flatMap((state, index) => [
+      { label: `更换${keys.length > 1 ? index === 0 ? "正常" : "按下" : ""}${label}`, run: () => state.onClick(false) },
+      { label: state.editLabel, run: () => state.onClick(true) },
+    ]),
+  }))
   else row.firstElementChild?.append(styleReferenceAddButton(`添加${label}`, () => chooseImage(targets, keys[0]), !isEditing()))
   return row
 }

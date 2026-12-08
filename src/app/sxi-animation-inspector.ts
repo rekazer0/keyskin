@@ -17,7 +17,7 @@ import { decodeFrames } from "../native-motion.ts"
 import { palmPreviewClip } from "../palm/palm-preview-clip.ts"
 import { sxiDirectEdit } from "../palm/sxi-animation-direct.ts"
 import { PalmStyles } from "../palm/palm-styles.ts"
-import { visualResolver } from "./bda-documents"
+import { visualResolver } from "./document-context"
 import {
   ANIMATION_FAMILIES,
   animationBase,

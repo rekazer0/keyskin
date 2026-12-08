@@ -25,7 +25,8 @@ import { populateKeyInspector } from "./key-inspector"
 import { currentGenDocument, layoutImageTargetLabel, nextResourceBase, setLayerStretch, sliceLayoutImage, type LayoutImageInput } from "./layout-image-replace"
 import { panelSizeFrom } from "./panel-size"
 import { refreshPreview } from "./preview-render"
-import { isSsfBoardPath, sourceEditPath, ssfPackage, ssfSkeleton, ssfTheme, ssfThemeFolder } from "./ssf-documents"
+import { sourceEditPath } from "./format-modules"
+import { isSsfBoardPath, ssfPackage, ssfSkeleton, ssfTheme, ssfThemeFolder } from "./ssf-documents"
 import { isSxiBoardAddress, palmSkin, refreshSxiDocument, sxiPointer } from "./sxi-documents"
 
 /** Key rects of the open board in whole pixels: slices are cut on the pixel grid. */

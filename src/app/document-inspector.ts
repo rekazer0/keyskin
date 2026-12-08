@@ -1,9 +1,9 @@
-import { sogouInspector, palmInspector } from "./format-modules"
+import { bdaEditor, sogouInspector, palmInspector, legacyInspector } from "./format-modules"
 import { element } from "../dom-element.ts"
 import { sourceKeyLabels } from "../config-labels.ts"
 import { baiduInspectorEntries, baiduInspectorTuple } from "../baidu-inspector-fields.ts"
 import { LEGACY_ANIMATION_FIELDS } from "../legacy-animation.ts"
-import { visualResolver, isBdaLayoutPath, currentBdaAppearance, bdaAppearancePart, refreshBdaLayout, refreshSelectedBdaSource, textDocument } from "./bda-documents"
+import { visualResolver, textDocument } from "./document-context"
 import { documentFields, documentFieldsGroup, skinFields, toolbarFields, bdaConfigFields, bdaConfigFieldsGroup, theme, orientation } from "./dom"
 import { appState } from "./state"
 import { inspectorPreviewLayer, preview } from "./canvas-interaction"
@@ -18,12 +18,8 @@ import { cachedIniDocument } from "./style-document"
 import { commitTextChanges, commitText, updateDirty, isEditing, commitBytes } from "./edit-history"
 import { inputBarInKeyboard, refreshPreview } from "./preview-render"
 import { isStyleReferenceKey, openBdaStyleReferencePicker, layoutAnimationFields } from "./style-references"
-import { bdaPanelKeyName } from "../bda.ts"
-import { updateBdaDesignWidth, updateBdaAnimationFrame, updateBdaAnimationEffect, updateBdaKeySound, bdaSoundResourceType } from "../bda-encode.ts"
-import { bdaEditor } from "./format-modules"
 import { updateBdaRefs, updateSelectedBdaPanelProperty, updateBdaAppearanceStyleRef } from "./key-inspector"
 import { openImageResourceChooser, replaceBdaStyleImage } from "./resource-inspector"
-import { populateLegacyAnimationInspector } from "./legacy-animation-inspector"
 import { keyAnimationItems, keyboardPlayback, selectAnimation, selectAnimationStyle, selectedAnimation, selectedAnimationStyle } from "./animation-resource"
 import { bdaAnimationBindingsForKey, bdaBindingEffects } from "../preview-animation.ts"
 import { configField } from "./config-value-control"
@@ -31,7 +27,6 @@ import { field, section, type FieldSpec } from "./property-rows"
 import { toolbarIconSection } from "./toolbar-icon-inspector"
 import { keySoundSample } from "./style-card-preview"
 import { soundResourcePaths, soundPathForFilename } from "../sounds.ts"
-import { bdaKeySoundSection } from "./bda-key-sound"
 import { nativeCandidateGeometrySection } from "./candidate-fields"
 import { syncMobileInspectorGroups } from "./mobile-layout"
 
@@ -286,7 +281,7 @@ export function populateDocumentInspector(layer?: PreviewLayer): void {
     return
   }
   // 旧版百度皮肤的 anim.ini（粒子也只在这里）有自己的可视化动效检查器，不再按通用 INI 行展开。
-  if (appState.archive?.format !== "bda" && /(^|\/)anim\.ini$/i.test(appState.selectedPath) && populateLegacyAnimationInspector(documentFields)) {
+  if (appState.archive?.format !== "bda" && /(^|\/)anim\.ini$/i.test(appState.selectedPath) && legacyInspector?.populateLegacyAnimationInspector(documentFields)) {
     documentFieldsGroup.hidden = false
     return
   }
@@ -487,11 +482,11 @@ export function selectedBdaKeyNames(): string[] {
   const layout = appState.layoutDocument
   if (!layout || !appState.selectedKeySections.length) return []
   const state = currentSkinState()
-  const panel = currentBdaAppearance()?.appearance.panels.get(appState.layoutPath.split("/").pop()?.replace(/\.ini$/i, "") ?? "")
+  const panel = bdaEditor?.currentBdaAppearance()?.appearance.panels.get(appState.layoutPath.split("/").pop()?.replace(/\.ini$/i, "") ?? "")
   return [...new Set(appState.selectedKeySections.flatMap((section) => {
     const names = [layout.get(section, "CENTER"), layout.get(section, "DOWN")]
       .filter((value): value is string => Boolean(value))
-      .map(bdaPanelKeyName)
+      .map(bdaEditor!.bdaPanelKeyName)
     // In a key state (Shift on, a mode lit…) the canvas draws the `_S<n>` state key: that is what is edited.
     if (state !== undefined && effectiveKeySection(section) !== section) {
       const stateKeys = names.map((name) => `${name}_S${state}`).filter((name) => panel?.keys.has(name))
@@ -504,7 +499,7 @@ export function selectedBdaKeyNames(): string[] {
 export function selectedBdaSourceKeys(): string[] {
   if (appState.resourceConfigActive && appState.resourceInspectorMode === "style") return appState.selectedStyleID ? [appState.selectedStyleID] : []
   if (appState.selectedCandidate && appState.selectedPath === appState.layoutPath) return [appState.selectedCandidate === "input" ? "input" : "cand"]
-  return isBdaLayoutPath(appState.selectedPath) ? selectedBdaKeyNames() : []
+  return bdaEditor?.isBdaLayoutPath(appState.selectedPath) ? selectedBdaKeyNames() : []
 }
 
 /** A BDA key plays an effect bound to it directly, or through a group holding the effect, on press. */
@@ -519,7 +514,7 @@ export function populateBdaConfigInspector(): void {
     bdaConfigFieldsGroup.hidden = true
     return
   }
-  const info = currentBdaAppearance()
+  const info = bdaEditor?.currentBdaAppearance()
   if (isSkinInfoPath(appState.selectedPath) && appState.selectedDocument) {
     bdaConfigFieldsGroup.hidden = false
     bdaEditor?.renderBdaMetadataEditor(bdaConfigFields, {
@@ -540,7 +535,7 @@ export function populateBdaConfigInspector(): void {
     })
     return
   }
-  if (bdaAppearancePart(appState.selectedPath)?.kind === "panel" && info) {
+  if (bdaEditor?.bdaAppearancePart(appState.selectedPath)?.kind === "panel" && info) {
     const layer = inspectorPreviewLayer()
     const panelName = appState.selectedPath.split("/").pop()?.replace(/\.ini$/i, "") ?? ""
     const panel = info.appearance.panels.get(panelName)
@@ -572,7 +567,7 @@ export function populateBdaConfigInspector(): void {
       },
     })
     if (!layer && appState.selectedCandidate === true) bdaConfigFields.prepend(nativeCandidateGeometrySection())
-    const sound = !layer && !appState.selectedCandidate && !appState.selectedKeySections.some(isListCell) ? bdaKeySoundSection(selectedBdaKeyNames()) : undefined
+    const sound = !layer && !appState.selectedCandidate && !appState.selectedKeySections.some(isListCell) ? bdaEditor!.bdaKeySoundSection(selectedBdaKeyNames()) : undefined
     if (sound) bdaConfigFields.append(sound)
     return
   }
@@ -581,8 +576,8 @@ export function populateBdaConfigInspector(): void {
   if (!bytes) return
   const update = (after: Uint8Array) => {
     commitBytes(appState.selectedPath, bytes, after)
-    if (/appearanceConfig$/i.test(appState.selectedPath)) refreshBdaLayout(appState.layoutPath)
-    refreshSelectedBdaSource()
+    if (/appearanceConfig$/i.test(appState.selectedPath)) bdaEditor!.refreshBdaLayout(appState.layoutPath)
+    bdaEditor?.refreshSelectedBdaSource()
     refreshPreview()
     populateBdaConfigInspector()
     syncMobileInspectorGroups()
@@ -593,21 +588,21 @@ export function populateBdaConfigInspector(): void {
     bytes,
     resolver: visualResolver(),
     editable: isEditing(),
-    onDesignWidth: (value) => update(updateBdaDesignWidth(bytes, value)),
+    onDesignWidth: (value) => update(bdaEditor!.updateBdaDesignWidth(bytes, value)),
     soundFiles: soundResourcePaths(appState.archive.names(), theme.value, orientation.value).filter(path => /\.(?:ogg|wav|aiff?)$/i.test(path)).map(path => path.split("/").pop()!),
     soundSample: filename => keySoundSample(filename, soundPathForFilename(appState.archive!.names(), theme.value, orientation.value, filename)),
-    onSoundChange: (key, ios, filename) => update(updateBdaKeySound(bytes, key, filename ? { type: bdaSoundResourceType(filename), resourceID: filename } : undefined, ios)),
-    onAnimationEffect: (effectID, property, value) => update(updateBdaAnimationEffect(bytes, effectID, property, value)),
+    onSoundChange: (key, ios, filename) => update(bdaEditor!.updateBdaKeySound(bytes, key, filename ? { type: bdaEditor!.bdaSoundResourceType(filename), resourceID: filename } : undefined, ios)),
+    onAnimationEffect: (effectID, property, value) => update(bdaEditor!.updateBdaAnimationEffect(bytes, effectID, property, value)),
     onAnimationFields: (effectID, fields) => {
       let after = bytes
-      for (const [property, value] of Object.entries(fields)) after = updateBdaAnimationEffect(after, effectID, property, value)
+      for (const [property, value] of Object.entries(fields)) after = bdaEditor!.updateBdaAnimationEffect(after, effectID, property, value)
       update(after)
     },
     onAnimationFrame: (sequence, frame, property, value) => update(
-      updateBdaAnimationFrame(bytes, sequence, frame, property, value),
+      bdaEditor!.updateBdaAnimationFrame(bytes, sequence, frame, property, value),
     ),
     onPickAnimationResource: (sequence, frame) => openImageResourceChooser((resourceID) => update(
-      updateBdaAnimationFrame(bytes, sequence, frame, "resourceID", resourceID),
+      bdaEditor!.updateBdaAnimationFrame(bytes, sequence, frame, "resourceID", resourceID),
     )),
     animationView: {
       source: appState.archive,

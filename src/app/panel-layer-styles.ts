@@ -24,7 +24,7 @@ export async function renderLayerStyles(pressed: boolean, maxWidth?: number, max
     if (only && name !== only) return scratch!
     const existing = layers.get(name)
     if (existing) return existing
-    const canvas = element("canvas", "ui-checker")
+    const canvas = element("canvas")
     canvas.width = width
     canvas.height = height
     canvas.setAttribute("aria-hidden", "true")
@@ -68,7 +68,7 @@ function openLayerPreview(layer: PreviewLayer, pressed: boolean, trigger: HTMLBu
   heading.append(Object.assign(element("h2"), { textContent: title }))
   header.append(heading)
   const body = element("div", "ui-dialog-body")
-  const stage = element("div", "ui-layer-preview-stage ui-checker")
+  const stage = element("div", "ui-layer-preview-stage")
   body.append(stage)
   const footer = element("footer", "ui-dialog-footer")
   const status = element("span", "ui-dialog-status")

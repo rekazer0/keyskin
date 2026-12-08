@@ -4,7 +4,7 @@ import { palmBoardScene, palmCandidateScene, palmHint } from "../palm/palm-scene
 import type { PalmStyles } from "../palm/palm-styles.ts"
 import { PalmMotion } from "../palm/palm-motion.ts"
 import type { Json } from "../palm/sxi-ini.ts"
-import { visualResolver } from "./bda-documents"
+import { visualResolver } from "./document-context"
 import { candidateBackgroundPreview, preview, toolbarPreview } from "./canvas-interaction"
 import { applyCandidateSpacing, hideCandidateInputBar, showCandidateInputBar, toolbarConfigPath } from "./config-context"
 import { candidateArea, candidateBackgroundCanvas, candidateInput, candidateWords, hintPreviewEnabled, theme as themeInput, toolbarCanvas, toolbarStrip } from "./dom"

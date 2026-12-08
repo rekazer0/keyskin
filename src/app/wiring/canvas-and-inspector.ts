@@ -23,7 +23,7 @@ import { pickAnimationKeys } from "../animation-resource"
 import { populateKeyInspector, renameDocumentTitle } from "../key-inspector"
 import { syncKeyGeometryLayout } from "../key-geometry"
 import { initDisclosureReveal, initSegmentSlide } from "../../motion"
-import { wireMobileInspector } from "../mobile-inspector"
+import { exitMobileInspectorFullscreen, wireMobileInspector } from "../mobile-inspector"
 import { previewLayoutRows, previewSkinInfoRow, selectLayoutFile, syncPreviewLayoutSelection } from "../sidebar-layouts"
 import { animationObjectHeading } from "../dom"
 
@@ -281,6 +281,10 @@ export function wireCanvasAndInspector(): void {
     const step = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[event.key]
     if (event.defaultPrevented || !settingsWorkspace.hidden || event.isComposing || document.querySelector("dialog[open]")) return
     const target = keyEventElement(event.target)
+    if (event.key === "Escape" && exitMobileInspectorFullscreen()) {
+      event.preventDefault()
+      return
+    }
     if (target?.closest("#ai-sessions")) return
     if (target === previewModeTrigger && !event.ctrlKey && !event.metaKey &&
         ["ArrowDown", "ArrowUp", "Home", "End", " ", "Enter"].includes(event.key)) return

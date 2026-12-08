@@ -1,10 +1,12 @@
+import { sogouDocuments } from "./format-modules"
 import { SkinArchive } from "../skin.ts"
 import { type AiSkinEditableFile, type AiSkinDraftChange } from "../ai-skin-workspace.ts"
 import { bdaConfigPath } from "../bda.ts"
 import { bdaDecodedSourceEditable, decodedBdaEditorSource, applyDecodedBdaSource } from "../bda-source.ts"
 import { $, theme, orientation, previewCanvas, selectedKeyName, aiContextKey, aiContextPreview, aiDesignModel, aiDesignPanel, aiDesignStatus, documentName, layout, device, aiDesignThinking, aiDraftPanel, aiDesignChat, aiDesignSend, aiDraftFiles, aiDraftSummary, aiNewSession, aiDraftApply, aiDraftCancel, aiModelSettings, aiDesignIntensity, aiDesignScope } from "./dom"
 import { appState } from "./state"
-import { preferredPath, refreshBdaLayout } from "./bda-documents"
+import { refreshBdaLayout } from "./bda-documents"
+import { preferredPath } from "./document-context"
 import { genConfigPath, styleConfigPath, effectiveKeyValue } from "./config-context"
 import { type AiSkinImageFile } from "../ai-skin-images.ts"
 import { type Change } from "../history.ts"
@@ -22,7 +24,7 @@ import { populateKeyInspector } from "./key-inspector"
 import { type ModelConfiguration, groupModelConfigurations, modelHost, modelConfigurationKey } from "../model-settings.ts"
 import { modelProviderPreset } from "../model-providers.ts"
 import { symbolSpan } from "../icons"
-import { ssfSelectedBindings, ssfSkinPath, ssfThemeFolder, SSF_SOUNDS_PATH } from "./ssf-documents"
+
 import { SXI_SKIN_PATH, applySxiFragments, parseSkinJson, sxiAddressPointer, sxiFragment, sxiFragmentPath } from "../palm/sxi-json.ts"
 import { sxiPartAddresses } from "../palm/sxi-panel-copy.ts"
 import { palmOrientation, palmTheme, PALM_SHARED_BOARD, sxiBoardAddress, sxiPointer } from "./sxi-documents"
@@ -35,8 +37,8 @@ import { recordAiApplication, syncAiSessionControls, wireAiSessions } from "./ai
 /** Files a panel-scoped request may change: a Sogou look keeps every key class in its own folder. */
 function aiPanelFiles(target: SkinArchive): Set<string | undefined> {
   if (target.format === "ssf") {
-    const folder = ssfThemeFolder()
-    return new Set([`${folder}phoneSkin.ini`, `${folder}keys.ini`, `${folder}anim.ini`, SSF_SOUNDS_PATH])
+    const folder = sogouDocuments!.ssfThemeFolder()
+    return new Set([`${folder}phoneSkin.ini`, `${folder}keys.ini`, `${folder}anim.ini`, sogouDocuments!.SSF_SOUNDS_PATH])
   }
   const panelConfig = target.format === "bda"
     ? bdaConfigPath(target, theme.value, orientation.value, "appearance")
@@ -94,7 +96,7 @@ function skinOf(target: SkinArchive) {
 /** PNGs beside the panel's style sheet (or every PNG for project scope), with their slices. */
 export function aiEditableProjectImages(target: SkinArchive, scope: "panel" | "project" = "project"): AiSkinImageFile[] {
   if (target.format === "bda") return []
-  const folders = target.format === "ssf" ? [ssfThemeFolder() ?? ""]
+  const folders = target.format === "ssf" ? [sogouDocuments!.ssfThemeFolder() ?? ""]
     : target.format === "sxi" ? [`${theme.value}/skin/${orientation.value}/res/`, `${theme.value}/skin/res/`]
     : [styleConfigPath().replace(/[^/]*$/, ""), `${theme.value}/skin/res/`]
   const skin = target.format === "sxi" ? skinOf(target) : undefined
@@ -139,7 +141,7 @@ function aiPreviewImage(): { type: "image"; data: string; mimeType: string } | u
 function aiSelectedKeyContext(): { label: string; sections: string[]; values: Record<string, string> } {
   if (appState.archive?.format === "ssf") {
     // A Sogou key is styled by its classes; the canvas key sections belong to the skeleton board.
-    const sections = ssfSelectedBindings().flatMap(({ binding }) => binding.sections)
+    const sections = sogouDocuments!.ssfSelectedBindings().flatMap(({ binding }) => binding.sections)
     return { label: selectedKeyName.textContent?.trim() ?? "", sections: [...new Set(sections)], values: {} }
   }
   const sections = appState.selectedKeySections.slice()
@@ -269,7 +271,7 @@ async function runAiDesignRequest(prompt: string, hooks: AiChatRunHooks, files: 
     const sxiPanel = sxiPointer(appState.layoutPath)
     const panelPath = target.format === "bda"
       ? bdaConfigPath(target, theme.value, orientation.value, "appearance") ?? appState.layoutPath
-      : target.format === "ssf" ? ssfSkinPath() ?? appState.selectedPath
+      : target.format === "ssf" ? sogouDocuments!.ssfSkinPath() ?? appState.selectedPath
         : sxiPanel ? sxiFragmentPath(sxiPanel) : appState.layoutPath || appState.selectedPath || preferredPath()
     const project = {
       format: target.format,

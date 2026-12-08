@@ -1,11 +1,11 @@
+import { bdaEditor } from "./format-modules"
 import { canvasWrap, modeChoiceButtons, mode, theme, orientation, mobileChoiceButtons, quickInspector, resourceInspector, mobileInspectorGroups, keyTypographyFieldsGroup, bdaConfigFieldsGroup, bdaConfigFields, documentFieldsGroup, documentFields, textStyleGroup, bdaSelectedStyleHeading, panelScaleButton, adaptIos26Button, editorCrosshair, previewCoordinates, deviceShell, replaceAssetButton, keyFields, toolbarFields, skinFields, gapFields } from "./dom"
 import { ask } from "./ask.ts"
 import { availableSkinThemes, usesSkinThemeDirectories } from "./config-context"
-import { createSkinTheme } from "./bda-documents"
+import { createSkinTheme } from "./document-context"
 import { element } from "../dom-element.ts"
 import { appState } from "./state"
 import { createIcon, groupIcon } from "../icons"
-import { bdaConfigPath } from "../bda.ts"
 import { selectFile } from "./navigation"
 import { inspectorPreviewLayer, mobilePortraitQuery, preview, toolbarPreview, source, keyboardFields, layoutActionButtons } from "./canvas-interaction"
 import { selectParentObject } from "./key-editing"
@@ -14,7 +14,7 @@ import { updateSourceFileActions } from "./source-files"
 import { updateSourceSearchStatus } from "./source-panel"
 import { aiWorkspace } from "./ai-workspace"
 import { syncMobileKeyPreview } from "./mobile-key-preview"
-import { resizeMobileInspector, syncMobileInspectorDock } from "./mobile-inspector"
+import { syncMobileInspectorDock } from "./mobile-inspector"
 import { playEnter, playRotation } from "../motion"
 import { layoutConversionButton } from "./dom"
 
@@ -107,7 +107,6 @@ export function setMobileInspectorGroup(id: string, scroll = true): void {
   appState.inspectorGroupKey = current ? mobileInspectorGroupKey(current) : ""
   revealActiveRailButton()
   if (scroll) {
-    if (mobilePortraitQuery.matches && document.documentElement.dataset.mobilePanel === "peek") resizeMobileInspector(50)
     scrollToInspectorGroup()
     playEnter(current)
   }
@@ -286,7 +285,7 @@ export function syncMobileInspectorGroups(): void {
     }
     addDestination("面板", selectParentObject)
     for (const [kind, label] of [["animation", "动画"], ["sound", "音效"]] as const) {
-      const path = bdaConfigPath(archive, theme.value, orientation.value, kind)
+      const path = bdaEditor!.bdaConfigPath(archive, theme.value, orientation.value, kind)
       if (path) addDestination(label, () => selectFile(path, "overview"))
     }
     mobileInspectorGroups.hidden = false
@@ -307,10 +306,7 @@ export function setMobilePane(pane: "canvas" | "layout" | "inspector"): void {
   if (pane === "layout" || !appState.archive || canvasWrap.classList.contains("empty")) return
   root.dataset.mobilePage = "edit"
   root.dataset.mobilePane = pane
-  if (pane === "inspector") {
-    syncMobileKeyPreview()
-    if (root.dataset.mobilePanel === "expanded") resizeMobileInspector(50)
-  }
+  if (pane === "inspector") syncMobileKeyPreview()
 }
 
 export function updatePanelToolButtons(): void {

@@ -27,7 +27,6 @@ export function openSsfImageEditor(options: {
   header.append(heading)
   const body = element("div", "ui-dialog-body")
   const stage = element("div", "ui-image-editor-preview ui-checker")
-  stage.dataset.size = "lg"
   const canvas = element("canvas")
   canvas.setAttribute("role", "img")
   canvas.setAttribute("aria-label", "图片拉伸区域预览")

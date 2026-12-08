@@ -17,6 +17,7 @@ type Move = {
 function keyMove(): Move {
   const { selectedKeySections: sections, layoutPath } = appState
   const keys = preview.keys
+  const listSelected = sections.includes("LIST")
   const draft: NonNullable<typeof preview.keyGeometryDraft> = new Map()
   return {
     current: () => !preview.selectionLayer && sections === appState.selectedKeySections && layoutPath === appState.layoutPath &&
@@ -25,7 +26,7 @@ function keyMove(): Move {
       draft.clear()
       const offset = (rect: Rect): Rect => ({ ...rect, x: rect.x + dx, y: rect.y + dy })
       if (dx || dy) for (const key of keys) {
-        if (!sections.includes(key.section)) continue
+        if (!sections.includes(key.section) && !(listSelected && key.section.startsWith("LIST:"))) continue
         draft.set(key.section, { rect: offset(key.rect), touchRect: key.touchRect && offset(key.touchRect) })
       }
       preview.keyGeometryDraft = draft.size ? draft : undefined

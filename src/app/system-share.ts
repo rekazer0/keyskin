@@ -1,10 +1,11 @@
+import { bdaEditor } from "./format-modules"
 import { invoke } from "@tauri-apps/api/core"
 import { exportArchive, mobileShareFormat, writeToChosenFile } from "./archive-io"
 import { isAndroidTauri, isIOSWeb } from "./canvas-interaction"
 import { documentName } from "./dom"
 import { logShareExport, showFileOperationProgress, updateFileOperationProgress, waitForTap } from "./file-operations"
 import { appState } from "./state"
-import { bdaPlatform, type BdaPlatform } from "../bda-platform.ts"
+import { type BdaPlatform } from "../bda-platform.ts"
 import { exportName, type ExportFormat } from "../export.ts"
 import { operationErrorLog } from "../operations.ts"
 
@@ -23,7 +24,7 @@ export async function shareArchiveToMobile(format?: ExportFormat, platform?: Exc
   }
   if (format === undefined) {
     const ownFormat = archive.format === "ssf" || archive.format === "sxi"
-    if (ios && !ownFormat && archive.format !== "bdi" && (archive.format !== "bda" || bdaPlatform(archive) !== "ios")) {
+    if (ios && !ownFormat && archive.format !== "bdi" && (archive.format !== "bda" || bdaEditor!.bdaPlatform(archive) !== "ios")) {
       throw new Error("当前格式不支持 iOS，请先打开 .bdi 或 iOS 版 .bda 皮肤")
     }
     format = mobileShareFormat()

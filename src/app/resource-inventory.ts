@@ -11,7 +11,7 @@ import { missingStyleReferences, openStyleReferenceEditor, styleUsages } from ".
 import { isEditing } from "./edit-history"
 import { requestEditMode } from "./mobile-layout"
 import { selectFile } from "./navigation"
-import { visualResolver } from "./bda-documents"
+import { visualResolver } from "./document-context"
 import { orientation, theme } from "./dom"
 import { palmStyleImage } from "./sxi-styles"
 import { styleConfigPath } from "./config-context"

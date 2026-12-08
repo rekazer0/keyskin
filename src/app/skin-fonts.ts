@@ -1,3 +1,4 @@
+import { sogouDocuments } from "./format-modules"
 import { confirmDeletion } from "./ask"
 // 皮肤字体按浅色 / 深色分别管理，同一模式的横竖屏共用字体与 GLOBAL FONT_PATH。
 import { appState } from "./state"
@@ -12,7 +13,7 @@ import { embeddedFontPath, loadEmbeddedFont } from "../atlas.ts"
 import { element, iconButton } from "../dom-element.ts"
 import { SYSTEM_FONTS, type FontChoice } from "./font-picker"
 import { field } from "./property-rows"
-import { ssfPackage, ssfTheme } from "./ssf-documents"
+
 import { renderResourceCatalogSearch } from "./resource-page"
 import { type Change } from "../history.ts"
 import {
@@ -58,10 +59,10 @@ export function skinFontChoices(inherited = "", sourcePath = styleConfigPath()):
   const archive = appState.archive
   const files = archive?.names() ?? []
   const paths = new Map(files.map(path => [path.toLowerCase(), path]))
-  const pkg = archive?.format === "ssf" ? ssfPackage() : undefined
+  const pkg = archive?.format === "ssf" ? sogouDocuments!.ssfPackage() : undefined
   const make = (value: string, label = value): FontChoice => {
     const reference = value || inherited
-    const path = archive && (archive.format === "ssf" ? pkg?.path(ssfTheme(), reference)
+    const path = archive && (archive.format === "ssf" ? pkg?.path(sogouDocuments!.ssfTheme(), reference)
       : isFontFile(reference) && archive.getBytes(reference) ? reference : embeddedFontPath(paths, sourcePath, reference, true))
     return { value, label, detail: path, ...(path && archive ? { load: preview => loadEmbeddedFont(archive, path, preview) } : { family: reference || undefined }),
       missing: Boolean(reference && !path && isFontFile(reference)) }

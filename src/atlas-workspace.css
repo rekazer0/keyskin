@@ -140,7 +140,7 @@
   .ui-image-editor[data-mobile-atlas] .atlas-stage { flex: none; height: min(var(--mobile-atlas-stage-height), 40vh); }
   .ui-image-editor[data-mobile-atlas] #workspace-image:not([hidden]) { display: block; grid-area: 1 / 1; max-width: none; max-height: none; pointer-events: none; }
   .ui-image-editor[data-mobile-atlas] #workspace-image-figure { padding: var(--space-lg); }
-  .ui-image-editor[data-mobile-atlas] .atlas-surface { --_checker-size: var(--mobile-design-checker-size); touch-action: none; }
+  .ui-image-editor[data-mobile-atlas] .atlas-surface { touch-action: none; }
   .ui-image-editor[data-mobile-atlas] .tile-toolbar {
     gap: var(--space-2xs);
     padding: var(--space-2xs);

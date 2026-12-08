@@ -6,12 +6,10 @@ import { simulatedOutput, skinState, candidateComposition, candidateInput, candi
 import { candidatePreview } from "../simulation.ts"
 import { isConfiguredSymbolLayout, knownSkinStates, skinStateFallbackText, skinStateLabel } from "../actions.ts"
 import { cachedIniDocument } from "./style-document"
-import { textDocument, visualResolver, currentBdaAppearance, bdaBasePath, bdaAvailableLayoutPaths } from "./bda-documents"
+import { textDocument, visualResolver } from "./document-context"
 import { genConfigPath, keyboardContext, refreshToolbarPreview, legacyAnimationConfigPath, styleConfigPath, toolbarConfigPath, isToolbarPath, layoutSource } from "./config-context"
 import { deviceSpec, keyboardPreviewGeometry, showsKeyboardAccessories } from "../devices.ts"
-import { skinPlatform } from "../bda-platform.ts"
-import { bdaConfigPath, bdaLayoutDocument, bdaStyleID } from "../bda.ts"
-import { decodeBdaAnimation } from "../bda-decode.ts"
+import { skinPlatform } from "./document-context"
 import { parseLegacyAnimation } from "../preview-animation.ts"
 import { parseLegacyHint } from "../preview-hints.ts"
 import { bdiPinyinListSymbols, previewItems, previewStateImpact, previewSurfaceHeight, previewContentVerticalBounds, type PreviewItem } from "../preview-items.ts"
@@ -20,7 +18,7 @@ import { resolvePanelConfig, DEFAULT_BDA_PANEL_WIDTH, DEFAULT_BDA_PANEL_HEIGHT }
 import { resolveCandidateInputTextVisual, resolveCandidateTextVisuals } from "../candidate-style.ts"
 import { availableSkinStates, canvasFitWidth, previewScalePercent } from "../panel-tools.ts"
 import { populateKeyInspector } from "./key-inspector"
-import { sogouPreview, palmPreview, xunfeiPreview } from "./format-modules"
+import { bdaEditor, sogouPreview, palmPreview, xunfeiPreview } from "./format-modules"
 import { refreshNativeScenes } from "./native-preview"
 
 export function simulationLanguage(): "zh" | "en" {
@@ -157,7 +155,7 @@ function merged(base: TextVisual | undefined, own: TextVisual | undefined): Text
 }
 
 // SkinArchive preserves byte-array identity for unchanged files, even after unrelated edits.
-const previewAnimations = new WeakMap<Uint8Array, ReturnType<typeof decodeBdaAnimation>>()
+const previewAnimations = new WeakMap<Uint8Array, ReturnType<typeof import("../bda-decode.ts").decodeBdaAnimation>>()
 
 export function refreshPreview(): void {
   syncPreviewPixelWidth()
@@ -174,12 +172,12 @@ export function refreshPreview(): void {
   const toolbarSize = resolver ? refreshToolbarPreview(composing, resolver) : undefined
   preview.setResolver(resolver)
   const animationPath = appState.archive.format === "bda"
-    ? bdaConfigPath(appState.archive, theme.value, orientation.value, "animation")
+    ? bdaEditor!.bdaConfigPath(appState.archive, theme.value, orientation.value, "animation")
     : undefined
   const animationBytes = animationPath && appState.archive.getBytes(animationPath)
   let animation = animationBytes ? previewAnimations.get(animationBytes) : undefined
   if (animationBytes && !animation) {
-    animation = decodeBdaAnimation(animationBytes)
+    animation = bdaEditor!.decodeBdaAnimation(animationBytes)
     previewAnimations.set(animationBytes, animation)
   }
   if (preview.animation !== animation) preview.setAnimation(animation)
@@ -201,16 +199,16 @@ export function refreshPreview(): void {
   toolbarPreview.setLegacyAnimation(legacyAnimation)
   const hintBase = `${theme.value}/skin/${orientation.value}/`
   const hintPath = (name: string) => `${hintBase}${name}`
-  const bdaInfo = currentBdaAppearance()
+  const bdaInfo = bdaEditor?.currentBdaAppearance()
   const bdaHintPanel = bdaInfo?.appearance.panels.get(layout.value.replace(/\.ini$/i, ""))
   const hasBdaHints = Boolean(bdaHintPanel?.hints.size)
   const hintSource = currentArchive.format === "bda" ? appState.bdaBase : layouts
   const hintDocument = (name: string) => {
     if (currentArchive.format === "bda" && !hasBdaHints) return
-    const path = currentArchive.format === "bda" ? bdaBasePath(hintPath(name)) : hintPath(name)
+    const path = currentArchive.format === "bda" ? bdaEditor!.bdaBasePath(hintPath(name)) : hintPath(name)
     if (!hintSource?.isText(path)) return
     const document = IniDocument.parse(hintSource.getText(path))
-    return bdaInfo ? bdaLayoutDocument(document, bdaInfo.appearance, layout.value) : document
+    return bdaInfo ? bdaEditor!.bdaLayoutDocument(document, bdaInfo.appearance, layout.value) : document
   }
   // 每个面板用 [HINT] LAYOUT_NAME 指定一个 pop（未写时取 gen.ini），pop 内同时含普通气泡与长按 [BAR]。
   const hintName = (appState.layoutDocument?.get("HINT", "LAYOUT_NAME") ?? context?.gen?.get("HINT", "LAYOUT_NAME"))?.trim()
@@ -222,8 +220,8 @@ export function refreshPreview(): void {
     hintPreviewEnabled.checked ? parseLegacyHint(longHint) : undefined,
     hintPreviewEnabled.checked && currentArchive.format === "bda" && hasBdaHints,
   )
-  const bdaGenPath = bdaBasePath(genConfigPath())
-  const bdaGen = appState.archive.format === "bda" && appState.bdaBase?.isText(bdaGenPath)
+  const bdaGenPath = appState.archive.format === "bda" ? bdaEditor!.bdaBasePath(genConfigPath()) : ""
+  const bdaGen = bdaGenPath && appState.bdaBase?.isText(bdaGenPath)
     ? IniDocument.parse(appState.bdaBase.getText(bdaGenPath))
     : undefined
   preview.setOffsets(context?.gen ?? bdaGen)
@@ -296,9 +294,9 @@ export function refreshPreview(): void {
     const panelWidth = layoutSize?.[0] || generalPanelWidth
     const panelHeight = layoutSize?.[1] || generalSize?.[1] || DEFAULT_BDA_PANEL_HEIGHT
     const candidateDocument = toolbarConfigPath() ? textDocument(toolbarConfigPath()!) : undefined
-    const panel = currentBdaAppearance()?.appearance.panels.get(layout.value.replace(/\.ini$/i, ""))
+    const panel = bdaEditor?.currentBdaAppearance()?.appearance.panels.get(layout.value.replace(/\.ini$/i, ""))
     const inputVisual = panel?.input?.textStyle
-      ? resolver?.resolveText(bdaStyleID(panel.input.textStyle), false)
+      ? resolver?.resolveText(bdaEditor!.bdaStyleID(panel.input.textStyle), false)
       : resolver && resolveCandidateInputTextVisual(bdaGen, resolver, candidateDocument, inputBarInKeyboard())
     const { normal: candidateVisual, first: firstVisual } = resolver
       ? resolveCandidateTextVisuals(candidateDocument, bdaGen, resolver)
@@ -314,7 +312,7 @@ export function refreshPreview(): void {
     const firstCandidate = candidateWords.firstElementChild as HTMLElement | null
     if (firstCandidate) applyCandidateTextVisual(firstCandidate, firstVisual, appState.candidateTextWidth)
     preview.setPanel(
-      bdaStyleID(panel?.wholeBackStyle ?? panel?.backStyle),
+      bdaEditor!.bdaStyleID(panel?.wholeBackStyle ?? panel?.backStyle),
       panelWidth,
       panelHeight,
     )
@@ -380,7 +378,7 @@ function skinStateDocuments(): IniDocument[] {
   if (!appState.archive || !layouts) return []
   const prefix = `${theme.value}/skin/${orientation.value}/`
   const paths = appState.archive.format === "bda"
-    ? bdaAvailableLayoutPaths()
+    ? bdaEditor!.bdaAvailableLayoutPaths()
     : layouts.names().filter((path) => path.startsWith(prefix) && path.endsWith(".ini") && layouts.isText(path))
   return paths.flatMap((path) => {
     const document = textDocument(path)

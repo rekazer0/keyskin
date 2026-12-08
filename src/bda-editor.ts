@@ -360,10 +360,22 @@ export function renderBdaLayoutEditor(container: HTMLElement, options: LayoutEdi
     if (ref && !item.mixed && options.editable && options.onStyleRefAction && !options.pressed) {
       const edit = iconButton("pencil-line", `编辑${item.label}样式`, () => act("edit"))
       edit.dataset.size = "lg"
+      edit.classList.add("bda-edit-style-desktop")
       caption.append(edit)
+    }
+    const previewActions = options.pressed ? [] : [{ label: "更换样式", run: () => act("replace") }]
+    if (ref && !item.mixed) {
+      if (ref.type === "image") {
+        for (const highlighted of options.pressed ? [true] : [false, true]) {
+          const state = highlighted ? "按下" : "正常"
+          previewActions.push({ label: `更换${state}图片`, run: () => act("image", highlighted) },
+            { label: `编辑${state}切片`, run: () => act("edit", highlighted) })
+        }
+      } else previewActions.push({ label: "编辑文字样式", run: () => act("edit", Boolean(options.pressed)) })
     }
     field.append(styleReferenceCard({
       name: keyInput,
+      previewActions,
       reference: options.pressed ? undefined : { label: "更换样式", run: reference },
       kind: ref || item.mixed ? styleKindIcon(item.type) : undefined,
       states: options.pressed && item.mixed ? [{ label: "混合", content: "混合" }] : states,
@@ -538,3 +550,14 @@ export function renderBdaMetadataEditor(container: HTMLElement, options: Metadat
   }
   container.replaceChildren(...skinMetadataSections(rows))
 }
+
+export { bdaAppearancePart, bdaAppearanceStyleGroups, bdaAppearanceStylePath, bdaAvailableLayoutPaths, bdaBasePath, bdaTextDocument, commitBdaSourceEdit, currentBdaAppearance, isBdaAppearancePartPath, isBdaLayoutPath, isBdaVirtualTextPath, refreshBdaLayout, refreshSelectedBdaSource } from "./app/bda-documents"
+export { bdaKeySoundSection } from "./app/bda-key-sound"
+export { canCreateBdaKeyText, createBdaKeyText, renderBdaTextLayerSwitch, selectedBdaTextRefs } from "./app/bda-key-text"
+export { bdaAppearancePath, bdaConfigPath, bdaConfigPaths, bdaLayoutDocument, bdaPanelKeyName, bdaStyleID, bdaStyleRef } from "./bda.ts"
+export { decodeBdaAnimation, decodeBdaAppearance, decodeBdaSoundConfig } from "./bda-decode.ts"
+export { addBdaStyle, bdaSoundResourceType, updateBdaAnimationEffect, updateBdaAnimationFrame, updateBdaDesignWidth, updateBdaImageInnerRect, updateBdaKeySound, updateBdaStyle } from "./bda-encode.ts"
+export { NEW_FORE_LAYER } from "./bda-layout-styles.ts"
+export { bdaCompatibilityWarnings, bdaPlatform } from "./bda-platform.ts"
+export { BdaResolver, bdaColorHex } from "./bda-resolver.ts"
+export { applyDecodedBdaAppearancePart, applyDecodedBdaSource, bdaDecodedSourceEditable, decodedBdaAppearancePart, decodedBdaEditorSource, decodedBdaSource, replaceBdaStyleReferences } from "./bda-source.ts"

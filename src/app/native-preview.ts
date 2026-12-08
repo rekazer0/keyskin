@@ -4,7 +4,7 @@ import { hasIosToolbarGeometry, implicitIosToolbarRect } from "../ios-toolbar-ge
 import { previewItems } from "../preview-items.ts"
 import type { SceneLayer } from "../native-scene.ts"
 import type { SsfPackage } from "../ssf/ssf-package.ts"
-import { textDocument, visualResolver } from "./bda-documents"
+import { textDocument, visualResolver } from "./document-context"
 import { candidateBackgroundPreview, preview, toolbarPreview } from "./canvas-interaction"
 import { genConfigPath, toolbarConfigPath } from "./config-context"
 import { candidateArea, candidateBackgroundCanvas, candidateComposition } from "./dom"

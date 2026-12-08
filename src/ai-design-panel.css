@@ -363,9 +363,6 @@
 .mobile-ai-heading { display: none; }
 @media (max-width: 760px) and (orientation: portrait) {
   :root[data-mobile-page="ai"] main > .workspace { visibility: hidden; pointer-events: none; }
-  :root[data-mobile-page="ai"] #mobile-inspector-resize { display: none; }
-  :root[data-mobile-page="ai"] main > .source { inset: 0; height: 100%; border-radius: 0; grid-template-rows: minmax(0, 1fr); }
-  :root[data-mobile-page="ai"] .source > .source-heading { display: none; }
   .mobile-ai-heading { display: block; padding: calc(var(--space-lg) + var(--safe-area-top)) var(--mobile-page-right) var(--space-sm) var(--mobile-page-left); }
   .mobile-ai-heading h1 { margin: 0 0 var(--space-xs); font-size: var(--font-size-page); font-weight: var(--font-weight-semibold); }
   .mobile-ai-heading p { margin: 0; }

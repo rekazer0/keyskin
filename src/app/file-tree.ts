@@ -1,18 +1,13 @@
+import { bdaEditor, palmInspector, sogouDocuments } from "./format-modules"
 import { appState } from "./state"
-import { isBdaVirtualTextPath, isBdaAppearancePartPath, bdaBasePath } from "./bda-documents"
 import { createIcon, symbolSpan } from "../icons"
 import { files, theme, orientation, documentName, skinPreviewOpen, previewLayoutControl } from "./dom"
 import { selectFile, overviewGroupState, currentNavigationMode, syncSkinInfoPreview } from "./navigation"
-import { isSsfBoardPath, ssfThemeFolder, SSF_SOUNDS_PATH } from "./ssf-documents"
+
 import { mobilePortraitQuery, sourceThumbnail } from "./canvas-interaction"
 import { requestEditMode, setMobilePane } from "./mobile-layout"
-import { palmBoardLabel } from "../palm/palm-labels.ts"
-import { boardFileName } from "../palm/sxi-layout.ts"
 import { asObject } from "../palm/sxi-ini.ts"
 import { SXI_SKIN_PATH, sxiFragment, sxiFragmentPath } from "../palm/sxi-json.ts"
-import { openPalmSkin, palmBoardTypes, palmOrientation, palmTheme, PALM_SHARED_BOARD, sxiBoardAddress, sxiPointer } from "./sxi-documents"
-import { bdaAppearancePath, bdaConfigPaths } from "../bda.ts"
-import { decodeBdaAppearance } from "../bda-decode.ts"
 import { toolbarConfigPath, legacyAnimationConfigPath } from "./config-context"
 import { firstExistingPath } from "../resources.ts"
 import { openSourceFile, selectSourceRow, visibleSourceRows, isSourceMultiselect, filterSourceFiles, updateSourceFileActions, setSourceDropTarget, sourceDropFolder, commitSourceUploads, ensureSourcePathRendered, setSidebarView, setRowSelected } from "./source-files"
@@ -38,7 +33,7 @@ function addNavButton(
 ): HTMLButtonElement | undefined {
   // 没有动画配置时仍列出动效设计 / 粒子设计，点击时询问是否自动创建。
   const missingAnimation = !path && (navMode === "motion" || navMode === "particle")
-  if (!missingAnimation && !appState.archive?.hasFile(path) && !isBdaVirtualTextPath(path) && !isBdaAppearancePartPath(path) && !isSsfBoardPath(path) && !sxiPointer(path)) return undefined
+  if (!missingAnimation && !appState.archive?.hasFile(path) && !bdaEditor?.isBdaVirtualTextPath(path) && !bdaEditor?.isBdaAppearancePartPath(path) && !sogouDocuments?.isSsfBoardPath(path) && !palmInspector?.sxiPointer(path)) return undefined
   const button = document.createElement("button")
   button.className = `ui-list-item nav-item ${className}`
   button.dataset.path = path
@@ -176,17 +171,17 @@ export function layoutLabel(name: string): string {
 
 /** A Palm theme and orientation's boards, candidate bars and bubbles, listed from skin.json like the Baidu layouts they correspond to. */
 function palmOverviewEntries(): NavEntry[] {
-  const layout = [palmTheme(), `${palmOrientation()}_layout`]
-  const skin = openPalmSkin()
+  const layout = [palmInspector!.palmTheme(), `${palmInspector!.palmOrientation()}_layout`]
+  const skin = palmInspector?.openPalmSkin()
   const parts = (kind: string) => Object.keys(asObject(skin ? sxiFragment(skin, [...layout, kind]) : undefined) ?? {})
-  const rank = (type: string) => ({ "py_9.ini": 0, "py_26.ini": 1, "bh.ini": 3 } as Record<string, number>)[boardFileName(type)] ?? 2
-  const boards = [...parts("b").includes(PALM_SHARED_BOARD) ? [PALM_SHARED_BOARD] : [], ...palmBoardTypes()]
-    .sort((a, b) => rank(a) - rank(b) || boardFileName(a).localeCompare(boardFileName(b)))
+  const rank = (type: string) => ({ "py_9.ini": 0, "py_26.ini": 1, "bh.ini": 3 } as Record<string, number>)[palmInspector!.boardFileName(type)] ?? 2
+  const boards = [...parts("b").includes(palmInspector!.PALM_SHARED_BOARD) ? [palmInspector!.PALM_SHARED_BOARD] : [], ...palmInspector!.palmBoardTypes()]
+    .sort((a, b) => rank(a) - rank(b) || palmInspector!.boardFileName(a).localeCompare(palmInspector!.boardFileName(b)))
   const hints = parts("h")
   return [
     ...boards.map((type) => {
-      const info = iniTypes[boardFileName(type)] ?? { group: "扩展布局", className: "nav-layout", icon: "" }
-      return { ...info, label: palmBoardLabel(type), path: sxiBoardAddress(type) }
+      const info = iniTypes[palmInspector!.boardFileName(type)] ?? { group: "扩展布局", className: "nav-layout", icon: "" }
+      return { ...info, label: palmInspector!.palmBoardLabel(type), path: palmInspector!.sxiBoardAddress(type) }
     }),
     ...parts("c").map((name, _, all) => ({ group: "键盘组件", label: all.length > 1 ? `候选栏与工具栏 · ${name}` : "候选栏与工具栏", path: sxiFragmentPath([...layout, "c", name]), className: "nav-component", icon: "panel-top" })),
     ...hints.map((name) => {
@@ -267,13 +262,13 @@ export function renderFiles(): void {
   entries.push({ group: format === "bda" ? "皮肤信息" : "皮肤", label: "效果预览", path: demoPath, className: "nav-overview", icon: "image" })
 
   if (format === "ssf") {
-    const folder = ssfThemeFolder()
+    const folder = sogouDocuments!.ssfThemeFolder()
     entries.push(
       { group: "皮肤", label: "皮肤信息", path: "phoneTheme.ini", className: "nav-overview", icon: "info" },
       { group: "资源配置", label: "外观切换", path: "time.ini", className: "nav-overview", icon: "sun" },
       { group: "资源配置", label: "按键前景", path: `${folder}keys.ini`, className: "nav-style", icon: "type" },
       { group: "资源配置", label: "按键动画", path: `${folder}anim.ini`, className: "nav-style", icon: "wand-sparkles" },
-      { group: "资源配置", label: "按键音效", path: SSF_SOUNDS_PATH, className: "nav-resource", icon: "volume-2", navMode: "document" },
+      { group: "资源配置", label: "按键音效", path: sogouDocuments!.SSF_SOUNDS_PATH, className: "nav-resource", icon: "volume-2", navMode: "document" },
       { group: "资源配置", label: "运营配置", path: "op.ini", className: "nav-style", icon: "sliders-horizontal" },
     )
     // 搜狗手机输入法的全部键盘（取自官方安装包），按它的叫法列出；键位来自官方骨架，外观来自 phoneSkin.ini。
@@ -315,9 +310,9 @@ export function renderFiles(): void {
     }
   }
   const configPrefix = `${theme.value}/skin/${orientation.value}/`
-  const appearancePath = bdaAppearancePath(appState.archive, theme.value, orientation.value)
+  const appearancePath = format === "bda" ? bdaEditor!.bdaAppearancePath(appState.archive, theme.value, orientation.value) : undefined
   const appearanceBytes = appearancePath && appState.archive.getBytes(appearancePath)
-  const appearance = appearanceBytes ? decodeBdaAppearance(appearanceBytes) : undefined
+  const appearance = appearanceBytes ? bdaEditor!.decodeBdaAppearance(appearanceBytes) : undefined
   if (appState.archive.format === "bda" && appearance) {
     for (const panelName of appearance.panels.keys()) {
       const name = `${panelName}.ini`
@@ -365,7 +360,7 @@ export function renderFiles(): void {
   // 动画资源（手心 skin.json、百度 anim.ini、BDA animationConfig）分「动效设计」与「粒子设计」两个入口，
   // 指向同一个文件，只筛选展示，不改变资源路径和编号。
   const animationPaths = legacyAnimationPath ? [legacyAnimationPath]
-    : appState.archive.format === "bda" ? bdaConfigPaths(appState.archive, theme.value, orientation.value, "animation") : []
+    : appState.archive.format === "bda" ? bdaEditor!.bdaConfigPaths(appState.archive, theme.value, orientation.value, "animation") : []
   for (const path of animationPaths) {
     const suffix = animationPaths.length > 1 ? ` · ${path.split("/").pop()}` : ""
     entries.push(
@@ -381,7 +376,7 @@ export function renderFiles(): void {
   }
   if (appState.archive.format === "bda") {
     for (const [kind, group, label, icon] of bdaConfigGroups) {
-      const paths = bdaConfigPaths(appState.archive, theme.value, orientation.value, kind)
+      const paths = bdaEditor!.bdaConfigPaths(appState.archive, theme.value, orientation.value, kind)
       for (const path of paths) entries.push({
         group,
         label: paths.length > 1 ? `${label} · ${path.split("/").pop()}` : label,
@@ -393,7 +388,7 @@ export function renderFiles(): void {
     }
   }
   // A Palm entry's file is skin.json itself.
-  for (const entry of entries) if (sxiPointer(entry.path)) entry.meta = SXI_SKIN_PATH
+  for (const entry of entries) if (palmInspector?.sxiPointer(entry.path)) entry.meta = SXI_SKIN_PATH
   // 每个文件一个图标：未登记或与前面撞图标的文件按名字归族，取族里还没用过的图标。
   const iconFamilies: [RegExp, string[]][] = [
     [/num|数字/i, ["calculator", "binary", "hash", "sigma", "pi"]],
@@ -455,8 +450,8 @@ export function renderFiles(): void {
     : ["键盘布局", "数字与符号", "手写与语音", "手写与选择", "键盘组件", "扩展配置", "扩展布局", "资源配置"]
   for (const group of groups) {
     const grouped = entries.filter((entry) => entry.group === group && !skinEntries.includes(entry) && (
-      !entry.path && entry.meta === "未创建" || appState.archive?.hasFile(entry.path) || isSsfBoardPath(entry.path) || Boolean(sxiPointer(entry.path)) ||
-      appState.archive?.format === "bda" && (isBdaAppearancePartPath(entry.path) || Boolean(appState.bdaBase?.isText(bdaBasePath(entry.path))))
+      !entry.path && entry.meta === "未创建" || appState.archive?.hasFile(entry.path) || sogouDocuments?.isSsfBoardPath(entry.path) || Boolean(palmInspector?.sxiPointer(entry.path)) ||
+      appState.archive?.format === "bda" && (bdaEditor?.isBdaAppearancePartPath(entry.path) || Boolean(appState.bdaBase?.isText(bdaEditor!.bdaBasePath(entry.path))))
     ))
     if (group === "键盘布局" && appState.archive.format !== "ssf") {
       const layoutOrder = ["gen.ini", "py_9.ini", "py_26.ini", "def_26.ini", "def_26_new.ini", "def_9.ini", "en_26.ini", "en_26_new.ini", "en_26s.ini", "en_26s_new.ini", "en_9.ini", "en_9s.ini", "bh.ini"]

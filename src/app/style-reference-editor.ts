@@ -1,16 +1,12 @@
-import { bdaStyleID, bdaStyleRef } from "../bda.ts"
-import { addBdaStyle, updateBdaStyle } from "../bda-encode.ts"
-import { decodeBdaAppearance } from "../bda-decode.ts"
-import { bdaEditor } from "./format-modules"
+import { bdaEditor, palmInspector } from "./format-modules"
 import { element, iconButton } from "../dom-element.ts"
 import { IniDocument } from "../ini.ts"
 import { nextStyleID } from "../layout-image.ts"
 import { closeDialog } from "../motion.ts"
-import { addPalmStyle, setPalmTile } from "../palm/palm-style-edit.ts"
 import { SXI_SKIN_PATH, parseSkinJson } from "../palm/sxi-json.ts"
 import { updateTileSlice, withTileHeader } from "../tiles.ts"
 import { bindDialog } from "./ask"
-import { currentBdaAppearance, refreshBdaLayout, refreshSelectedBdaSource, visualResolver } from "./bda-documents"
+import { visualResolver } from "./document-context"
 import { mobilePortraitQuery, source } from "./canvas-interaction"
 import { setSourceValue, styleConfigPath } from "./config-context"
 import { asset, deviceShell, sourceEditor, sourceName, workspaceImageFigure } from "./dom"
@@ -21,9 +17,6 @@ import { refreshPreview } from "./preview-render"
 import { renderStyleResourceDetail } from "./resource-inspector"
 import { appState } from "./state"
 import { createImageStyleReference, duplicateStyle, editStyleConfig, styleKind, stylePickerLabel } from "./style-picker"
-import { editSxi } from "./sxi-fields"
-import { palmTheme } from "./sxi-documents"
-import { palmStyle } from "./sxi-styles"
 import { bdaImageResourceID, drawAtlas, loadTiles, populateTileInspector, syncAtlasWorkspace } from "./tile-editing"
 
 export async function editReferencedStyle(input: HTMLInputElement, allStyles: () => void, highlighted = false, textIndex?: number): Promise<void> {
@@ -40,15 +33,15 @@ export async function editReferencedStyle(input: HTMLInputElement, allStyles: ()
   }
   const refresh = () => {
     if (archive.format === "bda") {
-      refreshBdaLayout(appState.layoutPath)
-      refreshSelectedBdaSource()
+      bdaEditor!.refreshBdaLayout(appState.layoutPath)
+      bdaEditor?.refreshSelectedBdaSource()
     }
     refreshPreview()
     populateKeyInspector()
     updateDirty()
   }
-  const bda = archive.format === "bda" ? currentBdaAppearance() : undefined
-  const ref = bda && bdaStyleRef(id)
+  const bda = archive.format === "bda" ? bdaEditor?.currentBdaAppearance() : undefined
+  const ref = bda && bdaEditor?.bdaStyleRef(id)
   if (kind === "image") {
     const visual = await visualResolver()?.resolve(id, highlighted).catch(() => undefined)
     if (!current() || appState.atlasStyleEdit) return
@@ -81,9 +74,9 @@ export async function editReferencedStyle(input: HTMLInputElement, allStyles: ()
               if (bda && ref) {
                 const staged = edits?.get(bda.path)
                 const draft = staged?.kind === "bytes" ? staged.after ?? bda.bytes : bda.bytes
-                const added = addBdaStyle(bda.bytes, ref.type, ref.key, draft)
+                const added = bdaEditor!.addBdaStyle(bda.bytes, ref.type, ref.key, draft)
                 commitBytes(bda.path, bda.bytes, added.bytes)
-                rebind(bdaStyleID(added.ref))
+                rebind(bdaEditor!.bdaStyleID(added.ref))
                 return
               }
               if (!edits?.size) {
@@ -102,7 +95,7 @@ export async function editReferencedStyle(input: HTMLInputElement, allStyles: ()
               for (let index = 2; archive.getBytes(`${copy}.png`) || archive.getBytes(`${copy}.til`); index++) copy = `${base}_copy${index}`
               if (!createImageStyleReference(input, id, `${bdaImageResourceID(copy)},${slice.index}`, highlighted)) return "无法另存样式"
               commitBytes(`${copy}.png`, undefined, bytes)
-              if (archive.format === "sxi") editSxi(skin => setPalmTile(skin, `${copy}.png`, slice))
+              if (archive.format === "sxi") palmInspector!.editSxi(skin => palmInspector!.setPalmTile(skin, `${copy}.png`, slice))
               else {
                 const tiles = IniDocument.parse("")
                 updateTileSlice(tiles, slice)
@@ -133,7 +126,7 @@ export async function editReferencedStyle(input: HTMLInputElement, allStyles: ()
   const section = `STYLE${id}`
   const ini = archive.isText(path) ? archive.readIni(path) : undefined
   const palm = archive.format === "sxi" ? parseSkinJson(archive.getText(SXI_SKIN_PATH)) : undefined
-  if (!ref && !(ini?.sections().includes(section) || palm && palmStyle(id, palm))) return allStyles()
+  if (!ref && !(ini?.sections().includes(section) || palm && palmInspector!.palmStyle(id, palm))) return allStyles()
   const dialog = element("dialog", "ui-dialog")
   dialog.id = "style-reference-editor"
   const textEditor = kind !== "anim"
@@ -180,9 +173,9 @@ export async function editReferencedStyle(input: HTMLInputElement, allStyles: ()
   let bytes = bda?.bytes
   const render = () => {
     if (ref && bytes) bdaEditor?.renderBdaStyleEditor(fields, {
-      appearance: decodeBdaAppearance(bytes), ref, editable: true, resolver: visualResolver(),
+      appearance: bdaEditor!.decodeBdaAppearance(bytes), ref, editable: true, resolver: visualResolver(),
       onStyleChange: (_, key, value) => {
-        try { bytes = updateBdaStyle(bytes!, ref, key, value); status.textContent = ""; render() }
+        try { bytes = bdaEditor!.updateBdaStyle(bytes!, ref, key, value); status.textContent = ""; render() }
         catch (error) { status.textContent = error instanceof Error ? error.message : String(error) }
       },
     })
@@ -203,17 +196,17 @@ export async function editReferencedStyle(input: HTMLInputElement, allStyles: ()
     groupUndoChanges(() => {
       let next: string | undefined
       if (ref && bda && bytes) {
-        const added = copy ? addBdaStyle(bda.bytes, ref.type, ref.key, bytes) : undefined
-        if (added) next = bdaStyleID(added.ref)
+        const added = copy ? bdaEditor!.addBdaStyle(bda.bytes, ref.type, ref.key, bytes) : undefined
+        if (added) next = bdaEditor!.bdaStyleID(added.ref)
         commitBytes(bda.path, bda.bytes, added?.bytes ?? bytes)
-      } else if (palm) editSxi(skin => {
-        const draft = palmStyle(id, palm)
+      } else if (palm) palmInspector!.editSxi(skin => {
+        const draft = palmInspector!.palmStyle(id, palm)
         if (!draft) return
         if (copy) {
           const { id: _id, ...model } = draft
-          next = addPalmStyle(skin, palmTheme(), model)
+          next = palmInspector!.addPalmStyle(skin, palmInspector!.palmTheme(), model)
         } else {
-          const original = palmStyle(id, skin)
+          const original = palmInspector!.palmStyle(id, skin)
           if (!original) return
           for (const key of Object.keys(original)) if (!Object.hasOwn(draft, key)) delete original[key]
           Object.assign(original, draft)

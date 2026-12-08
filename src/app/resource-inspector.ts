@@ -4,17 +4,17 @@ import { type StyleImagePickerTarget, type SoundEntry } from "./types"
 import { appState } from "./state"
 import { source, mobilePortraitQuery, keySoundBuffers, releaseKeySound } from "./canvas-interaction"
 import { openImagePickerList, openImageSlicePicker, pickableImagePaths } from "./image-pickers"
-import { type BdaStyleRef, bdaStyleID } from "../bda.ts"
+import { type BdaStyleRef } from "../bda.ts"
 import { updateBdaRefs } from "./key-inspector"
 import { isEditing, commitText, updateDirty, commitBytes } from "./edit-history"
-import { currentBdaAppearance, bdaAppearancePart, visualResolver, bdaAppearanceStyleGroups, bdaAppearanceStylePath } from "./bda-documents"
+import { visualResolver } from "./document-context"
 import { logoImageFolder, resourceImagePaths } from "../resources.ts"
 import { theme, orientation, resourceName, resourceMeta, imageResourceDetail, styleResourceDetail, styleDetailPreviews, styleDetailFields, styleDetailNormal, styleDetailHighlighted, resourceListView, resourceDetail, resourceInspector, tileModeButtons, resourceGallery, resourceCategory, resourceSearch, resourceListTitle, resourceCount, resourceUploadButton, resourceSelectionActions, imageResourcePreview, soundResourceDetail, resourceDownloadButton, resourceRenameButton, resourceDeleteButton, resourceUploadInput, sourceName, atlasCanvas, assetImage, workspaceImageError, workspaceImageFigure, deviceShell, sourceEditor } from "./dom"
 import { selectFile } from "./navigation"
 import { populateTileInspector, drawAtlas, loadTiles, syncAtlasWorkspace, setDrawingTile } from "./tile-editing"
 import { styleConfigPath, setSourceValue, scrollSelectedSource } from "./config-context"
 import { IniDocument } from "../ini.ts"
-import { bdaEditor } from "./format-modules"
+import { bdaEditor, palmInspector, legacyInspector } from "./format-modules"
 import { drawVisualPreview, parseColor, retinaThumbnail, thumbnailRecycler, type VisualResolver } from "../atlas.ts"
 import { argbColor } from "../native-scene.ts"
 import { translatedConfigLabel } from "./document-inspector"
@@ -24,14 +24,8 @@ import { addStyle, availableStyleIDs, canAddStyle, duplicateStyle, removeStyleID
 import { styleUsages } from "./style-references"
 import { SXI_SKIN_PATH } from "../palm/sxi-json.ts"
 import { asObject, type JsonObject } from "../palm/sxi-ini.ts"
-import { PALM_ANIMATION_EVENTS } from "../palm/sxi-animation.ts"
-import { renderSxiGroup } from "./sxi-fields"
-import { palmStyle, palmStyleImage, palmStylePointer } from "./sxi-styles"
-import { palmTileSlices } from "../palm/palm-style-edit.ts"
-import { openPalmSkin } from "./sxi-documents"
 import { showImage, showError, showStatus } from "./file-operations"
 import { updateInspectorView, updateSourceHighlight } from "./source-panel"
-import { decorateStyleAnimationField, styleAnimationPlayers, styleAnimationSummary } from "./legacy-animation-inspector"
 import { previewStyleAnimation } from "./animation-resource"
 import { configField } from "./config-value-control"
 import { field, section as sectionNode } from "./property-rows"
@@ -63,16 +57,16 @@ export function openImageResourceChooser(onSelect: (resourceID: string) => void)
 export function replaceBdaStyleImage(ref: BdaStyleRef, highlighted: boolean): void {
   if (ref.type !== "image" || !isEditing()) return
   const archive = appState.archive
-  const path = currentBdaAppearance()?.path
+  const path = bdaEditor?.currentBdaAppearance()?.path
   openImageResourceChooser(resourceID => {
-    if (appState.archive !== archive || currentBdaAppearance()?.path !== path || !isEditing()) return
+    if (appState.archive !== archive || bdaEditor?.currentBdaAppearance()?.path !== path || !isEditing()) return
     const property = highlighted ? "HL_IMG" : "NM_IMG"
     if (updateBdaRefs([ref], property, resourceID) && appState.resourceConfigActive) void renderStyleResourceDetail()
   })
 }
 
 function editBdaStyleImageSlice(ref: BdaStyleRef, highlighted: boolean): void {
-  const info = currentBdaAppearance()
+  const info = bdaEditor?.currentBdaAppearance()
   const style = ref.type === "image" ? info?.appearance.imageStyles.get(ref.key) : undefined
   const atom = highlighted ? style?.highlightImage : style?.normalImage
   const resourceID = atom?.resource?.resourceID.replace(/\.png$/i, "")
@@ -95,7 +89,7 @@ export function chooseStyleImageSlice(property: "NM_IMG" | "HL_IMG"): void {
   if (!isEditing() || styleDetailPreviews.hidden) return
   const target = styleSectionTarget(appState.selectedStyleID, property)
   const image = appState.archive?.format === "sxi"
-    ? palmStyleImage(appState.selectedStyleID, property === "HL_IMG")
+    ? palmInspector!.palmStyleImage(appState.selectedStyleID, property === "HL_IMG")
     : styleConfigDocument()?.get(`STYLE${appState.selectedStyleID}`, property)
   const current = image?.split(",")[0]?.trim()
   const imagePath = resourceImagePaths(appState.archive?.names() ?? [], theme.value, orientation.value)
@@ -108,7 +102,7 @@ export function chooseStyleImageSlice(property: "NM_IMG" | "HL_IMG"): void {
 function styleSectionTarget(styleID: string, property: "NM_IMG" | "HL_IMG"): StyleImagePickerTarget | undefined {
   const path = styleConfigPath()
   // A Palm style's images are written in skin.json by its id (image-pickers.ts).
-  if (appState.archive?.format === "sxi") return palmStylePointer(styleID) ? { source: "BACK_STYLE", property, path, sections: [`STYLE${styleID}`] } : undefined
+  if (appState.archive?.format === "sxi") return palmInspector!.palmStylePointer(styleID) ? { source: "BACK_STYLE", property, path, sections: [`STYLE${styleID}`] } : undefined
   if (!appState.archive?.isText(path)) return
   return {
     source: "BACK_STYLE",
@@ -129,8 +123,8 @@ export async function renderStyleResourceDetail(embedded?: {
   const styleID = embedded?.id ?? appState.selectedStyleID
   const fieldsHost = embedded?.container ?? styleDetailFields
   const draft = embedded?.draft
-  const appearancePart = bdaAppearancePart(appState.selectedPath)
-  const appearanceInfo = currentBdaAppearance()
+  const appearancePart = bdaEditor?.bdaAppearancePart(appState.selectedPath)
+  const appearanceInfo = bdaEditor?.currentBdaAppearance()
   if (!embedded && appState.archive?.format === "bda" && appearancePart?.kind === "styles" && appearanceInfo && styleID) {
     const type = appearancePart.group === "imageStyles" ? "image" : appearancePart.group === "textStyles" ? "text" : "color"
     const ref: BdaStyleRef = { type, key: Number(styleID) }
@@ -154,7 +148,7 @@ export async function renderStyleResourceDetail(embedded?: {
     return
   }
   const path = styleConfigPath()
-  const palm = appState.archive?.format === "sxi" ? palmStylePointer(styleID) : undefined
+  const palm = appState.archive?.format === "sxi" ? palmInspector!.palmStylePointer(styleID) : undefined
   const stylesDocument = palm ? undefined : draft?.ini ?? styleConfigDocument()
   if (!styleID || !stylesDocument && !palm) return
   const section = `STYLE${styleID}`
@@ -184,11 +178,11 @@ export async function renderStyleResourceDetail(embedded?: {
   }
   if (palm) {
     const target = animated ? [...palm, "s_5"] : palm
-    const group = renderSxiGroup(animated ? "动画" : "样式", [{
+    const group = palmInspector!.renderSxiGroup(animated ? "动画" : "样式", [{
       targets: [target],
       draft: draft?.palm && embedded ? { skin: draft.palm, refresh: embedded.refresh } : undefined,
-      expect: animated ? PALM_ANIMATION_EVENTS.map(([key]) => key) : undefined,
-      only: animated ? PALM_ANIMATION_EVENTS.map(([key]) => key) : kind === "image" ? ["s_2"]
+      expect: animated ? palmInspector!.PALM_ANIMATION_EVENTS.map(([key]) => key) : undefined,
+      only: animated ? palmInspector!.PALM_ANIMATION_EVENTS.map(([key]) => key) : kind === "image" ? ["s_2"]
         : kind === "sound" ? ["s_4"] : textStyle ? ["s_1", "s_3"] : undefined,
     }], { code: target.slice(1).join("."), typographyPreview: !textPreview })
     fieldsHost.replaceChildren(...textPreview ? [textPreview] : [], ...group ? [group] : [])
@@ -196,7 +190,7 @@ export async function renderStyleResourceDetail(embedded?: {
   }
   if (!stylesDocument) return
   const archive = appState.archive!
-  fieldsHost.replaceChildren(...textPreview ? [textPreview] : [], ...animated && (!embedded || draft) ? styleAnimationPlayers(styleID, stylesDocument) : [])
+  fieldsHost.replaceChildren(...textPreview ? [textPreview] : [], ...animated && (!embedded || draft) ? legacyInspector?.styleAnimationPlayers(styleID, stylesDocument) ?? [] : [])
   const fontKeys = ["FONT_NAME", "FONT_SIZE", "FONT_WEIGHT", "FONT_CLEARTYPE"]
   const colorKeys = ["NM_COLOR", "HL_COLOR", "BORDER_COLOR", "BORDER_SIZE"]
   const contentKeys = ["SHOW", "INFO"]
@@ -249,7 +243,7 @@ export async function renderStyleResourceDetail(embedded?: {
     } else {
       // 百度配置值的类型化控件（颜色、开关……）。
       row = configField(section, key, label, value, isEditing(), commit, options.rowKey) ?? field({ ...options, spec: { kind: "text", value } })
-      decorateStyleAnimationField(row, styleID, key, value, !draft)
+      legacyInspector?.decorateStyleAnimationField(row, styleID, key, value, !draft)
     }
     groupRows.get(groups.find(([, , matches]) => matches?.(key))![0])!.push(row)
   }
@@ -266,8 +260,8 @@ export function selectStyleResource(styleID: string): void {
   source.commit()
   let galleryID = `STYLE${styleID}`
   if (appState.archive?.format === "bda") {
-    const part = bdaAppearancePart(appState.selectedPath)
-    const appearance = currentBdaAppearance()?.appearance
+    const part = bdaEditor?.bdaAppearancePart(appState.selectedPath)
+    const appearance = bdaEditor?.currentBdaAppearance()?.appearance
     if (part?.kind !== "styles" || !appearance) return
     const styles = part.group === "imageStyles"
       ? appearance.imageStyles
@@ -275,7 +269,7 @@ export function selectStyleResource(styleID: string): void {
         ? appearance.textStyles
         : appearance.colorStyles
     if (!styles.has(Number(styleID))) return
-    if (usesResourceStyleCategories()) galleryID = `STYLE${bdaStyleID({ type: part.group === "imageStyles" ? "image" : part.group === "textStyles" ? "text" : "color", key: Number(styleID) })}`
+    if (usesResourceStyleCategories()) galleryID = `STYLE${bdaEditor!.bdaStyleID({ type: part.group === "imageStyles" ? "image" : part.group === "textStyles" ? "text" : "color", key: Number(styleID) })}`
   } else if (!availableStyleIDs().includes(styleID)) return
   appState.selectedStyleID = styleID
   resourceListView.hidden = !document.body.classList.contains("style-workspace")
@@ -358,7 +352,7 @@ function sameStylePreview(id: string, styles: IniDocument | undefined): boolean 
     return imageRef(normal) === imageRef(styles.get(section, "HL_IMG") ?? normal)
       && parseColor(color)?.toLowerCase() === parseColor(styles.get(section, "HL_COLOR") ?? color)?.toLowerCase()
   }
-  const style = palmStyle(id)
+  const style = palmInspector!.palmStyle(id)
   const image = asObject(style?.s_2)
   const fill = asObject(style?.s_1)
   return imageRef(image?.normal) === imageRef(image?.hl ?? image?.normal)
@@ -378,7 +372,7 @@ async function renderStyleResourceGallery(galleryCanvas: ReturnType<typeof thumb
   // What a style says about itself: INFO / SHOW in default.css, a Palm style's text (`s_1.text`).
   const notes = (styleID: string) => stylesDocument
     ? stylesDocument.entries(`STYLE${styleID}`).filter((entry) => entry.key === "INFO" || entry.key === "SHOW").map((entry) => entry.value)
-    : [String(asObject(palmStyle(styleID)?.s_1)?.text ?? "")]
+    : [String(asObject(palmInspector!.palmStyle(styleID)?.s_1)?.text ?? "")]
   const categories = appState.styleUsageFilter !== "all" ? styleLibraryCategories() : undefined
   const styleIDs = sortResources(availableStyleIDs().filter((styleID) => {
     if (!resourceStyleMatchesUsage(styleID)) return false
@@ -416,8 +410,8 @@ async function renderStyleResourceGallery(galleryCanvas: ReturnType<typeof thumb
         if (kind === "text") await textStyleSample(canvas, resolver, styleID, highlighted)
         else drawVisualPreview(canvas, [await resolver.resolve(styleID, highlighted).catch(() => undefined)], false)
       },
-      animation: () => kind === "anim" && stylesDocument ? styleAnimationPlayers(styleID, stylesDocument, true) : [],
-      summary: kind === "anim" && stylesDocument ? styleAnimationSummary(styleID, stylesDocument) : undefined,
+      animation: () => kind === "anim" && stylesDocument ? legacyInspector?.styleAnimationPlayers(styleID, stylesDocument, true) ?? [] : [],
+      summary: kind === "anim" && stylesDocument ? legacyInspector?.styleAnimationSummary(styleID, stylesDocument) : undefined,
       sound: kind === "sound" ? () => keySoundSample(soundFilename, soundPath) : undefined,
     })
     button.classList.add("resource-item", "style-resource-item")
@@ -463,8 +457,8 @@ export function showStyle(styleID: string): void {
 }
 
 async function renderBdaStyleResourceGallery(galleryCanvas: ReturnType<typeof thumbnailRecycler>): Promise<void> {
-  const info = currentBdaAppearance()
-  const part = bdaAppearancePart(appState.selectedPath)
+  const info = bdaEditor?.currentBdaAppearance()
+  const part = bdaEditor?.bdaAppearancePart(appState.selectedPath)
   if (!info || part?.kind !== "styles") return
   const definitions = {
     imageStyles: { type: "image", styles: info.appearance.imageStyles },
@@ -477,12 +471,12 @@ async function renderBdaStyleResourceGallery(galleryCanvas: ReturnType<typeof th
   const category = sharedCategories ? appState.resourceStyleType : group
   renderStyleFilters(group)
   resourceCategory.dataset.styleCategories = "bda"
-  resourceCategory.replaceChildren(...bdaAppearanceStyleGroups.map(([value, label]) => new Option(label, value)))
+  resourceCategory.replaceChildren(...bdaEditor!.bdaAppearanceStyleGroups.map(([value, label]) => new Option(label, value)))
   resourceCategory.value = group === "text" ? "textStyles" : "imageStyles"
   const query = resourceSearch.value.trim().toLowerCase()
   const categories = appState.styleUsageFilter !== "all" ? styleLibraryCategories() : undefined
   const entries = sortResources((sharedCategories ? Object.values(definitions) : Object.values(definitions).filter(({ type }) => styleCategory(type) === group)).flatMap(({ type, styles }) =>
-    [...styles.keys()].map(key => ({ type, key }))).filter(ref => styleMatches({ kind: ref.type, categories: categories?.get(bdaStyleID(ref)) ?? [], search: String(ref.key) }, category, appState.styleUsageFilter, query)), ref => String(ref.key))
+    [...styles.keys()].map(key => ({ type, key }))).filter(ref => styleMatches({ kind: ref.type, categories: categories?.get(bdaEditor!.bdaStyleID(ref)) ?? [], search: String(ref.key) }, category, appState.styleUsageFilter, query)), ref => String(ref.key))
   listHeader("样式", entries.length)
   resourceUploadButton.hidden = true
   resourceGallery.setAttribute("role", "listbox")
@@ -497,15 +491,15 @@ async function renderBdaStyleResourceGallery(galleryCanvas: ReturnType<typeof th
     const group = ref.type === "image" ? "imageStyles" : ref.type === "text" ? "textStyles" : "colorStyles"
     if (group !== part.group) {
       appState.selectedBdaStyleGroup = group
-      selectFile(bdaAppearanceStylePath(group), "overview", "style")
+      selectFile(bdaEditor!.bdaAppearanceStylePath(group), "overview", "style")
     }
     selectStyleResource(String(ref.key))
   }
-  appendResourceCards(entries.map(ref => `STYLE${sharedCategories ? bdaStyleID(ref) : ref.key}`), index => {
+  appendResourceCards(entries.map(ref => `STYLE${sharedCategories ? bdaEditor!.bdaStyleID(ref) : ref.key}`), index => {
     const ref = entries[index]
     const image = info.appearance.imageStyles.get(ref.key)
     const color = info.appearance.colorStyles.get(ref.key)
-    const id = bdaStyleID(ref)
+    const id = bdaEditor!.bdaStyleID(ref)
     const merged = ref.type === "text" ? resolver && sameTextPreview(resolver, id)
       : ref.type === "image" ? JSON.stringify(image?.normalImage) === JSON.stringify(image?.highlightImage ?? image?.normalImage)
       : (color?.normalColor ?? 0) === (color?.highlightColor ?? color?.normalColor ?? 0)
@@ -519,7 +513,7 @@ async function renderBdaStyleResourceGallery(galleryCanvas: ReturnType<typeof th
       },
     })
     button.classList.add("resource-item", "style-resource-item")
-    bindResourceCard(button, `STYLE${sharedCategories ? bdaStyleID(ref) : ref.key}`, () => choose(ref), () => {
+    bindResourceCard(button, `STYLE${sharedCategories ? bdaEditor!.bdaStyleID(ref) : ref.key}`, () => choose(ref), () => {
       if (document.body.classList.contains("style-workspace")) choose(ref)
     })
     return button
@@ -624,7 +618,7 @@ export function renderResourceInspector(): void {
         return url ??= URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "image/png" }))
       },
       til: archive.isText(path.replace(/\.png$/i, ".til")),
-      slices: archive.format === "sxi" ? palmTileSlices(openPalmSkin(), path).length : undefined,
+      slices: archive.format === "sxi" ? palmInspector!.palmTileSlices(palmInspector?.openPalmSkin(), path).length : undefined,
     })
     releaseOnRemove(button.querySelector("img")!, () => { if (url) URL.revokeObjectURL(url) })
     bindResourceCard(button, path, () => selectResourceImage(path))

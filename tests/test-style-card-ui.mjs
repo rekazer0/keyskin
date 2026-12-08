@@ -9,6 +9,7 @@ const page = await browser.newPage({ viewport: { width: 694, height: 1022 } })
 const errors = []
 page.on('pageerror', error => errors.push(error.message))
 try {
+  await page.addInitScript(() => localStorage.setItem('canvas-background', 'checkerboard-soft'))
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/picker.html`)
   await page.evaluate(async () => {
     const { styleCard } = await import('/src/style-card.ts')
@@ -46,14 +47,24 @@ try {
       card.addEventListener('click', () => { card.dataset.clicked = 'true' })
       grid.append(card)
     }
-    document.body.replaceChildren(grid)
+    document.body.append(grid)
   })
   await page.waitForSelector('.ui-animation-player[data-playing="true"]')
   assert.equal(await page.locator('.ui-style-card .ui-style-remove').count(), 0, '样式卡片没有删除控件')
   for (const theme of ['light', 'dark']) {
     await page.evaluate(theme => { document.documentElement.dataset.appTheme = theme }, theme)
-    for (const width of [320, 390, 694]) {
+    for (const width of [320, 390, 694, 1024]) {
       await page.setViewportSize({ width, height: 1022 })
+      assert.ok(await page.locator('#card-test-grid').evaluate(grid => {
+        const background = node => {
+          const { backgroundColor, backgroundImage, backgroundSize } = getComputedStyle(node)
+          return [backgroundColor, backgroundImage, backgroundSize].join('|')
+        }
+        const canvas = document.querySelector('#picker-canvas')
+        return getComputedStyle(canvas).backgroundColor === 'rgb(244, 244, 244)' &&
+          [...grid.querySelectorAll('.ui-style-preview[data-variant="joined"], .ui-animation-stage')]
+            .every(preview => background(preview) === background(canvas))
+      }), `${theme}/${width}: 样式卡片与图集画布复用柔和棋盘格`)
       const boxes = await page.locator('.ui-style-card').evaluateAll(cards => cards.map(card => {
         const box = card.getBoundingClientRect()
         return { width: Math.round(box.width), height: Math.round(box.height), overflow: [...card.querySelectorAll('.ui-style-preview, .ui-style-state, .ui-animation-stage')].some(el => el.scrollHeight > el.clientHeight + 1), horizontal: card.scrollWidth > card.clientWidth + 1 }
@@ -81,7 +92,7 @@ try {
   await page.keyboard.press('Enter')
   assert.equal(await textCard.getAttribute('data-clicked'), 'true', '保留键盘选中')
   assert.deepEqual(errors, [])
-  console.log('style-card UI: all six types equal-sized, no overflow at 320/390/694px in both themes; multi-animation, attached sound and keyboard selection passed')
+  console.log('style-card UI: all six types equal-sized, no overflow at 320/390/694/1024px in both themes; multi-animation, attached sound and keyboard selection passed')
 } finally {
   await browser.close()
   await server.close()

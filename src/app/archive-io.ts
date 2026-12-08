@@ -1,5 +1,5 @@
 import { chooseSkinPath, pickAndroidSkinFile } from "./native-picker"
-import { loadFormatModules, sogouPreview } from "./format-modules"
+import { bdaEditor, palmInspector, loadFormatModules, sogouPreview, sogouDocuments } from "./format-modules"
 import { isSupportedSkinPath } from "./skin-path"
 export { isSupportedSkinPath } from "./skin-path"
 import { resetPreviewViewport, setPreviewPanLocked } from "./preview-render"
@@ -8,12 +8,13 @@ import { showSkinLoadProgress, showFileOperationProgress, showFileOperationResul
 import { flushSourceAutosave, activateSourceWorkspace, sourceFilesPayload, decodeBase64Archive, sourceArchiveFromFiles } from "./source-workspace"
 import { ask } from "./ask.ts"
 import { appState } from "./state"
-import { releaseKeySound, keySoundBuffers, sourceDirectoryEnabledBySettings, isTauri, isAndroidTauri, exportTargets, LAST_SOURCE_WORKSPACE_KEY, isIOSWeb, isAndroidWeb, syncMobileShareLabel, mobilePortraitQuery } from "./canvas-interaction"
+import { releaseKeySound, keySoundBuffers, sourceDirectoryEnabledBySettings, isTauri, isAndroidTauri, exportTargets, LAST_SOURCE_WORKSPACE_KEY, isIOSWeb, isAndroidWeb, syncMobileShareLabel } from "./canvas-interaction"
 import { SkinArchive } from "../skin.ts"
+import { parseZip } from "../skin-zip.ts"
 import { releaseEmbeddedFonts } from "../atlas.ts"
 import { prefixedSourcePath } from "../source-tree.ts"
 import { exportFormatFromPath, exportName, skinFileName, type ExportFormat } from "../export.ts"
-import { bdaCompatibilityWarnings, type BdaPlatform } from "../bda-platform.ts"
+import { type BdaPlatform } from "../bda-platform.ts"
 import { releaseImagePreviewURL } from "../image-preview.ts"
 import { clearImageSlicePicker } from "./image-pickers"
 import { aiDesignStatus, aiDesignPanel, aiSessions, aiNewSession, theme, mode, device, canvasBackground, canvasWrap, documentName, saveButton, layout } from "./dom"
@@ -28,7 +29,7 @@ import { updateHistoryButtons, updateDirty, prepareDocumentReplacement } from ".
 import { fileRetentionLimit, recentSourceForPath, recentTemplateForSource, recordRecentFile } from "./recent-files"
 import { dismissLayoutOverview } from "./layout-overview"
 import { renderFiles } from "./file-tree"
-import { bdaAvailableLayoutPaths, preferredPath, isBdaLayoutPath } from "./bda-documents"
+import { preferredPath } from "./document-context"
 import { selectFile } from "./navigation"
 import { invoke } from "@tauri-apps/api/core"
 import { save } from "@tauri-apps/plugin-dialog"
@@ -36,11 +37,7 @@ import { type SourceFilePayload, type BrowserSaveFileHandle, type RecentFile } f
 import { readFile, writeFile } from "@tauri-apps/plugin-fs"
 import { flushNumberInputWheel } from "../number-input-wheel.ts"
 import { loadBdaBase, operationErrorLog } from "../operations.ts"
-import { isSsfPath, looksLikeSsf } from "../ssf/ssf-package.ts"
-import { ssfDocumentBytes } from "../ssf/ssf-package.ts"
-import { isSsfBoardPath } from "./ssf-documents"
-import { isSxiBoardAddress, preferredPalmBoard, sxiPointer } from "./sxi-documents"
-import { boardFileName } from "../palm/sxi-layout.ts"
+
 import { availableSkinThemes } from "./config-context"
 export async function loadArchive(
   bytes: Uint8Array | SkinArchive,
@@ -90,7 +87,7 @@ export async function loadArchive(
     updateFileOperationProgress(52, "正在生成搜狗皮肤预览…")
     await sogouPreview!.loadSogouTemplate()
   }
-  const bdaWarnings = bdaCompatibilityWarnings(nextArchive)
+  const bdaWarnings = nextArchive.format === "bda" ? bdaEditor!.bdaCompatibilityWarnings(nextArchive) : []
   if (bdaWarnings.length) clientLog.info("bda.compatibility.warning", { warnings: bdaWarnings.join("；") })
   updateFileOperationProgress(55, "正在建立编辑工作区…")
   releaseKeySound()
@@ -123,6 +120,7 @@ export async function loadArchive(
   appState.sourceTransfer = undefined
   const availableThemes = availableSkinThemes()
   if (!availableThemes.includes(theme.value)) theme.value = availableThemes[0] ?? "light"
+  mode.value = "edit"
   syncSegmentedControls()
   canvasWrap.dispatchEvent(new Event("preview-document-reset"))
   setPreviewPanLocked(localStorage.getItem("default-canvas-locked") !== "false")
@@ -130,7 +128,6 @@ export async function loadArchive(
   const initialDevice = preferredDevice === "canvas" ? canvasDeviceValue(canvasBackground.value as CanvasBackground) : preferredDevice
   if (initialDevice && Array.from(device.options).some((option) => option.value === initialDevice)) device.value = initialDevice
   resetPreviewViewport(true)
-  if (mobilePortraitQuery.matches) mode.value = "preview"
   canvasWrap.classList.remove("empty")
   appState.currentPath = path
   appState.currentTemplatePath = ""
@@ -149,16 +146,16 @@ export async function loadArchive(
   updateFileOperationProgress(68, "正在生成文件列表…")
   if (appState.fileOperationProgressVisible) await waitForInterfacePaint()
   renderFiles()
-  const bdaLayouts = bdaAvailableLayoutPaths()
+  const bdaLayouts = bdaEditor?.bdaAvailableLayoutPaths() ?? []
   appState.layoutPath = appState.archive.format === "bda" && !bdaLayouts.includes(preferredPath())
     ? bdaLayouts[0] ?? preferredPath()
-    : appState.archive.format === "sxi" ? preferredPalmBoard() ?? preferredPath()
+    : appState.archive.format === "sxi" ? palmInspector!.preferredPalmBoard() ?? preferredPath()
     : preferredPath()
-  const palmBoard = sxiPointer(appState.layoutPath)
-  appState.previewReturnName = palmBoard ? boardFileName(palmBoard[3]) : appState.layoutPath.split("/").pop() ?? layout.value
-  const initial = appState.archive.format === "bda" && isBdaLayoutPath(appState.layoutPath)
+  const palmBoard = palmInspector?.sxiPointer(appState.layoutPath)
+  appState.previewReturnName = palmBoard ? palmInspector!.boardFileName(palmBoard[3]) : appState.layoutPath.split("/").pop() ?? layout.value
+  const initial = appState.archive.format === "bda" && bdaEditor?.isBdaLayoutPath(appState.layoutPath)
     ? appState.layoutPath
-    : appState.archive.names().includes(appState.layoutPath) || isSsfBoardPath(appState.layoutPath) || isSxiBoardAddress(appState.layoutPath)
+    : appState.archive.names().includes(appState.layoutPath) || sogouDocuments?.isSsfBoardPath(appState.layoutPath) || palmInspector?.isSxiBoardAddress(appState.layoutPath)
       ? appState.layoutPath
       : (isNew ? nextArchive.names().find(name => /\/skin\/(?:port|land)\/(?!gen\.ini$)[^/]+\.ini$/i.test(name)) : undefined)
         ?? nextArchive.names().find(name => nextArchive.isText(name))
@@ -252,7 +249,7 @@ export async function loadSourceWorkspace(path: string, skinPath = "", template?
       data: typeof file.data === "string" ? decodeBase64Archive(file.data) : file.data,
     }))
   if (!sourceFiles.length) throw new Error("源码文件夹为空")
-  const sourceArchive = sourceArchiveFromFiles(sourceFiles, exportFormatFromPath(skinPath || name))
+  const sourceArchive = await sourceArchiveFromFiles(sourceFiles, exportFormatFromPath(skinPath || name))
   const connected = !template || sourceDirectoryEnabledBySettings()
   await loadArchive(sourceArchive, skinPath, Boolean(template), connected ? path : "", skinPath || template ? "" : name, sourcePrefix)
   if (template) {
@@ -294,9 +291,20 @@ export async function openSkinBytes(bytes: Uint8Array, path: string): Promise<bo
       return true
     }
   }
-  const ssf = isSsfPath(path) || (path.startsWith("content://") && looksLikeSsf(bytes))
-
-  await loadArchive(ssf ? await ssfDocumentBytes(bytes) : bytes, path)
+  let ssf = exportFormatFromPath(path) === "ssf"
+  if (!ssf && path.startsWith("content://")) {
+    try {
+      ssf = parseZip(bytes).entries.some(({ name }) => name === "phoneTheme.ini")
+    } catch {
+      // Unknown container: keep the existing SSF identification fallback for URI imports.
+      ssf = (await import("../ssf/ssf-package.ts")).looksLikeSsf(bytes)
+    }
+  }
+  if (ssf) {
+    const { ssfDocumentBytes } = await import("../ssf/ssf-package.ts")
+    bytes = await ssfDocumentBytes(bytes)
+  }
+  await loadArchive(bytes, path)
   return true
 }
 

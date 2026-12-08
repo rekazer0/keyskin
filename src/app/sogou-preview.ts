@@ -3,16 +3,26 @@ import { IniDocument } from "../ini.ts"
 import type { SkinArchive } from "../skin.ts"
 import type { SsfPackage, SsfTheme } from "../ssf/ssf-package.ts"
 import { animateSsfScene } from "../ssf/ssf-motion.ts"
+import { SsfLook } from "../ssf/ssf-look.ts"
 import { SsfStyles, ssfBoardScene, ssfCandidateScene } from "../ssf/ssf-scene.ts"
 import { preview, previewDevicePixelWidth, toolbarPreview } from "./canvas-interaction"
 import { toolbarConfigPath } from "./config-context"
 import { hintPreviewEnabled } from "./dom"
 import { ssfDocumentPackage } from "./ssf-preview"
-import { ssfSkeleton } from "./ssf-documents"
+import { ssfPackage, ssfSkeleton, ssfTheme } from "./ssf-documents"
 import { appState } from "./state"
 import { setCandidateScenes, type CandidateText } from "./candidate-scenes"
 
 export { loadSogouTemplate, rebuildSsfPreview, switchSsfPreviewLayout } from "./ssf-preview"
+
+export function ssfCandidateLook(archive: SkinArchive, width: number): SsfLook {
+  return new SsfLook(ssfDocumentPackage(archive), ssfTheme(), [], width)
+}
+
+export async function ssfToolbarImages() {
+  const pkg = ssfPackage(), archive = appState.archive
+  return pkg && archive ? new SsfStyles(archive, pkg, ssfTheme()).toolbarImages() : []
+}
 
 export function ssfScenes(archive: SkinArchive, draft?: SsfPackage): boolean {
   const template = appState.sogouTemplate

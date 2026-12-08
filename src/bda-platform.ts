@@ -2,6 +2,7 @@ import { strFromU8, strToU8 } from "fflate"
 import { convertBdaAppearancePlatform, convertBdaSoundPlatform, IOS_BDA_PANELS } from "./bda-encode.ts"
 import { decodeBdaAppearance, decodeBdaSoundConfig } from "./bda-decode.ts"
 import { SkinArchive } from "./skin.ts"
+import { declaredSkinPlatform } from "./export.ts"
 
 export type BdaPlatform = "ios" | "android" | "unknown"
 
@@ -104,8 +105,6 @@ export function bdaCompatibilityWarnings(archive: SkinArchive): string[] {
 
 /** The keyboard that draws the skin: BDI is iOS; a BDS declared for iOS only, or an iOS BDA, too. */
 export function skinPlatform(archive: SkinArchive): Exclude<BdaPlatform, "unknown"> {
-  if (archive.format === "bdi") return "ios"
   if (archive.format === "bda") return bdaPlatform(archive) === "ios" ? "ios" : "android"
-  const declared = infoValue(archive, "SupportPlatform")?.toUpperCase() ?? ""
-  return declared.includes("I") && !declared.includes("A") ? "ios" : "android"
+  return declaredSkinPlatform(archive)
 }

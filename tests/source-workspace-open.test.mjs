@@ -131,14 +131,14 @@ test('full directory notifications keep pending local edits, additions and delet
   const noop = () => {}
   const pending = new Set(['port/modified.ini', 'port/added.ini', 'port/deleted.ini'])
   const context = run(declarations('refreshExternalSourceFiles', 'sourcePathForWorkspace', 'sourceWriteKey'), {
-    sourcePathLookup, consumeSourceWriteSnapshot, archive, sourceWorkspacePath: '/dark', sourceWorkspacePrefix: 'dark/',
+    Uint8Array, sourcePathLookup, consumeSourceWriteSnapshot, archive, sourceWorkspacePath: '/dark', sourceWorkspacePrefix: 'dark/',
     sourceWriteSnapshots: new Map(), pendingSourcePaths: pending, navigator: { userAgent: '' },
     invoke: async () => [
       { path: '', data: null, directory: true },
       ...['modified', 'deleted', 'remote'].map(key => ({ path: `port/${key}.ini`, data: [...strToU8('on disk')], directory: false })),
     ],
-    updateHistoryButtons: noop, renderFiles: noop, selectFile: noop, refreshBdaLayout: noop,
-    refreshPreview: noop, populateKeyInspector: noop, updateDirty: noop, showStatus: noop,
+    updateHistoryButtons: noop, renderFiles: noop, selectFile: noop,
+    refreshPreview: noop, populateKeyInspector: noop, updateDirty: noop, showStatus: noop, showError: assert.fail,
   })
   await context.refreshExternalSourceFiles('/dark', [''])
   assert.equal(archive.getText('dark/skin/port/modified.ini'), 'modified')

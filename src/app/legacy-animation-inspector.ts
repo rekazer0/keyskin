@@ -46,7 +46,7 @@ import {
   type LegacyAnimationTimeline,
 } from "../legacy-animation.ts"
 import { preview } from "./canvas-interaction"
-import { visualResolver } from "./bda-documents"
+import { visualResolver } from "./document-context"
 import { legacyAnimationConfigPath, setSourceValue, styleConfigPath } from "./config-context"
 import { commitBytes, commitText, commitTextChanges, isEditing, updateDirty, updateHistoryButtons } from "./edit-history"
 import { runFileOperation, showFileOperationProgress, updateFileOperationProgress } from "./file-operations"
@@ -622,6 +622,7 @@ export function decorateStyleAnimationField(row: HTMLElement, styleID: string, k
     name: input,
     kind: styleKindIcon("anim"),
     reference: { label: "更换动画", run: states[0].onClick! },
+    previewActions: states.map((state, index) => ({ label: states.length === 1 ? "更换动画" : `更换动画 ${index + 1}`, run: () => state.onClick?.(false) })),
     states,
     disabled: input.disabled,
   }))

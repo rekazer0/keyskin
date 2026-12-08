@@ -1,9 +1,6 @@
+import { palmInspector, sogouDocuments } from "./format-modules"
 import { asObject } from "../palm/sxi-ini.ts"
 import { closeDialog } from "../motion.ts"
-import { editSxi } from "./sxi-fields"
-import { palmKeyForegrounds, palmKeyPointer, palmValue, setPalmStyleImage } from "./sxi-styles"
-import { addPalmStyle, palmTileSlices, setPalmTile } from "../palm/palm-style-edit.ts"
-import { openPalmSkin, palmTheme } from "./sxi-documents"
 import { IniDocument } from "../ini.ts"
 import { appState } from "./state"
 import { styleConfigPath, effectiveKeyValue, currentSkinState, setSourceValue } from "./config-context"
@@ -22,7 +19,6 @@ import { theme, orientation, pickerDialog, pickerFrame } from "./dom"
 import { nativePickerWindow, pickerEmitter, pickerListener } from "../picker-channel.ts"
 import { WHOLE_IMAGE_INDEX } from "../slice-picker-canvas.ts"
 import { type TileRect, nextTileIndex, tileSlices, updateTileSlice, withTileHeader } from "../tiles.ts"
-import { ssfPackage, ssfThemeFolder } from "./ssf-documents"
 
 function selectedStyleImageSections(source: "BACK_STYLE" | "FORE_STYLE"): { document: IniDocument; path: string; sections: string[] } | undefined {
   if (!appState.archive || !appState.layoutDocument || !appState.selectedKeySections.length) return
@@ -73,16 +69,16 @@ function updateSelectedImageReference(target: StyleImagePickerTarget, value: str
     const input = appState.stylePickerTarget
     if (!ids.length && input?.dataset.keyField !== "FORE_STYLE") return false
     let added: string | undefined
-    editSxi((skin) => {
-      if (ids.length) return setPalmStyleImage(skin, ids, pressed, value)
+    palmInspector!.editSxi((skin) => {
+      if (ids.length) return palmInspector!.setPalmStyleImage(skin, ids, pressed, value)
       // A new image layer on the selected keys: the foreground card's 添加, or an empty card.
-      added = addPalmStyle(skin, palmTheme(), { s_2: { normal: value, ...pressed ? { hl: value } : {} } })
+      added = palmInspector!.addPalmStyle(skin, palmInspector!.palmTheme(), { s_2: { normal: value, ...pressed ? { hl: value } : {} } })
       const state = currentSkinState()
       for (const section of appState.selectedKeySections) {
-        const pointer = palmKeyPointer(skin, section, state)
-        const model = pointer && asObject(palmValue(skin, pointer))
+        const pointer = palmInspector!.palmKeyPointer(skin, section, state)
+        const model = pointer && asObject(palmInspector!.palmValue(skin, pointer))
         if (!model) throw new Error(`找不到手心按键 ${section}`)
-        const fores = palmKeyForegrounds(skin, section, state)
+        const fores = palmInspector!.palmKeyForegrounds(skin, section, state)
         if (input?.dataset.styleReferenceAppend === "true") fores.push(Number(added))
         else fores[Number(input?.dataset.styleReferenceIndex ?? 0)] = Number(added)
         model.b = { ...asObject(model.b), base_f: fores }
@@ -204,8 +200,8 @@ export function pickableImagePaths(): string[] {
   const archive = appState.archive
   const names = archive?.names() ?? []
   if (archive?.format !== "ssf") return resourceImagePaths(names, theme.value, orientation.value)
-  const pkg = ssfPackage()
-  const roots = [ssfThemeFolder(), pkg && `${pkg.resolution}/`, "default/", "default/res/"].filter((root): root is string => Boolean(root))
+  const pkg = sogouDocuments!.ssfPackage()
+  const roots = [sogouDocuments!.ssfThemeFolder(), pkg && `${pkg.resolution}/`, "default/", "default/res/"].filter((root): root is string => Boolean(root))
   return names.filter((path) => /\.(?:png|webp|jpe?g)$/i.test(path)
     && roots.some((root) => path.startsWith(root) && !path.slice(root.length).includes("/")))
 }
@@ -269,8 +265,8 @@ export async function applyImageSliceSelection(index: number, newStyle = false):
       const previous = appState.undoStack.at(-1)
       if (archive.format === "sxi") {
         index = 1
-        editSxi(skin => setPalmTile(skin, path, { index, source }))
-        if (!palmTileSlices(openPalmSkin(), path).some(slice => slice.index === index)) return
+        palmInspector!.editSxi(skin => palmInspector!.setPalmTile(skin, path, { index, source }))
+        if (!palmInspector!.palmTileSlices(palmInspector?.openPalmSkin(), path).some(slice => slice.index === index)) return
       } else {
         const tilePath = path.replace(/\.png$/i, ".til")
         const before = archive.getBytes(tilePath)
@@ -312,7 +308,7 @@ export function openImageSlicePicker(path: string, target: StyleImagePickerTarge
   appState.pickerPath = path
   appState.pickerTarget = target
   const tilePathForPicker = path.replace(/\.png$/i, ".til")
-  appState.pickerSlices = appState.archive.format === "sxi" ? palmTileSlices(openPalmSkin(), path)
+  appState.pickerSlices = appState.archive.format === "sxi" ? palmInspector!.palmTileSlices(palmInspector?.openPalmSkin(), path)
     : appState.archive.isText(tilePathForPicker) ? tileSlices(IniDocument.parse(appState.archive.getText(tilePathForPicker))) : []
   appState.pickerSelectedIndex = !appState.pickerSlices.length && selectedSource
     ? WHOLE_IMAGE_INDEX

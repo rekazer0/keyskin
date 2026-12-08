@@ -1,3 +1,5 @@
+import type { SkinArchive } from "./skin.ts"
+
 /** Package formats the editor opens, edits and saves in place. */
 export type ExportFormat = "bdi" | "bds" | "bda" | "ssf" | "sxi" | "it" | "itx"
 
@@ -55,4 +57,10 @@ export function summarizeWarnings(warnings: readonly string[]): string[] {
     const [, subject, gap, rest] = WARNING_SUBJECT.exec(warning)!
     return [`${subject} 等 ${count} 处${rest.startsWith("的") ? "" : gap}${rest}`]
   })
+}
+
+export function declaredSkinPlatform(archive: SkinArchive): "ios" | "android" {
+  if (archive.format === "bdi") return "ios"
+  const declared = (archive.hasFile("Info.txt") ? archive.getText("Info.txt").match(/^SupportPlatform=(.*)$/mi)?.[1].trim().toUpperCase() : undefined) ?? ""
+  return declared.includes("I") && !declared.includes("A") ? "ios" : "android"
 }

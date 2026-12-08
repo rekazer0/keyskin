@@ -3,11 +3,13 @@ import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { unzipSync } from 'fflate'
 import { SkinArchive } from '../src/skin.ts'
-import { skinFileName } from '../src/export.ts'
-import { isSsfPath, looksLikeSsf } from '../src/ssf/ssf-package.ts'
-import { ssfDocumentBytes } from '../src/ssf/ssf-convert.ts'
+import { exportFormatFromPath, skinFileName } from '../src/export.ts'
+import { parseZip } from '../src/skin-zip.ts'
+import * as ssfPackage from '../src/ssf/ssf-package.ts'
 import { skinContainer, ssfFixture } from './helpers/ssf-fixture.mjs'
 import { declarations, run } from './helpers/app-source.mjs'
+
+const { ssfDocumentBytes } = ssfPackage
 
 for (const android of [true, false]) {
   test(`native skin picker uses ${android ? 'the read-write Android document picker' : 'desktop extension filters'}`, async () => {
@@ -115,8 +117,12 @@ test('Android content URIs open ZIP SSF, encrypted SSF and Baidu skins by their 
   ]) {
     const path = 'content://provider/document/42'
     let loaded = false
-    const context = run(declarations('loadNativePath', 'openSkinBytes', 'isSupportedSkinPath', 'UNSUPPORTED_SKIN_MESSAGE'), {
-      isSsfPath, looksLikeSsf, ssfDocumentBytes,
+    const modules = []
+    const code = declarations('loadNativePath', 'openSkinBytes', 'isSupportedSkinPath', 'UNSUPPORTED_SKIN_MESSAGE')
+    // The VM runs extracted declarations, so provide the dynamic module through its loader stub.
+    const context = run(code.replaceAll('import("../ssf/ssf-package.ts")', 'importSsfPackage()'), {
+      exportFormatFromPath, parseZip,
+      importSsfPackage: async () => { modules.push('ssf'); return ssfPackage },
       sourceDirectoryEnabledBySettings: () => false,
       readFile: async (uri) => { assert.equal(uri, path); return bytes },
       readNativeSkinFile: () => assert.fail('content URIs must use the filesystem plugin'),
@@ -128,6 +134,7 @@ test('Android content URIs open ZIP SSF, encrypted SSF and Baidu skins by their 
     })
     assert.equal(await context.loadNativePath(path), true)
     assert.equal(loaded, true)
+    assert.equal(modules.includes('ssf'), format === 'ssf', 'only SSF imports its package module')
     await assert.rejects(context.loadNativePath('/invalid.txt'), /仅支持/)
   }
 })

@@ -1,8 +1,8 @@
+import { sogouDocuments } from "../format-modules"
 import { openResourceImageParameters } from "../resource-image-preview"
 import { isLayerImagePath } from "../preview-layer-files"
 import { bindDialog, confirmDeletion } from "../ask"
-import { renameResourceImage } from "../image-rename"
-import { ssfPackage, ssfTheme } from "../ssf-documents"
+
 import { $, settingsWorkspace, aiDesignChat, pickerDialog, pickerFrame, theme, orientation, inspectorResizeHandle, resourceGallery, resourceUploadButton, resourceUploadInput, resourceDownloadButton, resourceRenameButton, resourceDeleteButton, resourceDetail, resourceBackButton, device, clearSimulationButton, simulatedOutput, toolbarMenus, mode } from "../dom"
 import { closeDialog } from "../../motion.ts"
 import { applyImageSliceSelection, resourcePickerPayload, selectImageResource, emitPickerView, emitToPicker, onPickerEvent } from "../image-pickers"
@@ -36,7 +36,7 @@ import { closeSourceFind, updateSourceHighlight, updateInspectorView } from "../
 import { initInspectorShell } from "../../inspector-shell.ts"
 import { resourceWindow } from "../resource-grid-window"
 import { bindListboxKeys } from "../../dom-element.ts"
-import { resizeMobileInspector } from "../mobile-inspector"
+import { collapseMobileInspector, exitMobileInspectorFullscreen } from "../mobile-inspector"
 import { closeLayoutOverview } from "../layout-overview"
 import { clearMobilePickerPreview, previewMobilePickerSelection } from "../mobile-picker-preview"
 
@@ -83,7 +83,7 @@ export function wireResourcesAndStartup(): void {
   })
   void onPickerEvent<{ styleID: string }>("style-library-duplicate", ({ styleID }) => { if (duplicateStyle(styleID)) void emitStyleLibrary() })
   void onPickerEvent<{ filename: string }>("style-library-play", ({ filename }) => {
-    const path = appState.archive?.format === "ssf" ? ssfPackage()?.soundPath(ssfTheme(), filename)
+    const path = appState.archive?.format === "ssf" ? sogouDocuments!.ssfPackage()?.soundPath(sogouDocuments!.ssfTheme(), filename)
       : soundPathForFilename(appState.archive?.names() ?? [], theme.value, orientation.value, filename)
     if (path) playSoundPath(path)
   })
@@ -98,7 +98,12 @@ export function wireResourcesAndStartup(): void {
     card.dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey }))
     card.focus()
   }, () => resourceWindow)
-  resourceRenameButton.addEventListener("click", renameResourceImage)
+  resourceRenameButton.addEventListener("click", () => {
+    const { archive, selectedResourceGalleryPath } = appState
+    void import("../image-rename").then(({ renameResourceImage }) => {
+      if (appState.archive === archive && appState.selectedResourceGalleryPath === selectedResourceGalleryPath) renameResourceImage()
+    }).catch(error => showError(error, "加载重命名"))
+  })
   resourceGallery.addEventListener("keydown", (event) => {
     if (!event.defaultPrevented && event.key === "F2" && !resourceRenameButton.disabled && !resourceRenameButton.hidden) {
       event.preventDefault()
@@ -373,10 +378,10 @@ export function wireResourcesAndStartup(): void {
           return
         }
         if (root.dataset.mobilePage !== "home") {
+          if (exitMobileInspectorFullscreen()) return
           const returningToEditor = root.dataset.mobilePage !== "edit" || appState.inspectorTab === "source"
           if (returningToEditor) $("#mobile-back").click()
-          else if (mode.value === "edit" && root.dataset.mobilePanel !== "peek") resizeMobileInspector(root.dataset.mobilePanel === "expanded" ? 50 : 90)
-          else $("#mobile-back").click()
+          else if (mode.value !== "edit" || !collapseMobileInspector()) $("#mobile-back").click()
           return
         }
       }
@@ -468,7 +473,6 @@ export function wireResourcesAndStartup(): void {
       })().catch((error) => showError(error, "处理拖入文件"))
     })
   }
-  mode.value = "preview"
   applyModeState()
   syncDeviceControlIcon()
   updateDevicePreview()

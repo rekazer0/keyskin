@@ -1,23 +1,14 @@
 // Where parts of a Palm skin.json are written in its text, so the source editor can mark and reveal
 // the selection: a part by its pointer, a board's keys, state keys and list by their canvas sections.
 
-import { jsonPropertyRanges } from "../highlight.ts"
+import { jsonPropertyRanges, jsonFragmentRange } from "../highlight.ts"
 
-/** Where the part at `pointer` (object keys from the root) is written in skin.json's text. */
-export function sxiFragmentRange(text: string, pointer: readonly string[]): readonly [number, number] | undefined {
-  let range: readonly [number, number] = [0, text.length]
-  for (const part of pointer) {
-    const inner = jsonPropertyRanges(text.slice(range[0], range[1]), [part])[0]
-    if (!inner) return
-    range = [range[0] + inner[0], range[0] + inner[1]]
-  }
-  return range
-}
+export { jsonFragmentRange as sxiFragmentRange } from "../highlight.ts"
 
 // Locate whole key objects, respecting nested braces and escaped strings in JSON.
 export function sxiSectionRanges(text: string, sections: readonly string[], pointer: readonly string[] = []): Array<readonly [number, number]> {
   if (pointer.length) {
-    const range = sxiFragmentRange(text, pointer)
+    const range = jsonFragmentRange(text, pointer)
     if (!range) return []
     return sxiSectionRanges(text.slice(range[0], range[1]), sections).map(([start, end]) => [start + range[0], end + range[0]] as const)
   }

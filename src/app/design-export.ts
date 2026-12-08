@@ -1,3 +1,4 @@
+import { sogouDocuments } from "./format-modules"
 import type { Layer } from "ag-psd"
 import { exportName } from "../export.ts"
 import { drawInputBarBackground } from "../preview-draw.ts"
@@ -8,12 +9,13 @@ import { psdKeyActions, psdPanelGroup, type PsdSkinBoard, type PsdBox } from "..
 import { crc32 } from "../zip-write.ts"
 import { flushNumberInputWheel } from "../number-input-wheel.ts"
 import { writeToChosenFile } from "./archive-io"
-import { bdaAvailableLayoutPaths, refreshBdaLayout, textDocument } from "./bda-documents"
+import { bdaAvailableLayoutPaths, refreshBdaLayout } from "./bda-documents"
+import { textDocument } from "./document-context"
 import { applySkinState, candidateBackgroundPreview, preview, source, toolbarPreview } from "./canvas-interaction"
 import { candidateArea, candidateBackgroundCanvas, candidateInputBackgroundCanvas, documentName, layout, orientation, simulatedOutput, skinState, theme, toolbarCanvas, toolbarStrip } from "./dom"
 import { logShareExport, showFileOperationProgress, updateFileOperationProgress, waitForInterfacePaint } from "./file-operations"
 import { keyboardInputRowShown, refreshPreview } from "./preview-render"
-import { isSsfBoardPath, ssfBoardDocument, ssfSkeleton } from "./ssf-documents"
+
 import { palmBoardTypes, sxiBoardAddress } from "./sxi-documents"
 import { boardFileName } from "../palm/sxi-layout.ts"
 import { appState } from "./state"
@@ -24,7 +26,7 @@ function variantLayoutPaths(): string[] {
   const archive = appState.archive!
   switch (archive.format) {
     case "sxi": return palmBoardTypes().map(type => sxiBoardAddress(type))
-    case "ssf": return ssfSkeleton()?.names().filter(isSsfBoardPath) ?? []
+    case "ssf": return sogouDocuments?.ssfSkeleton()?.names().filter(sogouDocuments!.isSsfBoardPath) ?? []
     case "bda": return bdaAvailableLayoutPaths()
     default: {
       const prefix = `${theme.value}/skin/${orientation.value}/`
@@ -118,7 +120,7 @@ async function captureLayouts(reserve: (pixels: number) => void) {
         if (archive.format === "bda") {
           if (!refreshBdaLayout(path)) continue
         } else {
-          const document = archive.format === "ssf" ? ssfBoardDocument(path) : palm ? undefined : textDocument(path)
+          const document = archive.format === "ssf" ? sogouDocuments?.ssfBoardDocument(path) : palm ? undefined : textDocument(path)
           if (!palm && (!document || !previewItems(document).length)) continue
           appState.layoutPath = path
           appState.layoutDocument = document

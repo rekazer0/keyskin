@@ -1,12 +1,9 @@
+import { bdaEditor, palmInspector } from "./format-modules"
 import { confirmDeletion } from "./ask"
 import type { JsonObject } from "../palm/sxi-ini.ts"
 import { type BdaTileUsage } from "./types"
 import { appState } from "./state"
-import { currentBdaAppearance } from "./bda-documents"
 import { type TileSlice, type TileRect, nextTileIndex, tileSlices, tileCorners, type TilePoint, tileStretchMargins, updateTileSlice, removeTileSlice, moveTileRect, duplicateTileSlice, withTileHeader } from "../tiles.ts"
-import { bdaStyleID } from "../bda.ts"
-import { decodeBdaAppearance } from "../bda-decode.ts"
-import { updateBdaImageInnerRect } from "../bda-encode.ts"
 import { sourceName, workspaceImage, atlasCanvas, tilePreviewWrap, tileInspector, bdaTileUsage, tileSourceFieldsGroup, tileInnerTitle, newTileButton, duplicateTileButton, deleteTileButton, moveTileButton, tileTitle, tileSourceFields, tileInnerFields, resourceGallery } from "./dom"
 import { setSourceValue } from "./config-context"
 import { IniDocument } from "../ini.ts"
@@ -19,9 +16,6 @@ import { decodePngMask, showImage, showStatus } from "./file-operations"
 import { detectAtlasCells } from "../layout-scan.ts"
 import { type Change } from "../history.ts"
 import { SXI_SKIN_PATH, encodeSkinJson, parseSkinJson } from "../palm/sxi-json.ts"
-import { editSxi } from "./sxi-fields"
-import { palmTileSlices, removePalmTile, setPalmTile, setPalmTiles } from "../palm/palm-style-edit.ts"
-import { openPalmSkin, refreshSxiDocument } from "./sxi-documents"
 import { prepareResourceImage, renderResourceInspector } from "./resource-inspector"
 import { drawAtlasTilePreview } from "./atlas-tile-preview"
 import { decodeAtlasDraftCanvas, restoreAtlasDraft, stageAtlasChanges } from "./atlas-draft"
@@ -45,12 +39,12 @@ function pngPixelSize(bytes: Uint8Array | undefined): readonly [number, number] 
 }
 
 export function bdaImageTiles(path: string): { slices: TileSlice[]; usages: BdaTileUsage[] } {
-  const info = currentBdaAppearance()
+  const info = bdaEditor?.currentBdaAppearance()
   const size = pngPixelSize(appState.archive?.getBytes(path))
   if (!info || !size) return { slices: [], usages: [] }
   const resourceID = bdaImageResourceID(path)
   const draft = appState.atlasEdits?.get(info.path)
-  const appearance = draft?.kind === "bytes" && draft.after ? decodeBdaAppearance(draft.after) : info.appearance
+  const appearance = draft?.kind === "bytes" && draft.after ? bdaEditor!.decodeBdaAppearance(draft.after) : info.appearance
   const matches = [...appearance.imageStyles].flatMap(([key, style]) => [
     { ref: { type: "image" as const, key }, highlighted: false, atom: style.normalImage },
     { ref: { type: "image" as const, key }, highlighted: true, atom: style.highlightImage },
@@ -60,7 +54,7 @@ export function bdaImageTiles(path: string): { slices: TileSlice[]; usages: BdaT
     index: index + 1,
     ref,
     highlighted,
-    label: `STYLE ${bdaStyleID(ref)} · ${highlighted ? "按下" : "正常"}`,
+    label: `STYLE ${bdaEditor!.bdaStyleID(ref)} · ${highlighted ? "按下" : "正常"}`,
   }))
   const slices = matches.map(({ atom }, index) => ({
     index: index + 1,
@@ -90,7 +84,7 @@ export function slicesEditable(): boolean {
 /** 资源检查器只读取切片，不改变编辑中的图片或撤销历史。 */
 export function resourceImageSlices(path: string): TileSlice[] {
   if (sliceStore() === "bda") return bdaImageTiles(path).slices
-  if (sliceStore() === "palm") return palmTileSlices(openPalmSkin(), path)
+  if (sliceStore() === "palm") return palmInspector!.palmTileSlices(palmInspector?.openPalmSkin(), path)
   if (sliceStore() === "none") return []
   const til = path.replace(/\.png$/i, ".til")
   return tileSlices(IniDocument.parse(appState.archive?.isText(til) ? appState.archive.getText(til) : ""))
@@ -125,7 +119,7 @@ export function finishAtlasEdits(save: boolean, back: () => void): void {
   if (save && changes?.size) {
     // Leaving the image workspace refreshes the keyboard from the saved archive.
     if (appState.resourceConfigActive && appState.resourceInspectorMode === "image") updateDirty()
-    else if (sliceStore() === "palm") refreshSxiDocument()
+    else if (sliceStore() === "palm") palmInspector!.refreshSxiDocument()
     else {
       refreshPreview()
       populateKeyInspector()
@@ -162,7 +156,7 @@ function writeTileText(path: string, before: string, after: string, coalesce = f
 }
 
 function editPalmTiles(change: (skin: JsonObject) => void, coalesce = false, image?: Extract<Change, { kind: "bytes" }>): void {
-  if (!appState.atlasEdits && !image) return editSxi(change, coalesce)
+  if (!appState.atlasEdits && !image) return palmInspector!.editSxi(change, coalesce)
   const before = tileText(SXI_SKIN_PATH)
   const skin = parseSkinJson(before)
   const baseline = encodeSkinJson(skin)
@@ -174,7 +168,7 @@ function editPalmTiles(change: (skin: JsonObject) => void, coalesce = false, ima
 function reloadPalmSlices(selected = appState.selectedTileIndex, path = appState.selectedResourcePath): void {
   const text = tileText(SXI_SKIN_PATH)
   const staged = appState.atlasEdits?.has(SXI_SKIN_PATH)
-  appState.slices = palmTileSlices(staged ? parseSkinJson(text) : openPalmSkin(), path)
+  appState.slices = palmInspector!.palmTileSlices(staged ? parseSkinJson(text) : palmInspector?.openPalmSkin(), path)
   appState.selectedTileIndex = appState.slices.some((slice) => slice.index === selected) ? selected : undefined
   setSourceValue(text)
   updateSourceHighlight()
@@ -522,7 +516,7 @@ export function atlasPoint(event: Pick<PointerEvent, "clientX" | "clientY">): Ti
 }
 
 function commitBdaTileInnerRect(rect: TileRect): void {
-  const info = currentBdaAppearance()
+  const info = bdaEditor?.currentBdaAppearance()
   const usage = selectedBdaTileUsage()
   const slice = appState.slices.find((item) => item.index === appState.selectedTileIndex)
   if (!info || !usage || !slice || !isEditing()) return
@@ -531,7 +525,7 @@ function commitBdaTileInnerRect(rect: TileRect): void {
   if (x + width > slice.source[2] || y + height > slice.source[3]) return
   const staged = appState.atlasEdits?.get(info.path)
   const before = staged?.kind === "bytes" ? staged.after ?? info.bytes : info.bytes
-  const after = updateBdaImageInnerRect(before, usage.ref, usage.highlighted, rect)
+  const after = bdaEditor!.updateBdaImageInnerRect(before, usage.ref, usage.highlighted, rect)
   if (appState.atlasEdits) {
     stageAtlasChanges([{ kind: "bytes", path: info.path, before, after }])
     slice.inner = rect
@@ -622,9 +616,9 @@ export function commitTiles(slices: TileSlice[], keepSelection: boolean, coalesc
     }
   }
   if (sliceStore() === "palm") {
-    editPalmTiles(skin => { for (const slice of slices) setPalmTile(skin, path, slice) }, coalesce, image)
+    editPalmTiles(skin => { for (const slice of slices) palmInspector!.setPalmTile(skin, path, slice) }, coalesce, image)
     updateExpandedImage()
-    if (expanded && !appState.atlasEdits) refreshSxiDocument()
+    if (expanded && !appState.atlasEdits) palmInspector!.refreshSxiDocument()
     return reloadPalmSlices(selected)
   }
   const before = appState.tileDocument.toString()
@@ -668,7 +662,7 @@ export async function autoSliceSelectedImage(): Promise<void> {
     if (sliceStore() === "palm") {
       appState.selectedTileGroup = []
       appState.tileSelectionAnchor = undefined
-      editPalmTiles((skin) => setPalmTiles(skin, path, cells.map((source, index) => ({ index: index + 1, source }))))
+      editPalmTiles((skin) => palmInspector!.setPalmTiles(skin, path, cells.map((source, index) => ({ index: index + 1, source }))))
       reloadPalmSlices(1)
       showStatus(`已自动切片 ${cells.length} 个区域`)
       return
@@ -735,7 +729,7 @@ export async function deleteSelectedTile(): Promise<void> {
   if (sliceStore() === "palm") {
     // Palm styles find a slice by its IMG id, so the others keep their numbers.
     const [path, index] = [appState.selectedResourcePath, appState.selectedTileIndex]
-    editPalmTiles((skin) => removePalmTile(skin, path, index))
+    editPalmTiles((skin) => palmInspector!.removePalmTile(skin, path, index))
     return reloadPalmSlices(undefined)
   }
   const before = appState.tileDocument.toString()

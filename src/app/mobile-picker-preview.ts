@@ -4,7 +4,7 @@ import { type Visual } from "../atlas"
 import { appState } from "./state"
 import { mobilePortraitQuery, preview } from "./canvas-interaction"
 import { pickerDialog } from "./dom"
-import { visualResolver } from "./bda-documents"
+import { visualResolver } from "./document-context"
 import { pngImage } from "./file-operations"
 
 export function clearMobilePickerPreview(): void {

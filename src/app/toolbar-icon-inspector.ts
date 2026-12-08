@@ -1,7 +1,7 @@
 import { drawVisualPreview, type ToolbarVisual } from "../atlas.ts"
 import { element } from "../dom-element.ts"
 import { appState } from "./state"
-import { visualResolver } from "./bda-documents"
+import { visualResolver } from "./document-context"
 import { commitBatch, isEditing, updateDirty } from "./edit-history"
 import { refreshPreview } from "./preview-render"
 import { runFileOperation } from "./file-operations"
@@ -11,12 +11,10 @@ import { tileSlices, updateTileSlice, type TileRect } from "../tiles.ts"
 import { IniDocument } from "../ini.ts"
 import type { Change } from "../history.ts"
 import { createIcon } from "../icons.ts"
-import { SsfStyles } from "../ssf/ssf-scene.ts"
-import { openPalmSkin, sxiPointer } from "./sxi-documents"
+import { palmInspector, sogouPreview } from "./format-modules"
 import { actionDescription } from "../actions.ts"
 import { actionText, asObject } from "../palm/sxi-ini.ts"
 import { sxiFragment } from "../palm/sxi-json.ts"
-import { ssfPackage, ssfTheme } from "./ssf-documents"
 import { decodeSkinText } from "../palm/palm-ini.ts"
 
 /** 只在确认替换后补齐缺失的声明；保留原 XML 的其他功能与状态。 */
@@ -135,12 +133,11 @@ function drawToolbarIconPreview(preview: HTMLElement, visual: ToolbarVisual): vo
 }
 
 async function toolbarImages(): Promise<ToolbarVisual[]> {
-  const pkg = ssfPackage()
-  if (pkg && appState.archive) return new SsfStyles(appState.archive, pkg, ssfTheme()).toolbarImages()
+  if (appState.archive?.format === "ssf") return sogouPreview!.ssfToolbarImages()
   const resolver = visualResolver()
   const visuals = await resolver?.resolveToolbarImages(Number.POSITIVE_INFINITY) ?? []
-  const skin = openPalmSkin()
-  const pointer = sxiPointer(appState.selectedPath)
+  const skin = palmInspector?.openPalmSkin()
+  const pointer = palmInspector?.sxiPointer(appState.selectedPath)
   if (!skin || pointer?.[2] !== "c") return visuals
   const icons = asObject(sxiFragment(skin, pointer))?.icon_list
   if (!Array.isArray(icons)) return visuals

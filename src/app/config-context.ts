@@ -1,7 +1,5 @@
-import { sxiFragmentRange, sxiSectionRanges } from "../palm/sxi-edit.ts"
-import { palmAnimationTableAddress, palmCandidateAddress, palmStyleTableAddress, palmThemes, sxiPointer } from "./sxi-documents"
-import { palmStylePointer } from "./sxi-styles"
-import { palmTilePointer } from "../palm/palm-style-edit.ts"
+import { jsonFragmentRange } from "../highlight.ts"
+import { palmInspector, bdaEditor, sogouDocuments, sogouPreview } from "./format-modules"
 import { appState } from "./state"
 import { skinState, sourceEditor, theme, orientation, candidateArea, toolbarStrip, candidateBackgroundCanvas, candidateInputBackgroundCanvas, candidateInputBox, candidateInputText, toolbarCanvas } from "./dom"
 import { isListCell } from "../layout.ts"
@@ -13,18 +11,16 @@ import { deferNumberInputRefresh } from "../number-input-wheel.ts"
 import { updateSourceHighlight } from "./source-panel"
 import { selectedAnimationSourceID } from "./animation-resource"
 import { IniDocument } from "../ini.ts"
-import { bdaAppearancePart, bdaBasePath, textDocument, currentBdaAppearance } from "./bda-documents"
+import { textDocument } from "./document-context"
 import { firstExistingPath } from "../resources.ts"
 import { parseColor, skinImageBitmap, type Visual, type VisualResolver } from "../atlas.ts"
 import { isConfiguredSymbolLayout } from "../actions.ts"
 import { resolveCandidateRect, resolveCandidateInputStyle, candidateInputBackgroundStyle, candidateBarBackgroundStyle, candidateInlineBackgroundStyle, inputBarBox, type InputBarMetrics } from "../candidate-style.ts"
 import { drawInputBarBackground, setCanvasSize } from "../preview-draw.ts"
-import { bdaStyleID } from "../bda.ts"
 import { devicePreviewTransparent, inputBarInKeyboard, toolbarDevicePointWidth } from "./preview-render"
 import { canvasEditable } from "./edit-history"
-import { isSsfBoardPath, ssfDocumentPackage, ssfSelectedBindings, ssfSkeleton } from "./ssf-documents"
+
 import type { SkinArchive } from "../skin.ts"
-import { SsfLook } from "../ssf/ssf-look.ts"
 import { pngSize } from "../ssf/ssf-png.ts"
 import { hasIosToolbarGeometry, iosToolbarScale } from "../ios-toolbar-geometry.ts"
 
@@ -40,9 +36,9 @@ export function selectedSourceSections(): string[] {
   const toolbarSections = isToolbarPath(appState.selectedPath) ? effectiveToolbarSections() : []
   if (toolbarSections.length) return toolbarSections
   // A Sogou board's source is its phoneSkin.ini: the selected key's classes are what to reveal.
-  if (isSsfBoardPath(appState.selectedPath)) return appState.selectedCandidate
+  if (sogouDocuments?.isSsfBoardPath(appState.selectedPath)) return appState.selectedCandidate
     ? ["CandidateView", "CandidateViewLand", "CandidateIMEFunctionView", "TextStyle_Candidate", "TextStyle_Candidate_Highlight", "ComposingView", "TextStyle_Composing"]
-    : ssfSelectedBindings().flatMap(({ binding }) => binding.sections)
+    : sogouDocuments.ssfSelectedBindings().flatMap(({ binding }) => binding.sections)
   return appState.selectedPath === appState.layoutPath ? effectiveSelectedSections() : []
 }
 
@@ -79,23 +75,23 @@ export function effectiveKeyValue(section: string, key: string): string | undefi
  * selection addresses (a candidate bar, a bubble, the selected style or image's tile map).
  */
 export function sxiSourceRanges(text: string): Array<readonly [number, number]> {
-  const pointer = sxiPointer(appState.selectedPath)
+  const pointer = palmInspector?.sxiPointer(appState.selectedPath)
   if (!pointer) return []
   const animation = pointer[2] === "ss_2" ? selectedAnimationSourceID() : undefined
   const part = !appState.resourceConfigActive ? animation ? [...pointer, animation] : pointer
-    : appState.resourceInspectorMode === "style" ? appState.selectedStyleID ? palmStylePointer(appState.selectedStyleID) : undefined
-    : appState.selectedResourcePath ? palmTilePointer(appState.selectedResourcePath) : undefined
+    : appState.resourceInspectorMode === "style" ? appState.selectedStyleID ? palmInspector!.palmStylePointer(appState.selectedStyleID) : undefined
+    : appState.selectedResourcePath ? palmInspector?.palmTilePointer(appState.selectedResourcePath) : undefined
   const sections = appState.resourceConfigActive ? [] : selectedSourceSections()
-  if (sections.length) return sxiSectionRanges(text, sections, pointer)
+  if (sections.length) return palmInspector!.sxiSectionRanges(text, sections, pointer)
   // A whole board is the selection's context, not something to mark.
-  const range = part && part[2] !== "b" ? sxiFragmentRange(text, part) : undefined
+  const range = part && part[2] !== "b" ? jsonFragmentRange(text, part) : undefined
   return range ? [range] : []
 }
 
 export function sourceImageRange(text: string): readonly [number, number] | undefined {
   const target = appState.sourceImageTarget
   if (!target || target.path !== appState.selectedPath || appState.resourceConfigActive) return
-  return typeof target.fragment === "string" ? iniSectionRanges(text, [target.fragment])[0] : sxiFragmentRange(text, target.fragment)
+  return typeof target.fragment === "string" ? iniSectionRanges(text, [target.fragment])[0] : jsonFragmentRange(text, target.fragment)
 }
 
 export function scrollSelectedSource(): void {
@@ -113,17 +109,17 @@ export function scrollSelectedSource(): void {
 export function selectedBdaSourceRange(text: string): readonly [number, number] | undefined {
   if (appState.archive?.format !== "bda") return
   const animation = selectedAnimationSourceID()
-  if (animation && /(?:^|\/)animationConfig$/i.test(appState.selectedPath)) return sxiFragmentRange(text, ["effects", animation])
+  if (animation && /(?:^|\/)animationConfig$/i.test(appState.selectedPath)) return jsonFragmentRange(text, ["effects", animation])
   if (!appState.resourceConfigActive || appState.resourceInspectorMode !== "style" || !appState.selectedStyleID) return
-  const part = bdaAppearancePart(appState.selectedPath)
-  return part?.kind === "styles" ? sxiFragmentRange(text, [part.group, appState.selectedStyleID]) : undefined
+  const part = bdaEditor?.bdaAppearancePart(appState.selectedPath)
+  return part?.kind === "styles" ? jsonFragmentRange(text, [part.group, appState.selectedStyleID]) : undefined
 }
 
 export function setSourceValue(text: string): void {
   if (deferNumberInputRefresh(setSourceValue, () => setSourceValue(text))) return
   // Every part of a Palm skin is shown in its skin.json.
   const archive = appState.archive
-  source.value = sxiPointer(appState.selectedPath) ? archive!.getText("skin.json") : text
+  source.value = palmInspector?.sxiPointer(appState.selectedPath) ? archive!.getText("skin.json") : text
   updateSourceHighlight()
 }
 
@@ -132,7 +128,7 @@ export function setSourceValue(text: string): void {
  * Sogou skin, which has none of them; its boards come from Sogou's official skeleton (ssf-preview.ts).
  */
 export function layoutSource(): SkinArchive | undefined {
-  return appState.archive?.format === "ssf" ? ssfSkeleton() : appState.archive
+  return appState.archive?.format === "ssf" ? sogouDocuments?.ssfSkeleton() : appState.archive
 }
 
 export function usesSkinThemeDirectories(): boolean {
@@ -141,7 +137,7 @@ export function usesSkinThemeDirectories(): boolean {
 }
 
 export function availableSkinThemes(): string[] {
-  if (appState.archive?.format === "sxi") return palmThemes()
+  if (appState.archive?.format === "sxi") return palmInspector!.palmThemes()
   const names = layoutSource()?.names() ?? []
   return ["light", "dark"].filter(value => names.some(name => name.startsWith(`${value}/skin/`)))
 }
@@ -152,7 +148,7 @@ export function currentConfigPath(name: string): string {
 
 /** The style table: default.css, or a Palm skin's `ss_1` in skin.json. */
 export function styleConfigPath(): string {
-  if (appState.archive?.format === "sxi") return palmStyleTableAddress()
+  if (appState.archive?.format === "sxi") return palmInspector!.palmStyleTableAddress()
   const candidates = [
     `${theme.value}/skin/${orientation.value}/res/default.css`,
     `${theme.value}/skin/res/default.css`,
@@ -161,7 +157,7 @@ export function styleConfigPath(): string {
 }
 
 export function legacyAnimationConfigPath(): string | undefined {
-  if (appState.archive?.format === "sxi") return palmAnimationTableAddress()
+  if (appState.archive?.format === "sxi") return palmInspector?.palmAnimationTableAddress()
   return [
     `${theme.value}/skin/${orientation.value}/anim.ini`,
     `${theme.value}/skin/${orientation.value}/res/anim.ini`,
@@ -173,16 +169,17 @@ export function genConfigPath(): string {
   return currentConfigPath("gen.ini")
 }
 
-// LIST 候选栏单元的几何（POS/CELL_SIZE）可能定义在布局自身或 gen.ini（候选栏几何通常全局共享）
-export function listGeometryDocument(): { document: IniDocument; path: string } | undefined {
+// LIST 的 POS 和 CELL_SIZE 各自沿用预览的优先级：先读布局，再回退到 gen.ini。
+export function listGeometryDocument(field: string): { document: IniDocument; path: string } | undefined {
   if (!appState.archive || !appState.layoutDocument) return
-  if (appState.layoutDocument.get("LIST", "POS") !== undefined || appState.layoutDocument.get("LIST", "CELL_SIZE") !== undefined) {
-    return { document: appState.layoutDocument, path: appState.layoutPath }
-  }
+  const key = field === "x" || field === "y" ? "POS" : "CELL_SIZE"
+  const local = { document: appState.layoutDocument, path: appState.layoutPath }
+  if (local.document.get("LIST", key) !== undefined) return local
   const path = genConfigPath()
   const source = layoutSource()
-  if (source?.isText(path)) return { document: IniDocument.parse(source.getText(path)), path }
-  return { document: appState.layoutDocument, path: appState.layoutPath }
+  if (!source?.isText(path)) return local
+  const document = IniDocument.parse(source.getText(path))
+  return document.get("LIST", key) !== undefined ? { document, path } : local
 }
 
 export function isSkinInfoPath(path: string): boolean {
@@ -226,15 +223,15 @@ export function keyboardContext():
 
 export function toolbarConfigPath(): string | undefined {
   if (!appState.archive) return
-  if (appState.archive.format === "sxi") return palmCandidateAddress()
+  if (appState.archive.format === "sxi") return palmInspector?.palmCandidateAddress()
   const directory = `${theme.value}/skin/${orientation.value}`
   const genPath = genConfigPath()
   const source = appState.archive.format === "bda" ? appState.bdaBase : layoutSource()
-  const sourceGenPath = appState.archive.format === "bda" ? bdaBasePath(genPath) : genPath
+  const sourceGenPath = appState.archive.format === "bda" ? bdaEditor!.bdaBasePath(genPath) : genPath
   const configured = source?.isText(sourceGenPath)
     ? IniDocument.parse(source.getText(sourceGenPath)).get("CAND", "LAYOUT_NAME")?.trim()
     : undefined
-  const sourceDirectory = appState.archive.format === "bda" ? bdaBasePath(directory) : directory
+  const sourceDirectory = appState.archive.format === "bda" ? bdaEditor!.bdaBasePath(directory) : directory
   const found = source && firstExistingPath(source.names(), sourceDirectory, [
     ...(configured ? [`${configured}.cnd`] : []),
     "cand1.cnd",
@@ -351,7 +348,7 @@ export function refreshToolbarPreview(
   }
   const gen = textDocument(genConfigPath())
   const bdaPanel = appState.archive.format === "bda"
-    ? currentBdaAppearance()?.appearance.panels.get(appState.layoutPath.split("/").pop()?.replace(/\.ini$/i, "") ?? "")
+    ? bdaEditor?.currentBdaAppearance()?.appearance.panels.get(appState.layoutPath.split("/").pop()?.replace(/\.ini$/i, "") ?? "")
     : undefined
   toolbarStrip.hidden = false
   toolbarStrip.dataset.path = path
@@ -373,21 +370,21 @@ export function refreshToolbarPreview(
     ? iosToolbarScale(width, pointWidth) : 1
   const height = candidateRect.height * scale
   const inputGeneral = bdaPanel?.input?.textStyle
-    ? IniDocument.parse(`[INPUT]\nFORE_STYLE=${bdaStyleID(bdaPanel.input.textStyle)}\n`)
+    ? IniDocument.parse(`[INPUT]\nFORE_STYLE=${bdaEditor!.bdaStyleID(bdaPanel.input.textStyle)}\n`)
     : gen
   const backgroundStyle = appState.archive.format === "bda"
-    ? bdaStyleID(bdaPanel?.cand?.candBarStyle ?? bdaPanel?.backStyle)
+    ? bdaEditor!.bdaStyleID(bdaPanel?.cand?.candBarStyle ?? bdaPanel?.backStyle)
     : candidateBarBackgroundStyle(gen, document)
   // An authored CAND image spans the iOS input row unless SCAND supplies its own background.
   const image = ios && !candidateInlineBackgroundStyle(gen, document) && resolver.sourceSize?.(backgroundStyle, false)
   const sharesCandidate = Boolean(image && image.width > 0 && image.height > 0)
   const inputBackgroundStyle = sharesCandidate ? "" : bdaPanel?.input
-    ? bdaStyleID(bdaPanel.input.backStyle)
+    ? bdaEditor!.bdaStyleID(bdaPanel.input.backStyle)
     : candidateInputBackgroundStyle(gen, document, inKeyboard,
       appState.archive.format === "bds" ? appState.layoutDocument : undefined)
   const inputStyle = resolveCandidateInputStyle(inputGeneral, resolver, width, document, inKeyboard, inputBackgroundStyle)
   const ssfLook = appState.archive.format === "ssf"
-    ? new SsfLook(ssfDocumentPackage(appState.archive), theme.value === "dark" ? "dark" : "light", [], width) : undefined
+    ? sogouPreview!.ssfCandidateLook(appState.archive, width) : undefined
   const ssfInput = ssfLook?.inputBar()
   const ssfInputSize = ssfInput && pngSize(ssfInput.bytes)
   // The inline iOS input row keeps its height even when the input code is empty.

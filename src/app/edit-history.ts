@@ -18,13 +18,10 @@ import { populateTileInspector, drawAtlas, loadTiles } from "./tile-editing"
 import { refreshPreview } from "./preview-render"
 import { populateKeyInspector } from "./key-inspector"
 import { renderFiles } from "./file-tree"
-import { isBdaAppearancePartPath, refreshBdaLayout, refreshSelectedBdaSource } from "./bda-documents"
 import { selectFile } from "./navigation"
 import { selectResourceImage, renderResourceInspector } from "./resource-inspector"
 import { openResources } from "./resource-navigation"
-import { decodedBdaEditorSource } from "../bda-source.ts"
-import { isSsfBoardPath, sourceEditPath } from "./ssf-documents"
-import { sxiPointer } from "./sxi-documents"
+import { bdaEditor, palmInspector, sourceEditPath, sogouDocuments } from "./format-modules"
 import { loadShareDialog as openShareDialog } from "./export-entry"
 
 export function isEditing(): boolean {
@@ -228,8 +225,8 @@ function refreshHistorySelection(): void {
     // Undoing 「自动创建」 removes the animation configuration being shown.
     selectFile(appState.layoutPath, appState.sidebarView)
   } else if (appState.selectedPath && (
-    appState.archive?.getBytes(appState.selectedPath) || isBdaAppearancePartPath(appState.selectedPath) ||
-    sxiPointer(appState.selectedPath) || isSsfBoardPath(appState.selectedPath)
+    appState.archive?.getBytes(appState.selectedPath) || bdaEditor?.isBdaAppearancePartPath(appState.selectedPath) ||
+    palmInspector?.sxiPointer(appState.selectedPath) || sogouDocuments?.isSsfBoardPath(appState.selectedPath)
   )) {
     selectFile(appState.selectedPath, appState.sidebarView, resourceMode, true)
   }
@@ -294,10 +291,10 @@ export function applyBytesSnapshot(path: string, bytes?: Uint8Array, refresh = t
 
 /** Views decoded from binary files: the BDA layout, the selected decoded source and the open BDA resources. */
 function refreshBinaryViews(path?: string, bytes?: Uint8Array): void {
-  refreshBdaLayout(appState.layoutPath || undefined)
-  if (path && appState.selectedPath === path && bytes && appState.archive?.isBdaConfig(path)) setSourceValue(decodedBdaEditorSource(path, bytes))
+  bdaEditor?.refreshBdaLayout(appState.layoutPath || undefined)
+  if (path && appState.selectedPath === path && bytes && appState.archive?.isBdaConfig(path)) setSourceValue(bdaEditor!.decodedBdaEditorSource(path, bytes))
   // A BDA panel or style table is a view of appearanceConfig: re-read it, or a later source edit re-applies the undone value.
-  else refreshSelectedBdaSource()
+  else bdaEditor?.refreshSelectedBdaSource()
   if (appState.resourceConfigActive && appState.archive?.format === "bda" && appState.selectedResourcePath) {
     loadTiles(appState.selectedResourcePath)
     renderResourceInspector()

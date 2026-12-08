@@ -1,3 +1,4 @@
+import { palmInspector } from "./format-modules"
 // Which animation the 动效设计 / 粒子设计 inspector shows. One choice per file and view, so switching
 // between motion and particles, or undoing an edit, comes back to the same animation.
 import type { AnimationKeyFilter, AnimationListItem, AnimationStyleFilter, AnimationStyleItem } from "../animation-inspector.ts"
@@ -14,8 +15,6 @@ import { requestEditMode } from "./mobile-layout"
 import { selectFile } from "./navigation"
 import { renderFiles } from "./file-tree"
 import { showStatus } from "./file-operations"
-import { palmTheme } from "./sxi-documents"
-import { editSxi } from "./sxi-fields"
 import { appState } from "./state"
 
 function selectionKey(): string {
@@ -179,7 +178,7 @@ export function animationSelectionContext(): string {
 /** Where 「自动创建」 puts the animation configuration of a skin that has none (BDI/BDS anim.ini, Palm ss_2). */
 function newAnimationConfigLocation(): string | undefined {
   const format = appState.archive?.format
-  if (format === "sxi") return `skin.json 的 ${palmTheme()}.s_info.ss_2`
+  if (format === "sxi") return `skin.json 的 ${palmInspector!.palmTheme()}.s_info.ss_2`
   if (format === "bdi" || format === "bds") return `${theme.value}/skin/res/anim.ini`
 }
 
@@ -194,8 +193,8 @@ export function askToCreateAnimationConfig(particle: boolean): void {
   if (!location || !appState.archive) return
   if (!isEditing()) return requestEditMode()
   if (appState.archive.format === "sxi") {
-    editSxi((skin) => {
-      const info = asObject(asObject(skin[palmTheme()])?.s_info)
+    palmInspector!.editSxi((skin) => {
+      const info = asObject(asObject(skin[palmInspector!.palmTheme()])?.s_info)
       if (!info) throw new Error("skin.json 中缺少当前主题")
       info.ss_2 = {}
     })

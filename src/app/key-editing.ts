@@ -1,15 +1,15 @@
+import { palmInspector } from "./format-modules"
 import { appState } from "./state"
 import { canvasWrap } from "./dom"
 import { preview, source, toolbarPreview } from "./canvas-interaction"
 import { normalizeKeySections } from "../ini.ts"
 import { canvasEditable, commitText, updateDirty } from "./edit-history"
-import { isToolbarPath, setSourceValue, scrollSelectedSource } from "./config-context"
+import { isToolbarPath, listGeometryDocument, setSourceValue, scrollSelectedSource } from "./config-context"
 import { populateKeyInspector, updateSelectedKey } from "./key-inspector"
 import { selectFile } from "./navigation"
 import { updateSourceHighlight, updateInspectorView } from "./source-panel"
 import { refreshPreview, syncCandidateSelection } from "./preview-render"
-import { type LayoutRect, isListCell, listCellRect, applyLayoutAction as transformLayout, type LayoutAction, mergeLayoutRects, setExactGap, moveRects, translatedTouchRect } from "../layout.ts"
-import { deletePalmKeys, mergePalmKeys, palmKeyRects, pastePalmKeys, snapshotPalmKeys, writePalmKeyRects } from "./sxi-keys"
+import { type LayoutRect, isListCell, listCellRect, setListCellValue, applyLayoutAction as transformLayout, type LayoutAction, mergeLayoutRects, setExactGap, moveRects, translatedTouchRect } from "../layout.ts"
 
 /** A Palm board has no layout document: its keys are edited in skin.json (sxi-keys.ts). */
 const palmBoard = () => appState.archive?.format === "sxi"
@@ -35,8 +35,8 @@ function snapshotSelectedKeys(): KeyPaste | undefined {
   const { selectedKeySections: selected, layoutDocument } = appState
   if (!selected.length || selected.some(isListCell)) return
   if (palmBoard()) {
-    const snapshots = snapshotPalmKeys(selected)
-    if (snapshots.length) return offset => selectPalmKeys(pastePalmKeys(snapshots, offset))
+    const snapshots = palmInspector!.snapshotPalmKeys(selected)
+    if (snapshots.length) return offset => selectPalmKeys(palmInspector!.pastePalmKeys(snapshots, offset))
     return
   }
   if (!layoutDocument) return
@@ -98,7 +98,7 @@ export function runKeyClipboardShortcut(key: string, wholeKeyLayer = false): boo
 export function deleteSelectedKeys(): void {
   if (!canvasEditable() || !appState.selectedKeySections.length) return
   if (palmBoard()) {
-    deletePalmKeys(appState.selectedKeySections)
+    palmInspector!.deletePalmKeys(appState.selectedKeySections)
     appState.previewLayerSelection = undefined
     return selectPalmKeys([])
   }
@@ -141,7 +141,7 @@ export function selectParentObject(): void {
 }
 
 export function selectedRects(): LayoutRect[] {
-  if (palmBoard()) return palmKeyRects(appState.selectedKeySections)
+  if (palmBoard()) return palmInspector!.palmKeyRects(appState.selectedKeySections)
   if (!appState.layoutDocument) return []
   const document = appState.layoutDocument
   return appState.selectedKeySections.flatMap((section) => {
@@ -159,7 +159,7 @@ export function selectedRects(): LayoutRect[] {
 /** A geometry edit, including both rectangles for a whole-key move, is one undo step. */
 export function resizeSelectedKeys(rects: LayoutRect[], move = false, coalesce = false): void {
   if (!canvasEditable() || ["bda", "ssf"].includes(appState.archive?.format ?? "")) return
-  if (palmBoard()) return writePalmKeyRects(rects, coalesce)
+  if (palmBoard()) return palmInspector!.writePalmKeyRects(rects, coalesce)
   const document = appState.layoutDocument
   if (!document) return
   const before = document.toString()
@@ -180,6 +180,22 @@ export function commitKeyGeometry(before: string, coalesce = false): void {
   commitText(appState.layoutPath, before, text, coalesce)
   if (appState.selectedPath === appState.layoutPath) setSourceValue(text)
   preview.setDocument(document)
+  populateKeyInspector()
+  updateDirty()
+}
+
+export function updateListGeometry(section: string, fields: ReadonlyArray<readonly [string, string]>, coalesce = false): void {
+  if (!canEditKeyGeometry() || !fields.length) return
+  const geometry = listGeometryDocument(fields[0][0])
+  if (!geometry) return
+  const before = geometry.document.toString()
+  const count = Number(appState.layoutDocument?.get("LIST", "LIST_NUM")) || 1
+  for (const [name, value] of fields) setListCellValue(geometry.document, section, name, value, count)
+  const text = geometry.document.toString()
+  if (text === before) return
+  commitText(geometry.path, before, text, coalesce)
+  if (appState.selectedPath === geometry.path) setSourceValue(text)
+  refreshPreview()
   populateKeyInspector()
   updateDirty()
 }
@@ -211,7 +227,7 @@ function mergeSelectedKeys(): void {
   if (!appState.archive || !appState.layoutDocument && !palmBoard()) return
   const rects = selectedRects().filter((rect) => !isListCell(rect.section))
   if (rects.length !== 2) return
-  if (palmBoard()) return selectPalmKeys([mergePalmKeys(rects[0], rects[1])])
+  if (palmBoard()) return selectPalmKeys([palmInspector!.mergePalmKeys(rects[0], rects[1])])
   if (!appState.layoutDocument) return
   const before = appState.layoutDocument.toString()
   const merged = mergeLayoutRects(rects[0], rects[1])
@@ -251,11 +267,20 @@ export function moveSelectedKeys(
 ): void {
   if (!canvasEditable()) return
   if (palmBoard()) {
-    const rects = moveRects(palmKeyRects(sections), deltaX, deltaY)
-    if (rects.length) writePalmKeyRects(rects, coalesce)
+    const rects = moveRects(palmInspector!.palmKeyRects(sections), deltaX, deltaY)
+    if (rects.length) palmInspector!.writePalmKeyRects(rects, coalesce)
     return
   }
   if (!appState.archive || !appState.layoutDocument) return
+  if (sections.length === 1 && isListCell(sections[0])) {
+    const rect = preview.keys.find(key => key.section === sections[0])?.rect
+    if (!rect) return
+    const fields: [string, string][] = []
+    if (deltaX) fields.push(["x", String(rect.x + deltaX)])
+    if (deltaY) fields.push(["y", String(rect.y + deltaY)])
+    updateListGeometry(sections[0], fields, coalesce)
+    return
+  }
   const rects = moveRects(sections.flatMap((section) => {
     const values = appState.layoutDocument?.get(section, "VIEW_RECT")?.split(",").map(Number)
     if (!values || values.length !== 4 || values.some((value) => !Number.isFinite(value))) return []

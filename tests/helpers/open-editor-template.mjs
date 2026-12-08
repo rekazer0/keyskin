@@ -21,15 +21,15 @@ export async function openEditorTemplate(page, template = 'default-android', { p
   await page.waitForFunction(() => !document.querySelector('#open').disabled && (!document.querySelector('#file-operation-dialog').open || !document.querySelector('#file-operation-close').disabled))
   const close = page.locator('#file-operation-dialog[open] #file-operation-close')
   if (await close.isVisible()) await close.click()
-  if (!preview && await page.locator('#mobile-back').isVisible()) {
+  if (preview) {
     await page.evaluate(async () => {
       const { selectChoice } = await import('/src/app/mobile-layout.ts')
-      await selectChoice(document.querySelector('#mode'), 'edit')
+      await selectChoice(document.querySelector('#mode'), 'preview')
     })
   }
 }
 
-// 手机默认只露出拖柄；检查字段之前要展开属性面板。
+// 固定检查器高度，方便在手机尺寸下访问属性字段。
 export function expandMobileInspector(page) {
   return page.evaluate(async () => {
     const { setMobilePane } = await import('/src/app/mobile-layout.ts')

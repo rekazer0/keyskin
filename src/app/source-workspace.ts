@@ -1,17 +1,16 @@
+import { bdaEditor } from "./format-modules"
 import { appState } from "./state"
 import { sourcePathLookup, type SourceWriteSnapshot, writePendingSourcePaths, consumeSourceWriteSnapshot } from "../source-tree.ts"
 import { sourceWriteSnapshots, pendingSourcePaths, pendingSourceWatchPaths, isAndroidTauri, isTauri, LAST_SOURCE_WORKSPACE_KEY } from "./canvas-interaction"
 import { SkinArchive } from "../skin.ts"
 import type { ExportFormat } from "../export.ts"
 import { type SourceFilePayload, type SourceChangePayload } from "./types"
-import { decodedBdaSource, applyDecodedBdaSource } from "../bda-source.ts"
 import { aiWorkspace } from "./ai-workspace"
 import { invoke, Channel } from "@tauri-apps/api/core"
 import { showError, showStatus } from "./file-operations"
 import { updateHistoryButtons, updateDirty } from "./edit-history"
 import { renderFiles } from "./file-tree"
 import { IniDocument } from "../ini.ts"
-import { isBdaAppearancePartPath, refreshBdaLayout } from "./bda-documents"
 import { selectFile } from "./navigation"
 import { refreshPreview } from "./preview-render"
 import { populateKeyInspector } from "./key-inspector"
@@ -64,21 +63,24 @@ export function decodeBase64Archive(value: string): Uint8Array {
 }
 
 function bdaWorkspaceData(path: string, bytes: Uint8Array): Uint8Array {
-  const source = JSON.parse(decodedBdaSource(path, bytes)) as Record<string, unknown>
+  const source = JSON.parse(bdaEditor!.decodedBdaSource(path, bytes)) as Record<string, unknown>
   source.$keyskinRaw = encodeBase64(bytes)
   return new TextEncoder().encode(JSON.stringify(source, null, 2))
 }
 
-export function sourceArchiveFromFiles(files: Array<{ path: string; data: Uint8Array }>, formatHint?: ExportFormat): SkinArchive {
+export async function sourceArchiveFromFiles(files: Array<{ path: string; data: Uint8Array }>, formatHint?: ExportFormat): Promise<SkinArchive> {
   const decoder = new TextDecoder()
-  return SkinArchive.fromSourceFiles(files.map((file) => {
-    if (!/\/\d*(?:appearance|animation|lightAnimation|sound|switch|sticker|scene)Config$/i.test(`/${file.path}`)) return file
+  const decoded = files.slice()
+  for (const [index, file] of files.entries()) {
+    if (!/\/\d*(?:appearance|animation|lightAnimation|sound|switch|sticker|scene)Config$/i.test(`/${file.path}`)) continue
     const text = decoder.decode(file.data)
-    if (!/^\s*\{/.test(text)) return file
+    if (!/^\s*\{/.test(text)) continue
     const raw = (JSON.parse(text) as Record<string, unknown>).$keyskinRaw
     if (typeof raw !== "string") throw new Error(`BDA 解码源码缺少 $keyskinRaw：${file.path}`)
-    return { path: file.path, data: applyDecodedBdaSource(file.path, decodeBase64Archive(raw), text) }
-  }), formatHint)
+    const { applyDecodedBdaSource } = await import("../bda-source.ts")
+    decoded[index] = { path: file.path, data: applyDecodedBdaSource(file.path, decodeBase64Archive(raw), text) }
+  }
+  return SkinArchive.fromSourceFiles(decoded, formatHint)
 }
 
 export async function flushSourceAutosave(force = true): Promise<void> {
@@ -166,7 +168,7 @@ async function refreshExternalSourceFiles(workspace: string, paths: string[]): P
       const before = archive.getBytes(canonical)
       const data = new Uint8Array(change.data)
       const after = before && archive.isBdaConfig(canonical)
-        ? applyDecodedBdaSource(canonical, before, new TextDecoder().decode(data)) : data
+        ? bdaEditor!.applyDecodedBdaSource(canonical, before, new TextDecoder().decode(data)) : data
       if (before && before.length === after.length && before.every((byte, index) => byte === after[index])) continue
       archive.setBytes(canonical, after)
       affected.add(canonical)
@@ -181,14 +183,14 @@ async function refreshExternalSourceFiles(workspace: string, paths: string[]): P
     if (affected.has(appState.layoutPath) && appState.archive.isText(appState.layoutPath)) {
       appState.layoutDocument = IniDocument.parse(appState.archive.getText(appState.layoutPath))
     }
-    if (appState.selectedPath && (appState.archive.getBytes(appState.selectedPath) || isBdaAppearancePartPath(appState.selectedPath))) {
+    if (appState.selectedPath && (appState.archive.getBytes(appState.selectedPath) || bdaEditor?.isBdaAppearancePartPath(appState.selectedPath))) {
       selectFile(appState.selectedPath, appState.sidebarView, "document", true)
     }
     else {
       const next = appState.archive.names().find((path) => appState.archive?.isText(path))
       if (next) selectFile(next, appState.sidebarView)
     }
-    refreshBdaLayout()
+    if (archive.format === "bda") bdaEditor!.refreshBdaLayout()
     refreshPreview()
     populateKeyInspector()
   } catch (error) {

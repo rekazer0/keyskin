@@ -66,14 +66,14 @@ export function animateProgress(progress: HTMLProgressElement, target: number, u
 }
 
 /** 同一表面只保留最后一次反馈；减少动态效果时也取消旧动画。 */
-function animateChange(element: Element, frames: Keyframe[]): void {
+function animateChange(element: Element, frames: Keyframe[], duration: Duration = "base"): void {
   entering.get(element)?.cancel()
-  const options = timing("base", "standard")
+  const options = timing(duration, "standard")
   if (options) entering.set(element, element.animate(frames, options))
 }
 
-export function playEnter(element: Element | null | undefined): void {
-  if (element) animateChange(element, [{ opacity: 0 }, { opacity: 1 }])
+export function playEnter(element: Element | null | undefined, duration?: Duration): void {
+  if (element) animateChange(element, [{ opacity: 0 }, { opacity: 1 }], duration)
 }
 
 export function playPageSlide(element: Element, direction: -1 | 1): void {

@@ -261,7 +261,7 @@ try {
   await preview.press('Escape')
   await page.setViewportSize({ width: 393, height: 852 })
   const handle = page.locator('#mobile-inspector-resize')
-  await handle.press('Home')
+  await handle.press('End')
   await layersTab.click()
   await normalCanvases.nth(4).waitFor()
   await assertRowLayout()

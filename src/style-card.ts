@@ -1,8 +1,9 @@
 import { canvasFont, retinaThumbnail, withTextShadow, type VisualResolver } from "./atlas.ts"
-import { element, emptyState, iconButton } from "./dom-element.ts"
+import { element, emptyState, iconButton, mobileLayoutMedia } from "./dom-element.ts"
 import { releaseOnRemove } from "./dom-lifecycle.ts"
 import { createIcon } from "./icons.ts"
 import { playEnter } from "./motion.ts"
+import { bindDialog } from "./app/ask.ts"
 
 /** 样式类型的名称与图标：样式列表、全部样式、检查器引用卡共用，同一类型处处同一图标。 */
 const styleKinds: Record<string, { label: string; icon: string }> = {
@@ -310,6 +311,54 @@ export function styleReferenceAddButton(label: string, run: () => void, disabled
   return add
 }
 
+type StyleReferenceAction = { label: string; run(): void }
+
+function openStyleReferencePreview(card: HTMLElement, states: HTMLElement, title: string, detail: string, actions: StyleReferenceAction[], sync: () => void): void {
+  const dialog = element("dialog", "ui-dialog ui-mobile-sheet")
+  dialog.dataset.variant = "style-reference"
+  dialog.setAttribute("aria-label", title)
+  const form = element("form")
+  form.method = "dialog"
+  const header = element("header", "ui-dialog-header")
+  const heading = element("div")
+  heading.append(Object.assign(element("h2"), { textContent: title }))
+  if (detail) heading.append(Object.assign(element("p", "ui-field-note"), { textContent: detail }))
+  header.append(heading)
+  const body = element("div", "ui-dialog-body")
+  body.dataset.layout = "stack"
+  const preview = element("div", "ui-style-ref")
+  preview.dataset.variant = card.dataset.variant ?? "preview"
+  body.append(preview)
+  actions.forEach(({ label }, index) => {
+    const button = Object.assign(element("button", "ui-button"), { type: "submit", textContent: label, value: String(index) })
+    if (index === 0) button.dataset.variant = "primary"
+    body.append(button)
+  })
+  form.append(header, body)
+  dialog.append(form)
+  bindDialog(dialog)
+  const next = states.nextSibling
+  const labels = states.dataset.variant === "joined" ? [...states.querySelectorAll<HTMLElement>(".ui-style-state")].map(state => {
+    const label = element("span", "ui-style-state-label")
+    label.textContent = state.dataset.state === "pressed" ? "按下" : "正常"
+    state.append(label)
+    return label
+  }) : []
+  dialog.addEventListener("close", () => {
+    states.querySelector<HTMLButtonElement>('.ui-style-sound[data-playing="true"] button')?.click()
+    labels.forEach(label => label.remove())
+    card.insertBefore(states, next?.parentNode === card ? next : null)
+    sync()
+    dialog.remove()
+    if (card.isConnected && /^\d+$/.test(dialog.returnValue)) actions[Number(dialog.returnValue)]?.run()
+  }, { once: true })
+  document.body.append(dialog)
+  // Move the live preview so animation, canvas drawing and the sound player keep their listeners.
+  preview.append(states)
+  sync()
+  dialog.showModal()
+}
+
 /**
  * 检查器里的样式引用卡（.ui-style-ref，DESIGN.md §10）：左侧可直接输入的编号与类型图标，右侧并排的状态预览
  * 或单格内容。未配置时从字段标题添加；每张已绑定的卡都可移除。
@@ -320,9 +369,11 @@ export function styleReferenceCard(options: {
   kind?: HTMLElement
   reference?: { label: string; run(edit: boolean): void }
   states: StyleReferenceState[]
-  remove?: { label: string; run(): void }
+  remove?: StyleReferenceAction
+  previewActions?: StyleReferenceAction[]
   disabled?: boolean
 }): HTMLElement {
+  const mobileLayoutQuery = matchMedia(mobileLayoutMedia)
   const card = element("div", "ui-style-ref")
   const meta = element("span", "ui-style-ref-meta")
   for (const name of [options.name].flat()) {
@@ -343,13 +394,17 @@ export function styleReferenceCard(options: {
     meta.addEventListener("click", event => { if (event.target === meta) activate(event) })
   } else if (options.kind) meta.append(options.kind)
   const states = element("span", "ui-style-ref-states")
+  const stateActions: HTMLElement[] = []
   const action = (item: HTMLElement, run: ((edit: boolean) => void) | undefined) => {
     if (!run || options.disabled) return
-    item.setAttribute("role", "button")
-    item.tabIndex = 0
-    item.addEventListener("click", event => { event.preventDefault(); run(event.metaKey || event.ctrlKey) })
+    stateActions.push(item)
+    item.addEventListener("click", event => {
+      if (mobileLayoutQuery.matches || states.parentElement !== card) return
+      event.preventDefault()
+      run(event.metaKey || event.ctrlKey)
+    })
     item.addEventListener("keydown", event => {
-      if (event.target !== item || (event.key !== "Enter" && event.key !== " ")) return
+      if (mobileLayoutQuery.matches || states.parentElement !== card || event.target !== item || (event.key !== "Enter" && event.key !== " ")) return
       event.preventDefault()
       run(event.metaKey || event.ctrlKey)
     })
@@ -399,6 +454,35 @@ export function styleReferenceCard(options: {
       options.remove!.run()
     }) : removeStrip(options.remove.label, options.remove.run))
   }
+  const trigger = element("button", "ui-style-ref-open")
+  trigger.type = "button"
+  trigger.setAttribute("aria-haspopup", "dialog")
+  const kind = soundInfo ? "sound" : styleCategory(options.kind?.dataset.styleKind ?? "")
+  const title = kind !== "empty" && styleKinds[kind] ? `${styleKinds[kind].label}样式` : "样式预览"
+  const detail = () => [options.name].flat().map(input => input.value.trim() || input.placeholder).filter(Boolean).join(" / ")
+  const fallback = options.states.find(state => state.onClick)
+  const actions = options.disabled ? [] : options.previewActions ?? (options.reference
+    ? [{ label: options.reference.label, run: () => options.reference!.run(false) }]
+    : fallback ? [{ label: fallback.label, run: () => fallback.onClick?.(false) }] : [])
+  card.append(trigger)
+  const sync = () => {
+    const mobile = mobileLayoutQuery.matches
+    card.toggleAttribute("data-whole-card", mobile)
+    trigger.hidden = !mobile
+    trigger.setAttribute("aria-label", [title, detail()].filter(Boolean).join("："))
+    meta.inert = mobile
+    states.inert = mobile && states.parentElement === card
+    meta.setAttribute("aria-hidden", String(mobile))
+    states.setAttribute("aria-hidden", String(states.inert))
+    for (const item of stateActions) {
+      if (mobile || states.parentElement !== card) { item.removeAttribute("role"); item.removeAttribute("tabindex") }
+      else { item.setAttribute("role", "button"); item.tabIndex = 0 }
+    }
+  }
+  trigger.addEventListener("click", () => openStyleReferencePreview(card, states, title, detail(), actions, sync))
+  sync()
+  mobileLayoutQuery.addEventListener("change", sync)
+  releaseOnRemove(trigger, () => mobileLayoutQuery.removeEventListener("change", sync))
   return card
 }
 

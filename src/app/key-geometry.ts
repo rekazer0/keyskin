@@ -36,8 +36,8 @@ export function renderKeyGeometry(hasSelection: boolean, showPadding: boolean, r
   group.querySelector(":scope > [data-key-touch]")?.remove()
   const sections = appState.selectedKeySections
   const keys = hasSelection ? preview.keys.filter(key => sections.includes(key.section)) : []
-  const baidu = (appState.archive?.format === "bdi" || appState.archive?.format === "bds") && !sections.some(isListCell)
-  const key = baidu && keys.length === 1 && sections.length === 1 ? keys[0] : undefined
+  const baidu = appState.archive?.format === "bdi" || appState.archive?.format === "bds"
+  const key = baidu && keys.length === 1 && sections.length === 1 && !isListCell(sections[0]) ? keys[0] : undefined
   const heading = group.querySelector<HTMLElement>("[data-display-geometry]")!
   heading.hidden = !baidu || !keys.length
   heading.textContent = key?.touchRect ? "显示区域（实线）" : "显示区域"

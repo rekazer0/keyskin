@@ -334,6 +334,7 @@ export const panelScaleSummary = $("#panel-scale-summary")
 
 export const quickInspector = $("#quick-inspector")
 export const inspectorSourceToggle = $<HTMLButtonElement>("#inspector-source-toggle")
+export const mobileInspectorFullscreen = $<HTMLButtonElement>("#mobile-inspector-fullscreen")
 export const animationObjectHeading = $("#animation-object-heading")
 
 export const mobileInspectorGroups = $("#mobile-inspector-groups")

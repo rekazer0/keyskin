@@ -83,7 +83,7 @@ export function openCanvasLayerPicker(trigger: HTMLButtonElement, scopes: readon
     button.setAttribute("role", "option")
     const caption = element("span")
     caption.textContent = label(scope)
-    const stage = element("span", "ui-layer-preview-stage ui-checker")
+    const stage = element("span", "ui-layer-preview-stage")
     stage.setAttribute("aria-hidden", "true")
     button.append(caption, stage)
     button.addEventListener("click", () => { select(scope); confirm() })
@@ -128,10 +128,7 @@ export function openCanvasLayerPicker(trigger: HTMLButtonElement, scopes: readon
 
   void renderPickerLayers(pressed, 320).then(layers => {
     if (!dialog.open) return
-    for (const [scope, canvas] of layers) {
-      canvas.classList.remove("ui-checker")
-      cards.get(scope)?.stage.append(canvas)
-    }
+    for (const [scope, canvas] of layers) cards.get(scope)?.stage.append(canvas)
   }).catch(() => {
     if (dialog.open) for (const { stage } of cards.values()) stage.append(emptyState("image-off"))
   })

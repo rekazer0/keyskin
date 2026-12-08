@@ -79,13 +79,12 @@ function showSettingsPage(page: string): void {
   if (target.dataset.settingsPanel === "about") void refreshUpdateStatus()
 }
 
-const fileRetentionLimitInput = settingsWorkspace.querySelector<HTMLInputElement>("#recent-history-limit")!
-const settingsController = initializeSettings(settingsWorkspace, () => document.dispatchEvent(new Event("settings-guides-change")), modelSettingsDraft, () => {
-  saveFileRetentionLimit(fileRetentionLimitInput.valueAsNumber)
-})
-fileRetentionLimitInput.addEventListener("invalid", () => showSettingsPage("files"))
-
-function wireSettingsPage() {
+export function wireSettingsPage() {
+  const fileRetentionLimitInput = settingsWorkspace.querySelector<HTMLInputElement>("#recent-history-limit")!
+  const settingsController = initializeSettings(settingsWorkspace, () => document.dispatchEvent(new Event("settings-guides-change")), modelSettingsDraft, () => {
+    saveFileRetentionLimit(fileRetentionLimitInput.valueAsNumber)
+  })
+  fileRetentionLimitInput.addEventListener("invalid", () => showSettingsPage("files"))
   wireCanvasPreferences()
   wireSourceDirectory()
   if (!isTauri()) wireWindowMaterial()
@@ -209,4 +208,3 @@ function wireSettingsPage() {
   wireMobileSettings()
   return openSettings
 }
-export const openSettings = wireSettingsPage()

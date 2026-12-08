@@ -242,7 +242,7 @@ for (const colorScheme of ["light", "dark"]) await withPage(async (page) => {
   await capture(page, `mobile-bds${suffix}`)
   const box = await page.locator("#preview").boundingBox()
   await page.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.45)
-  await page.locator("#mobile-inspector-resize").press("ArrowDown")
+  await page.locator("#mobile-inspector-resize").press("End")
   await page.waitForSelector("#quick-inspector .key-layout-fields:not([hidden])")
   await page.waitForSelector("#quick-inspector .inspector-rail")
   await capture(page, `mobile-properties${suffix}`)

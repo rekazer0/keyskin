@@ -51,7 +51,7 @@ try {
         }
       }))
       assert.equal(new Set(layout.slice(0, 4).map(item => item.height)).size, 1, `${theme}/${width}: 音效引用卡等高`)
-      assert.equal(Math.round(layout[0].height), 60, '音效卡采用 Pen 的 60px 高度')
+      assert.equal(Math.round(layout[0].height), 80, '音效卡采用设计规范的 80px 高度')
       assert.equal(layout.some(item => item.overflow || item.childrenOverflow), false, `${theme}/${width}: 长名称与缺失提示无溢出`)
     }
     if (process.env.PI_SCRATCH_DIR) {
@@ -61,6 +61,20 @@ try {
     }
   }
   const first = cards.first()
+  const sheet = page.getByRole('dialog', { name: '音效样式', exact: true })
+  assert.equal(await first.getByRole('button', { name: '移除音效', exact: true }).count(), 0)
+  await first.getByRole('button', { name: '音效样式：s_input' }).press('Enter')
+  await sheet.getByRole('button', { name: '试听', exact: true }).click()
+  assert.equal(await sheet.locator('.ui-style-sound').getAttribute('data-playing'), 'true')
+  await sheet.getByRole('button', { name: '关闭', exact: true }).click()
+  await sheet.waitFor({ state: 'hidden' })
+  assert.equal(await first.locator('.ui-style-sound').getAttribute('data-playing'), 'false', '关闭预览停止试听')
+  await first.getByRole('button', { name: '音效样式：s_input' }).click()
+  await sheet.getByRole('button', { name: '选择音效', exact: true }).click()
+  await sheet.waitFor({ state: 'hidden' })
+  assert.equal(await page.evaluate(() => window.soundActions.choose), 1, '手机从预览面板打开选择器')
+  await page.evaluate(() => { window.soundActions.choose = 0 })
+  await page.setViewportSize({ width: 1200, height: 800 })
   const name = first.getByRole('textbox')
   await name.click()
   await name.fill('s_click')

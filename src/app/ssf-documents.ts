@@ -6,7 +6,8 @@ import { IniDocument } from "../ini.ts"
 import type { SkinArchive } from "../skin.ts"
 import { documentPackage } from "../ssf/ssf-package.ts"
 import { ssfKeyBinding, ssfQwerty, type SsfKeyBinding } from "../ssf/ssf-keymap.ts"
-import { ssfSoundSection } from "../ssf/ssf-parts.ts"
+import { ssfResolutionTwins } from "../ssf/ssf-resolutions.ts"
+import { ssfForeground, ssfSoundSection } from "../ssf/ssf-parts.ts"
 import type { SsfPackage, SsfTheme } from "../ssf/ssf-package.ts"
 import { orientation, theme } from "./dom"
 import { appState } from "./state"
@@ -105,10 +106,29 @@ export function ssfQwertyBoard(path = appState.layoutPath): boolean {
   return ssfQwerty(path)
 }
 
-/**
- * The file the source editor shows for a selection: a board's look lives in phoneSkin.ini, so selecting
- * a board (or a key on it) opens that; the skeleton board is not the skin's.
- */
-export function sourceEditPath(path = appState.selectedPath): string {
-  return isSsfBoardPath(path) ? ssfSkinPath() ?? path : path
+export function ssfForegroundOffset(section: string, dx: number, dy: number): { path: string; before: string; after: string }[] {
+  const archive = appState.archive!, layout = appState.layoutDocument!, folder = ssfThemeFolder()
+  const layoutName = appState.layoutPath.split("/").pop()!
+  const binding = ssfKeyBinding(layoutName, layout.get(section, "CENTER")?.trim() ?? "", orientation.value === "land",
+    layout.get(section, "SSF_SECTION"), layout.get(section, "SSF_BG"), layout.get(section, "SSF_FG"))
+  if (!folder || !binding) throw new Error("这个搜狗前景没有可调整的位置")
+  const skinPath = `${folder}phoneSkin.ini`
+  const paths = [skinPath, ...ssfResolutionTwins(archive.names(), skinPath, ssfPackage()?.folder("light").split("/")[1] || undefined)]
+  return paths.flatMap((path, index) => {
+    const keysPath = path.replace(/phoneSkin\.ini$/, "keys.ini")
+    if (index && !archive.isText(keysPath)) return []
+    const before = archive.getText(keysPath), keys = IniDocument.parse(before)
+    const foreground = ssfForeground(IniDocument.parse(archive.getText(path)), keys, binding)
+    if (foreground?.kind !== "keys") {
+      if (!index) throw new Error("只有配置了前景图片的搜狗按键可以拖动位置")
+      return []
+    }
+    const rect = foreground.rect
+    if (!rect || rect[2] <= rect[0] || rect[3] <= rect[1]) {
+      if (!index) throw new Error("这个搜狗前景没有可平移的 FG_RECT")
+      return []
+    }
+    keys.set(foreground.owner, "FG_RECT", rect.map((value, i) => Number((value + (i % 2 ? dy : dx)).toFixed(8))).join(","))
+    return [{ path: keysPath, before, after: keys.toString() }]
+  })
 }

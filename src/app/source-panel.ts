@@ -1,12 +1,11 @@
-import { isSxiSourcePath, sxiPointer } from "./sxi-documents"
+import { jsonFragmentRange } from "../highlight.ts"
 import { shortcutLabel } from "../dom-element"
-import { sxiFragmentRange, sxiSectionRanges } from "../palm/sxi-edit.ts"
-import { isSsfBoardPath, sourceEditPath } from "./ssf-documents"
+import { palmInspector, bdaEditor, sourceEditPath, sogouDocuments } from "./format-modules"
 import { syncAtlasWorkspace } from "./tile-editing"
 import { files, sourceContext, previewLayout, sourceName, quickInspector, asset, resourceInspector, resourceDetail, styleResourceDetail, resourceSourceToggle, inspectorSourceToggle, inspectorPane, sourceEditor, aiDesignPanel, sourceToolbar, sourceFindToggle, sourceSearch, sourceValueHintsEnabled, sourceCompletionEnabled, sourceLineExplanationEnabled, sourceSearchCount, sourceSearchPrevious, sourceSearchNext, sourceReplacement, sourceReplace, sourceReplaceAll, sourceColorPicker, sourceStyleProxy } from "./dom"
 import { appState } from "./state"
 import { showsLayoutProperties, isSkinInfoPath, selectedSourceSections, selectedBdaSourceRange, scrollSelectedSource, styleConfigPath, sxiSourceRanges, sourceImageRange } from "./config-context"
-import { isBdaLayoutPath, bdaAppearancePart, currentBdaAppearance, isBdaVirtualTextPath, isBdaAppearancePartPath, commitBdaSourceEdit, visualResolver, bdaAppearanceStylePath } from "./bda-documents"
+import { visualResolver } from "./document-context"
 import { inspectorTabButtons, source, mobilePortraitQuery, preview } from "./canvas-interaction"
 import { loadVisibleSourceEditor } from "./resource-inspector"
 import { refreshPreview, syncCandidateSelection } from "./preview-render"
@@ -16,7 +15,6 @@ import { selectedBdaSourceKeys } from "./document-inspector"
 import { sourceValueRanges, replacedSourceColor } from "../source-value-ranges.ts"
 import { type SourceEditorValueRange, type SourceEditorValueClick } from "../lazy-source-editor.ts"
 import { retinaThumbnail, drawVisualPreview } from "../atlas.ts"
-import { bdaStyleRef } from "../bda.ts"
 import { selectFile } from "./navigation"
 import { openSourceFile, revealSourceFile } from "./source-files"
 import { setMobilePane } from "./mobile-layout"
@@ -65,9 +63,9 @@ export function updateInspectorView(): void {
   const configLayoutSelected = showsLayoutProperties(appState.selectedPath)
   const propertiesAvailable = Boolean(
     appState.selectedPath && (
-      appState.archive?.isText(appState.selectedPath) || appState.archive?.isBdaConfig(appState.selectedPath) || isBdaLayoutPath(appState.selectedPath) ||
-      isSsfBoardPath(appState.selectedPath) || Boolean(sxiPointer(appState.selectedPath)) ||
-      bdaAppearancePart(appState.selectedPath)
+      appState.archive?.isText(appState.selectedPath) || appState.archive?.isBdaConfig(appState.selectedPath) || bdaEditor?.isBdaLayoutPath(appState.selectedPath) ||
+      sogouDocuments?.isSsfBoardPath(appState.selectedPath) || Boolean(palmInspector?.sxiPointer(appState.selectedPath)) ||
+      bdaEditor?.bdaAppearancePart(appState.selectedPath)
     ) && (configLayoutSelected || overviewSelected || layoutSelected) && !imageSelected,
   )
   for (const button of inspectorTabButtons) {
@@ -91,7 +89,7 @@ export function updateInspectorView(): void {
     sourceName.textContent = appState.inspectorTab === "source" && appState.selectedResourcePath
       ? appState.archive?.format === "bda" ? "BDA 切片由 appearanceConfig 管理" : appState.tilePath
       : appState.selectedResourcePath || appState.selectedPath
-    if (sxiPointer(appState.selectedPath)) sourceName.textContent = "skin.json"
+    if (palmInspector?.sxiPointer(appState.selectedPath)) sourceName.textContent = "skin.json"
     quickInspector.hidden = true
     asset.hidden = true
     resourceInspector.hidden = appState.inspectorTab !== "properties" && !styleSource
@@ -188,8 +186,8 @@ function updateSourceContext(): void {
   const { selectedPath, layoutPath, resourceConfigActive, resourceInspectorMode, tilePath } = appState
   const image = appState.sourceImageTarget?.path === selectedPath && !resourceConfigActive
   const fragment = image ? appState.sourceImageTarget?.fragment : undefined
-  const palm = Array.isArray(fragment) && isSxiSourcePath(selectedPath) ? fragment : sxiPointer(selectedPath)
-  const path = bdaAppearancePart(selectedPath) || isBdaVirtualTextPath(selectedPath) ? currentBdaAppearance()?.path
+  const palm = Array.isArray(fragment) && palmInspector?.isSxiSourcePath(selectedPath) ? fragment : palmInspector?.sxiPointer(selectedPath)
+  const path = bdaEditor?.bdaAppearancePart(selectedPath) || bdaEditor?.isBdaVirtualTextPath(selectedPath) ? bdaEditor?.currentBdaAppearance()?.path
     : resourceConfigActive && resourceInspectorMode === "image" ? tilePath : selectedPath
   const variant = palm ? palm[0] === "night" ? "dark" : palm[0] === "default" ? "light" : undefined
     : /^(light|dark)\//.exec(path ?? "")?.[1]
@@ -213,9 +211,9 @@ export function updateSourceHighlight(): void {
   const sections = selectedSourceSections()
   const query = sourceSearch.value.trim()
   const bdaSource = Boolean(appState.archive?.format === "bda" && (
-    appState.archive.isBdaConfig(appState.selectedPath) || isBdaVirtualTextPath(appState.selectedPath) || isBdaAppearancePartPath(appState.selectedPath)
+    appState.archive.isBdaConfig(appState.selectedPath) || bdaEditor?.isBdaVirtualTextPath(appState.selectedPath) || bdaEditor?.isBdaAppearancePartPath(appState.selectedPath)
   ))
-  const sxiSource = isSxiSourcePath(appState.selectedPath)
+  const sxiSource = palmInspector?.isSxiSourcePath(appState.selectedPath)
   const jsonSource = bdaSource || sxiSource
   source.setLanguage(jsonSource ? "json" : "ini")
   const matches = sourceSearchMatches()
@@ -280,7 +278,7 @@ export function replaceSourceMatches(replaceAll: boolean): void {
   source.value = replaceTextMatches(source.value, query, sourceReplacement.value, replaceAll ? undefined : index)
   appState.sourceSearchIndex = replaceAll ? -1 : index
   source.dispatchEvent(new Event("input", { bubbles: true }))
-  if (appState.archive?.isBdaConfig(appState.selectedPath) || isBdaAppearancePartPath(appState.selectedPath)) commitBdaSourceEdit()
+  if (appState.archive?.isBdaConfig(appState.selectedPath) || bdaEditor?.isBdaAppearancePartPath(appState.selectedPath)) bdaEditor!.commitBdaSourceEdit()
   if (!replaceAll) findSourceMatch(1)
 }
 
@@ -331,10 +329,10 @@ export function applySourceColorPicker(): void {
 /** Jumps to a style's definition (source Command/Ctrl click). */
 export function openSourceStyleDefinition(styleID: string): void {
   if (!appState.archive) return
-  const ref = appState.archive.format === "bda" ? bdaStyleRef(styleID) : undefined
-  selectFile(ref ? bdaAppearanceStylePath(`${ref.type}Styles`) : styleConfigPath(), "source")
+  const ref = appState.archive.format === "bda" ? bdaEditor?.bdaStyleRef(styleID) : undefined
+  selectFile(ref ? bdaEditor!.bdaAppearanceStylePath(`${ref.type}Styles`) : styleConfigPath(), "source")
   const range = ref
-    ? sxiFragmentRange(source.value, [`${ref.type}Styles`, String(ref.key)])
+    ? jsonFragmentRange(source.value, [`${ref.type}Styles`, String(ref.key)])
     : iniSectionRanges(source.value, [`STYLE${styleID}`])[0]
   if (range) source.setSelectionRange(range[0], range[1])
   if (mobilePortraitQuery.matches) setMobilePane("inspector")
@@ -348,7 +346,7 @@ export function openSourceStylePicker(range: SourceEditorValueRange): void {
   sourceStyleProxy.value = styleID
   const key = (range.key ?? "STYLE").replace(/([a-z0-9])([A-Z])/g, "$1_$2").toUpperCase()
   sourceStyleProxy.dataset.documentStyleKey = key
-  const type = appState.archive?.format === "bda" ? bdaStyleRef(styleID)?.type : undefined
+  const type = appState.archive?.format === "bda" ? bdaEditor?.bdaStyleRef(styleID)?.type : undefined
   if (type) sourceStyleProxy.dataset.bdaStyleType = type
   else delete sourceStyleProxy.dataset.bdaStyleType
   sourceStyleProxy.disabled = source.disabled || source.readOnly || !isEditing()
@@ -367,13 +365,13 @@ export function selectKeyFromSourceOffset(offset: number): void {
   if (!isEditing() || !appState.archive || !appState.selectedPath) return
   if (appState.selectedPath !== appState.layoutPath || sourceEditPath() !== appState.selectedPath) return
   const bdaSource = appState.archive.format === "bda" && (
-    appState.archive.isBdaConfig(appState.selectedPath) || isBdaVirtualTextPath(appState.selectedPath) || isBdaAppearancePartPath(appState.selectedPath)
+    appState.archive.isBdaConfig(appState.selectedPath) || bdaEditor?.isBdaVirtualTextPath(appState.selectedPath) || bdaEditor?.isBdaAppearancePartPath(appState.selectedPath)
   )
   const property = bdaSource ? jsonPropertyAtOffset(source.value, offset) : undefined
   // A Palm board's keys are the canvas's own items, read from skin.json.
-  const palmBoard = sxiPointer(appState.selectedPath)
+  const palmBoard = palmInspector?.sxiPointer(appState.selectedPath)
   const sxiSection = palmBoard
-    ? preview.keys.map((item) => item.section).find((name) => sxiSectionRanges(source.value, [name], palmBoard).some(([a, b]) => offset >= a && offset < b))
+    ? preview.keys.map((item) => item.section).find((name) => palmInspector!.sxiSectionRanges(source.value, [name], palmBoard).some(([a, b]) => offset >= a && offset < b))
     : undefined
   const section = sxiSection ?? (bdaSource || palmBoard ? undefined : iniSectionAtOffset(source.value, offset))
   const panelKey = property && property !== "cand" ? property : undefined

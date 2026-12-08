@@ -1,8 +1,8 @@
+import { bdaEditor } from "./format-modules"
 import { IniDocument } from "../ini.ts"
 import { privatePanelStateSection } from "../panel-tools.ts"
 import { foregroundSlot, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
 import { source } from "./canvas-interaction"
-import { currentBdaAppearance, refreshBdaLayout, refreshSelectedBdaSource } from "./bda-documents"
 import { currentSkinState, effectiveKeyValue, genConfigPath } from "./config-context"
 import { commitBytes, commitTextChanges, isEditing, updateDirty } from "./edit-history"
 import { showError, showStatus } from "./file-operations"
@@ -17,7 +17,7 @@ const foregroundFields = ["FORE_STYLE", "FORE_ANIM_STYLE"]
 const references = (section: string, field: string) => effectiveKeyValue(section, field)?.split(",").map(value => value.trim()).filter(Boolean) ?? []
 
 function bdaLayerReferences(layer: PreviewLayer) {
-  const info = currentBdaAppearance()
+  const info = bdaEditor?.currentBdaAppearance()
   const name = appState.layoutPath.split("/").pop()?.replace(/\.ini$/i, "") ?? ""
   const panel = info?.appearance.panels.get(name)
   if (!info || !panel) return
@@ -64,8 +64,8 @@ export function deleteLayer(layer: PreviewLayer): void {
     try {
       const after = withBdaPanelRefs(info.path, info.bytes, { kind: "panel", name }, fields, undefined)
       commitBytes(info.path, info.bytes, after)
-      refreshBdaLayout(layoutPath)
-      refreshSelectedBdaSource()
+      bdaEditor!.refreshBdaLayout(layoutPath)
+      bdaEditor?.refreshSelectedBdaSource()
       refreshPreview()
       populateKeyInspector()
       updateDirty()

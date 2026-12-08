@@ -1,4 +1,6 @@
-export const mobileLayoutQuery = matchMedia("(max-width: 760px), (max-width: 950px) and (max-height: 600px)")
+import { mobileLayoutMedia } from "../dom-element.ts"
+
+export const mobileLayoutQuery = matchMedia(mobileLayoutMedia)
 export const mobilePortraitQuery = matchMedia("(max-width: 760px) and (orientation: portrait)")
 
 export function isTauri(): boolean {

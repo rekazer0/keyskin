@@ -6,7 +6,6 @@ import { openSourceColorPicker, openSourceStyleDefinition, openSourceStylePicker
 import { settingsWorkspace, sourceSearch, sourceSearchPrevious, sourceSearchNext, sourceFindToggle, sourceEditor, sourceReplaceToggle, sourceReplaceRow, sourceReplacement, sourceReplace, sourceReplaceAll, keyFields, toolbarFields, skinFields, gapFields, quickInspector, mobileKeyCopy, mobileKeyDelete, aiDesignPanel, aiDesignStatus, theme, orientation, mode, eventLog, modeChoiceButtons, mobileChoiceButtons, toggleGuides, newTileButton, duplicateTileButton, deleteTileButton, resourceBackButton, resourceSearch, resourceCategory, bdaTileUsage, tileModeButtons, atlasCanvas, tileSourceFields, tileInnerFields, skinState, panelScaleButton, adaptIos26Button, candidateArea, fontImportInput } from "../dom"
 import { appState } from "../state"
 import { resourceSourceToggle } from "../dom"
-import { resizeMobileInspector } from "../mobile-inspector"
 import { updateSelectedKey, updateKeyboard, updateToolbar, updateSkinInfo, populateKeyInspector } from "../key-inspector"
 import { scrollSelectedSource } from "../config-context"
 import { applyExactGap, applyLayoutAction, duplicateSelectedKeys, deleteSelectedKeys } from "../key-editing"
@@ -14,9 +13,8 @@ import { shouldClearMixedInput } from "../../mixed-input.ts"
 import { syncCandidateSelection, updateDevicePreview, refreshPreview, setGuidesVisible } from "../preview-render"
 import { setMobilePane, syncSegmentedControls, applyModeState, selectChoice, setMobileInspectorGroup, requestEditMode, showMissingThemeLayout } from "../mobile-layout"
 import { loadAiWorkspace } from "../ai-workspace"
-import { sogouPreview } from "../format-modules"
-import { preferredPalmBoard, switchPalmLayout } from "../sxi-documents"
-import { preferredPath, createMissingVariant, bdaAvailableLayoutPaths, bdaAppearanceStyleGroups, bdaAppearanceStylePath } from "../bda-documents"
+import { palmInspector, bdaEditor, sogouPreview } from "../format-modules"
+import { preferredPath, createMissingVariant } from "../document-context"
 import { renderFiles } from "../file-tree"
 import { selectFile, selectPreviewBoard } from "../navigation"
 import { IniDocument } from "../../ini.ts"
@@ -125,10 +123,7 @@ export function wireEditingControls(): void {
     button.addEventListener("click", () => {
       const tab = button.dataset.inspectorTab
       appState.inspectorTab = tab === "source" ? "source" : tab === "ai" ? "ai" : "properties"
-      if (mobilePortraitQuery.matches) {
-        if (appState.inspectorTab !== "properties" && document.documentElement.dataset.mobilePanel === "collapsed") resizeMobileInspector(50)
-        setMobilePane("inspector")
-      }
+      if (mobilePortraitQuery.matches) setMobilePane("inspector")
       updateInspectorView()
       if (!quickInspector.hidden) populateKeyInspector()
       if (appState.inspectorTab === "source") scrollSelectedSource()
@@ -149,13 +144,13 @@ export function wireEditingControls(): void {
         return sogouPreview!.switchSsfPreviewLayout(path.replace(/[^/]+$/, appState.layoutPath.split("/").pop()!))
       }
       if (archive?.format === "sxi") {
-        if (browsing && !preferredPalmBoard()) orientation.value = otherOrientation
-        return switchPalmLayout(control === theme && !browsing)
+        if (browsing && !palmInspector!.preferredPalmBoard()) orientation.value = otherOrientation
+        return palmInspector!.switchPalmLayout(control === theme && !browsing)
       }
       if (control === theme && archive) {
         // 外观目录已就绪；在目标外观中选择可用布局，不补复制单个布局。
         const layouts = () => {
-          if (archive.format === "bda") return bdaAvailableLayoutPaths()
+          if (archive.format === "bda") return bdaEditor!.bdaAvailableLayoutPaths()
           const prefix = `${theme.value}/skin/${orientation.value}/`
           return archive.names().filter(name => name.startsWith(prefix) && /^(?!gen\.ini$)[^/]+\.ini$/i.test(name.slice(prefix.length)))
         }
@@ -182,7 +177,7 @@ export function wireEditingControls(): void {
       let selected = false
       if (appState.archive?.format === "bda") {
         renderFiles()
-        if (bdaAvailableLayoutPaths().includes(path)) {
+        if (bdaEditor?.bdaAvailableLayoutPaths().includes(path)) {
           selectPreviewBoard(path, true)
           selected = true
         }
@@ -274,11 +269,11 @@ export function wireEditingControls(): void {
       return
     }
     const group = resourceCategory.value as BdaAppearanceStyleGroup
-    if (!bdaAppearanceStyleGroups.some(([value]) => value === group)) return
+    if (!bdaEditor!.bdaAppearanceStyleGroups.some(([value]) => value === group)) return
     source.commit()
     appState.selectedBdaStyleGroup = group
     renderFiles()
-    selectFile(bdaAppearanceStylePath(group), "overview", "style")
+    selectFile(bdaEditor!.bdaAppearanceStylePath(group), "overview", "style")
   })
   bdaTileUsage.addEventListener("change", () => {
     appState.selectedTileIndex = Number(bdaTileUsage.value)

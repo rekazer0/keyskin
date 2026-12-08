@@ -86,7 +86,7 @@
   --dialog-max-height: 480px;
   --style-card-width: 160px; /* 样式库与动画列表卡片的最小宽度，随容器拉伸并自动加列 */
   --resource-sidebar-width: 240px;
-  --style-reference-height: 112px;
+  --style-reference-height: 128px;
   --style-reference-meta-width: 84px;
   --project-template-card-width: 200px;
   --home-card-width: 228px;
@@ -264,18 +264,13 @@
   --search-match: #ffd60a;
   --search-match-ink: #2c2100;
   --canvas-surface: #ffffff;   /* 画布区底色 */
-  /* 透明棋盘格：画布与各预览缩略图共用；纯中性灰不带色偏，不随深色模式变 */
+  /* 棋盘格不随界面明暗变化，只有显式选择「柔和」才切换配色。 */
   --checker-light: #f7f7f7;
   --checker-dark: #e9e9ea;
-  --checker-size: 24px;    /* 画布与动画舞台 */
-  --checker-size-sm: 12px; /* 缩略图 */
-  --checker-image: repeating-conic-gradient(var(--checker-dark) 0 25%, transparent 0 50%);
-  /* 柔和棋盘格：画布「柔和 / 仅面板」选项用，低对比大格，看素材不晃眼 */
-  --checker-soft-light: #f4f4f4;
-  --checker-soft-dark: #ececec;
-  --checker-soft-size: 32px;
-  --checker-soft-image: repeating-conic-gradient(var(--checker-soft-dark) 0 25%, transparent 0 50%);
+  --checker-size: 24px;
+  --checker-background: repeating-conic-gradient(var(--checker-dark) 0 25%, transparent 0 50%) 0 0 / var(--checker-size) var(--checker-size) var(--checker-light);
   --preview-canvas-background: var(--canvas-surface);
+  --preview-panel-background: var(--preview-canvas-background);
   --preview-canvas-light-gray: #e6e7ea;
   --preview-canvas-white: #fff;
   --preview-canvas-gray: #808080;
@@ -284,9 +279,17 @@
 }
 
 :root:has(.canvas-wrap[data-background="glass"]) { --preview-canvas-background: var(--content); }
-:root:has(.canvas-wrap[data-background="checkerboard"]) { --preview-canvas-background: var(--checker-light); }
-:root:has(.canvas-wrap[data-background="checkerboard-soft"]) { --preview-canvas-background: var(--checker-soft-light); }
-:root:has(.canvas-wrap[data-background="checkerboard-panel"]) { --preview-canvas-background: var(--preview-canvas-checkerboard-panel); }
+:root:has(.canvas-wrap:is([data-background="checkerboard"], [data-background="checkerboard-soft"])) {
+  --preview-canvas-background: var(--checker-background);
+}
+:root:has(.canvas-wrap[data-background="checkerboard-soft"]), :root[data-soft-checker] {
+  --checker-light: #f4f4f4;
+  --checker-dark: #ececec;
+}
+:root:has(.canvas-wrap[data-background="checkerboard-panel"]) {
+  --preview-canvas-background: var(--preview-canvas-checkerboard-panel);
+  --preview-panel-background: var(--checker-background);
+}
 :root:has(.canvas-wrap[data-background="light-gray"]) { --preview-canvas-background: var(--preview-canvas-light-gray); }
 :root:has(.canvas-wrap[data-background="white"]) { --preview-canvas-background: var(--preview-canvas-white); }
 :root:has(.canvas-wrap[data-background="gray"]) { --preview-canvas-background: var(--preview-canvas-gray); }
@@ -320,7 +323,7 @@
 @media (max-width: 760px) {
   :root, :root.macos { --titlebar-height: calc(48px + var(--safe-area-top)); }
   /* 手机：控件抬到手指尺寸（44 触控目标）。与桌面同名同档，不另起一套控件 */
-  :root { --tool-tile-min-width: 76px; --control-height-sm: 28px; --control-height-md: 36px; --control-height-lg: 44px; --mobile-workspace-height: calc(var(--viewport-height) - var(--titlebar-height)); --mobile-inspector-split: min(calc(var(--mobile-workspace-height) / 2), 324px); --mobile-page-gutter: 20px; --mobile-preview-height: var(--mobile-inspector-split); --style-card-width: 158px; --style-reference-height: 88px; --style-reference-meta-width: 48px; }
+  :root { --tool-tile-min-width: 76px; --control-height-sm: 28px; --control-height-md: 36px; --control-height-lg: 44px; --mobile-workspace-height: calc(var(--viewport-height) - var(--titlebar-height)); --mobile-inspector-split: min(calc(var(--mobile-workspace-height) / 2), 324px); --mobile-page-gutter: 20px; --mobile-preview-height: var(--mobile-inspector-split); --style-card-width: 158px; --style-reference-height: 104px; --style-reference-meta-width: 48px; }
   :root { --ai-chat-input-min-height: var(--control-height-lg); --ai-chat-input-max-height: 30vh; }
 }
 
@@ -523,10 +526,9 @@
     --radius-homepreview: 10px;
     --mobile-sheet-radius: 22px;
     --mobile-home-preview-height: 148px;
-    --mobile-design-checker-size: 48px;
     --mobile-header-height: 48px;
     --mobile-toolbar-height: 44px;
-    --mobile-editor-rail-width: 72px;
+    --mobile-editor-rail-width: 56px;
     --mobile-rail-item-height: 56px;
     --mobile-atlas-stage-height: 300px;
     --mobile-atlas-result-height: 72px;
@@ -584,6 +586,11 @@
 }
 
 @media (max-width: 760px) and (orientation: portrait) {
+  :root {
+    --mobile-editor-rail-width: 48px;
+    --mobile-toolbar-height: 40px;
+    --mobile-toolbar-layer-width: 88px;
+  }
   :root[data-keyboard-open="true"] { --viewport-height: var(--keyboard-viewport-height, 100vh); }
   @supports not (background: color-mix(in srgb, currentColor, transparent)) {
     :root { --focus-ring: 0 0 0 3px var(--accent); }

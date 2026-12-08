@@ -74,6 +74,7 @@ export function ssfMediaField(path: string, key: string, value: string, commit: 
     states: [{ label: `更换${key === "sound" ? "音效" : "动画"}`, content: key === "sound" ? keySoundSample(file?.split("/").pop() ?? value, file) : ssfAnimationPreview(path, key, value),
       onClick: action,
     }],
+    previewActions: key === "sound" ? undefined : [{ label: "更换动画", run: choose }, { label: "编辑动画", run: () => action(true) }],
     remove: { label: `移除${label}`, run: () => commit("") },
   }))
   return row

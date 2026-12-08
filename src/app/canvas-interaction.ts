@@ -1,3 +1,4 @@
+import { bdaEditor, palmInspector, sogouDocuments } from "./format-modules"
 import { mobileLayoutQuery, mobilePortraitQuery } from "./platform"
 export { isTauri, isAndroidTauri, isIOSWeb, isAndroidWeb, mobileLayoutQuery, mobilePortraitQuery } from "./platform"
 import { $, device, editorCrosshair, previewCoordinates, canvasWrap, previewCanvas, toolbarCanvas, editorCoordinateSnap, previewCoordinateX, previewCoordinateY, toolbarStrip, candidateBackgroundCanvas, skinState, skinStateValue, eventLog, theme, orientation, simulatedOutput, deviceControlIcon, mobileShareButton, shareTargetLabel, mobileUndoButton, undoButton, mobileRedoButton, redoButton } from "./dom"
@@ -19,18 +20,10 @@ import { updateSourceHighlight } from "./source-panel"
 import { scrollSelectedSource, styleConfigPath, genConfigPath, currentConfigPath, layoutSource } from "./config-context"
 import { compositionSkinState, deleteBackward, deleteForward, moveCaretVertical, moveCaret, insertText } from "../simulation.ts"
 import { decodeAiffPcm, soundMimeType, soundPathForFilename, soundFilenameForKey } from "../sounds.ts"
-import { bdaConfigPath, bdaPanelKeyName } from "../bda.ts"
-import { decodeBdaSoundConfig } from "../bda-decode.ts"
-import { bdaPlatform } from "../bda-platform.ts"
 import { cachedIniDocument } from "./style-document"
 import { previewStateFromAction, previewToggleStateFromAction, previewStateTransitionFromAction, previewPageTransition, skinStateFallbackText } from "../actions.ts"
 import { stateStyleValue, stateTipSection } from "../panel-tools.ts"
-import { bdaAvailableLayoutPaths, isBdaLayoutPath } from "./bda-documents"
-import { palmKeySound } from "./sxi-styles"
-import { ssfKeySoundPath } from "./ssf-documents"
-import { isSxiBoardAddress, palmBoardTypes, sxiBoardAddress, sxiPointer } from "./sxi-documents"
-import { boardFileName } from "../palm/sxi-layout.ts"
-import { boardTypeFromIniFileName } from "../palm/palm-board-types.ts"
+
 import { createIcon } from "../icons"
 
 export const scrollbarIdleTimers = new WeakMap<HTMLElement, number>()
@@ -465,26 +458,26 @@ export function playSoundPath(path: string, onFinished?: (error?: string) => voi
 }
 
 /** Each format reads its own sound table; none falls through to another's parser. */
-const bdaSounds = new WeakMap<Uint8Array, ReturnType<typeof decodeBdaSoundConfig>>()
+const bdaSounds = new WeakMap<Uint8Array, ReturnType<typeof import("../bda-decode.ts").decodeBdaSoundConfig>>()
 function previewKeySound(section: string, code: string, layout = appState.layoutDocument): string | undefined {
-  if (appState.archive?.format === "ssf") return ssfKeySoundPath(section)
+  if (appState.archive?.format === "ssf") return sogouDocuments!.ssfKeySoundPath(section)
   if (appState.archive?.format === "sxi") {
-    const filename = palmKeySound(section)
+    const filename = palmInspector!.palmKeySound(section)
     return filename ? soundPathForFilename(appState.archive.names(), theme.value, orientation.value, filename) : undefined
   }
   if (!appState.archive || !layout) return
   if (appState.archive.format === "bda") {
-    const path = bdaConfigPath(appState.archive, theme.value, orientation.value, "sound")
+    const path = bdaEditor!.bdaConfigPath(appState.archive, theme.value, orientation.value, "sound")
     const bytes = path ? appState.archive.getBytes(path) : undefined
     if (!bytes) return
     let sound = bdaSounds.get(bytes)
     if (!sound) {
-      sound = decodeBdaSoundConfig(bytes)
+      sound = bdaEditor!.decodeBdaSoundConfig(bytes)
       bdaSounds.set(bytes, sound)
     }
-    const sounds = bdaPlatform(appState.archive) === "ios" ? sound.iosKeySounds : sound.keySounds
+    const sounds = bdaEditor!.bdaPlatform(appState.archive) === "ios" ? sound.iosKeySounds : sound.keySounds
     // Keys without their own entry play `default`; any other entry belongs to one key only.
-    const resource = sounds.get(bdaPanelKeyName(code)) ?? sounds.get("default")
+    const resource = sounds.get(bdaEditor!.bdaPanelKeyName(code)) ?? sounds.get("default")
     return resource?.resourceID
       ? soundPathForFilename(appState.archive.names(), theme.value, orientation.value, resource.resourceID)
       : undefined
@@ -536,14 +529,14 @@ function handlePreviewEvent(event: PreviewEvent): void {
   }
   if (/^(?:F(?:1|3|4|6|15|16|90)$|Z\+)/.test(code)) {
     // A Palm board is named by its type; page switching speaks the layout names Palm's types stand for.
-    const palmBoard = sxiPointer(appState.layoutPath)
-    const currentName = palmBoard ? boardFileName(palmBoard[3]) : appState.layoutPath.split("/").pop() ?? ""
+    const palmBoard = palmInspector?.sxiPointer(appState.layoutPath)
+    const currentName = palmBoard ? palmInspector!.boardFileName(palmBoard[3]) : appState.layoutPath.split("/").pop() ?? ""
     const currentDirectory = appState.layoutPath.slice(0, appState.layoutPath.lastIndexOf("/") + 1)
     const layouts = layoutSource()
     const availableNames = appState.archive && layouts
       ? appState.archive.format === "bda"
-        ? bdaAvailableLayoutPaths().map((path) => path.slice(path.lastIndexOf("/") + 1))
-        : palmBoard ? palmBoardTypes().map(boardFileName)
+        ? bdaEditor?.bdaAvailableLayoutPaths().map((path) => path.slice(path.lastIndexOf("/") + 1))
+        : palmBoard ? palmInspector!.palmBoardTypes().map(palmInspector!.boardFileName)
         : layouts.names()
           .filter((path) => path.startsWith(currentDirectory) && path.slice(currentDirectory.length).includes("/") === false)
           .map((path) => path.slice(currentDirectory.length))
@@ -553,8 +546,8 @@ function handlePreviewEvent(event: PreviewEvent): void {
     const transition = previewPageTransition(code, currentName, appState.previewReturnName, availableNames, symbolLayout)
     const target = transition.target
     if (target) {
-      const path = palmBoard ? sxiBoardAddress(boardTypeFromIniFileName(target) ?? target.replace(/\.ini$/i, "")) : currentConfigPath(target)
-      if (layouts?.isText(path) || isBdaLayoutPath(path) || isSxiBoardAddress(path)) {
+      const path = palmBoard ? palmInspector!.sxiBoardAddress(palmInspector!.boardTypeFromIniFileName(target) ?? target.replace(/\.ini$/i, "")) : currentConfigPath(target)
+      if (layouts?.isText(path) || bdaEditor?.isBdaLayoutPath(path) || palmInspector?.isSxiBoardAddress(path)) {
         appState.previewReturnName = transition.returnName
         if (code === "F15" || code === "F16") setSimulatedComposition("")
         if (skinState.value === "38") activateSkinState(undefined)

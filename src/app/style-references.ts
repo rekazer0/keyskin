@@ -1,3 +1,4 @@
+import { palmInspector, bdaEditor, legacyInspector } from "./format-modules"
 import { foregroundLayer, foregroundSlot } from "../preview-planes.ts"
 import { appState } from "./state"
 import { legacyAnimationConfigPath, styleConfigPath } from "./config-context"
@@ -6,28 +7,20 @@ import { soundPathForFilename, soundResourcePaths } from "../sounds.ts"
 import { theme, orientation, keyFields, toolbarFields, quickInspector } from "./dom"
 import { inspectorPreviewLayer, keyboardFields } from "./canvas-interaction"
 import { createImageStyleReference, editStyleConfig, refreshStyleReferenceThumbnails, openStylePicker, styleConfigDocument, styleKind, availableStyleIDs, styleSoundFile } from "./style-picker"
-import { openPalmSkin, palmOrientation, palmTheme, sxiPointer } from "./sxi-documents"
 import { drawVisualPreview } from "../atlas.ts"
 import { phoneForegroundVisual } from "../preview-draw.ts"
-import { visualResolver, bdaAppearanceStylePath, currentBdaAppearance, refreshBdaLayout, refreshSelectedBdaSource } from "./bda-documents"
+import { visualResolver } from "./document-context"
 import { type StyleImagePickerTarget } from "./types"
 import { openImageSlicePicker } from "./image-pickers"
 import { openStyleImageResourceChooser, selectStyleResource } from "./resource-inspector"
-import { bdaStyleRef, type BdaAppearanceStyleGroup, type BdaStyleRef, bdaStyleID } from "../bda.ts"
-import { replaceBdaStyleReferences } from "../bda-source.ts"
-import { NEW_FORE_LAYER } from "../bda-layout-styles.ts"
+import { type BdaAppearanceStyleGroup, type BdaStyleRef } from "../bda.ts"
 import { selectFile } from "./navigation"
 import { previewStyleAnimation } from "./animation-resource"
 import { populateKeyInspector, updateBdaAppearanceStyleRef } from "./key-inspector"
-import { styleAnimationReferenceStates } from "./legacy-animation-inspector"
 import { keySoundSample, palmStyleAnimationStates } from "./style-card-preview"
 import { styleKindIcon, styleReferenceAddButton, styleReferenceCard, textStyleSample, type StyleReferenceState } from "../style-card"
-import { palmStyleLocation, remapPalmLayoutStyles } from "../palm/palm-style-edit.ts"
-import { palmFieldLabel } from "../palm/palm-labels.ts"
 import { asObject, type Json } from "../palm/sxi-ini.ts"
-import { palmStyle, palmStylePointer } from "./sxi-styles"
 import { chooseReferenceValue } from "./ask"
-import { editSxi } from "./sxi-fields"
 import { commitBytes, commitTextChanges, isEditing, updateDirty } from "./edit-history"
 import { refreshPreview } from "./preview-render"
 import { showError } from "./file-operations"
@@ -146,7 +139,7 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
       const path = soundPathForStyle(styleID)
       states = [{ label: "更换音效文件", content: keySoundSample(path?.split("/").pop() ?? styleSoundFile(styleID), path), onClick: (edit) => edit ? openStyleReferenceEditor(styleID) : chooseStyleSoundFile(styleID) }]
     } else if ((animationReference || kind === "anim") && !empty) {
-      const previews = appState.archive?.format === "sxi" ? palmStyleAnimationStates(styleID) : styleAnimationReferenceStates(styleID, styles ?? IniDocument.parse(""))
+      const previews = appState.archive?.format === "sxi" ? palmStyleAnimationStates(styleID) : legacyInspector?.styleAnimationReferenceStates(styleID, styles ?? IniDocument.parse("")) ?? []
       states = previews.map(state => ({ ...state, label: "编辑动画样式", onClick: edit => edit && "onClick" in state && state.onClick ? state.onClick(true) : editStyle() }))
     } else if (!empty) {
       states = (pressed ? [true] : [false, true]).map((highlighted) => ({
@@ -169,12 +162,23 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
         },
       }))
     }
+    const previewActions = pressed ? [] : [{ label: replaceLabel, run: choose }]
+    if (kind === "image" && !missing) {
+      states.forEach((state, index) => previewActions.push({
+        label: pressed || index === 1 ? "更换按下切片" : "更换正常切片",
+        run: () => state.onClick?.(true),
+      }))
+    } else if (!empty && !missing) {
+      if (key === "SOUND_STYLE") previewActions.push({ label: "更换音效文件", run: () => chooseStyleSoundFile(styleID) })
+      else if (["text", "color", "anim"].includes(kind)) previewActions.push({ label: kind === "anim" ? "编辑动画样式" : "编辑文字样式", run: () => editStyle(pressed) })
+    }
     const removable = !pressed && !input.disabled && !empty
     const card = styleReferenceCard({
       name,
       kind: empty ? undefined : missing ? styleKindIcon("missing", missingLabel, "image-off") : styleKindIcon(kind),
       reference: pressed ? undefined : { label: replaceLabel, run: edit => edit && !empty && !missing && kind !== "sound" ? editStyle() : choose() },
       states,
+      previewActions,
       remove: removable ? {
         label: "移除",
         run: () => {
@@ -249,30 +253,30 @@ export function replaceStyleReferences(from: string, to: string): boolean {
   const archive = appState.archive
   if (!archive || !isEditing() || from === to) return false
   if (archive.format === "bda") {
-    const info = currentBdaAppearance()
-    const previous = bdaStyleRef(from), next = bdaStyleRef(to)
+    const info = bdaEditor?.currentBdaAppearance()
+    const previous = bdaEditor?.bdaStyleRef(from), next = bdaEditor?.bdaStyleRef(to)
     if (!info || !previous || !next || previous.type !== next.type) return false
     try {
-      commitBytes(info.path, info.bytes, replaceBdaStyleReferences(info.bytes, previous, next))
+      commitBytes(info.path, info.bytes, bdaEditor!.replaceBdaStyleReferences(info.bytes, previous, next))
     } catch (error) {
       showError(error, "全部更换样式")
       return false
     }
-    refreshBdaLayout(appState.layoutPath)
-    refreshSelectedBdaSource()
+    bdaEditor!.refreshBdaLayout(appState.layoutPath)
+    bdaEditor?.refreshSelectedBdaSource()
     refreshPreview()
     populateKeyInspector()
     updateDirty()
   } else if (archive.format === "sxi") {
-    const targetTheme = palmTheme()
-    const current = palmOrientation()
-    editSxi(skin => {
-      const table = (dir: "port" | "land", id: string) => palmStyleLocation(skin, targetTheme, dir, id)?.[1]
+    const targetTheme = palmInspector!.palmTheme()
+    const current = palmInspector!.palmOrientation()
+    palmInspector!.editSxi(skin => {
+      const table = (dir: "port" | "land", id: string) => palmInspector!.palmStyleLocation(skin, targetTheme, dir, id)?.[1]
       const sourceTable = table(current, from), targetTable = table(current, to)
       const ids = new Map([[from, Number(to)]])
       for (const dir of ["port", "land"] as const) {
         if (table(dir, from) === sourceTable && table(dir, to) === targetTable) {
-          remapPalmLayoutStyles(asObject(skin[targetTheme])?.[`${dir}_layout`], ids)
+          palmInspector!.remapPalmLayoutStyles(asObject(skin[targetTheme])?.[`${dir}_layout`], ids)
         }
       }
     })
@@ -314,17 +318,17 @@ function styleUsageIndex(): Map<string, string[]> {
     }
   }
   if (archive.format === "sxi") {
-    const skin = openPalmSkin()
+    const skin = palmInspector?.openPalmSkin()
     const walk = (value: Json, path: string[], orientation: string) => {
       if (Array.isArray(value)) { value.forEach((item, at) => walk(item, [...path, String(at)], orientation)); return }
       const object = asObject(value)
       if (!object) return
       for (const [name, child] of Object.entries(object)) {
-        if (/^(?:base_(?:b|f|s|ba|fa|a|pa)|asi)$/.test(name)) for (const id of [child].flat().map(String)) add(`${orientation}:${id}`, `skin.json · ${[...path, name].join(".")}（${palmFieldLabel(name)}）`)
+        if (/^(?:base_(?:b|f|s|ba|fa|a|pa)|asi)$/.test(name)) for (const id of [child].flat().map(String)) add(`${orientation}:${id}`, `skin.json · ${[...path, name].join(".")}（${palmInspector!.palmFieldLabel(name)}）`)
         else walk(child, [...path, name], orientation)
       }
     }
-    for (const orientation of ["port", "land"] as const) walk(asObject(skin?.[palmTheme()])?.[`${orientation}_layout`], [palmTheme(), `${orientation}_layout`], orientation)
+    for (const orientation of ["port", "land"] as const) walk(asObject(skin?.[palmInspector!.palmTheme()])?.[`${orientation}_layout`], [palmInspector!.palmTheme(), `${orientation}_layout`], orientation)
   } else for (const path of legacyStyleReferencePaths(archive)) {
     const document = path === appState.layoutPath && appState.layoutDocument ? appState.layoutDocument : IniDocument.parse(archive.getText(path))
     for (const { section, key, value } of document.entries()) {
@@ -342,10 +346,10 @@ function styleUsageIndex(): Map<string, string[]> {
 export function styleUsages(id: string): string[] {
   const index = styleUsageIndex()
   if (appState.archive?.format === "sxi") {
-    const skin = openPalmSkin()
-    const selected = palmStylePointer(id, skin)?.join(".")
+    const skin = palmInspector?.openPalmSkin()
+    const selected = palmInspector!.palmStylePointer(id, skin)?.join(".")
     return (["port", "land"] as const).flatMap((orientation) =>
-      skin && palmStyleLocation(skin, palmTheme(), orientation, id)?.join(".") === selected ? index.get(`${orientation}:${id}`) ?? [] : [])
+      skin && palmInspector!.palmStyleLocation(skin, palmInspector!.palmTheme(), orientation, id)?.join(".") === selected ? index.get(`${orientation}:${id}`) ?? [] : [])
   }
   const number = Number(id)
   if (!usageIndex.parents?.has(number)) return index.get(id) ?? []
@@ -365,13 +369,13 @@ export function missingStyleReferences(): Array<{ id: string; locations: string[
   if (!archive || !["bdi", "bds", "sxi"].includes(archive.format)) return []
   const ids = new Set(availableStyleIDs())
   const styles = archive.format === "sxi" ? undefined : styleConfigDocument()
-  const skin = archive.format === "sxi" ? openPalmSkin() : undefined
+  const skin = archive.format === "sxi" ? palmInspector?.openPalmSkin() : undefined
   return [...styleUsageIndex()].flatMap(([key, locations]) => {
     const [direction, value] = archive.format === "sxi" ? key.split(":") : ["", key]
     const id = value ?? key
     if (!id || id === "0") return []
     const exists = archive.format === "sxi"
-      ? skin && palmStyleLocation(skin, palmTheme(), direction as "port" | "land", id)
+      ? skin && palmInspector!.palmStyleLocation(skin, palmInspector!.palmTheme(), direction as "port" | "land", id)
       : ids.has(id) || hasTextStyleParent(id, styles) && locations.every(location => / (?:.*_)?FORE_STYLE$/.test(location))
     return exists ? [] : [{ id, locations }]
   })
@@ -453,8 +457,8 @@ function chooseStyleSoundFile(styleID: string): void {
   chooseReferenceValue("音效", current, files.map(file => [file, file]), value => {
     if (appState.archive !== archive || theme.value !== mode || orientation.value !== direction || !isEditing()) return
     if (value === current || styleSoundFile(styleID) !== (current || undefined)) return
-    if (archive.format === "sxi") editSxi(skin => {
-      const style = palmStyle(styleID, skin)
+    if (archive.format === "sxi") palmInspector!.editSxi(skin => {
+      const style = palmInspector!.palmStyle(styleID, skin)
       if (style) style.s_4 = { ...asObject(style.s_4), path_1: value }
     })
     else editStyleConfig(styles => styles.set(`STYLE${styleID}`, "PRESS_SOUND_PATH", value))
@@ -470,10 +474,10 @@ export function openStyleReferenceEditor(styleID: string): void {
   const returnScrollTop = quickInspector.scrollTop
   const returnInspectorGroup = quickInspector.dataset.mobileInspectorGroup ?? ""
   if (appState.archive.format === "bda") {
-    const ref = bdaStyleRef(styleID)
+    const ref = bdaEditor?.bdaStyleRef(styleID)
     if (!ref) return
     const group = `${ref.type}Styles` as BdaAppearanceStyleGroup
-    const path = bdaAppearanceStylePath(group)
+    const path = bdaEditor!.bdaAppearanceStylePath(group)
     selectFile(path, "overview", "style")
     appState.styleReturnPath = returnPath === path ? "" : returnPath
     appState.styleReturnSelection = returnSelection
@@ -484,7 +488,7 @@ export function openStyleReferenceEditor(styleID: string): void {
     return
   }
   const path = styleConfigPath()
-  if (!appState.archive.isText(path) && !sxiPointer(path)) return
+  if (!appState.archive.isText(path) && !palmInspector?.sxiPointer(path)) return
   selectFile(path, "overview", "style")
   appState.styleReturnPath = returnPath === path ? "" : returnPath
   appState.styleReturnSelection = returnSelection
@@ -497,12 +501,12 @@ export function openStyleReferenceEditor(styleID: string): void {
 export function openBdaStyleReferencePicker(paths: string[][], ref: BdaStyleRef, field: string, owner: HTMLElement, highlighted = false, edit = false): void {
   const input = document.createElement("input")
   // A reference the skin does not set yet (key -1) opens the picker with nothing chosen.
-  input.value = ref.key >= 0 ? bdaStyleID(ref) : ""
+  input.value = ref.key >= 0 ? bdaEditor!.bdaStyleID(ref) : ""
   input.dataset.documentStyleKey = field
   // A new foreground layer can be any kind of style: an image, a text or a colour.
-  if (field !== NEW_FORE_LAYER) input.dataset.bdaStyleType = ref.type
+  if (field !== bdaEditor!.NEW_FORE_LAYER) input.dataset.bdaStyleType = ref.type
   input.addEventListener("change", () => {
-    const next = bdaStyleRef(input.value)
+    const next = bdaEditor?.bdaStyleRef(input.value)
     if (next) updateBdaAppearanceStyleRef(paths, next, owner)
   })
   if (edit) void editReferencedStyle(input, () => openStylePicker(input, highlighted, false, true), highlighted)

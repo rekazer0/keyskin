@@ -121,7 +121,7 @@ export function openCanvasOptions(): void {
     body.append(field)
     return { field, input }
   }
-  segmented("模式", mode, [["edit", "编辑"], ["preview", "试打"]])
+  segmented("模式", mode, [["edit", "编辑"], ["preview", "预览"]])
   const press = toggle("按下状态", previewLayerPress.ariaPressed === "true", () => previewLayerPress.click())
   press.field.hidden = previewLayerPress.hidden
   const pressObserver = new MutationObserver(() => {

@@ -45,7 +45,7 @@ try {
   const close = page.locator('#file-operation-dialog[open] #file-operation-close')
   if (await close.count()) await close.click()
   const mode = name => page.getByRole('button', { name, exact: true })
-  if (await page.locator('#mode').inputValue() !== 'edit') await mode('编辑模式').click()
+  assert.equal(await page.locator('#mode').inputValue(), 'edit', '导入后直接进入编辑模式')
   await page.locator('#preview-layout').selectOption(nine)
   const p = await keyPoint('KEY15')
   await page.mouse.click(p.x, p.y)

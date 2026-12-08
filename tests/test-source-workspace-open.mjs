@@ -1,9 +1,11 @@
 import { dismissStartupDisclaimer } from "../tests/helpers/open-editor-template.mjs"
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { strToU8, unzipSync } from 'fflate'
 import { ssfFixture } from '../tests/helpers/ssf-fixture.mjs'
+import { decodedBdaSource } from '../src/bda-source.ts'
 
 const files = unzipSync(ssfFixture())
 files['phoneTheme.ini'] = strToU8('[General]\nskin_name=源码中修改的名称\n')
@@ -92,7 +94,7 @@ try {
     const { mockIPC, clearMocks } = await import('/node_modules/@tauri-apps/api/mocks.js')
     const { appState } = await import('/src/app/state.ts')
     const { loadNativePath, openSkinBytes } = await import('/src/app/archive-io.ts')
-    const { applySourceDirectory } = await import('/src/app/source-workspace.ts')
+    const { applySourceDirectory } = await import('/src/app/source-directory.ts')
     const calls = []
     mockIPC((command, args) => {
       if (command === 'prepare_source_directory') return args.path
@@ -147,6 +149,33 @@ try {
   await page.reload()
   await page.waitForFunction(() => localStorage.getItem('source-auto-delete') === null)
   assert.equal(await page.locator('#recent-history-limit').inputValue(), '0', 'upgrading must not re-enable cleanup')
+  const bdaPath = 'port/appearanceConfig'
+  const original = unzipSync(readFileSync('public/default-template.bda'))[bdaPath]
+  const edited = { ...JSON.parse(decodedBdaSource(bdaPath, original)), designWidth: 1000, $keyskinRaw: Buffer.from(original).toString('base64') }
+  const reopened = await page.evaluate(async ({ bdaPath, data }) => {
+    const { mockIPC, clearMocks } = await import('/node_modules/@tauri-apps/api/mocks.js')
+    const { appState } = await import('/src/app/state.ts')
+    const { loadSourceWorkspace } = await import('/src/app/archive-io.ts')
+    const modules = await import('/src/app/format-modules.ts')
+    if (modules.bdaEditor) throw new Error('BDA editor was loaded before opening the BDA source folder')
+    mockIPC(command => {
+      if (command === 'open_source_workspace') return [{ path: bdaPath, data }]
+      if (command === 'skin_file_size') return 0
+      if (command === 'plugin:fs|watch') return 1
+      if (command === 'plugin:window|get_all_windows') return []
+    })
+    try {
+      await loadSourceWorkspace('/test/bda-source', '/test/皮肤.bda')
+      const archive = appState.archive
+      const bytes = archive.getBytes(archive.canonicalSourcePath(bdaPath))
+      return { format: archive.format, width: modules.bdaEditor.decodeBdaAppearance(bytes).designWidth }
+    } finally {
+      appState.stopSourceWatch?.()
+      clearMocks()
+    }
+  }, { bdaPath, data: Buffer.from(JSON.stringify(edited)).toString('base64') })
+  assert.equal(reopened.format, 'bda')
+  assert.deepEqual(reopened, { format: 'bda', width: edited.designWidth })
   assert.deepEqual(errors, [])
   console.log('Source workspace: native Base64 payload opens with SSF preview, preserves edits and saves every original resource; recent history and custom source directories share the saved retention limit')
 } finally {

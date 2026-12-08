@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { strToU8, zipSync } from "fflate"
 import { chromium } from "playwright"
 import { createServer } from "vite"
 import { openEditorTemplate } from "./helpers/open-editor-template.mjs"
@@ -8,10 +9,34 @@ const server = await createServer({ logLevel: "error", server: { host: "127.0.0.
 await server.listen()
 const url = `http://127.0.0.1:${server.httpServer.address().port}/`
 const browser = await chromium.launch()
+const zipFile = (name, files) => ({ name, mimeType: "application/octet-stream", buffer: Buffer.from(zipSync(
+  Object.fromEntries(Object.entries(files).map(([path, text]) => [path, strToU8(text)])),
+)) })
+const formats = {
+  bdi: zipFile("test.bdi", {
+    "skin/port/gen.ini": "[PANEL]\nSIZE=320,200\n",
+    "skin/port/py_9.ini": "[PANEL]\nSIZE=320,200\nKEY_NUM=1\n[KEY1]\nVIEW_RECT=0,0,100,100\nCENTER=2\nBACK_STYLE=1\n",
+    "skin/res/default.css": "[STYLE1]\nNM_COLOR=FFFFFF\n",
+  }),
+  bda: "public/default-template.bda",
+  sxi: "public/templates/palm-harmony.sxi",
+  ssf: { name: "test.ssf", mimeType: "application/octet-stream", buffer: Buffer.from(ssfFixture()) },
+  it: zipFile("test.it", { "offset.ini": "[PANEL]\nW=120\nH=60\n" }),
+  itx: zipFile("test.itx", { "offset.ini": "[PANEL]\nW=120\nH=60\n" }),
+}
+const formatCode = {
+  baiduIni: /^\/src\/app\/legacy-animation-inspector\.ts$/,
+  bda: /^(?:\/(?:default-template\.bda|bda-base\.bds)$|\/src\/(?:app\/)?bda(?:[.-]|$))/,
+  sxi: /^\/src\/(?:app\/(?:sxi-|palm-preview)|palm\/(?:sxi-(?!ini|json)|palm-(?!ini|json|plist)))/,
+  ssf: /^\/src\/(?:ssf\/(?!ssf-png\.ts)|app\/(?:ssf-|sogou-preview))/,
+  xunfei: /^\/src\/(?:app\/xunfei-preview|xunfei\/)/,
+}
+
 try {
-  for (const entry of ["browser", "system", "web-template", "native-template"]) {
+  for (const entry of ["browser", "system", "web-template", "native-template", "mobile-template"]) {
     const native = entry === "system" || entry === "native-template"
-    const page = await browser.newPage()
+    const mobile = entry === "mobile-template"
+    const page = await browser.newPage(mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : {})
     const requests = new Set()
     const errors = []
     page.on("request", request => requests.add(new URL(request.url()).pathname))
@@ -41,22 +66,34 @@ try {
     }, native)
     const fetched = path => requests.has(`/src/${path}.ts`)
     const absent = (...paths) => paths.forEach(path => assert.equal(fetched(path), false, `${path} loaded early (${native ? "client" : "web"})`))
+    const onlyFormats = (...allowed) => {
+      for (const [format, pattern] of Object.entries(formatCode)) {
+        if (!allowed.includes(format)) assert.deepEqual([...requests].filter(path => pattern.test(path)), [], `${entry}: loaded unrelated ${format} modules`)
+      }
+    }
     const open = async (file, format) => {
       const replacing = await page.locator(".canvas-wrap:not(.empty)").count()
       await page.locator("#browser-open").setInputFiles(file)
       if (replacing) await page.getByRole("button", { name: "不导出", exact: true }).click()
-      await page.waitForFunction(format => document.documentElement.dataset.archiveFormat === format && !document.querySelector("#open").disabled, format)
+      await page.waitForFunction(format => document.documentElement.dataset.archiveFormat === format && !document.querySelector("#open").disabled, format, { timeout: 8000 }).catch(async (error) => {
+        throw new Error(`打开 ${format} 失败：${await page.locator("#file-operation-dialog").innerText()}\n${errors.join("\n")}`, { cause: error })
+      })
     }
     await page.goto(url)
-    await page.locator(".template-card img").first().waitFor()
+    await page.locator(mobile ? "#mobile-welcome-new" : ".template-card img").first().waitFor()
     if (native) await page.waitForFunction(() => window.checkedStartup)
-    absent("app/editor", "skin", "app/settings-page", "app/ai-panel", "model-settings")
+    absent("app/editor", "skin", "app/ai-panel", "model-settings")
     assert.ok(!requests.has("/src/inspector.css"), "home fetched inspector styles")
     assert.ok(![...requests].some(path => /\.(bds|ssf|sxi|bda)$/.test(path)), "file home fetched a skin archive")
-    await page.locator('#workspace-navigation [data-settings-entry="settings"]').click()
-    await page.locator("#settings-workspace").waitFor()
-    absent("app/editor", "app/canvas-interaction", "skin", "app/ai-panel", "model-settings")
-    await page.locator("#settings-cancel").click()
+    if (!mobile) {
+      await page.context().setOffline(true)
+      await page.locator('#workspace-navigation [data-settings-entry="settings"]').click()
+      await page.locator("#settings-workspace").waitFor({ timeout: 5000 })
+      await page.locator('[data-settings-panel="appearance"]').waitFor()
+      await page.context().setOffline(false)
+      absent("app/editor", "app/canvas-interaction", "skin", "app/ai-panel", "model-settings")
+      await page.locator("#settings-cancel").click()
+    }
     if (entry.endsWith("template")) {
       await openEditorTemplate(page, "xiaomi-unified-rounded-blur")
       assert.deepEqual([...requests].filter(path => /\.(bda|bds|sxi)$/.test(path)), ["/templates/xiaomi-unified-rounded-blur.bds"])
@@ -66,23 +103,50 @@ try {
     } else await open("public/templates/xiaomi-unified-rounded-blur.bds", "bds")
     absent("bda-editor", "app/ssf-inspector", "app/sxi-inspector", "app/ai-panel", "model-settings", "app/panel-copy", "app/ios26-action")
     absent("app/mobile-export", "app/archive-export", "app/font-bake-export", "app/resource-inventory", "app/system-share", "skin-preflight", "bds-package", "ssf/ssf-convert", "app/ssf-preview")
+    onlyFormats("baiduIni")
+    if (mobile) {
+      await page.locator("#mobile-more").tap()
+      await page.context().setOffline(true)
+      await page.locator('#mobile-workbench [data-workbench-page="settings"]').tap()
+      await page.locator(".mobile-settings-overview").waitFor({ timeout: 5000 })
+      await page.locator("#settings-save").tap()
+      await page.locator("#settings-workspace").waitFor({ state: "hidden" })
+      await page.context().setOffline(false)
+      absent("app/ai-panel", "model-settings")
+    }
     assert.equal(await page.locator(".raw-files").count(), 0, "source tree was built on keyboard entry")
-    await page.locator('#workspace-navigation [data-workspace-page="source"]').click()
-    await page.locator(".raw-files[role=tree]").waitFor({ state: "attached" })
-    await page.locator('#workspace-navigation [data-workspace-page="overview"]').click()
+    if (!mobile) {
+      await page.locator('#workspace-navigation [data-workspace-page="source"]').click()
+      await page.locator(".raw-files[role=tree]").waitFor({ state: "attached" })
+      await page.locator('#workspace-navigation [data-workspace-page="overview"]').click()
+      onlyFormats("baiduIni")
+    }
     if (entry === "browser") {
-      await open("public/templates/palm-harmony.sxi", "sxi")
+      await open(formats.sxi, "sxi")
       assert.ok(fetched("app/sxi-inspector"))
+      onlyFormats("baiduIni", "sxi")
       absent("app/ssf-inspector", "app/ai-panel", "bda-editor")
-      await open({ name: "test.ssf", mimeType: "application/octet-stream", buffer: Buffer.from(ssfFixture()) }, "ssf")
-      assert.ok(fetched("app/ssf-inspector"))
-      assert.ok(!requests.has("/default-template.bda"), "SSF preview fetched the BDA export template")
+      await open(formats.ssf, "ssf")
+      for (const path of ["app/ssf-inspector", "app/ssf-documents", "ssf/ssf-scene", "ssf/ssf-motion", "ssf/ssf-labels"]) {
+        assert.ok(fetched(path), `SSF project did not load ${path}`)
+      }
+      onlyFormats("baiduIni", "sxi", "ssf")
       absent("bda-editor", "model-settings", "app/ai-panel")
+      for (const [format, file] of Object.entries(formats)) {
+        requests.clear()
+        await page.reload()
+        await page.locator(".template-card").first().waitFor()
+        await open(file, format)
+        const active = format.startsWith("it") ? "xunfei" : format === "bdi" ? "baiduIni" : format
+        onlyFormats(active)
+        assert.ok([...requests].some(path => formatCode[active].test(path)), `missing ${active} modules`)
+        absent("model-settings", "app/ai-panel", "app/archive-export")
+      }
     }
     assert.deepEqual(errors, [], entry + ": " + errors.join("\n"))
     await page.close()
   }
-  console.log("PASS lazy loading: web and native templates, file import, source tree, settings, OS open, BDS, SXI and SSF")
+  console.log("PASS lazy loading: web and native templates, file import, source tree, settings, OS open, mobile BDS and seven isolated skin formats")
 } finally {
   await browser.close()
   await server.close()

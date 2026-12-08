@@ -1,22 +1,18 @@
-import { sogouInspector, palmInspector } from "./format-modules"
+import { bdaEditor, sogouInspector, palmInspector, legacyInspector } from "./format-modules"
 import { foregroundSlot, previewLayerInfo } from "../preview-planes.ts"
 import { IniDocument } from "../ini.ts"
 import { appState } from "./state"
 import { cachedIniDocument } from "./style-document"
 import { effectiveKeyValue, isSkinInfoPath, isToolbarPath, effectiveToolbarSections, currentSkinState, genConfigPath, keyboardContext, listGeometryDocument, effectiveKeySection, setSourceValue } from "./config-context"
 import { isListCell, listCellValue, setListCellValue } from "../layout.ts"
-import { type BdaStyleRef, bdaStyleRef, type BdaAppearance } from "../bda.ts"
-import { bdaColorHex } from "../bda-resolver.ts"
-import { addBdaStyle, updateBdaStyle } from "../bda-encode.ts"
-import { decodedBdaAppearancePart, applyDecodedBdaAppearancePart } from "../bda-source.ts"
-import { currentBdaAppearance, refreshBdaLayout, refreshSelectedBdaSource, bdaAppearancePart, visualResolver } from "./bda-documents"
+import { type BdaStyleRef, type BdaAppearance } from "../bda.ts"
+import { visualResolver } from "./document-context"
 import { commitBytes, updateDirty, isEditing, commitText } from "./edit-history"
 import { refreshPreview } from "./preview-render"
 import { showError, showStatus } from "./file-operations"
-import { bdaEditor } from "./format-modules"
 import { actionFieldNames, inspectorPreviewLayer, preview, keyboardFields, layoutActionButtons, actionMeaningNodes } from "./canvas-interaction"
 import { actionDescription } from "../actions.ts"
-import { keyFields, documentFieldsGroup, skinFieldsGroup, toolbarFieldsGroup, keyboardFieldsGroup, keyOnlyGroups, textStyleGroup, keyGestureFieldsGroup, ssfGestureNote, keyTypographyFieldsGroup, selectedKeyName, selectedKeyPreview, selectedKeyContext, animationObjectHeading, quickInspector, skinFields, toolbarFields, keyTextLayerSwitch, $, keyLayoutFieldsGroup, gapFields, mode, theme } from "./dom"
+import { keyFields, documentFieldsGroup, skinFieldsGroup, toolbarFieldsGroup, keyboardFieldsGroup, keyOnlyGroups, textStyleGroup, keyGestureFieldsGroup, ssfGestureNote, keyTypographyFieldsGroup, selectedKeyName, selectedKeyPreview, selectedKeyContext, animationObjectHeading, quickInspector, skinFields, toolbarFields, keyTextLayerSwitch, $, keyLayoutFieldsGroup, gapFields, mode, theme, mobileKeyCopy, mobileKeyDelete } from "./dom"
 import { deferNumberInputRefresh } from "../number-input-wheel.ts"
 import { effectivePanelSection } from "../panel-tools.ts"
 import { createIcon } from "../icons"
@@ -27,14 +23,12 @@ import { syncMobileInspectorGroups, revealSinglePageInspectorGroup, applyModeSta
 import { syncMobileKeyPreview } from "./mobile-key-preview"
 import { keyboardConfig, setKeyboardHeight } from "../keyboard.ts"
 import { soundStyleForKey } from "../sounds.ts"
-import { selectedRects } from "./key-editing"
+import { canEditKeyGeometry, selectedRects, updateListGeometry } from "./key-editing"
 import { updateStylePreviews } from "./style-picker"
-import { legacyAnimationInspectorTitle } from "./legacy-animation-inspector"
 import { populateDocumentInspector, populateBdaConfigInspector } from "./document-inspector"
 import { renderForeLayerFields } from "./fore-layer-fields"
 import { populateTextStyleGroup, renderBdaKeyTypography } from "./text-styles"
 import { skinMetadataSections } from "./skin-metadata"
-import { canCreateBdaKeyText, renderBdaTextLayerSwitch } from "./bda-key-text"
 import { animationSelectionContext } from "./animation-resource"
 import { animationModeTitle } from "../animation-inspector.ts"
 import { syncSkinConfigControl } from "./config-value-control"
@@ -52,7 +46,7 @@ export function selectedBdaRefs(
     appState.selectedKeySections.flatMap((section) => {
       const ref = (appState.layoutDocument?.get(effectiveKeySection(section), name) ?? "")
         .split(",")
-        .map(bdaStyleRef)
+        .map(bdaEditor!.bdaStyleRef)
         .find((item) => item?.type === type)
       return ref ? [ref] : []
     })
@@ -68,20 +62,20 @@ export function bdaStyleValue(appearance: BdaAppearance, ref: BdaStyleRef, prope
   if (ref.type === "color") {
     const style = appearance.colorStyles.get(ref.key)
     const value = property === "HL_COLOR" ? style?.highlightColor : style?.normalColor
-    return value === undefined ? "" : bdaColorHex(value)
+    return value === undefined ? "" : bdaEditor!.bdaColorHex(value)
   }
   const style = appearance.textStyles.get(ref.key)
   if (!style) return ""
   if (property === "FONT_NAME") return style.fontName ?? ""
   if (property === "FONT_SIZE") return style.fontSize === undefined ? "" : String(style.fontSize)
-  if (property === "NM_COLOR") return style.normalColor === undefined ? "" : bdaColorHex(style.normalColor)
-  if (property === "HL_COLOR") return style.highlightColor === undefined ? "" : bdaColorHex(style.highlightColor)
+  if (property === "NM_COLOR") return style.normalColor === undefined ? "" : bdaEditor!.bdaColorHex(style.normalColor)
+  if (property === "HL_COLOR") return style.highlightColor === undefined ? "" : bdaEditor!.bdaColorHex(style.highlightColor)
   if (property === "CONTENT_TEXT") return style.contentText ?? ""
   return ""
 }
 
 export function updateBdaRefs(refs: BdaStyleRef[], property: string, value: string): boolean {
-  const info = currentBdaAppearance()
+  const info = bdaEditor?.currentBdaAppearance()
   if (!info || !refs.length) return false
   // An emptied size or colour keeps its value (BDA has no "unset" for them); an invalid value says why.
   if (!value.trim() && property !== "FONT_NAME" && property !== "CONTENT_TEXT") {
@@ -91,7 +85,7 @@ export function updateBdaRefs(refs: BdaStyleRef[], property: string, value: stri
   let bytes = info.bytes
   try {
     for (const ref of new Map(refs.map((item) => [`${item.type}:${item.key}`, item])).values()) {
-      bytes = updateBdaStyle(bytes, ref, property, value)
+      bytes = bdaEditor!.updateBdaStyle(bytes, ref, property, value)
     }
   } catch (error) {
     showStatus(error instanceof Error ? error.message : String(error))
@@ -99,8 +93,8 @@ export function updateBdaRefs(refs: BdaStyleRef[], property: string, value: stri
     return false
   }
   commitBytes(info.path, info.bytes, bytes)
-  refreshBdaLayout(appState.layoutPath)
-  refreshSelectedBdaSource()
+  bdaEditor!.refreshBdaLayout(appState.layoutPath)
+  bdaEditor?.refreshSelectedBdaSource()
   refreshPreview()
   populateKeyInspector()
   updateDirty()
@@ -109,8 +103,8 @@ export function updateBdaRefs(refs: BdaStyleRef[], property: string, value: stri
 
 /** `bytes` with the panel's references at `paths` set to `ref`, creating messages it lacks (input, cand.switch). */
 /** Points each path at `ref`; without `ref` the reference is removed (a list entry is spliced out). */
-export function withBdaPanelRefs(path: string, bytes: Uint8Array, part: NonNullable<ReturnType<typeof bdaAppearancePart>>, paths: string[][], ref: BdaStyleRef | undefined): Uint8Array {
-  const source = JSON.parse(decodedBdaAppearancePart(bytes, part)) as Record<string, unknown>
+export function withBdaPanelRefs(path: string, bytes: Uint8Array, part: NonNullable<ReturnType<typeof import("../bda-editor.ts").bdaAppearancePart>>, paths: string[][], ref: BdaStyleRef | undefined): Uint8Array {
+  const source = JSON.parse(bdaEditor!.decodedBdaAppearancePart(bytes, part)) as Record<string, unknown>
   for (const steps of paths) {
     let target: unknown = source
     let listOwner: Record<string, unknown> | undefined
@@ -133,7 +127,7 @@ export function withBdaPanelRefs(path: string, bytes: Uint8Array, part: NonNulla
     } else if (Array.isArray(target)) target[Number(last)] = { type: ref.type, key: ref.key }
     else (target as Record<string, unknown>)[last] = { type: ref.type, key: ref.key }
   }
-  return applyDecodedBdaAppearancePart(path, bytes, JSON.stringify(source), part)
+  return bdaEditor!.applyDecodedBdaAppearancePart(path, bytes, JSON.stringify(source), part)
 }
 
 /**
@@ -141,19 +135,19 @@ export function withBdaPanelRefs(path: string, bytes: Uint8Array, part: NonNulla
  * skin does not style yet) with `property` set, starting from `copyFrom`; one undo step.
  */
 export function createBdaPanelTextStyle(refPath: string[], copyFrom: BdaStyleRef | undefined, property: string, value: string): void {
-  const info = currentBdaAppearance()
-  const part = bdaAppearancePart(appState.selectedPath)
+  const info = bdaEditor?.currentBdaAppearance()
+  const part = bdaEditor?.bdaAppearancePart(appState.selectedPath)
   if (!info || part?.kind !== "panel" || !value.trim() || !isEditing()) return
   try {
-    const added = addBdaStyle(info.bytes, "text", copyFrom?.type === "text" ? copyFrom.key : undefined)
-    const styled = updateBdaStyle(added.bytes, added.ref, property, value)
+    const added = bdaEditor!.addBdaStyle(info.bytes, "text", copyFrom?.type === "text" ? copyFrom.key : undefined)
+    const styled = bdaEditor!.updateBdaStyle(added.bytes, added.ref, property, value)
     commitBytes(info.path, info.bytes, withBdaPanelRefs(info.path, styled, part, [refPath], added.ref))
   } catch (error) {
     showStatus(error instanceof Error ? error.message : String(error))
     return
   }
-  refreshBdaLayout(appState.layoutPath)
-  refreshSelectedBdaSource()
+  bdaEditor!.refreshBdaLayout(appState.layoutPath)
+  bdaEditor?.refreshSelectedBdaSource()
   refreshPreview()
   populateKeyInspector()
   updateDirty()
@@ -161,8 +155,8 @@ export function createBdaPanelTextStyle(refPath: string[], copyFrom: BdaStyleRef
 
 // 将样式引用写回 appearanceConfig 的面板片段，path 指向解码 JSON 中的字段位置。
 export function updateBdaAppearanceStyleRef(paths: string[][], ref: BdaStyleRef | undefined, owner?: HTMLElement): boolean {
-  const info = currentBdaAppearance()
-  const part = bdaAppearancePart(appState.selectedPath)
+  const info = bdaEditor?.currentBdaAppearance()
+  const part = bdaEditor?.bdaAppearancePart(appState.selectedPath)
   if (!info || part?.kind !== "panel" || !paths.length) return false
   let after: Uint8Array
   try {
@@ -172,8 +166,8 @@ export function updateBdaAppearanceStyleRef(paths: string[][], ref: BdaStyleRef 
     return false
   }
   commitBytes(info.path, info.bytes, after)
-  refreshBdaLayout(appState.layoutPath)
-  refreshSelectedBdaSource()
+  bdaEditor!.refreshBdaLayout(appState.layoutPath)
+  bdaEditor?.refreshSelectedBdaSource()
   refreshPreview()
   // Rebuild the inspector: the rows hold the old reference (and its kind) otherwise.
   populateKeyInspector()
@@ -186,15 +180,15 @@ export function updateSelectedBdaPanelProperty(
   property: "shouldBgBlur" | "shouldKeySlotting" | "trackColor",
   value: boolean | string,
 ): boolean {
-  const info = currentBdaAppearance()
-  const part = bdaAppearancePart(appState.selectedPath)
+  const info = bdaEditor?.currentBdaAppearance()
+  const part = bdaEditor?.bdaAppearancePart(appState.selectedPath)
   if (!info || part?.kind !== "panel") return false
-  const source = JSON.parse(decodedBdaAppearancePart(info.bytes, part)) as Record<string, unknown>
+  const source = JSON.parse(bdaEditor!.decodedBdaAppearancePart(info.bytes, part)) as Record<string, unknown>
   source[property] = value
-  const after = applyDecodedBdaAppearancePart(info.path, info.bytes, JSON.stringify(source), part)
+  const after = bdaEditor!.applyDecodedBdaAppearancePart(info.path, info.bytes, JSON.stringify(source), part)
   commitBytes(info.path, info.bytes, after)
-  refreshBdaLayout(appState.layoutPath)
-  refreshSelectedBdaSource()
+  bdaEditor!.refreshBdaLayout(appState.layoutPath)
+  bdaEditor?.refreshSelectedBdaSource()
   refreshPreview()
   populateKeyInspector()
   updateDirty()
@@ -287,7 +281,7 @@ export function populateKeyInspector(): void {
       ? palmInspector!.sxiInspectorTitle()
       : bdaConfigSelected && /animationConfig$/i.test(appState.selectedPath)
         ? { name: animationModeTitle(appState.animationDesignMode), context: appState.selectedPath }
-        : legacyAnimationInspectorTitle()
+        : legacyInspector?.legacyAnimationInspectorTitle()
   if (nativeTitle && (!layer || hasSelection)) {
     selectedKeyName.textContent = nativeTitle.name
     selectedKeyContext.textContent = nativeTitle.context
@@ -365,11 +359,11 @@ export function populateKeyInspector(): void {
     if (isListCell(sections[0]) && sections.length === 1) {
       if (name === "height") {
         // 整体高度 = CELL_SIZE 高 × LIST_NUM；LIST_NUM 在布局文档，几何在定义处（布局或 gen.ini）
-        const geometry = listGeometryDocument()
+        const geometry = listGeometryDocument(name)
         const count = Number(document?.get("LIST", "LIST_NUM")) || 1
         field.value = geometry ? listCellValue(geometry.document, sections[0], "height", count) : ""
       } else if (["x", "y", "width"].includes(name)) {
-        const geometry = listGeometryDocument()
+        const geometry = listGeometryDocument(name)
         field.value = geometry ? listCellValue(geometry.document, sections[0], name) : ""
       } else {
         field.value = name === "SOUND_STYLE"
@@ -411,8 +405,8 @@ export function populateKeyInspector(): void {
   }
   renderForeLayerFields($("#fore-layer-fields"), slot)
   $("#fore-layer-fields").hidden = backgroundOnly
-  const bdaTextCreatable = bdaSelected && hasSelection && canCreateBdaKeyText()
-  if (bdaSelected && hasSelection) renderBdaTextLayerSwitch()
+  const bdaTextCreatable = bdaSelected && hasSelection && bdaEditor!.canCreateBdaKeyText()
+  if (bdaSelected && hasSelection) bdaEditor!.renderBdaTextLayerSwitch()
   else keyTextLayerSwitch.hidden = true
   const hasTextStyle = renderBdaKeyTypography($("#key-typography-controls"), bdaSelected && hasSelection)
   if (foregroundOnly && !hasTextStyle) keyTypographyFieldsGroup.hidden = true
@@ -433,7 +427,10 @@ export function populateKeyInspector(): void {
   layoutNote.setAttribute("aria-label", layoutNote.title)
   const keyToolsAvailable = !layer && hasSelection && isEditing() && !bdaSelected && !ssfSelected && !listSelected
   const mobileLayoutActions = keyLayoutFieldsGroup.querySelector<HTMLElement>(".mobile-key-layout-actions")!
-  mobileLayoutActions.hidden = !keyToolsAvailable
+  const listMoveAvailable = !layer && sections.length === 1 && listSelected && canEditKeyGeometry() &&
+    preview.keys.some(key => key.section === sections[0])
+  mobileLayoutActions.hidden = !keyToolsAvailable && !listMoveAvailable
+  mobileKeyCopy.hidden = mobileKeyDelete.hidden = listSelected
   for (const button of layoutActionButtons) {
     button.disabled = bdaSelected || ssfSelected || listSelected || (
       button.dataset.layoutAction === "swap" || button.dataset.layoutAction === "merge"
@@ -626,27 +623,13 @@ export function updateSelectedKey(field: HTMLInputElement, delta?: number): void
   if (delta === undefined && (rectNames.includes(name) || name.startsWith("PADDING.")) && !field.value.trim()) return
   if (appState.selectedKeySections.length === 1 && isListCell(appState.selectedKeySections[0])) {
     // LIST 候选栏单元：几何字段写回定义处（布局或 gen.ini），其余写回布局的 [LIST]
-    if (rectNames.includes(name)) {
-      const geometry = listGeometryDocument()
-      if (!geometry) return
-      const before = geometry.document.toString()
-      const count = name === "height"
-        ? Number(appState.layoutDocument.get("LIST", "LIST_NUM")) || 1
-        : undefined
-      setListCellValue(geometry.document, appState.selectedKeySections[0], name, field.value, count)
-      const text = geometry.document.toString()
-      if (text === before) return
-      commitText(geometry.path, before, text)
-      if (appState.selectedPath === geometry.path) setSourceValue(text)
-      refreshPreview()
-    } else {
-      const before = appState.layoutDocument.toString()
-      setListCellValue(appState.layoutDocument, appState.selectedKeySections[0], name, field.value)
-      const text = appState.layoutDocument.toString()
-      commitText(appState.layoutPath, before, text)
-      if (appState.selectedPath === appState.layoutPath) setSourceValue(text)
-      preview.setDocument(appState.layoutDocument)
-    }
+    if (rectNames.includes(name)) return updateListGeometry(appState.selectedKeySections[0], [[name, field.value]])
+    const before = appState.layoutDocument.toString()
+    setListCellValue(appState.layoutDocument, appState.selectedKeySections[0], name, field.value)
+    const text = appState.layoutDocument.toString()
+    commitText(appState.layoutPath, before, text)
+    if (appState.selectedPath === appState.layoutPath) setSourceValue(text)
+    preview.setDocument(appState.layoutDocument)
     populateKeyInspector()
     updateDirty()
     return

@@ -77,10 +77,6 @@ export async function unpackSsf(bytes: Uint8Array): Promise<Map<string, Uint8Arr
   return isSkinContainer(bytes) ? unpackSkinContainer(bytes) : zipEntries(bytes)
 }
 
-export function isSsfPath(path: string): boolean {
-  return /\.m?ssf$/i.test(path)
-}
-
 /** For paths without an extension (Android `content://`): an encrypted container or a ZIP with phoneTheme.ini. */
 export function looksLikeSsf(bytes: Uint8Array): boolean {
   if (isSkinContainer(bytes)) return true
