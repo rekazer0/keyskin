@@ -249,14 +249,15 @@ export function populateKeyInspector(): void {
   toolbarFieldsGroup.hidden = Boolean(layer) || !toolbarSelected || bdaSelected || sxiSelected || toolbarHasSelection || appState.selectedCandidate === "input"
   keyboardFieldsGroup.hidden = Boolean(layer) || bdaSelected || nativeSelected || skinSelected || toolbarSelected || bdaConfigSelected || candidateSelected || appState.selectedPath !== appState.layoutPath || hasSelection
   for (const group of keyOnlyGroups) {
-    const availableForBda = group === keyTypographyFieldsGroup || group === keyGestureFieldsGroup || group === keyLayoutFieldsGroup
+    const availableForBda = group === keyTypographyFieldsGroup || group === keyLayoutFieldsGroup
+    const availableForList = availableForBda || group === keyGestureFieldsGroup
     const nativeHidden = nativeSelected && !(ssfSelected && (group === keyGestureFieldsGroup || group === keyLayoutFieldsGroup))
     const matchesLayer = !layer || (foregroundOnly || backgroundOnly) && group === appearance ||
       foregroundOnly && group === keyTypographyFieldsGroup
-    group.hidden = group === keyTypographyFieldsGroup && !bdaSelected || !matchesLayer || skinSelected || bdaConfigSelected || !hasSelection || nativeHidden || (bdaSelected || listSelected) && !availableForBda
+    group.hidden = group === keyTypographyFieldsGroup && !bdaSelected || !matchesLayer || skinSelected || bdaConfigSelected || !hasSelection || nativeHidden ||
+      (bdaSelected ? !availableForBda : listSelected && !availableForList)
   }
-  ssfGestureNote.hidden = !ssfSelected && !bdaSelected
-  ssfGestureNote.textContent = bdaSelected ? "动作来自布局模板，仅供查看；BDA 外观配置不保存手势动作。" : "点击与滑动显示默认动作，长按优先读取皮肤配置。动作只读；可在「按键」中修改长按按键。"
+  ssfGestureNote.hidden = !ssfSelected
   selectedKeyName.textContent = styles ? `已选 ${styles.size} 个样式` : hasSelection
     ? listSelected ? "符号列表" : sections.length > 1 ? `已选 ${sections.length} 个按键` : `按键 ${sections[0]?.match(/\d+$/)?.[0] ?? ""}`.trim()
     : skinSelected
@@ -347,8 +348,8 @@ export function populateKeyInspector(): void {
   for (const field of keyFields) {
     const name = field.dataset.keyField ?? ""
     // BDA 样式引用由源码结构控件编辑，旧格式按键字段只负责非 BDA 皮肤。
-    field.disabled = !hasSelection || (bdaSelected || ssfSelected) && !actionFieldNames.has(name)
-    field.readOnly = (ssfSelected || bdaSelected) && actionFieldNames.has(name)
+    field.disabled = !hasSelection || bdaSelected || ssfSelected && !actionFieldNames.has(name)
+    field.readOnly = ssfSelected && actionFieldNames.has(name)
     field.placeholder = actionFieldNames.has(name) ? "+" : hasSelection ? "未设置" : ""
     // A Palm key's fields are skin.json's own (sxi-inspector.ts); these Baidu fields stay empty.
     if (hasSelection && (bdaSelected || ssfSelected) && ["x", "y", "width", "height"].includes(name)) {
@@ -357,7 +358,7 @@ export function populateKeyInspector(): void {
       if (new Set(values).size > 1) field.placeholder = "混合"
       continue
     }
-    if (!hasSelection || bdaSelected && !actionFieldNames.has(name) || sxiSelected) {
+    if (!hasSelection || bdaSelected || sxiSelected) {
       field.value = ""
       continue
     }
@@ -462,7 +463,7 @@ export function populateKeyInspector(): void {
   }
   for (const node of actionMeaningNodes) {
     const name = node.dataset.actionMeaning ?? ""
-    const values = appState.selectedKeySections.map((section) => effectiveKeyValue(section, name) ?? "")
+    const values = bdaSelected ? [] : appState.selectedKeySections.map((section) => effectiveKeyValue(section, name) ?? "")
     node.textContent =
       !hasSelection || !values.every((value) => value === values[0])
         ? hasSelection

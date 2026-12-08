@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync, mkdirSync } from "node:fs"
 import { chromium } from "playwright"
 import { createServer } from "vite"
+import { dismissStartupDisclaimer } from "./helpers/open-editor-template.mjs"
 import { mobilePenFixture } from "../tests/helpers/mobile-pen-fixture.mjs"
 import { ssfFixture, wav } from "../tests/helpers/ssf-fixture.mjs"
 import { SkinArchive } from "../src/skin.ts"
@@ -33,6 +34,7 @@ try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, reducedMotion: "reduce" })
     page.on("pageerror", error => errors.push(`${format}: ${error.message}`))
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+    await dismissStartupDisclaimer(page)
     await page.locator("#browser-open").setInputFiles({ name: `检查器.${format}`, mimeType: "application/octet-stream", buffer: Buffer.from(bytes) })
     await page.waitForFunction(() => !document.querySelector("#open").disabled && (!document.querySelector("#file-operation-dialog").open || !document.querySelector("#file-operation-close").disabled))
     if (await page.locator("#file-operation-dialog[open]").count()) await page.locator("#file-operation-close").click()
@@ -70,7 +72,12 @@ try {
     const gesture = page.locator('#quick-inspector .inspector-gesture[data-gesture="UP"]').filter({ visible: true }).first()
     const gestureInput = gesture.locator("input")
     assert.equal(await page.locator(".inspector-gesture input[list]").count(), 0, `${format}: gesture inputs have no native dropdown`)
-    if (["bda", "ssf"].includes(format)) assert.equal(await gestureInput.getAttribute("readonly"), "")
+    const assertBdaGesturesHidden = async () => {
+      assert.equal(await page.locator("#quick-inspector .key-gesture-fields").getAttribute("hidden"), "")
+      assert.equal(await page.locator("#mobile-inspector-groups button").filter({ hasText: /^手势$/ }).count(), 0)
+    }
+    if (format === "bda") await assertBdaGesturesHidden()
+    else if (format === "ssf") assert.equal(await gestureInput.getAttribute("readonly"), "")
     else {
       const originalAction = await gestureInput.inputValue()
       const open = () => gesture.locator(':scope > [role="button"]').click()
@@ -113,10 +120,14 @@ try {
       await page.evaluate(theme => document.documentElement.dataset.appTheme = theme, theme)
       await text.locator('[data-typography="font"]').first().scrollIntoViewIfNeeded()
       assert.equal(await text.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true, `${format}/${width}: typography fits`)
+      if (format === "bda") {
+        await assertBdaGesturesHidden()
+        continue
+      }
       await gesture.scrollIntoViewIfNeeded()
       assert.equal(await gesture.locator("..").evaluate(node => node.scrollWidth <= node.clientWidth + 1), true, `${format}/${width}: gesture cross fits`)
       await page.screenshot({ path: `${output}${format}-${width}-gestures.png` })
-      if (!["bda", "ssf"].includes(format)) {
+      if (format !== "ssf") {
         await gesture.locator(':scope > [role="button"]').click()
         const picker = page.getByRole("dialog", { name: "选择动作码", exact: true })
         assert.equal(await picker.evaluate(node => node.scrollWidth <= node.clientWidth + 1 && node.getBoundingClientRect().bottom <= innerHeight), true, `${format}/${width}: action picker fits`)
