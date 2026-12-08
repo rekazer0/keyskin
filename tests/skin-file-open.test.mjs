@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { unzipSync } from 'fflate'
 import { SkinArchive } from '../src/skin.ts'
 import { exportFormatFromPath, skinFileName } from '../src/export.ts'
@@ -33,6 +36,29 @@ for (const android of [true, false]) {
     assert.equal(loaded.length, 1)
   })
 }
+
+test('iOS opens the local copy returned by the document picker with its original filename', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'keyskin-import-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const path = join(directory, '测试 #100%20.bds')
+  const bytes = readFileSync(new URL('../public/default-template.bds', import.meta.url))
+  writeFileSync(path, bytes)
+  const context = run(declarations('openNative', 'chooseSkinPath'), {
+    URL,
+    isAndroidTauri: () => false,
+    open: async () => pathToFileURL(path).href,
+    prepareDocumentReplacement: async () => true,
+    loadNativePath: async picked => {
+      assert.deepEqual(readFileSync(picked), bytes)
+      assert.equal(picked, path)
+    },
+  })
+  assert.equal(await context.openNative(), true)
+  context.open = async () => 'file://remote/skin.bds'
+  await assert.rejects(context.openNative(), /本地文件/)
+  context.open = async () => 'file:///private/skin%2Ftest.bds'
+  await assert.rejects(context.openNative(), /本地文件/)
+})
 
 test('cancelling the native picker keeps the current skin without asking about export', async () => {
   const context = run(declarations('openNative', 'chooseSkinPath'), {
