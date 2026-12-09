@@ -836,12 +836,27 @@ async fn read_file(path: String) -> Result<tauri::ipc::Response, String> {
     read_file_bytes(&path).map(tauri::ipc::Response::new)
 }
 
+fn check_open_file_size(path: &str, size: u64) -> Result<(), String> {
+    let name = path.to_ascii_lowercase();
+    let (limit, message) = if name.ends_with(".psd") {
+        (200_000_000, "PSD design exceeds 200 MB")
+    } else if name.ends_with(".zip") {
+        (256 * 1024 * 1024, "PSD bundle exceeds 256 MB")
+    } else {
+        (MAX_ARCHIVE_BYTES, "skin file exceeds 64 MB")
+    };
+    if size > limit {
+        return Err(message.into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn skin_file_size(path: String) -> Result<u64, String> {
-    let size = fs::metadata(path).map_err(|error| error.to_string())?.len();
-    if size > MAX_ARCHIVE_BYTES {
-        return Err("skin file exceeds 64 MB".into());
-    }
+    let size = fs::metadata(&path)
+        .map_err(|error| error.to_string())?
+        .len();
+    check_open_file_size(&path, size)?;
     Ok(size)
 }
 
@@ -1028,9 +1043,7 @@ async fn read_skin_file(
     let size = fs::metadata(&path)
         .map_err(|error| error.to_string())?
         .len();
-    if size > MAX_ARCHIVE_BYTES {
-        return Err("skin file exceeds 64 MB".into());
-    }
+    check_open_file_size(&path, size)?;
     let mut file = fs::File::open(path).map_err(|error| error.to_string())?;
     let mut output = Vec::with_capacity(size as usize);
     let mut chunk = [0; 256 * 1024];

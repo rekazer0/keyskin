@@ -540,13 +540,16 @@
     --mobile-picker-height: 60%;
     --mobile-control-height: 44px;
     --mobile-primary-height: 56px;
+    /* 图标整体上移一档：可点控件 20px、内联辅助 16px、角标 12px，触控目标 44px 下不再显得过小 */
+    --icon-size-sm: 16px;
+    --icon-size-md: 20px;
     --style-card-width: 158px;
-    --line: #E1E1E6;
+    --line: #DFE1E6;
     --line-soft: #EEEEF1;
     --line-strong: #D3D5DB;
     --text: #14161A;
     --secondary: #5B6069;
-    --tertiary: #8E939C;
+    --tertiary: #767C87;
     --accent: #2B59FF;
     --accent-fill: var(--accent);
     --accent-soft: #E7EDFF;
@@ -557,18 +560,18 @@
     --material-inspector: #FFFFFF;
     --material-panel: #FFFFFF;
     --material-menu: #FFFFFF;
-    --material-content: #F6F6F7;
-    --material-control: #EDEDF0;
+    --material-content: #F3F3F5;
+    --material-control: #E8E8EC;
     --canvas: #E9E9EC;
     --canvas-surface: #E9E9EC;
   }
   :root[data-app-theme="dark"] {
-    --line: #2D3138;
+    --line: #30353D;
     --line-soft: #22252A;
     --line-strong: #3A3F47;
     --text: #F3F4F6;
     --secondary: #A5AAB3;
-    --tertiary: #6F747D;
+    --tertiary: #7E848E;
     --accent: #7C93FF;
     --accent-soft: #1C2545;
     --on-accent: #0B1020;
@@ -578,8 +581,8 @@
     --material-inspector: #17191D;
     --material-panel: #17191D;
     --material-menu: #1E2126;
-    --material-content: #1E2126;
-    --material-control: #272B31;
+    --material-content: #23272D;
+    --material-control: #2E323A;
     --canvas: #0A0B0D;
     --canvas-surface: #0A0B0D;
   }
@@ -589,7 +592,6 @@
   :root {
     --mobile-editor-rail-width: 48px;
     --mobile-toolbar-height: 40px;
-    --mobile-toolbar-layer-width: 88px;
   }
   :root[data-keyboard-open="true"] { --viewport-height: var(--keyboard-viewport-height, 100vh); }
   @supports not (background: color-mix(in srgb, currentColor, transparent)) {

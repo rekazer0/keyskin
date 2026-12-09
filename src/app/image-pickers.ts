@@ -17,8 +17,7 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow"
 import { resourceImagePaths } from "../resources.ts"
 import { theme, orientation, pickerDialog, pickerFrame } from "./dom"
 import { nativePickerWindow, pickerEmitter, pickerListener } from "../picker-channel.ts"
-import { WHOLE_IMAGE_INDEX } from "../slice-picker-canvas.ts"
-import { type TileRect, nextTileIndex, tileSlices, updateTileSlice, withTileHeader } from "../tiles.ts"
+import { type TileRect, nextTileIndex, WHOLE_IMAGE_INDEX, tileSlices, updateTileSlice, withTileHeader } from "../tiles.ts"
 
 function selectedStyleImageSections(source: "BACK_STYLE" | "FORE_STYLE"): { document: IniDocument; path: string; sections: string[] } | undefined {
   if (!appState.archive || !appState.layoutDocument || !appState.selectedKeySections.length) return

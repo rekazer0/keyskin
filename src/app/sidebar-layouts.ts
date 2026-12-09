@@ -62,3 +62,11 @@ export function decorateLayoutGroup(body: HTMLElement): void {
   add.addEventListener("click", (event) => event.preventDefault())
   summary.append(add)
 }
+
+export function stepPreviewLayout(step: number): void {
+  const buttons = previewLayoutRows()
+  if (!buttons.length) return
+  const index = buttons.findIndex(button => button.dataset.path === appState.layoutPath)
+  const path = buttons[(index + step + buttons.length) % buttons.length].dataset.path
+  if (path) selectLayoutFile(path)
+}

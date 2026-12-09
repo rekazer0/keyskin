@@ -1,5 +1,7 @@
+import { WHOLE_IMAGE_INDEX } from "../tiles.ts"
 import { cloneJson } from "../clone-json.ts"
-import { bdaEditor, palmInspector, sogouDocuments, sogouInspector, legacyInspector } from "./format-modules"
+import { bdaEditor, palmInspector, sogouDocuments, sogouInspector, legacyInspector, loadAnimationInspector } from "./format-modules"
+import { showError } from "./file-operations"
 import { appState } from "./state"
 import { visualResolver } from "./document-context"
 import { styleConfigPath } from "./config-context"
@@ -15,14 +17,13 @@ import { theme, orientation } from "./dom"
 import { openImageSlicePicker, applyImageSliceSelection, imageDataURL, showPickerWindow, closePickerWindow, emitToPicker, clearImageSlicePicker } from "./image-pickers"
 import { type Visual, type VisualResolver } from "../atlas.ts"
 import { afterNextPaint, inspectorPreviewLayer, mobilePortraitQuery } from "./canvas-interaction"
-import { WHOLE_IMAGE_INDEX } from "../slice-picker-canvas"
 import { selectFile } from "./navigation"
 import { renderResourceInspector } from "./resource-inspector"
 import { resourceImagePaths } from "../resources.ts"
 import { soundPathForFilename } from "../sounds.ts"
 import { type StyleLibraryPayload, type StyleLibraryVisual, type StyleLibraryPreview } from "../picker-window.ts"
 import { SkinArchive } from "../skin.ts"
-import { nextStyleID } from "../layout-image.ts"
+import { nextStyleID } from "../style-properties.ts"
 import { setSourceValue } from "./config-context"
 import { refreshPreview } from "./preview-render"
 import { asObject, type JsonObject } from "../palm/sxi-ini.ts"
@@ -315,7 +316,13 @@ export function editStyleLibrarySelection(): void {
       appState.selectedSoundID = `file:${path}`
       renderResourceInspector()
     }
-  } else if (selected.styleID && target?.dataset.ssfAnimationPath) sogouInspector?.editSsfAnimation(target.dataset.ssfAnimationPath, target.dataset.ssfAnimationField!, selected.styleID)
+  } else if (selected.styleID && target?.dataset.ssfAnimationPath) {
+    const { ssfAnimationPath, ssfAnimationField } = target.dataset
+    const id = selected.styleID, archive = appState.archive
+    void import("./ssf-animation-picker").then(({ editSsfAnimation }) => {
+      if (appState.archive === archive) editSsfAnimation(ssfAnimationPath, ssfAnimationField!, id)
+    }).catch(error => showError(error, "加载搜狗动画"))
+  }
   else if (selected.styleID) openStyleReferenceEditor(selected.styleID)
   else if (selected.imagePath) selectFile(selected.imagePath, "overview")
 }
@@ -378,7 +385,7 @@ function memo(make: () => string): () => string {
 
 async function nativeStyleLibraryPayload(sliceBack: boolean): Promise<StyleLibraryPayload | undefined> {
   const target = appState.stylePickerTarget
-  if (target?.dataset.ssfAnimationPath) return sogouInspector?.ssfAnimationLibraryPayload(target)
+  if (target?.dataset.ssfAnimationPath) return (await import("./ssf-animation-picker")).ssfAnimationLibraryPayload(target)
   if (target?.dataset.ssfSound) return sogouInspector?.ssfSoundLibraryPayload(target)
   const imageSelection = Boolean(appState.pickerTarget?.selectImage)
   if (!appState.archive || !target && !imageSelection) return
@@ -392,6 +399,10 @@ async function nativeStyleLibraryPayload(sliceBack: boolean): Promise<StyleLibra
   const targetType = source.format === "bda" ? target?.dataset.bdaStyleType : undefined
   const names = source.names()
   const ids = availableStyleIDs()
+  if (styles && (source.format === "bdi" || source.format === "bds") && ids.some(id => styleKind(id, styles) === "anim")) {
+    await loadAnimationInspector(source.format)
+    if (source !== appState.archive || revision !== source.revision || target !== appState.stylePickerTarget) return
+  }
   const resolver = visualResolver()
   const canAdd = canAddStyle()
   const signature = `${revision}|${theme.value}|${orientation.value}|${canAdd}`

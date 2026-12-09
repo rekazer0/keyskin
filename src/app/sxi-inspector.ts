@@ -17,7 +17,7 @@ import { editSxi, gestureRows, renderSxiGroup, sxiValue, type SxiBlock, type Sxi
 import { openPalmSkin, palmTheme, sxiPointer, PALM_SHARED_BOARD } from "./sxi-documents"
 import { isEditing } from "./edit-history"
 import { palmStylePointer } from "./sxi-styles"
-import { populateSxiAnimationInspector, sxiAnimationInspectorTitle } from "./sxi-animation-inspector"
+import { sxiAnimationInspector } from "./format-modules"
 
 import { resizeSelectedKeys, selectedRects } from "./key-editing"
 import { geometryPreview } from "./geometry-preview"
@@ -182,7 +182,7 @@ function palmKeyGroups(skin: JsonObject, models: SxiPointer[], layer?: PreviewLa
  */
 export function populateSxiInspector(container: HTMLElement, layer?: PreviewLayer): boolean {
   container.replaceChildren()
-  if (populateSxiAnimationInspector(container)) return true
+  if (sxiAnimationInspector?.populateSxiAnimationInspector(container)) return true
   const skin = openPalmSkin()
   const selected = skin && palmSelection(skin)
   if (!skin || !selected) return false
@@ -232,7 +232,7 @@ function partTitle(pointer: SxiPointer): string {
 
 /** Inspector header for a Palm selection: the board, key or part, and where it sits in skin.json. */
 export function sxiInspectorTitle(): { name: string; context: string } | undefined {
-  const animation = sxiAnimationInspectorTitle()
+  const animation = sxiAnimationInspector?.sxiAnimationInspectorTitle()
   if (animation) return animation
   const skin = openPalmSkin()
   const selected = skin && palmSelection(skin)
@@ -248,7 +248,6 @@ export function sxiInspectorTitle(): { name: string; context: string } | undefin
   return { name: key, context: `${type} · ${model.slice(4).join(".")}` }
 }
 
-export { palmDropBinding } from "./sxi-animation-drop"
 export { PALM_SHARED_BOARD, commitSxiSourceEdit, isSxiBoardAddress, isSxiSourcePath, openPalmSkin, palmAnimationTableAddress, palmBoardTypes, palmCandidateAddress, palmOrientation, palmSkin, palmStyleTableAddress, palmTheme, palmThemes, preferredPalmBoard, refreshSxiDocument, showSxiSource, switchPalmLayout, sxiBoardAddress, sxiPointer } from "./sxi-documents"
 export { editSxi, renderSxiGroup, writeSxiValue } from "./sxi-fields"
 export { deletePalmKeys, mergePalmKeys, palmKeyRects, pastePalmKeys, snapshotPalmKeys, writePalmKeyRects } from "./sxi-keys"

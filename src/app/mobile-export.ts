@@ -1,7 +1,7 @@
 import { exportTargets, isAndroidTauri } from "./canvas-interaction"
 import { $, mobileShareButton, systemShareButton, shareDialog, mobileExportFormats, documentName, adbShareButton, saveButton, fileOperationDialog, fileOperationClose, shareTitle, shareDocumentName, shareDocumentFormat, shareAdbAction, shareExport, shareExportPsd, shareDesignHint, shareExportName, shareResourceCheck } from "./dom"
 import { currentExportFormat, saveArchive } from "./archive-io"
-import { runFileOperation } from "./file-operations"
+import { showError, runFileOperation } from "./file-operations"
 import { shareArchiveToMobile } from "./system-share"
 import { type ExportFormat, exportName } from "../export.ts"
 import type { BdaPlatform } from "../bda-platform.ts"
@@ -220,7 +220,9 @@ function wireMobileExport(): void {
     }
   }).observe(shareDialog, { attributes: true, attributeFilter: ["open"] })
   shareExportPsd.addEventListener("click", () => {
-    void runFileOperation("导出", async () => (await import("./design-export")).exportDesignPsd())
+    void import("./design-export-dialog").then(({ openDesignExportDialog }) => {
+      if (shareDialog.open && !appState.fileOperationRunning && !document.querySelector('dialog[aria-label="导出 PSD 设计稿"][open]')) openDesignExportDialog()
+    }).catch(error => showError(error, "读取 PSD 布局"))
   })
   submit.addEventListener("click", () => {
     if (submit.disabled) return

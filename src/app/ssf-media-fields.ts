@@ -6,7 +6,7 @@ import { openStylePicker } from "./style-picker"
 import { isEditing } from "./edit-history"
 import { fieldCaption } from "./property-rows"
 import { ssfPackage, ssfTheme } from "./ssf-documents"
-import { editSsfAnimation, openSsfAnimationPicker, ssfAnimationPreview } from "./ssf-animation-picker"
+import { showError } from "./file-operations"
 import { keySoundSample } from "./style-card-preview"
 import { appState } from "./state"
 
@@ -53,7 +53,16 @@ export function ssfMediaField(path: string, key: string, value: string, commit: 
   const row = element("div", "ui-field style-reference-field")
   const label = ssfFieldLabel(key)
   fieldCaption(row, key, label)
-  const choose = () => key === "sound" ? chooseSound(value, commit) : openSsfAnimationPicker(path, key, value, commit)
+  const archive = appState.archive
+  const withAnimationPicker = (run: (picker: typeof import("./ssf-animation-picker")) => void) => {
+    void import("./ssf-animation-picker").then(picker => {
+      if (row.isConnected && appState.archive === archive) run(picker)
+    }).catch(error => showError(error, "加载搜狗动画"))
+  }
+  const choose = () => {
+    if (key === "sound") chooseSound(value, commit)
+    else withAnimationPicker(picker => picker.openSsfAnimationPicker(path, key, value, commit))
+  }
   if (!value.trim()) {
     row.firstElementChild?.append(styleReferenceAddButton(`添加${label}`, choose, !isEditing()))
     return row
@@ -67,11 +76,13 @@ export function ssfMediaField(path: string, key: string, value: string, commit: 
   name.addEventListener("change", () => commit(name.value.trim()))
   const file = key === "sound" ? soundPath(value) : undefined
   const action = (edit: boolean) => {
-    if (edit && key !== "sound") editSsfAnimation(path, key, value)
+    if (edit && key !== "sound") withAnimationPicker(picker => picker.editSsfAnimation(path, key, value))
     else choose()
   }
+  const sample = key === "sound" ? keySoundSample(file?.split("/").pop() ?? value, file) : element("span")
+  if (key !== "sound") withAnimationPicker(picker => sample.replaceWith(picker.ssfAnimationPreview(path, key, value)))
   row.append(styleReferenceCard({ name, reference: key === "sound" ? undefined : { label: "更换动画", run: action }, kind: styleKindIcon(key === "sound" ? "sound" : "anim"), disabled: !isEditing(),
-    states: [{ label: `更换${key === "sound" ? "音效" : "动画"}`, content: key === "sound" ? keySoundSample(file?.split("/").pop() ?? value, file) : ssfAnimationPreview(path, key, value),
+    states: [{ label: `更换${key === "sound" ? "音效" : "动画"}`, content: sample,
       onClick: action,
     }],
     previewActions: key === "sound" ? undefined : [{ label: "更换动画", run: choose }, { label: "编辑动画", run: () => action(true) }],

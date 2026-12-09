@@ -11,6 +11,7 @@ import { appState } from "./state"
 import { releaseKeySound, keySoundBuffers, sourceDirectoryEnabledBySettings, isTauri, isAndroidTauri, exportTargets, LAST_SOURCE_WORKSPACE_KEY, isIOSWeb, isAndroidWeb, syncMobileShareLabel } from "./canvas-interaction"
 import { SkinArchive } from "../skin.ts"
 import { parseZip } from "../skin-zip.ts"
+import { isPsdFile, psdBundleMarker } from "../psd-file.ts"
 import { releaseEmbeddedFonts } from "../atlas.ts"
 import { prefixedSourcePath } from "../source-tree.ts"
 import { exportFormatFromPath, exportName, skinFileName, type ExportFormat } from "../export.ts"
@@ -27,7 +28,7 @@ export { packageArchive as exportArchive } from "./export-entry"
 import { invokeBinary } from "../native-binary.ts"
 import { updateHistoryButtons, updateDirty, prepareDocumentReplacement } from "./edit-history"
 import { fileRetentionLimit, recentSourceForPath, recentTemplateForSource, recordRecentFile } from "./recent-files"
-import { dismissLayoutOverview } from "./layout-overview"
+import { dismissLayoutOverview } from "./layout-overview-entry"
 import { renderFiles } from "./file-tree"
 import { preferredPath } from "./document-context"
 import { selectFile } from "./navigation"
@@ -162,7 +163,7 @@ export async function loadArchive(
   if (initial) {
     appState.layoutPath = initial
     updateFileOperationProgress(82, "正在生成皮肤预览…")
-    selectFile(initial)
+    await selectFile(initial)
   }
   applyModeState()
   setMobilePane("canvas")
@@ -272,33 +273,35 @@ export async function restoreLastSourceWorkspace(): Promise<void> {
     }
   })
 }
-export const UNSUPPORTED_SKIN_MESSAGE = "仅支持输入法皮肤文件或键设导出的 .psd 设计稿"
+export const UNSUPPORTED_SKIN_MESSAGE = "仅支持输入法皮肤文件或键设导出的 PSD 设计稿"
 /** Opens a skin file's bytes; a Sogou skin is unpacked first when it uses the encrypted container. */
 export async function openSkinBytes(bytes: Uint8Array, path: string): Promise<boolean> {
   // Android pickers return content:// URIs without the file name, so the bytes decide there.
-  if (/\.psd$/i.test(path) || path.startsWith("content://") && bytes[0] === 0x38) {
-    const { importSkinPsd, isPsdFile } = await import("../psd-skin-import.ts")
-    if (/\.psd$/i.test(path) || isPsdFile(bytes)) {
-      const name = path.startsWith("content://") ? "PSD 皮肤" : path.split(/[\\/]/).pop()!.replace(/\.psd$/i, "")
-      showFileOperationProgress()
-      updateFileOperationProgress(6, "正在读取 PSD 图层…")
-      await waitForInterfacePaint()
-      const archive = await importSkinPsd(bytes, name, async (done, total) => {
-        updateFileOperationProgress(8 + 8 * done / total, `正在生成皮肤布局：${done} / ${total}`)
-        await waitForInterfacePaint()
-      })
-      await loadArchive(archive, "", true, "", name)
-      return true
-    }
-  }
+  const uri = path.startsWith("content://")
+  const psd = /\.psd$/i.test(path) || uri && isPsdFile(bytes)
+  let bundle = /\.zip$/i.test(path)
   let ssf = exportFormatFromPath(path) === "ssf"
-  if (!ssf && path.startsWith("content://")) {
+  if (uri && !psd) {
     try {
-      ssf = parseZip(bytes).entries.some(({ name }) => name === "phoneTheme.ini")
+      const { entries } = parseZip(bytes)
+      bundle = entries.some(({ name }) => name === psdBundleMarker)
+      ssf = entries.some(({ name }) => name === "phoneTheme.ini")
     } catch {
-      // Unknown container: keep the existing SSF identification fallback for URI imports.
       ssf = (await import("../ssf/ssf-package.ts")).looksLikeSsf(bytes)
     }
+  }
+  if (psd || bundle) {
+    const { importSkinPsd } = await import("../psd-skin-import.ts")
+    const name = uri ? "PSD 皮肤" : path.split(/[\\/]/).pop()!.replace(/(?:\.psd)?\.zip$|\.psd$/i, "")
+    showFileOperationProgress()
+    updateFileOperationProgress(6, "正在读取 PSD 图层…")
+    await waitForInterfacePaint()
+    const archive = await importSkinPsd(bytes, name, bundle, async (done, total) => {
+      updateFileOperationProgress(8 + 8 * done / total, `正在生成皮肤布局：${done} / ${total}`)
+      await waitForInterfacePaint()
+    })
+    await loadArchive(archive, "", true, "", name)
+    return true
   }
   if (ssf) {
     const { ssfDocumentBytes } = await import("../ssf/ssf-package.ts")

@@ -1,7 +1,7 @@
 import { bdaEditor, palmInspector } from "./format-modules"
 import { element, iconButton } from "../dom-element.ts"
 import { IniDocument } from "../ini.ts"
-import { nextStyleID } from "../layout-image.ts"
+import { nextStyleID } from "../style-properties.ts"
 import { closeDialog } from "../motion.ts"
 import { SXI_SKIN_PATH, parseSkinJson } from "../palm/sxi-json.ts"
 import { updateTileSlice, withTileHeader } from "../tiles.ts"

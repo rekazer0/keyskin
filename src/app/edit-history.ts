@@ -144,10 +144,10 @@ export function groupUndoChanges<T>(run: () => T): T {
  * Commits text edits of several INI files as one undo step, then shows them: the source panel if it
  * holds one of the files, the layout document, the canvas and the inspector.
  */
-export function commitTextChanges(changes: ReadonlyArray<{ path: string; before?: string; after: string }>): void {
+export function commitTextChanges(changes: ReadonlyArray<{ path: string; before?: string; after: string }>, coalesce = false): void {
   const edited = changes.filter((change) => change.before !== change.after)
   if (!appState.archive || !edited.length) return
-  if (edited.length === 1 && edited[0].before !== undefined) commitText(edited[0].path, edited[0].before, edited[0].after)
+  if (edited.length === 1 && edited[0].before !== undefined) commitText(edited[0].path, edited[0].before, edited[0].after, coalesce)
   else commitBatch(edited.map(change => change.before === undefined
     ? { kind: "bytes" as const, path: change.path, before: undefined, after: new TextEncoder().encode(change.after) }
     : { kind: "text" as const, ...change, before: change.before }))

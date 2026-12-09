@@ -1,16 +1,13 @@
+import { paintPreview } from "../preview-paint.ts"
 import { iconButton } from "../dom-element.ts"
 import type { LayoutImageTarget } from "../layout-image.ts"
-import { paintPreview } from "../preview-paint.ts"
 import { foregroundSlot, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
-import { designPixelBudget, layoutRaster } from "../psd-design.ts"
-import { encodePng, isPng } from "../ssf/ssf-png.ts"
 import { writeToChosenFile } from "./archive-io"
 import { candidateBackgroundPreview, preview, source } from "./canvas-interaction"
 import { openActionMenu } from "./context-menu"
 import { canvasWrap, documentName, orientation, previewExploded, theme } from "./dom"
 import { isEditing } from "./edit-history"
 import { pngImage, runFileOperation, showFileOperationProgress, showStatus } from "./file-operations"
-import { replaceLayoutImage } from "./layout-image-replace"
 import { requestEditMode } from "./mobile-layout"
 import { appState } from "./state"
 
@@ -90,11 +87,12 @@ export function replaceLayerImage(layer: PreviewLayer, pressed: boolean, name: s
     try {
       let bytes = await read()
       if (/\.psd$/i.test(name)) bytes = (await import("../psd-skin-import.ts")).flattenLayerPsd(bytes)
-      else if (!isPng(bytes)) throw new Error("请选择有效的 PNG 图片")
+      else if (!(await import("../ssf/ssf-png.ts")).isPng(bytes)) throw new Error("请选择有效的 PNG 图片")
       const image = await pngImage(bytes)
       const { width, height } = image
       image.close()
       check()
+      const { replaceLayoutImage } = await import("./layout-image-replace")
       await replaceLayoutImage({ target, bytes, width, height, sections: [], layer: { check, pressed, foregroundSlot: foregroundSlot(layer) } })
       return true
     } catch (error) {
@@ -113,13 +111,14 @@ export function wirePreviewLayerFiles(): void {
         showFileOperationProgress()
         const source = destination.preview
         const width = Math.round(source.panelWidth), height = Math.round(source.surfaceHeight)
+        const { designPixelBudget, layoutRaster } = await import("../psd-design.ts")
         const raster = layoutRaster(destination.label, width, height, designPixelBudget())
         let bytes: Uint8Array
         try {
           await paintPreview(source, raster.surface(destination.label, 0, height), { layer: destination.layer, pressed: appState.previewLayerPressed })
           const { image, layers } = raster.finish()
           bytes = format === "PSD" ? (await import("ag-psd")).writePsdUint8Array({ width, height, imageData: image, children: layers }, { noBackground: true }) :
-            encodePng({ width, height, data: new Uint8Array(image.data) })
+            (await import("../ssf/ssf-png.ts")).encodePng({ width, height, data: new Uint8Array(image.data) })
         } finally { raster.dispose() }
         const name = documentName.textContent?.trim().replace(/\.[^.]+$/, "") || "皮肤"
         return Boolean(await writeToChosenFile(`${name}-${destination.label}.${format.toLowerCase()}`, bytes, `${format} 图像`))

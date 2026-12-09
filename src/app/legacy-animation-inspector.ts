@@ -1,3 +1,4 @@
+import { animationModeTitle } from "./animation-shell"
 /*
  * 旧版百度（BDI/BDS）anim.ini 的动画检查器（DESIGN.md §10「动画资源」）：资源配置里的「动效设计」与「粒子设计」
  * 共用这一份文件，按类型筛选。列表选中一个动效，下面是它的播放器、参数分组和被哪些样式引用。
@@ -10,7 +11,7 @@ import type { AnimationDirectEdit } from "../animation-direct-controls.ts"
 import { animationPlayer } from "../animation-player.ts"
 import { ANIMATION_PRESETS } from "../animation-presets.ts"
 import {
-  animationModeTitle, animationWarning, comboList, renderAnimationResource,
+  animationWarning, comboList, renderAnimationResource,
   type AnimationListItem,
 } from "../animation-inspector.ts"
 import { baiduConfigControl } from "../baidu-config-controls.ts"

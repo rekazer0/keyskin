@@ -1,3 +1,4 @@
+import { openAnimationWorkspace } from "./animation-resource"
 import { syncMobileHome } from "./mobile-home"
 import { mobileLayoutQuery, mobilePortraitQuery } from "./canvas-interaction"
 import { setMobilePane, selectChoice } from "./mobile-layout"
@@ -87,12 +88,13 @@ function goEdit(): void {
   setMobilePane("inspector")
 }
 
-function openAnimation(): void {
+async function openAnimation(): Promise<void> {
   const workspaceMode = appState.animationWorkspaceMode
   const entries = [...files.querySelectorAll<HTMLButtonElement>(`.sidebar-overview [data-nav-mode="${workspaceMode}"]`)]
   const entry = entries.find(button => button.dataset.path === appState.selectedPath) ?? entries[0]
-  if (entry) entry.click()
-  appState.animationWorkspace?.showAll()
+  await openAnimationWorkspace(entry)
+  if (appState.animationDesignMode === "all") return
+  setMobilePane("inspector")
   window.setTimeout(() => {
     const rail = [...document.querySelectorAll<HTMLButtonElement>("#mobile-inspector-groups > button")]
     rail.find(button => /动效|动画/.test(button.textContent ?? ""))?.click()
@@ -120,7 +122,7 @@ function openPage(page: WorkbenchPage): void {
     inspectorTabs.querySelector<HTMLButtonElement>('[data-inspector-tab="properties"]')?.click()
     if (appState.resourceConfigActive) showResourceList()
   } else if (page === "animation") {
-    openAnimation()
+    void openAnimation()
   } else if (page === "source") {
     openSource()
   } else if (page === "ai") {
@@ -310,7 +312,7 @@ export function wireMobileStudio(): void {
     if (page === "edit" || page === "animation") {
       const layerStatus = document.querySelector<HTMLElement>(".ui-canvas-layer-status")
       if (layerStatus) {
-        const next = $(mobilePortraitQuery.matches ? '.preview-choice[data-mobile-choice="theme"]' : "#mobile-canvas-options")
+        const next = $('.preview-choice[data-mobile-choice="orientation"]')
         if (next.previousElementSibling !== layerStatus) next.before(layerStatus)
       }
     }

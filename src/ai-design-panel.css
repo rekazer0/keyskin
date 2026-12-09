@@ -360,12 +360,8 @@
   #ai-design-panel .ai-draft-note { display: none; }
 }
 
-.mobile-ai-heading { display: none; }
 @media (max-width: 760px) and (orientation: portrait) {
   :root[data-mobile-page="ai"] main > .workspace { visibility: hidden; pointer-events: none; }
-  .mobile-ai-heading { display: block; padding: calc(var(--space-lg) + var(--safe-area-top)) var(--mobile-page-right) var(--space-sm) var(--mobile-page-left); }
-  .mobile-ai-heading h1 { margin: 0 0 var(--space-xs); font-size: var(--font-size-page); font-weight: var(--font-weight-semibold); }
-  .mobile-ai-heading p { margin: 0; }
 }
 
 /* 弱分隔线独立绘制，不改变面板外形或控件尺寸。 */

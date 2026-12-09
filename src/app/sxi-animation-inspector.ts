@@ -1,3 +1,4 @@
+import { animationModeTitle } from "./animation-shell"
 import { cloneJson } from "../clone-json.ts"
 import { confirmDeletion } from "./ask"
 // Palm skin.json `ss_2` in the shared animation inspector (DESIGN.md §10「动画资源」): the list of
@@ -10,7 +11,7 @@ import { ANIMATION_PRESETS } from "../animation-presets.ts"
 import { buildAnimationWrap } from "../palm/palm-animation.ts"
 import { addPalmStyle } from "../palm/palm-style-edit.ts"
 import {
-  animationModeTitle, animationWarning, comboList, renderAnimationResource,
+  animationWarning, comboList, renderAnimationResource,
   type AnimationListItem,
 } from "../animation-inspector.ts"
 import { decodeFrames } from "../native-motion.ts"
@@ -588,3 +589,5 @@ export function sxiAnimationInspectorTitle(): { name: string; context: string } 
   if (!pointer) return
   return { name: animationModeTitle(appState.animationDesignMode), context: `${SXI_SKIN_PATH} · ${pointer.slice(1).join(".")}` }
 }
+
+export { palmDropBinding } from "./sxi-animation-drop"

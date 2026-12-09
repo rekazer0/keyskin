@@ -13,7 +13,6 @@ import { isSupportedSkinPath } from "./skin-path"
 import { wireAppTheme } from "./app-theme"
 import { bindNavigationKeys, bindPageReorder } from "./navigation-keys"
 import { installSafeAreaLock } from "../safe-area"
-import { wireSettingsPage } from "./settings-page"
 
 const DISCLAIMER_SHOWN_KEY = "keyskin-disclaimer-shown"
 
@@ -99,11 +98,14 @@ export function wireFileHome(): void {
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-start-tour]")) {
     button.addEventListener("click", () => void import("./onboarding").then(tour => tour.startOnboarding()).catch(reportError))
   }
-  let openSettings: ReturnType<typeof wireSettingsPage> | undefined
+  let settingsPage: Promise<(button: HTMLButtonElement) => void> | undefined
   for (const button of settingsEntryButtons) {
     button.addEventListener("click", () => {
-      try { (openSettings ??= wireSettingsPage())(button) }
-      catch (error) { void reportError(error) }
+      settingsPage ??= import("./settings-page").then(({ wireSettingsPage }) => wireSettingsPage()).catch(error => {
+        settingsPage = undefined
+        throw error
+      })
+      void settingsPage.then(open => open(button)).catch(reportError)
     })
   }
   for (const event of ["settings-enter", "settings-exit"]) settingsWorkspace.addEventListener(event, () => {

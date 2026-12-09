@@ -162,6 +162,20 @@ export function keyPlaysStyle(key: PreviewItem, styles: ReadonlySet<string>): bo
   return keyAnimationStyles(key).some((style) => styles.has(style))
 }
 
+export async function openAnimationWorkspace(entry?: HTMLButtonElement): Promise<void> {
+  if (!entry) return
+  const path = entry.dataset.path
+  if (!path) {
+    await askToCreateAnimationConfig(entry.dataset.navMode === "particle")
+    if (appState.animationDesignMode === "all") return
+  } else {
+    const mode = entry.dataset.navMode === "particle" ? "particle" : "motion"
+    await selectFile(path, "overview", mode)
+    if (appState.selectedPath !== path || appState.animationDesignMode !== mode) return
+  }
+  appState.animationWorkspace?.showAll()
+}
+
 /** Opens 动效设计 or 粒子设计 on `id`, e.g. from a style that plays it. */
 export function openAnimation(path: string, particle: boolean, id: string): void {
   appState.animationStyleEditing = false
@@ -188,7 +202,7 @@ export function canCreateAnimationConfig(): boolean {
 }
 
 /** Creates an empty animation configuration (one undo step, so no confirmation) and opens the view. */
-export function askToCreateAnimationConfig(particle: boolean): void {
+export async function askToCreateAnimationConfig(particle: boolean): Promise<void> {
   const location = newAnimationConfigLocation()
   if (!location || !appState.archive) return
   if (!isEditing()) return requestEditMode()
@@ -204,7 +218,7 @@ export function askToCreateAnimationConfig(particle: boolean): void {
   }
   const path = legacyAnimationConfigPath()
   if (!path) return
-  selectFile(path, "overview", particle ? "particle" : "motion")
+  await selectFile(path, "overview", particle ? "particle" : "motion")
   renderFiles()
   showStatus("已创建动画配置")
 }

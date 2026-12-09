@@ -102,3 +102,33 @@ export function writeTextStyleProperty(
   }
   return owners
 }
+
+/** 新样式的编号：已用编号的最大值加一（BDI/BDS 与手心同一条规则）。 */
+export function nextStyleNumber(ids: readonly number[]): number {
+  return Math.max(0, ...ids) + 1
+}
+
+export function nextStyleID(styles: IniDocument): number {
+  const ids = styles.sections().flatMap((section) => {
+    const match = section.match(/^STYLE(\d+)$/)
+    return match ? [Number(match[1])] : []
+  })
+  const counter = Number(styles.get("GLOBAL", "STYLE_NUM"))
+  return nextStyleNumber([...ids, Number.isFinite(counter) ? counter : 0])
+}
+
+export function cloneStyle(styles: IniDocument, sourceID: string, nextID: number): string {
+  const source = styles.entries(sourceID).map(({ key, value }) => ({ key, value }))
+  styles.appendSection(`STYLE${nextID}`, source)
+  return `STYLE${nextID}`
+}
+
+export function updateStyleCounter(styles: IniDocument): void {
+  const ids = styles.sections().flatMap((section) => {
+    const match = section.match(/^STYLE(\d+)$/)
+    return match ? [Number(match[1])] : []
+  })
+  if (!ids.length) return
+  if (!styles.sections().includes("GLOBAL")) styles.appendSection("GLOBAL", [])
+  styles.set("GLOBAL", "STYLE_NUM", String(Math.max(...ids)))
+}

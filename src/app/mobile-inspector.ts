@@ -2,7 +2,9 @@ import { createIcon } from "../icons"
 import { mobilePortraitQuery } from "./canvas-interaction"
 import { appState } from "./state"
 import { mobileInspectorResize, mobileInspectorFullscreen, inspectorSourceToggle, quickInspector, inspectorPane, canvasWrap } from "./dom"
-import { wireGestureRecording } from "./gesture-recording"
+import { isEditing } from "./edit-history"
+import { requestEditMode } from "./mobile-layout"
+import { showError } from "./file-operations"
 
 /** 同步停靠面板的选中对象，保留当前高度。 */
 export function syncMobileInspectorDock(): boolean {
@@ -41,7 +43,24 @@ export function exitMobileInspectorFullscreen(): boolean {
 }
 
 export function wireMobileInspector(): void {
-  wireGestureRecording(quickInspector)
+  quickInspector.addEventListener("keydown", event => {
+    const target = event.target as HTMLElement
+    if (target.matches(".inspector-gesture > [role=button]") && ["Enter", " "].includes(event.key)) {
+      event.preventDefault()
+      target.click()
+    }
+  })
+  quickInspector.addEventListener("click", event => {
+    const target = event.target as Element
+    const input = target.closest(".inspector-gesture")?.querySelector<HTMLInputElement>("input")
+    if (!input || target.closest("input, button")) return
+    event.preventDefault()
+    if (!isEditing()) { requestEditMode(); return }
+    if (input.disabled || input.readOnly) return
+    void import("./gesture-recording").then(({ openGestureChooser }) => {
+      if (input.isConnected && !input.disabled && !input.readOnly && isEditing()) openGestureChooser(input)
+    }).catch(error => showError(error, "加载动作码选择"))
+  })
   mobileInspectorFullscreen.addEventListener("click", () => {
     if (exitMobileInspectorFullscreen()) return
     if (appState.inspectorTab === "source" && !inspectorSourceToggle.hidden) inspectorSourceToggle.click()

@@ -97,7 +97,7 @@ function logoImage(files: Map<string, Uint8Array>, dir: string, name: string): R
 }
 
 /** Tiles stack vertically; TILE_NUM must exceed the highest index or LogoIconSource stops reading at it. */
-function writeAndroidMenuAtlas(files: Map<string, Uint8Array>, dir: string, tiles: Array<{ index: number; image: RgbaImage }>): void {
+export function writeAndroidMenuAtlas(files: Map<string, Uint8Array>, dir: string, tiles: Array<{ index: number; image: RgbaImage }>): void {
   const ordered = [...tiles].sort((a, b) => a.index - b.index)
   const width = Math.max(...ordered.map(({ image }) => image.width))
   const height = ordered.reduce((total, { image }) => total + image.height, 0)

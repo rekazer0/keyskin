@@ -147,7 +147,7 @@
               <div class="ui-share-action"><span data-icon="share" aria-hidden="true"></span><div class="ui-list-item-text"><strong id="share-target-label">分享到百度输入法</strong><small>通过系统分享导入皮肤</small></div><button id="mobile-share" data-toolbar-icon="share" class="ui-button" data-variant="quiet" type="button" disabled aria-label="分享皮肤"><span>分享</span></button></div>
               <div class="ui-share-action"><span data-icon="share-2" aria-hidden="true"></span><div class="ui-list-item-text"><strong>系统分享</strong><small>把「格式」里选中的文件交给系统分享面板</small></div><button id="system-share" class="ui-button" data-variant="quiet" type="button" disabled aria-label="系统分享"><span>选择应用</span></button></div>
               <div id="share-adb-action" class="ui-share-action"><span data-icon="plug" aria-hidden="true"></span><div class="ui-list-item-text"><strong>分享到 ADB</strong><small>连接 Android 设备，推送并安装</small></div><button id="adb-share" data-toolbar-icon="plug" class="ui-button" data-variant="quiet" type="button" hidden disabled aria-label="分享到 ADB"><span>发送</span></button></div>
-              <div class="ui-share-action"><span data-icon="layers" aria-hidden="true"></span><div class="ui-list-item-text"><strong>PSD 设计稿</strong><small id="share-design-hint">原尺寸导出拼音 9 键、拼音 26 键、数字键盘和符号面板，可导入为 BDS</small></div><button id="share-export-psd" class="ui-button" data-variant="quiet" type="button" disabled aria-label="导出 PSD 设计稿">导出</button></div>
+              <div class="ui-share-action"><span data-icon="layers" aria-hidden="true"></span><div class="ui-list-item-text"><strong>PSD 设计稿</strong><small id="share-design-hint">选择布局，按编辑器图层原尺寸导出，可导入为 BDS</small></div><button id="share-export-psd" class="ui-button" data-variant="quiet" type="button" disabled aria-label="导出 PSD 设计稿">导出</button></div>
             </div>
           </section>
           <section id="share-resource-check" class="ui-share-resource-check" aria-labelledby="share-format-check-title"></section>
@@ -303,7 +303,7 @@
               </section>
               <div class="welcome-note">
                 <span class="system-symbol" data-icon="file-archive" aria-hidden="true"></span>
-                <p>支持 .bdi、.bds、.bda、.ssf、.sxi 皮肤与键设导出的 .psd，也可拖入打开</p>
+                <p>支持 .bdi、.bds、.bda、.ssf、.sxi 皮肤与键设导出的 PSD 设计稿，也可拖入打开</p>
                 <button class="ui-button" data-variant="quiet" data-size="sm" type="button" data-start-tour><span data-icon="book-open" aria-hidden="true"></span>使用教程</button>
               </div>
             </div>
@@ -1084,7 +1084,7 @@
       <iframe id="picker-frame" title="图片与样式选择"></iframe>
     </dialog>
 
-    <input id="browser-open" type="file" accept=".bdi,.bds,.bda,.ssf,.mssf,.sxi,.it,.itx,.psd" hidden />
+    <input id="browser-open" type="file" accept=".bdi,.bds,.bda,.ssf,.mssf,.sxi,.it,.itx,.psd,.zip" hidden />
     <input id="skin-preview-open" type="file" accept=".png,image/png" hidden />
     <input id="image-open" type="file" accept=".png" hidden />
     <script type="module" src="/src/main.ts"></script>

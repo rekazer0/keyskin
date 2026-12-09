@@ -8,14 +8,14 @@ import { hideImageWorkspace, renderResourceInspector } from "./resource-inspecto
 import { IniDocument } from "../ini.ts"
 import { previewItems } from "../preview-items.ts"
 import { isSkinInfoPath, setSourceValue, showsLayoutProperties } from "./config-context"
-import { showImage, showWorkspaceImage } from "./file-operations"
+import { showError, showImage, showWorkspaceImage } from "./file-operations"
 import { isListCell } from "../layout.ts"
 import { updateInspectorView, updateSourceSearchStatus } from "./source-panel"
 import { populateKeyInspector } from "./key-inspector"
-import { bdaEditor, palmInspector, sourceEditPath, sogouDocuments } from "./format-modules"
+import { animationInspectorReady, loadAnimationInspector, bdaEditor, palmInspector, sourceEditPath, sogouDocuments } from "./format-modules"
 import { ensureSourcePathRendered, setRowSelected, setSidebarView, updateSourceFileActions } from "./source-files"
 import { syncPreviewLayoutSelection } from "./sidebar-layouts"
-import { dismissLayoutOverview } from "./layout-overview"
+import { dismissLayoutOverview } from "./layout-overview-entry"
 import { aiWorkspace } from "./ai-workspace"
 
 export function syncSkinInfoPreview(): boolean {
@@ -37,12 +37,12 @@ export function currentNavigationMode(): string {
 /** 动画工作区切换画布布局时，继续显示正在编辑的动画文件。 */
 export function selectPreviewBoard(path: string, variantChanged = false): void {
   const { animationDesignMode, selectedPath } = appState
-  if (animationDesignMode === "all") return selectFile(path)
+  if (animationDesignMode === "all") return void selectFile(path)
   let animationPath = selectedPath
   if (variantChanged) {
     const rows = [...files.querySelectorAll<HTMLElement>(`.sidebar-overview [data-nav-mode="${animationDesignMode}"]`)]
     animationPath = (rows.find(row => row.dataset.path === selectedPath) ?? rows.find(row => row.dataset.path))?.dataset.path ?? ""
-    if (!animationPath) return selectFile(path)
+    if (!animationPath) return void selectFile(path)
   }
   if (bdaEditor?.isBdaLayoutPath(path)) {
     if (!bdaEditor!.refreshBdaLayout(path)) return
@@ -63,12 +63,28 @@ export function selectPreviewBoard(path: string, variantChanged = false): void {
   else if (!quickInspector.hidden) populateKeyInspector()
 }
 
+let fileSelection = 0
+
 export function selectFile(
   path: string,
   preferredSidebarView = appState.sidebarView,
   resourceMode: "document" | "image" | "style" | "sound" | "motion" | "particle" = "document",
   preserveInspectorView = false,
-): void {
+): void | Promise<void> {
+  const selection = ++fileSelection
+  const { archive } = appState
+  const format = archive?.format
+  if (!animationInspectorReady(format) &&
+    (resourceMode === "motion" || resourceMode === "particle" ||
+      (format === "bdi" || format === "bds") && /(^|\/)anim\.ini$/i.test(path) ||
+      format === "bda" && /animationConfig$/i.test(path) ||
+      format === "sxi" && palmInspector?.sxiPointer(path)?.[2] === "ss_2")) {
+    return loadAnimationInspector(format).then(() => {
+      if (appState.archive === archive && fileSelection === selection) {
+        selectFile(path, preferredSidebarView, resourceMode, preserveInspectorView)
+      }
+    }).catch(error => showError(error, "加载动画检查器"))
+  }
   const enteringAnimation = (resourceMode === "motion" || resourceMode === "particle") && !preview.animationView &&
     (appState.archive?.format === "bdi" || appState.archive?.format === "bds" || appState.archive?.format === "sxi")
   const pickedKeys = enteringAnimation && appState.selectedPath === appState.layoutPath ? [...appState.selectedKeySections] : []
@@ -250,7 +266,7 @@ export function selectFile(
     setSidebarView(appState.selectedFileButton.closest(".raw-files") ? "source" : "overview")
   }
   updateInspectorView()
-  if (appState.resourceConfigActive) renderResourceInspector()
+  const resourcesReady = appState.resourceConfigActive ? renderResourceInspector() : undefined
   if (!quickInspector.hidden) populateKeyInspector()
   else if (appState.inspectorTab === "ai") aiWorkspace?.syncAiDesignContext()
   setRowSelected(appState.selectedFileButton, true)
@@ -258,6 +274,7 @@ export function selectFile(
   updateSourceSearchStatus()
   syncPreviewLayoutSelection()
   syncCandidateSelection()
+  return resourcesReady
 }
 
 export const overviewGroupState = new Map<string, boolean>()

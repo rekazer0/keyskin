@@ -14,6 +14,20 @@ type Move = {
   commit(dx: number, dy: number, repeat?: boolean): void
 }
 
+type Drag = {
+  id: number
+  originX: number
+  originY: number
+  x: number
+  y: number
+  dx: number
+  dy: number
+  repeatedX: number
+  repeatedY: number
+  radius: number
+  move: Move
+}
+
 function keyMove(): Move {
   const { selectedKeySections: sections, layoutPath } = appState
   const keys = preview.keys
@@ -52,7 +66,8 @@ export function wireMobileDirectionPad(
   styleActions.id = "mobile-style-nudge"
   const layoutCommands = mobileKeyNudgeHeading.nextElementSibling!
   const handle = mobileKeyNudge.querySelector<HTMLButtonElement>('[data-direction="center"]')!
-  let drag: { id: number; x: number; y: number; dx: number; dy: number; radius: number; move: Move } | undefined
+  let drag: Drag | undefined
+  let repeatTimer: number | undefined
   const canUsePad = () => !blocked() && !preview.editDrag && mobileKeyNudge.checkVisibility({ visibilityProperty: true })
   const readyFrame = () => {
     const frame = layerFrame()
@@ -98,48 +113,84 @@ export function wireMobileDirectionPad(
   for (const [direction, [x, y]] of Object.entries(directions)) {
     mobileKeyNudge.querySelector(`[data-direction="${direction}"]`)!.addEventListener("click", () => start()?.commit(x, y))
   }
+  const stopRepeat = () => {
+    window.clearInterval(repeatTimer)
+    repeatTimer = undefined
+  }
   const reset = () => {
     const active = drag
+    if (!active) return
     drag = undefined
+    stopRepeat()
     handle.style.removeProperty("translate")
-    active?.move.cancel()
+    active.move.cancel()
   }
-  const steps = (x: number, y: number) => {
+  const steps = (active: Drag, x = active.x, y = active.y) => {
     const pixelsPerStep = 4
-    return { dx: Math.trunc(x / pixelsPerStep), dy: Math.trunc(y / pixelsPerStep) }
+    return {
+      dx: Math.trunc(x / pixelsPerStep + active.repeatedX),
+      dy: Math.trunc(y / pixelsPerStep + active.repeatedY),
+    }
+  }
+  const paint = (active: Drag) => {
+    const { dx, dy } = steps(active)
+    if (dx === active.dx && dy === active.dy) return
+    active.dx = dx
+    active.dy = dy
+    active.move.paint(dx, dy)
+  }
+  const repeat = () => {
+    if (!drag) return
+    if (!drag.move.current() || !canUsePad()) return reset()
+    const { x, y } = drag
+    const distance = Math.hypot(x, y)
+    drag.repeatedX += x / distance
+    drag.repeatedY += y / distance
+    paint(drag)
   }
   handle.addEventListener("pointerdown", (event) => {
     if (event.button !== 0 || !event.isPrimary) return
     const move = start()
     if (!move) return
     handle.focus({ preventScroll: true })
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, dx: 0, dy: 0, radius: handle.offsetWidth / 2, move }
+    drag = {
+      id: event.pointerId,
+      originX: event.clientX, originY: event.clientY,
+      x: 0, y: 0, dx: 0, dy: 0, repeatedX: 0, repeatedY: 0,
+      radius: handle.offsetWidth / 2,
+      move,
+    }
     handle.setPointerCapture(event.pointerId)
   })
   handle.addEventListener("pointermove", (event) => {
     if (drag?.id !== event.pointerId) return
     if (!drag.move.current() || !canUsePad()) return reset()
-    const x = event.clientX - drag.x, y = event.clientY - drag.y
+    const x = event.clientX - drag.originX, y = event.clientY - drag.originY
+    drag.x = x
+    drag.y = y
     const distance = Math.hypot(x, y)
     const scale = distance ? Math.min(1, drag.radius / distance) : 1
     handle.style.translate = `${x * scale}px ${y * scale}px`
-    const { dx, dy } = steps(x, y)
-    if (dx === drag.dx && dy === drag.dy) return
-    drag.dx = dx
-    drag.dy = dy
-    drag.move.paint(dx, dy)
+    if (distance && distance >= drag.radius) {
+      const stepsPerSecond = 30
+      repeatTimer ??= window.setInterval(repeat, 1000 / stepsPerSecond)
+    } else {
+      stopRepeat()
+    }
+    paint(drag)
   })
   handle.addEventListener("pointerup", (event) => {
     if (drag?.id !== event.pointerId) return
-    const { x, y, move } = drag
+    const { originX, originY, move } = drag
     const commit = move.current() && canUsePad()
+    const { dx, dy } = steps(drag, event.clientX - originX, event.clientY - originY)
     reset()
-    const { dx, dy } = steps(event.clientX - x, event.clientY - y)
     if (commit && (dx || dy)) move.commit(dx, dy)
   })
   for (const name of ["pointercancel", "lostpointercapture"] as const) {
     handle.addEventListener(name, (event) => { if (drag?.id === event.pointerId) reset() })
   }
+  window.addEventListener("blur", reset)
   handle.addEventListener("keydown", (event) => {
     if (drag) {
       if (event.key === "Escape") {

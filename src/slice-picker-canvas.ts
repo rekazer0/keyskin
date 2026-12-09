@@ -1,13 +1,10 @@
-import type { TileSlice } from "./tiles.ts"
+import { WHOLE_IMAGE_INDEX, type TileSlice } from "./tiles.ts"
 import { wheelZoomFactor } from "./wheel-zoom.ts"
 
 // 超过浏览器画布尺寸上限会整张变白，按最长边限制
 const MAX_CANVAS_SIDE = 8192
 export const MIN_SLICE_ZOOM = 1
 export const MAX_SLICE_ZOOM = 8
-// 没有 TIL 切片时整张图作为唯一可选项，引用写成不带序号的图片名
-export const WHOLE_IMAGE_INDEX = -1
-
 export function pickableSlices(slices: TileSlice[], image: HTMLImageElement): TileSlice[] {
   return slices.length ? slices : [{ index: WHOLE_IMAGE_INDEX, source: [0, 0, image.naturalWidth, image.naturalHeight] }]
 }

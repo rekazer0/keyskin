@@ -1,11 +1,11 @@
 import type { Layer } from "ag-psd"
+import { maxProjectPixels } from "./raster-budget.ts"
 import type { Rect } from "./preview-items.ts"
-import { psdAssetsGroup, writePsdSkinMetadata, type PsdSkinBoard } from "./psd-skin-metadata.ts"
+import { maxPsdBytes, psdAssetsGroup, writePsdSkinMetadata, type PsdLayoutInfo } from "./psd-skin-metadata.ts"
 
 // Keep individual rasters within WebKit canvas limits and bound the encoder's working set.
 const maxDimension = 30_000
 const maxRasterPixels = 16_000_000
-const maxProjectPixels = 48_000_000
 
 function checkSize(width: number, height: number, budget: number): void {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
@@ -38,7 +38,8 @@ function alphaBounds({ data, width, height }: ImageData) {
   if (right) return { left, top, right, bottom }
 }
 
-export type DesignLayout = { name: string; image: ImageData; layers: Layer[] }
+type DesignLayout = { name: string; image: ImageData; layers: Layer[] }
+export type SkinDesignLayout = DesignLayout & { design: PsdLayoutInfo }
 
 export function layoutRaster(name: string, width: number, height: number, reserve: (pixels: number) => void) {
   reserve(width * height)
@@ -93,21 +94,27 @@ export function layoutRaster(name: string, width: number, height: number, reserv
         return raster
       }
     },
-    finish(): DesignLayout {
+    finish(organize?: (layers: Layer[]) => void): DesignLayout {
       flush()
+      if (organize) {
+        organize(layers)
+        const draw = (layer: Layer) => {
+          if (layer.hidden) return
+          if (layer.children) layer.children.forEach(draw)
+          else if (layer.imageData) {
+            const image = layer.imageData as ImageData
+            raster.putImageData(image, 0, 0)
+            composite.drawImage(raster.canvas, 0, 0, image.width, image.height, layer.left ?? 0, layer.top ?? 0, image.width, image.height)
+          }
+        }
+        composite.clearRect(0, 0, width, height)
+        layers.forEach(draw)
+      }
       return { name, image: composite.getImageData(0, 0, width, height), layers: layers.filter(layer => layer.children?.length) }
     },
     dispose() {
       composite.canvas.width = raster.canvas.width = 0
     },
-  }
-}
-
-export function designPixelBudget(): (pixels: number) => void {
-  let total = 0
-  return (pixels) => {
-    total += pixels
-    if (total > maxProjectPixels) throw new Error("皮肤图片与布局超出 PSD 原尺寸导出容量上限，未缩小布局")
   }
 }
 
@@ -123,7 +130,7 @@ export function imageAssetLayer(name: string, image: ImageBitmap, reserve: (pixe
   }
 }
 
-export async function encodeDesignPsd(layouts: Array<DesignLayout & { design: PsdSkinBoard }>, assets: Layer[]): Promise<Uint8Array> {
+export async function encodeDesignPsd(layouts: SkinDesignLayout[], assets: Layer[]): Promise<Uint8Array> {
   if (!layouts.length && !assets.length) throw new Error("当前皮肤没有可导出的布局或图片")
   const { writePsdUint8Array } = await import("ag-psd")
   const gap = 24
@@ -154,17 +161,26 @@ export async function encodeDesignPsd(layouts: Array<DesignLayout & { design: Ps
     for (let row = 0; row < image.height; row++) {
       data.set(image.data.subarray(row * stride, (row + 1) * stride), ((row + y) * width + x) * 4)
     }
-    for (const group of layers) for (const layer of group.children!) {
-      layer.left = (layer.left ?? 0) + x
-      layer.top = (layer.top ?? 0) + y
-    }
-    children.push({ name, children: layers, opened: false })
+    const positionLayer = (layer: Layer): Layer => layer.children
+      ? { ...layer, children: layer.children.map(positionLayer) }
+      : { ...layer, left: (layer.left ?? 0) + x, top: (layer.top ?? 0) + y }
+    children.push({ name, children: layers.map(positionLayer), opened: false })
   }
   if (assets.length) children.unshift({ name: psdAssetsGroup, children: assets, opened: false })
-  const boards = layouts.map(({ design }, index): PsdSkinBoard => {
+  const boards = layouts.map(({ design }, index): PsdLayoutInfo => {
+    const { x, y } = positions[index]
     const [left, top, w, h] = design.panel
-    return { ...design, panel: [positions[index].x + left, positions[index].y + top, w, h] }
+    const board: PsdLayoutInfo = { ...design, panel: [x + left, y + top, w, h] }
+    if ((!board.kind || board.kind === "keyboard") && board.candidate) {
+      const [cx, cy, cw, ch] = board.candidate.rect
+      board.candidate = { ...board.candidate, rect: [x + cx, y + cy, cw, ch] }
+    }
+    return board
   })
-  return writePsdUint8Array({ width, height, children, imageData: { width, height, data },
+  const bytes = writePsdUint8Array({ width, height, children, imageData: { width, height, data },
     imageResources: boards.length ? { xmpMetadata: writePsdSkinMetadata(boards) } : undefined }, { noBackground: true })
+  if (bytes.byteLength > maxPsdBytes) throw new Error("PSD 文件超出导入容量上限，请减少所选布局")
+  return bytes
 }
+
+export { designPixelBudget } from "./raster-budget.ts"

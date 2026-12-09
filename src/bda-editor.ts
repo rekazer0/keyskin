@@ -3,7 +3,8 @@ import { drawVisualText, type Visual, type VisualResolver } from "./atlas.ts"
 import { bdaStyleID, type BdaAppearance, type BdaKey, type BdaStyleRef } from "./bda.ts"
 import { bdaColorHex } from "./bda-resolver.ts"
 import { decodeBdaAnimation, decodeBdaAppearance, decodeBdaSoundConfig } from "./bda-decode.ts"
-import { renderBdaAnimationEditor, type BdaAnimationView } from "./bda-animation-editor.ts"
+import type { BdaAnimationView } from "./bda-animation-editor.ts"
+import { bdaAnimationInspector } from "./app/format-modules"
 import type { KeyboardPlayback } from "./animation-player.ts"
 import { bdaLayoutStyleGroups, NEW_FORE_LAYER, type BdaLayoutStyleItem } from "./bda-layout-styles.ts"
 import { element, emptyState, iconButton, shortcutLabel } from "./dom-element.ts"
@@ -507,7 +508,7 @@ export function renderBdaConfigEditor(container: HTMLElement, options: ConfigEdi
     return
   }
   if (/animationConfig$/i.test(name)) {
-    renderBdaAnimationEditor(container, {
+    bdaAnimationInspector?.renderBdaAnimationEditor(container, {
       animation: decodeBdaAnimation(options.bytes),
       path: options.path,
       view: options.animationView,

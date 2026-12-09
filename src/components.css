@@ -9,6 +9,11 @@
 
 /* —— 图标：尺寸由 createIcon(name, size) 写在属性上 —— */
 .ui-icon { flex: none; stroke: currentColor; }
+@media (max-width: 760px) and (orientation: portrait) {
+  /* 移动端：可点控件里的图标统一用控件档（20px）；角标与内联说明保持小档。 */
+  :is(.ui-button, .ui-icon-button, .ui-list-item, .ui-search, .ui-workbench-icon, .ui-share-action) .ui-icon { width: var(--icon-size-md); height: var(--icon-size-md); }
+  :is(.ui-icon-button.ui-style-ref-append, .ui-field-note) .ui-icon { width: var(--icon-size-sm); height: var(--icon-size-sm); }
+}
 
 /* —— 按钮 —— */
 .ui-button,
@@ -729,6 +734,7 @@ input.ui-input, select.ui-input { padding: 0 var(--space-sm); }
 /* 单选行：label.ui-list-item 包一个 radio，radio 透明铺满整行，选中态与焦点环交给行本身 */
 label.ui-list-item { position: relative; }
 .ui-list-item > input[type="radio"] { position: absolute; top: 0; left: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.ui-list-item > input[type="checkbox"] { margin: 0; flex: none; accent-color: var(--accent); }
 .ui-list-item:has(> input:focus-visible) { box-shadow: var(--focus-ring); }
 /* 磁贴：图标在上、文字在下（资源配置、检查器分类栏、手机概览分组） */
 .ui-list-item[data-layout="tile"] { flex-direction: column; justify-content: center; gap: var(--space-2xs); min-height: 52px; padding: var(--space-xs); font-size: var(--font-size-xs); text-align: center; }
@@ -1239,8 +1245,6 @@ body {
   .ui-dialog { --_dialog-travel: none; }
   .ui-dialog[data-variant="tools"] > form { padding: var(--space-md); gap: var(--space-md); }
   .ui-dialog.ui-mobile-sheet { --_dialog-travel: translateY(var(--space-lg)); }
-  .ui-menu-group-label { padding: var(--space-sm) var(--space-md) var(--space-2xs); color: var(--secondary); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); }
-  .ui-menu-group-label:not(.ui-pane-header + *) { border-top: 1px solid var(--line-soft); }
   .ui-skin-entry[data-variant] { position: relative; display: flex; flex-direction: row; align-items: center; gap: var(--space-lg); width: 100%; min-width: 0; min-height: 72px; padding: calc(var(--space-md) - var(--space-2xs)) var(--space-md); border: 0; border-radius: 0; outline: 0; background: var(--panel); color: var(--text); font: inherit; text-align: left; animation: none; transition: transform var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard); }
   .ui-skin-entry[data-variant] > .template-preview { flex: none; width: var(--mobile-control-height); height: var(--mobile-control-height); padding: 0; border-radius: var(--radius-homepreview); background: var(--content); }
   .ui-skin-entry[data-variant] .template-preview > img { display: block; width: 100%; height: 100%; object-fit: contain; }
@@ -1450,6 +1454,22 @@ body {
 @media (hover: hover) { .ui-geometry-handle:hover::after { background: var(--accent-soft); } }
 .ui-geometry-handle:active::after { background: var(--accent); }
 @media (pointer: coarse) { .ui-geometry-handle { width: var(--mobile-control-height); height: var(--mobile-control-height); } .ui-geometry-handle::after { inset: var(--space-lg); } }
+
+/* PSD 布局选择保留可滚动的正文及固定操作。 */
+.ui-dialog[data-variant="psd-export"] > form {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: min(var(--dialog-max-height), calc(var(--viewport-height) - var(--space-2xl)));
+}
+.ui-dialog[data-variant="psd-export"] .ui-dialog-body { overflow-y: auto; overscroll-behavior: contain; }
+.ui-dialog[data-variant="psd-export"] .ui-dialog-body > .ui-button { align-self: flex-start; }
+@media (max-width: 760px) and (orientation: portrait) {
+  .ui-dialog[data-variant="psd-export"] > form {
+    padding: 0;
+    max-height: calc(var(--viewport-height) * .92 - var(--space-2xl) - var(--space-lg) - var(--safe-area-bottom));
+  }
+  .ui-dialog[data-variant="psd-export"] :is(.ui-list-item, .ui-button) { min-height: var(--mobile-control-height); }
+  .ui-dialog[data-variant="psd-export"] .ui-list-item { justify-content: flex-start; }
+}
 
 /* 分享、保存和另存为共用同一个对话框。 */
 .ui-dialog[data-variant="share"] { overflow: hidden; }
@@ -1832,20 +1852,19 @@ body {
   :where(.preview-toolbar) .ui-button.ui-canvas-layer-status {
     position: static;
     translate: none;
-    flex: none;
-    width: var(--mobile-toolbar-layer-width);
+    justify-content: flex-start;
     max-width: none;
-    gap: var(--space-xs);
-    padding-inline: 0;
-    border-inline: var(--space-2xs) solid transparent;
+    gap: var(--space-2xs);
+    padding-inline: var(--space-xs);
     border-radius: var(--radius-md);
     background-color: var(--material-content);
     box-shadow: none;
     font-size: var(--font-size-xs);
   }
-  .preview-toolbar .ui-canvas-layer-status > :is(span, strong + .ui-icon) { display: none; }
-  .preview-toolbar .ui-canvas-layer-status > .ui-icon { color: var(--text); }
-  .preview-toolbar .ui-canvas-layer-status > strong { font-weight: var(--font-weight-medium); }
+  .ui-canvas-layer-status > span { display: none; }
+  .ui-canvas-layer-status > .ui-icon:first-child { display: none; }
+  .ui-canvas-layer-status > .ui-icon:last-child { width: var(--icon-size-xs); height: var(--icon-size-xs); color: var(--secondary); }
+  .ui-canvas-layer-status > strong { flex: 1; min-width: 0; overflow: hidden; font-weight: var(--font-weight-medium); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
   .ui-dialog[data-variant="canvas-layers"] > form { padding: 0; }
   .ui-dialog[data-variant="canvas-layers"] .ui-dialog-header {
     display: grid;

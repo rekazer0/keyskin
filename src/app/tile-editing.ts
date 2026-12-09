@@ -18,7 +18,7 @@ import { type Change } from "../history.ts"
 import { SXI_SKIN_PATH, encodeSkinJson, parseSkinJson } from "../palm/sxi-json.ts"
 import { prepareResourceImage, renderResourceInspector } from "./resource-inspector"
 import { drawAtlasTilePreview } from "./atlas-tile-preview"
-import { decodeAtlasDraftCanvas, restoreAtlasDraft, stageAtlasChanges } from "./atlas-draft"
+
 
 function bdaTileUsageKey(usage: BdaTileUsage | undefined): string {
   return usage ? `${usage.ref.key}:${usage.highlighted ? "highlight" : "normal"}` : ""
@@ -135,9 +135,15 @@ function tileText(path: string): string {
   return appState.archive?.isText(path) ? appState.archive.getText(path) : ""
 }
 
+let atlasDraft: typeof import("./atlas-draft") | undefined
+
+export async function loadAtlasDraft(): Promise<void> {
+  atlasDraft ??= await import("./atlas-draft")
+}
+
 export function stepAtlasHistory(direction: "undo" | "redo"): void {
   if (!isEditing()) return
-  const restored = restoreAtlasDraft(direction)
+  const restored = atlasDraft?.restoreAtlasDraft(direction)
   if (restored) loadTiles(appState.selectedResourcePath, restored.selected)
 }
 
@@ -150,7 +156,7 @@ function commitAtlasBatch(changes: Exclude<Change, { kind: "batch" }>[]): void {
 function writeTileText(path: string, before: string, after: string, coalesce = false, image?: Extract<Change, { kind: "bytes" }>): void {
   const text = { kind: "text" as const, path, before, after }
   if (appState.atlasEdits) {
-    stageAtlasChanges(image ? [image, text] : [text], coalesce)
+    atlasDraft!.stageAtlasChanges(image ? [image, text] : [text], coalesce)
   } else if (image) commitAtlasBatch(before === after ? [image] : [image, text])
   else commitText(path, before, after, coalesce)
 }
@@ -210,11 +216,11 @@ export async function uploadAtlasImage(file: File): Promise<string | undefined> 
     if (appState.slices.some(({ source: [x, y, w, h] }) => x < 0 || y < 0 || x + w > width || y + h > height)) {
       return "图片太小，无法容纳现有切片"
     }
-    canvas = decodeAtlasDraftCanvas(change.after)
+    canvas = atlasDraft!.decodeAtlasDraftCanvas(change.after)
   } catch (error) {
     return error instanceof Error && !(error instanceof DOMException) ? error.message : "无法读取 PNG 图片"
   }
-  stageAtlasChanges([{ ...change, before: tileImageBytes(path) }])
+  atlasDraft!.stageAtlasChanges([{ ...change, before: tileImageBytes(path) }])
   const draft = atlasEdits.get(path)
   if (draft?.kind !== "bytes") appState.expandedAtlasImage = undefined
   else if (draft.after === change.after) appState.expandedAtlasImage = { bytes: change.after, canvas }
@@ -527,7 +533,7 @@ function commitBdaTileInnerRect(rect: TileRect): void {
   const before = staged?.kind === "bytes" ? staged.after ?? info.bytes : info.bytes
   const after = bdaEditor!.updateBdaImageInnerRect(before, usage.ref, usage.highlighted, rect)
   if (appState.atlasEdits) {
-    stageAtlasChanges([{ kind: "bytes", path: info.path, before, after }])
+    atlasDraft!.stageAtlasChanges([{ kind: "bytes", path: info.path, before, after }])
     slice.inner = rect
     populateTileInspector()
     drawAtlas()
@@ -747,7 +753,7 @@ export async function deleteSelectedTile(): Promise<void> {
     const next = text.replace(reference, (_, prefix: string, index: string) => prefix + (shifted.get(index) ?? index))
     if (next !== text) changes.push({ kind: "text", path, before: text, after: next })
   }
-  if (appState.atlasEdits) stageAtlasChanges(changes)
+  if (appState.atlasEdits) atlasDraft!.stageAtlasChanges(changes)
   else commitBatch(changes)
   setSourceValue(appState.tileDocument.toString())
   appState.slices = tileSlices(appState.tileDocument)

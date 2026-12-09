@@ -1,9 +1,7 @@
 import { iniPreviewClip } from "../animation-preview-model.ts"
-import { decodeFrames, frameAt } from "../native-motion.ts"
 import { preview, toolbarPreview } from "./canvas-interaction"
 import { genConfigPath, legacyAnimationConfigPath, styleConfigPath, toolbarConfigPath } from "./config-context"
 import { candidateArea, canvasWrap, deviceShell, eventLog, orientation, theme, toolbarStrip } from "./dom"
-import { readLegacyAnimationFile } from "./legacy-animation-files"
 import { appState } from "./state"
 import { cachedIniDocument } from "./style-document"
 
@@ -65,6 +63,10 @@ export async function playOpeningAnimation(ready?: Promise<void>): Promise<void>
   const current = () => appState.openingAnimation === playback && appState.archive === archive && archive?.revision === revision &&
     appState.layoutPath === layoutPath && theme.value === appearance && orientation.value === direction &&
     !deviceShell.hidden && !canvasWrap.classList.contains("empty") && !preview.planes && !appState.layoutOverview
+  const [{ decodeFrames, frameAt }, { readLegacyAnimationFile }] = await Promise.all([
+    import("../native-motion.ts"), import("./legacy-animation-files"),
+  ])
+  if (!current()) return
   const tracks = await Promise.all(config.images.map(async ({ surface, item, file }) => {
     const bytes = readLegacyAnimationFile(file, config.path)
     const mime = /\.gif$/i.test(file) ? "image/gif" : /\.png$/i.test(file) ? "image/png" : "image/webp"

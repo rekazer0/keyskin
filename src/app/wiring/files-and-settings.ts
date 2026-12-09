@@ -13,7 +13,7 @@ import { preview, source, scheduleSelectionInspectorSync } from "../canvas-inter
 import { runFileOperation, showImage, showError } from "../file-operations"
 import { saveArchive, currentExportFormat, isSupportedSkinPath, loadDroppedFile } from "../archive-io"
 import { renderRecentFiles } from "../recent-files"
-import { dismissLayoutOverview } from "../layout-overview"
+import { dismissLayoutOverview } from "../layout-overview-entry"
 import { applyEditorCrosshairSetting, applySourceEditorFeatures } from "../preferences"
 import { wireCanvasPreferences } from "../canvas-preferences"
 import { setGuidesVisible, updateDevicePreview, refreshPreview } from "../preview-render"

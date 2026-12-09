@@ -1,7 +1,7 @@
 import { PreviewPlanes, foregroundLayer, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
 import { candidateBackgroundPreview, mobilePortraitQuery, preview, previewRegions, measurePreviewRegions, scheduleSelectionInspectorSync, toolbarPreview } from "./canvas-interaction"
 import { canvasWrap, deviceShell, layoutOverviewToggle, previewExploded, previewLayerPress, previewModes, previewModeTrigger, previewCoordinates, candidateArea } from "./dom"
-import { openLayoutOverview, closeLayoutOverview } from "./layout-overview"
+import { openLayoutOverview, closeLayoutOverview } from "./layout-overview-entry"
 import { createIcon } from "../icons.ts"
 import { setMobilePane } from "./mobile-layout"
 import { selectParentObject } from "./key-editing"
@@ -367,7 +367,7 @@ export function wirePreviewModes(): () => void {
     if (appState.layoutOverview) {
       overviewClosing = closeLayoutOverview().finally(() => { overviewClosing = undefined })
       await overviewClosing
-    }
+    } else void closeLayoutOverview()
     if (currentRequest !== request || !available()) return
     appState.layoutOverviewReturn = false
     setMode(next === "flat" || next === "3d" ? next : undefined)

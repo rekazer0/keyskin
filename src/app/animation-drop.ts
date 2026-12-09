@@ -1,4 +1,4 @@
-import { palmInspector } from "./format-modules"
+import { sxiAnimationInspector } from "./format-modules"
 import { element } from "../dom-element.ts"
 import { createIcon } from "../icons.ts"
 import { IniDocument } from "../ini.ts"
@@ -93,7 +93,7 @@ function chooseTrigger(id: string, target: Target): void {
   if (!isEditing()) return requestEditMode()
   const { archive, selectedPath, layoutPath } = appState, state = currentSkinState()
   const palm = archive?.format === "sxi", before = palm && archive.getText("skin.json")
-  const binding = palm ? palmInspector!.palmDropBinding(id, target.path, target.sections) : legacyDropBinding(id, target)
+  const binding = palm ? sxiAnimationInspector?.palmDropBinding(id, target.path, target.sections) : legacyDropBinding(id, target)
   if (!binding) return showStatus("找不到当前布局中的动画或目标，请重新选择")
   const dialog = element("dialog", "ui-dialog"), form = element("form"), header = element("header", "ui-dialog-header"), heading = element("div")
   dialog.dataset.size = "sm"

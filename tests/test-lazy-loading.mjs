@@ -25,7 +25,6 @@ const formats = {
   itx: zipFile("test.itx", { "offset.ini": "[PANEL]\nW=120\nH=60\n" }),
 }
 const formatCode = {
-  baiduIni: /^\/src\/app\/legacy-animation-inspector\.ts$/,
   bda: /^(?:\/(?:default-template\.bda|bda-base\.bds)$|\/src\/(?:app\/)?bda(?:[.-]|$))/,
   sxi: /^\/src\/(?:app\/(?:sxi-|palm-preview)|palm\/(?:sxi-(?!ini|json)|palm-(?!ini|json|plist)))/,
   ssf: /^\/src\/(?:ssf\/(?!ssf-png\.ts)|app\/(?:ssf-|sogou-preview))/,
@@ -33,8 +32,8 @@ const formatCode = {
 }
 
 try {
-  for (const entry of ["browser", "system", "web-template", "native-template", "mobile-template"]) {
-    const native = entry === "system" || entry === "native-template"
+  for (const entry of ["browser", "system", "native-uri", "web-template", "native-template", "mobile-template"]) {
+    const native = entry === "system" || entry === "native-uri" || entry === "native-template"
     const mobile = entry === "mobile-template"
     const page = await browser.newPage(mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : {})
     const requests = new Set()
@@ -59,13 +58,22 @@ try {
           if (command === "window_material_kind") return "none"
           if (command === "plugin:window|scale_factor") return 1
           if (command === "skin_file_size") return 0
-          if (command === "read_skin_file") return (await fetch("/templates/xiaomi-unified-rounded-blur.bds")).arrayBuffer()
+          if (command === "read_skin_file" || command === "plugin:fs|read_file") {
+            return (await fetch("/templates/xiaomi-unified-rounded-blur.bds")).arrayBuffer()
+          }
         },
       }
       window.openFromSystem = path => listeners.get("opened")({ payload: [path] })
     }, native)
     const fetched = path => requests.has(`/src/${path}.ts`)
     const absent = (...paths) => paths.forEach(path => assert.equal(fetched(path), false, `${path} loaded early (${native ? "client" : "web"})`))
+    const noEditingTools = () => absent(
+      "animation-inspector", "animation-player", "animation-presets", "app/legacy-animation-inspector",
+      "app/sxi-animation-inspector", "app/ssf-animation-picker", "bda-animation-editor",
+      "app/animation-drop", "app/legacy-animation-files", "app/canvas-layer-picker", "app/layout-overview",
+      "app/style-reference-editor", "app/gesture-recording", "app/atlas-draft", "app/sound-library",
+      "app/resource-image-preview", "app/layout-image-replace", "psd-design", "psd-skin-import", "psd-skin-metadata", "slice-picker-canvas",
+    )
     const onlyFormats = (...allowed) => {
       for (const [format, pattern] of Object.entries(formatCode)) {
         if (!allowed.includes(format)) assert.deepEqual([...requests].filter(path => pattern.test(path)), [], `${entry}: loaded unrelated ${format} modules`)
@@ -84,31 +92,37 @@ try {
     if (native) await page.waitForFunction(() => window.checkedStartup)
     absent("app/editor", "skin", "app/ai-panel", "model-settings")
     assert.ok(!requests.has("/src/inspector.css"), "home fetched inspector styles")
+    assert.ok(!requests.has("/src/settings.css"), "file home fetched settings styles")
+    absent("app/editor", "app/settings-page", "settings", "skin", "app/ai-panel", "model-settings")
     assert.ok(![...requests].some(path => /\.(bds|ssf|sxi|bda)$/.test(path)), "file home fetched a skin archive")
     if (!mobile) {
-      await page.context().setOffline(true)
       await page.locator('#workspace-navigation [data-settings-entry="settings"]').click()
       await page.locator("#settings-workspace").waitFor({ timeout: 5000 })
       await page.locator('[data-settings-panel="appearance"]').waitFor()
+      assert.ok(fetched("app/settings-page"), "opening settings should fetch its module")
+      assert.ok(requests.has("/src/settings.css"), "opening settings should fetch its styles")
+      await page.context().setOffline(true)
+      await page.locator("#settings-cancel").click()
+      await page.locator("#settings-workspace").waitFor({ state: "hidden" })
       await page.context().setOffline(false)
       absent("app/editor", "app/canvas-interaction", "skin", "app/ai-panel", "model-settings")
-      await page.locator("#settings-cancel").click()
     }
     if (entry.endsWith("template")) {
       await openEditorTemplate(page, "xiaomi-unified-rounded-blur")
       assert.deepEqual([...requests].filter(path => /\.(bda|bds|sxi)$/.test(path)), ["/templates/xiaomi-unified-rounded-blur.bds"])
     } else if (native) {
-      await page.evaluate(() => window.openFromSystem("/test.bds"))
-      await page.waitForFunction(() => document.documentElement.dataset.archiveFormat === "bds" && !document.querySelector("#open").disabled)
+      await page.evaluate(path => window.openFromSystem(path), entry === "native-uri" ? "content://keyskin/test" : "/test.bds")
+      await page.waitForFunction(() => document.documentElement.dataset.archiveFormat === "bds" && !document.querySelector("#open").disabled, null, { timeout: 8000 })
     } else await open("public/templates/xiaomi-unified-rounded-blur.bds", "bds")
     absent("bda-editor", "app/ssf-inspector", "app/sxi-inspector", "app/ai-panel", "model-settings", "app/panel-copy", "app/ios26-action")
     absent("app/mobile-export", "app/archive-export", "app/font-bake-export", "app/resource-inventory", "app/system-share", "skin-preflight", "bds-package", "ssf/ssf-convert", "app/ssf-preview")
-    onlyFormats("baiduIni")
+    onlyFormats()
+    noEditingTools()
     if (mobile) {
       await page.locator("#mobile-more").tap()
-      await page.context().setOffline(true)
       await page.locator('#mobile-workbench [data-workbench-page="settings"]').tap()
       await page.locator(".mobile-settings-overview").waitFor({ timeout: 5000 })
+      await page.context().setOffline(true)
       await page.locator("#settings-save").tap()
       await page.locator("#settings-workspace").waitFor({ state: "hidden" })
       await page.context().setOffline(false)
@@ -119,29 +133,50 @@ try {
       await page.locator('#workspace-navigation [data-workspace-page="source"]').click()
       await page.locator(".raw-files[role=tree]").waitFor({ state: "attached" })
       await page.locator('#workspace-navigation [data-workspace-page="overview"]').click()
-      onlyFormats("baiduIni")
+      onlyFormats()
     }
     if (entry === "browser") {
       await open(formats.sxi, "sxi")
       assert.ok(fetched("app/sxi-inspector"))
-      onlyFormats("baiduIni", "sxi")
+      noEditingTools()
+      onlyFormats("sxi")
       absent("app/ssf-inspector", "app/ai-panel", "bda-editor")
       await open(formats.ssf, "ssf")
       for (const path of ["app/ssf-inspector", "app/ssf-documents", "ssf/ssf-scene", "ssf/ssf-motion", "ssf/ssf-labels"]) {
         assert.ok(fetched(path), `SSF project did not load ${path}`)
       }
-      onlyFormats("baiduIni", "sxi", "ssf")
+      onlyFormats("sxi", "ssf")
+      noEditingTools()
       absent("bda-editor", "model-settings", "app/ai-panel")
       for (const [format, file] of Object.entries(formats)) {
         requests.clear()
         await page.reload()
         await page.locator(".template-card").first().waitFor()
         await open(file, format)
-        const active = format.startsWith("it") ? "xunfei" : format === "bdi" ? "baiduIni" : format
-        onlyFormats(active)
-        assert.ok([...requests].some(path => formatCode[active].test(path)), `missing ${active} modules`)
+        const active = format.startsWith("it") ? "xunfei" : format
+        if (active === "bdi") onlyFormats()
+        else onlyFormats(active)
+        if (active !== "bdi") assert.ok([...requests].some(path => formatCode[active].test(path)), `missing ${active} modules`)
+        noEditingTools()
+        if (format === "ssf") {
+          await page.reload()
+          await page.locator(".template-card").first().waitFor()
+          await open({ ...file, name: "test.mssf" }, "ssf")
+          noEditingTools()
+        }
         absent("model-settings", "app/ai-panel", "app/archive-export")
       }
+      requests.clear()
+      await page.reload()
+      await page.locator(".template-card").first().waitFor()
+      await open("public/templates/xiaomi-unified-rounded-blur.bds", "bds")
+      await page.locator('#workspace-navigation [data-workspace-page="animation"]').click()
+      await page.locator("#animation-library").waitFor()
+      assert.ok(fetched("app/legacy-animation-inspector"), "opening the animation workspace should fetch its editor")
+      await page.locator('#workspace-navigation [data-workspace-page="overview"]').click()
+      await page.locator(".ui-canvas-layer-status").click()
+      await page.getByRole("dialog", { name: "图层", exact: true }).waitFor()
+      assert.ok(fetched("app/canvas-layer-picker"), "opening the layer chooser should fetch its code")
     }
     assert.deepEqual(errors, [], entry + ": " + errors.join("\n"))
     await page.close()

@@ -3,7 +3,7 @@ import { isIOSWeb, scrollbarIdleTimers, source, schedulePointerCoordinates, sync
 import { installNumberInputWheel } from "../../number-input-wheel.ts"
 import { wheelZoomFactor } from "../../wheel-zoom.ts"
 import { isMixedKeyGeometry, keyEventElement, nudgeMixedKeyGeometry, selectParentObject } from "../key-editing"
-import { closeLayoutOverview, dismissLayoutOverview, fitLayoutOverview, fitLiveKeyboard, openLayoutOverview, panLayoutOverview, stepLayout, zoomLayoutOverview } from "../layout-overview"
+import { closeLayoutOverview, dismissLayoutOverview, fitLayoutOverview, fitLiveKeyboard, openLayoutOverview, panLayoutOverview, stepLayout, zoomLayoutOverview } from "../layout-overview-entry"
 import { renderSourceValueThumbnail, updateSourceFindVisibility, syncInspectorSourceToggle, toggleInspectorSource, updateSourceHighlight } from "../source-panel"
 import { settingsWorkspace, sidebarProjectName, documentName, canvasWrap, deviceShell, toolbarStrip, previewCanvas, toolbarCanvas, editorCrosshair, previewCoordinates, previewCoordinateX, previewCoordinateY, mobileUndoButton, undoButton, mobileRedoButton, redoButton, quickInspector, mobileInspectorGroups, bdaInspectorStateButtons, bdaConfigFieldsGroup, files, previewLayout, previewZoomOut, previewZoomFit, previewZoomIn, layoutOverview, previewModeTrigger, previewModes, toolbarMenus, candidateArea, candidateInputText, styleDetailImageButtons, workspaceImage, sourceStyleProxy, toolbarFields, keyFields, mode } from "../dom"
 import { appState } from "../state"
@@ -17,7 +17,7 @@ import { isEditing } from "../edit-history"
 import { chooseStyleImageSlice, clearImagePreviewError, showImagePreviewError } from "../resource-inspector"
 import { replacedSourceStyle } from "../../source-value-ranges.ts"
 import { decorateStyleReferenceInput } from "../style-references"
-import { bindAnimationInspectorShell } from "../../animation-inspector.ts"
+import { bindAnimationInspectorShell } from "../animation-shell"
 import { bindFieldServices } from "../property-rows"
 import { pickAnimationKeys } from "../animation-resource"
 import { populateKeyInspector, renameDocumentTitle } from "../key-inspector"
@@ -30,12 +30,10 @@ import { animationObjectHeading } from "../dom"
 /** 启动环境、全局指针、画布预览、检查器与缩放。只在启动时由 main.ts 按顺序调用一次。 */
 import { wireCanvasLayers } from "../canvas-layers"
 import { wirePreviewModes } from "../exploded-preview"
-import { wireAnimationDrop } from "../animation-drop"
 import { selectFile } from "../navigation"
 import { OPENING_ANIMATION, playOpeningAnimation, stopOpeningAnimation } from "../opening-animation"
 
 export function wireCanvasAndInspector(): void {
-  wireAnimationDrop()
   const closeLayers = wirePreviewModes()
   canvasWrap.addEventListener("preview-document-reset", closeLayers)
   canvasWrap.addEventListener("preview-document-reset", stopOpeningAnimation)

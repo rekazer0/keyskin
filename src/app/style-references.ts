@@ -1,4 +1,4 @@
-import { palmInspector, bdaEditor, legacyInspector } from "./format-modules"
+import { palmInspector, bdaEditor, legacyInspector, loadAnimationInspector } from "./format-modules"
 import { foregroundLayer, foregroundSlot } from "../preview-planes.ts"
 import { appState } from "./state"
 import { legacyAnimationConfigPath, styleConfigPath } from "./config-context"
@@ -26,7 +26,6 @@ import { refreshPreview } from "./preview-render"
 import { showError } from "./file-operations"
 import { field } from "./property-rows"
 import type { SkinArchive } from "../skin.ts"
-import { editReferencedStyle } from "./style-reference-editor"
 
 export const layoutAnimationFields = new Set(["ANIM_STYLE", "BACK_ANIM_STYLE", "FORE_ANIM_STYLE", "PRESS_STYLE"])
 
@@ -129,7 +128,9 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
     const empty = emptySlot(styleID)
     const editStyle = (highlighted = false) => {
       const target = slotInput(index, styleID)
-      void editReferencedStyle(target, () => openStylePicker(target, highlighted, false, true), highlighted, textIndex)
+      void import("./style-reference-editor").then(({ editReferencedStyle }) => {
+        if (input.isConnected) return editReferencedStyle(target, () => openStylePicker(target, highlighted, false, true), highlighted, textIndex)
+      }).catch(error => showError(error, "加载样式编辑器"))
     }
     const replaceLabel = key === "SOUND_STYLE" ? "更换音效样式" : animationReference ? "更换动画样式" : "更换样式"
     let states: StyleReferenceState[] = mixed && empty ? [{ label: "混合", content: "混合", onClick: pressed ? undefined : choose }] : []
@@ -139,7 +140,13 @@ export function refreshStyleReferenceThumbnail(list: HTMLElement, input: HTMLInp
       const path = soundPathForStyle(styleID)
       states = [{ label: "更换音效文件", content: keySoundSample(path?.split("/").pop() ?? styleSoundFile(styleID), path), onClick: (edit) => edit ? openStyleReferenceEditor(styleID) : chooseStyleSoundFile(styleID) }]
     } else if ((animationReference || kind === "anim") && !empty) {
-      const previews = appState.archive?.format === "sxi" ? palmStyleAnimationStates(styleID) : legacyInspector?.styleAnimationReferenceStates(styleID, styles ?? IniDocument.parse("")) ?? []
+      const archive = appState.archive
+      if (archive && (archive.format === "bds" || archive.format === "bdi") && !legacyInspector) {
+        void loadAnimationInspector(archive.format).then(() => {
+          if (appState.archive === archive && list.isConnected) refreshStyleReferenceThumbnail(list, input, key)
+        }).catch(error => showError(error, "加载动画样式"))
+      }
+      const previews = archive?.format === "sxi" ? palmStyleAnimationStates(styleID) : legacyInspector?.styleAnimationReferenceStates(styleID, styles ?? IniDocument.parse("")) ?? []
       states = previews.map(state => ({ ...state, label: "编辑动画样式", onClick: edit => edit && "onClick" in state && state.onClick ? state.onClick(true) : editStyle() }))
     } else if (!empty) {
       states = (pressed ? [true] : [false, true]).map((highlighted) => ({
@@ -509,6 +516,8 @@ export function openBdaStyleReferencePicker(paths: string[][], ref: BdaStyleRef,
     const next = bdaEditor?.bdaStyleRef(input.value)
     if (next) updateBdaAppearanceStyleRef(paths, next, owner)
   })
-  if (edit) void editReferencedStyle(input, () => openStylePicker(input, highlighted, false, true), highlighted)
+  if (edit) void import("./style-reference-editor").then(({ editReferencedStyle }) => {
+    if (owner.isConnected) return editReferencedStyle(input, () => openStylePicker(input, highlighted, false, true), highlighted)
+  }).catch(error => showError(error, "加载样式编辑器"))
   else openStylePicker(input, highlighted)
 }

@@ -415,7 +415,6 @@
   .source .mobile-key-layout-actions { display: none; }
 }
 
-.mobile-source-return { display: none; }
 .mobile-resource-heading, .mobile-resource-classification, .mobile-resource-categories.ui-style-filters,
 .mobile-resource-theme-icon, #mobile-resource-filters-toggle, [data-resource-more] { display: none; }
 @media (max-width: 760px) and (orientation: portrait), (max-width: 950px) and (max-height: 600px) and (pointer: coarse) {

@@ -1,5 +1,5 @@
 import { IniDocument } from "../ini.ts"
-import { cloneStyle, nextStyleID, updateStyleCounter } from "../layout-image.ts"
+import { cloneStyle, nextStyleID, updateStyleCounter } from "../style-properties.ts"
 import type { Rect } from "../preview-items.ts"
 import { foregroundSlot, type PreviewLayer } from "../preview-planes.ts"
 import { parseTextTransform, TEXT_TRANSFORM, type TextTransform } from "../text-transform.ts"

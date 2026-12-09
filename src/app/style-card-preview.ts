@@ -1,6 +1,5 @@
 import { palmInspector } from "./format-modules"
 import { setSoundSamplePlaying, soundStyleSample } from "../style-card"
-import { animationPlayer } from "../animation-player.ts"
 import { createIcon } from "../icons.ts"
 import { element } from "../dom-element.ts"
 import { asObject } from "../palm/sxi-ini.ts"
@@ -9,6 +8,7 @@ import { playSoundPath, releaseKeySound } from "./canvas-interaction"
 import { visualResolver } from "./document-context"
 import { openAnimation } from "./animation-resource"
 import { availableStyleIDs, openAnimationStylePicker, styleKind } from "./style-picker"
+import { showError } from "./file-operations"
 import { appState } from "./state"
 
 /** 主窗口的音效试听：再点一次停止，同一时间只响一个音效。 */
@@ -41,11 +41,17 @@ export function palmStyleAnimationStates(id: string) {
   }
   return animations.map((animation) => {
     const path = sxiFragmentPath([palmInspector!.palmTheme(), animation in local ? localName : "s_info", "ss_2"])
+    const content = element("span")
+    const archive = appState.archive
+    void import("../animation-player.ts").then(({ animationPlayer }) => {
+      if (appState.archive !== archive || !content.isConnected) return
+      content.replaceWith(animationPlayer({
+        clip: palmInspector!.palmPreviewClip(table, animation, { readFile }), key: `${path}|${animation}`, resolver, thumbnail: true, readFile,
+      }))
+    }).catch(error => showError(error, "加载动画预览"))
     return {
       label: `更换动画 ${animation}`,
-      content: animationPlayer({
-        clip: palmInspector!.palmPreviewClip(table, animation, { readFile }), key: `${path}|${animation}`, resolver, thumbnail: true, readFile,
-      }),
+      content,
       onClick: (edit: boolean) => {
         if (edit) return openAnimation(path, Boolean(asObject(table[animation])?.a4), animation)
         const mode = palmInspector!.palmTheme(), direction = palmInspector!.palmOrientation()

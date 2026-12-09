@@ -1,5 +1,5 @@
+import { designPixelBudget } from "../raster-budget.ts"
 import { alphaMask, detectGridCells } from "../layout-scan.ts"
-import { designPixelBudget } from "../psd-design.ts"
 import { isPng } from "../ssf/ssf-png.ts"
 import { paintPreview, inkExtent } from "../preview-paint.ts"
 import { constrainedCanvasSize, nineSliceRegion } from "../preview-draw.ts"
@@ -14,7 +14,7 @@ import { orientation, theme } from "./dom"
 import { currentSkinState, effectiveKeyValue, styleConfigPath } from "./config-context"
 import { commitTextChanges, isEditing } from "./edit-history"
 import { composePng, pngImage, showStatus } from "./file-operations"
-import { replaceLayoutImage, type LayerStretch, type LayoutImageInput } from "./layout-image-replace"
+import type { LayerStretch, LayoutImageInput } from "./layout-image-replace"
 import { appState } from "./state"
 import { styleConfigDocument } from "./style-picker"
 import type { TextResize } from "./canvas-text-resize"
@@ -356,7 +356,7 @@ export async function pasteLayerArtwork(layer: PreviewLayer, selected: readonly 
       highlight && prepare(highlight.canvas, true, highlight.stretch),
     ])
     check()
-    await replaceLayoutImage(input, alternate)
+    await (await import("./layout-image-replace")).replaceLayoutImage(input, alternate)
     return true
   } finally { bitmap?.close() }
 }
@@ -376,7 +376,7 @@ export async function saveBaiduArtworkMove(target: LayerArtworkTarget, check: ()
   const inputs = await Promise.all(variants.map(({ image, stretch, geometry }, index) =>
     layerArtworkInput(target.layer, image, target.section ? [target.section] : [],
       { check, single: Boolean(target.section), nativeSize: geometry === "source", stretch }, index === 1)))
-  await replaceLayoutImage(inputs[0], inputs[1])
+  await (await import("./layout-image-replace")).replaceLayoutImage(inputs[0], inputs[1])
 }
 
 function positionLayerImage<T extends HTMLCanvasElement | ImageBitmap>(target: LayerArtworkTarget, image: T, stretch?: TileRect, geometry?: "source" | "positioned") {
@@ -413,7 +413,7 @@ export async function saveLayerArtworkBatch(layer: PreviewLayer,
   const images = edits.map(({ section, image, stretch, geometry }) => ({ section,
     ...positionLayerImage({ layer, section }, image, stretch, geometry),
   }))
-  await replaceLayoutImage({ target: layerImageTarget(layer), bytes: new Uint8Array(), width: 0, height: 0,
+  await (await import("./layout-image-replace")).replaceLayoutImage({ target: layerImageTarget(layer), bytes: new Uint8Array(), width: 0, height: 0,
     sections: [...edits, ...stretches].map(({ section }) => section), images, stretches, textResizes,
     layer: { check, foregroundSlot: foregroundSlot(layer), keepEmpty: true },
   })
@@ -431,7 +431,7 @@ function layerImageTarget(layer: PreviewLayer, pressed = appState.previewLayerPr
 export async function writeLayerArtwork(layer: PreviewLayer, image: HTMLCanvasElement | ImageBitmap, sections: readonly string[], options: LayoutImageInput["layer"]): Promise<void> {
   const input = await layerArtworkInput(layer, image, sections, options, options.pressed ?? appState.previewLayerPressed)
   options.check()
-  await replaceLayoutImage(input)
+  await (await import("./layout-image-replace")).replaceLayoutImage(input)
 }
 
 async function layerArtworkInput(layer: PreviewLayer, image: HTMLCanvasElement | ImageBitmap, sections: readonly string[],

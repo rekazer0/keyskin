@@ -7,7 +7,7 @@ import type { PalmOrientation, PalmTheme } from "./palm-board.ts"
 import { asObject, rectParts, type Json, type JsonObject } from "./sxi-ini.ts"
 import { palmStyleReference } from "./palm-labels.ts"
 import { sxiFragment } from "./sxi-json.ts"
-import { nextStyleNumber } from "../layout-image.ts"
+import { nextStyleNumber } from "../style-properties.ts"
 
 type PalmStyleKind = "image" | "color" | "anim" | "text" | "sound" | "empty"
 

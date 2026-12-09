@@ -277,7 +277,7 @@
 
 :root[data-safe-area-guides="true"] .keyboard-dock > .keyboard-accessories { outline: 1px dashed var(--selection); outline-offset: -1px; }
 
-.mobile-settings-back, .mobile-model-notice, .mobile-model-link, .mobile-model-unavailable, .mobile-settings-overview, .mobile-settings-subtitle { display: none; }
+.mobile-settings-back, .mobile-settings-overview, .mobile-settings-subtitle { display: none; }
 @media (max-width: 760px) and (orientation: portrait) {
   #settings-workspace .settings-header { min-height: calc(var(--mobile-header-height) + var(--safe-area-top)); padding: calc(var(--safe-area-top) + var(--space-sm)) var(--mobile-page-right) var(--space-sm) var(--mobile-page-left); background: var(--window); }
   #settings-workspace .settings-category-header { display: none; }
@@ -288,7 +288,8 @@
   #settings-workspace .mobile-settings-back { display: grid; --_height: var(--mobile-control-height); }
   #settings-workspace[data-mobile-settings="detail"] .settings-header h2 { font-size: var(--font-size-title); }
   #settings-workspace .settings-layout { display: flex; flex: 1; flex-direction: column; }
-  #settings-workspace .settings-content { flex: 1; padding: var(--space-lg) var(--mobile-page-right) var(--space-lg) var(--mobile-page-left); }
+  /* 页面左右边距同样由 .settings-layout 提供，详情页正文不再重复内边距。 */
+  #settings-workspace .settings-content { flex: 1; padding: var(--space-lg) 0; }
   #settings-workspace .settings-page:not([hidden]) { gap: var(--space-lg); }
   #settings-workspace[data-mobile-settings="index"] :is(.settings-content, .mobile-settings-back),
   #settings-workspace .settings-sidebar { display: none; }
@@ -301,28 +302,17 @@
   #settings-workspace[data-mobile-settings="index"] { background: var(--window); }
   #settings-workspace .settings-footer:has(#settings-save-state[data-dirty="false"]) { display: none; }
   #settings-workspace .settings-header #settings-cancel { background: transparent; color: var(--secondary); min-width: var(--mobile-control-height); padding-inline: var(--space-xs); }
-  #settings-workspace .mobile-model-notice { display: grid; gap: var(--space-sm); padding: var(--space-lg); margin-bottom: var(--space-xl); border-radius: var(--radius-lg); background: var(--accent-soft); }
-  #settings-workspace .mobile-model-notice h3 { margin: 0; color: var(--accent); font-size: var(--font-size-md); }
-  #settings-workspace [data-mobile-unavailable="true"] > :not(.mobile-model-notice, .mobile-model-unavailable) { display: none; }
 }
-.mobile-accent-presets { display: none; }
 @media (max-width: 760px) and (orientation: portrait) {
-  #settings-workspace .mobile-accent-presets { display: flex; width: auto; justify-content: space-between; gap: var(--space-2xs); }
-  #settings-workspace .mobile-accent-presets > button { flex: none; width: var(--control-height-sm); min-width: 0; height: var(--control-height-sm); padding: 0; border: var(--space-xs) solid var(--panel); border-radius: var(--radius-full); background-clip: padding-box; }
-  #settings-workspace .mobile-accent-presets > button[aria-pressed="true"] { outline: 1px solid var(--accent); outline-offset: calc(-1 * var(--space-2xs)); }
   #settings-workspace [data-accent="blue"] { background: var(--accent-preset-blue); }
   #settings-workspace [data-accent="green"] { background: var(--accent-preset-green); }
   #settings-workspace [data-accent="purple"] { background: var(--accent-preset-purple); }
   #settings-workspace [data-accent="coral"] { background: var(--accent-preset-coral); }
   #settings-workspace [data-accent="slate"] { background: var(--accent-preset-slate); }
-  #settings-workspace .mobile-settings-accent-row > .settings-color { display: none; }
   #settings-workspace [data-settings-panel="appearance"] > :is([aria-labelledby="settings-material-title"], [aria-labelledby="settings-chrome-title"]) { display: none; }
 }
 
 @media (max-width: 760px) and (orientation: portrait) {
-  #settings-workspace [data-mobile-unavailable="true"] .mobile-model-unavailable { display: grid; gap: var(--space-md); }
-  .mobile-model-unavailable h3 { margin: var(--space-lg) 0 var(--space-xs); font-size: var(--font-size-lg); }
-  .mobile-model-unavailable > div { min-height: 64px; padding: var(--space-lg); border-radius: var(--radius-md); background: var(--panel); font-size: var(--font-size-sm); }
   #settings-workspace .settings-about-intro { padding: var(--space-lg) 0; }
   #settings-workspace .settings-about-intro h3 { font-size: var(--font-size-page); }
   #settings-workspace .settings-about .settings-row { padding: var(--space-xs) 0; }
@@ -333,7 +323,8 @@
 
 @media (max-width: 760px) and (orientation: portrait) {
   #settings-workspace[data-mobile-settings="index"] .mobile-settings-subtitle { display: block; margin: var(--space-2xs) 0 0; color: var(--secondary); font-size: var(--font-size-xs); }
-  #settings-workspace[data-mobile-settings="index"] .mobile-settings-overview { display: flex; flex: 1; flex-direction: column; gap: var(--space-lg); overflow-y: auto; padding: var(--space-sm) var(--mobile-page-right) var(--space-lg) var(--mobile-page-left); overscroll-behavior: contain; }
+  /* 页面左右边距由 .settings-layout 提供，概览不再重复内边距，标题与卡片左边对齐。 */
+  #settings-workspace[data-mobile-settings="index"] .mobile-settings-overview { display: flex; flex: 1; flex-direction: column; gap: var(--space-lg); overflow-y: auto; padding: var(--space-sm) 0 var(--space-lg); overscroll-behavior: contain; }
   .mobile-settings-group { flex: none; display: grid; gap: var(--space-sm); }
   .mobile-settings-group > h3 { display: flex; align-items: center; gap: var(--space-sm); margin: 0; color: var(--secondary); font-size: var(--font-size-xs); font-weight: 500; }
   .mobile-settings-group > h3 > .ui-icon { width: var(--icon-size-sm); height: var(--icon-size-sm); }
@@ -342,7 +333,6 @@
   #settings-workspace .mobile-settings-rows > :last-child { border-bottom: 0; }
   .mobile-settings-rows > .ui-list-item > :first-child { flex: 1; }
   .mobile-settings-rows > .ui-list-item > small { color: var(--secondary); font-size: var(--font-size-xs); }
-  #settings-workspace .mobile-settings-rows .mobile-settings-accent-row { gap: var(--space-xs); }
   #settings-workspace .mobile-settings-rows .settings-row:has(.settings-range) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-xs); }
   #settings-workspace .mobile-settings-rows .settings-range { display: contents; }
   #settings-workspace .mobile-settings-rows .settings-range input { grid-area: 2 / 1 / 3 / -1; width: 100%; min-width: 0; height: var(--control-height-sm); }

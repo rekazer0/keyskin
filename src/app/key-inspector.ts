@@ -1,4 +1,4 @@
-import { bdaEditor, sogouInspector, palmInspector, legacyInspector } from "./format-modules"
+import { bdaEditor, sogouInspector, palmInspector, legacyInspector, animationStyleInspector } from "./format-modules"
 import { foregroundSlot, previewLayerInfo } from "../preview-planes.ts"
 import { IniDocument } from "../ini.ts"
 import { appState } from "./state"
@@ -30,10 +30,9 @@ import { renderForeLayerFields } from "./fore-layer-fields"
 import { populateTextStyleGroup, renderBdaKeyTypography } from "./text-styles"
 import { skinMetadataSections } from "./skin-metadata"
 import { animationSelectionContext } from "./animation-resource"
-import { animationModeTitle } from "../animation-inspector.ts"
+import { animationModeTitle } from "./animation-shell"
 import { syncSkinConfigControl } from "./config-value-control"
 import { renderKeyGeometry } from "./key-geometry"
-import { populateAnimationStyleInspector } from "./animation-style-inspector"
 
 export function selectedBdaRefs(
   source: "BACK_STYLE" | "FORE_STYLE",
@@ -474,7 +473,7 @@ export function populateKeyInspector(): void {
   if (layer && layer !== "keyboard" && !hasSelection) documentFieldsGroup.hidden = true
   else populateDocumentInspector(layer)
   populateBdaConfigInspector()
-  if (!layer) populateAnimationStyleInspector(syncSelectionRows)
+  if (!layer) animationStyleInspector?.populateAnimationStyleInspector(syncSelectionRows)
   syncPanelLayerStyles(Boolean(appState.archive && appState.layoutPath && appState.selectedPath === appState.layoutPath &&
     !hasSelection && !appState.selectedCandidate && !skinSelected && !toolbarSelected && !bdaConfigSelected), layer)
   syncMobileInspectorGroups()

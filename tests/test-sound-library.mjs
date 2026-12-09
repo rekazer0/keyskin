@@ -70,7 +70,7 @@ try {
       text(36, 'data'); view.setUint32(40, 16000, true)
       for (let n = 0; n < 8000; n++) view.setInt16(44 + n * 2, Math.sin(n * 0.3) * 100, true)
       for (const name of ['a_click.wav', 'b_soft.wav', 'c_a_very_long_audio_filename_for_overflow_testing.wav']) appState.archive.setBytes(`light/skin/res/${name}`, bytes)
-      selectFile(appState.selectedPath, 'overview', 'sound')
+      await selectFile(appState.selectedPath, 'overview', 'sound')
     })
     const rows = page.locator('.ui-sound-row')
     assert.ok(await rows.count() >= 3)

@@ -177,3 +177,6 @@ export function duplicateTileSlice(
     ...(slice.inner ? { inner: [...slice.inner] as TileRect } : {}),
   }
 }
+
+// 没有 TIL 切片时整张图作为唯一可选项，引用写成不带序号的图片名
+export const WHOLE_IMAGE_INDEX = -1

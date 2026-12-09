@@ -421,3 +421,7 @@ export function refreshToolbarPreview(
   toolbarPreview.setMode(canvasEditable() ? "edit" : "preview")
   return { width, height, inputHeight }
 }
+
+export function resourceRootPath(): string {
+  return `${theme.value}/skin/res`
+}

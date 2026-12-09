@@ -60,6 +60,7 @@ try {
       assert.ok(await isVisible(page, "#mobile-home-empty"), "没有皮肤时显示空状态")
       assert.ok(await isVisible(page, ".mobile-supported"), "空状态列出支持的文件")
       assert.ok(await isVisible(page, "#mobile-welcome-example"), "空状态显示内置模板")
+      assert.equal(await page.locator("#mobile-welcome-example-preview").evaluate(node => getComputedStyle(node).height), "148px", "首页模板预览增加到当前皮肤预览的高度")
       await noOverflow(page, `${width}: home`)
 
       await page.locator("#mobile-welcome-new").click()
@@ -101,9 +102,23 @@ try {
       const direction = await rect(page, '.preview-toolbar [data-mobile-choice="orientation"]')
       const layerTrigger = await rect(page, ".preview-toolbar .ui-canvas-layer-status")
       const appearance = await rect(page, '.preview-toolbar [data-mobile-choice="theme"]')
-      assert.ok(Math.abs(layerTrigger.left + layerTrigger.right - toolbar.left - toolbar.right) < 2, "图层入口在整个工具行水平居中")
-      assert.ok(layoutControl.right <= direction.left && direction.right <= layerTrigger.left && layerTrigger.right <= appearance.left && appearance.right <= options.left,
-        "布局、方向、图层、外观、画布选项横向排列且触控区不重叠")
+      assert.ok(Math.abs(layoutControl.width - layerTrigger.width) < 1, "布局和图层等分剩余宽度")
+      assert.deepEqual([layoutControl.right, layerTrigger.right, direction.right, appearance.right],
+        [layerTrigger.left, direction.left, appearance.left, options.left], "布局、图层、方向、外观、画布选项依次占满工具行")
+      if (width === 430) {
+        await page.setViewportSize({ width: 844, height: 390 })
+        const landscapeToolbar = await rect(page, ".preview-toolbar")
+        const landscapeLayout = await rect(page, "#preview-layout-control")
+        const landscapeLayer = await rect(page, ".preview-toolbar .ui-canvas-layer-status")
+        const landscapeDirection = await rect(page, '.preview-toolbar [data-mobile-choice="orientation"]')
+        const landscapeAppearance = await rect(page, '.preview-toolbar [data-mobile-choice="theme"]')
+        const landscapeOptions = await rect(page, "#mobile-canvas-options")
+        assert.equal(landscapeLayout.width, landscapeLayer.width, "横屏布局和图层等宽填充左侧")
+        assert.deepEqual([landscapeLayout.right, landscapeLayer.right, landscapeDirection.right, landscapeAppearance.right],
+          [landscapeLayer.left, landscapeDirection.left, landscapeAppearance.left, landscapeOptions.left], "横屏方向、外观和画布选项靠右排列")
+        assert.equal(landscapeOptions.right, landscapeToolbar.right - 16, "横屏画布选项贴齐工具行内边距")
+        await page.setViewportSize({ width, height })
+      }
       for (const selector of ["#preview-layout", ".preview-toolbar .ui-canvas-layer-status strong"]) {
         assert.equal(await page.locator(selector).evaluate(node => getComputedStyle(node).fontSize), "11px", "操作栏使用紧凑字号")
       }
@@ -145,16 +160,17 @@ try {
         await layer.click()
         await layerDialog.getByRole("option", { name: option, exact: true }).click()
         await layer.getByText(label, { exact: true }).waitFor()
-        const { width: layerWidth, textWidth, textScrollWidth, offset } = await layer.evaluate(button => {
+        const { width: layerWidth, textWidth, textScrollWidth, inset } = await layer.evaluate(button => {
           const name = button.querySelector("strong")
-          const icon = button.querySelector(".ui-icon").getBoundingClientRect()
-          const { left, right, width } = button.getBoundingClientRect()
+          const nameLeft = name.getBoundingClientRect().left
+          const { left, width } = button.getBoundingClientRect()
           return { width, textWidth: name.clientWidth, textScrollWidth: name.scrollWidth,
-            offset: Math.abs(icon.left + name.getBoundingClientRect().right - left - right) }
+            inset: nameLeft - left }
         })
-        assert.equal(layerWidth, 88)
+        assert.equal(layerWidth, layerTrigger.width, "切换图层后宽度保持稳定")
         assert.ok(textWidth > 0 && textScrollWidth <= textWidth, `${label} 完整显示 (${textWidth}/${textScrollWidth})`)
-        assert.ok(offset < 1, `${label} 图标与文字横向居中 (${offset})`)
+        assert.equal(inset, layoutSelect.left - layoutControl.left, `${label} 与布局下拉使用相同左内边距`)
+        assert.ok(await layer.locator(".ui-icon:last-child").isVisible(), `${label} 显示下拉箭头`)
       }
       const canvasBackground = () => page.locator(".canvas-wrap").evaluate(node => getComputedStyle(node).backgroundImage)
       const checkerboard = await canvasBackground()
@@ -180,7 +196,7 @@ try {
       assert.equal(await panelHeight(), 50)
 
       const hitArea = await handle.boundingBox()
-      assert.ok(hitArea.width >= 44 && hitArea.height >= 44, "拖柄保留 44px 触控区")
+      assert.ok(hitArea.width >= 44 && hitArea.height === 24, "拖柄保留 44px 宽度并收起下方留白")
       const grip = await rect(page, "#mobile-inspector-resize > span")
       assert.ok(await page.locator("main > .source > #mobile-inspector-resize").count(), "拖柄内嵌在检查器中")
       assert.ok(hitArea.y >= inspector.top && hitArea.y + hitArea.height <= heading.top, "拖柄触控区不覆盖画布或页签")

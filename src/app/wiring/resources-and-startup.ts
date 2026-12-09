@@ -1,5 +1,4 @@
 import { sogouDocuments } from "../format-modules"
-import { openResourceImageParameters } from "../resource-image-preview"
 import { isLayerImagePath } from "../preview-layer-files"
 import { bindDialog, confirmDeletion } from "../ask"
 
@@ -18,11 +17,11 @@ import { wireResourceSelection } from "../resource-gallery"
 import { wireResourceTransfer, downloadResourceSelection, resourceDropTarget, uploadResourceFiles, deleteCatalogFont } from "../resource-transfer"
 import { selectFile } from "../navigation"
 import { populateKeyInspector } from "../key-inspector"
-import { autoSliceSelectedImage, drawAtlas, finishAtlasEdits, scheduleAtlasDraw, commitTile, moveSelectedTile, deleteSelectedTile, populateTileInspector, nextSliceIndex, toggleAtlasGuides, stepAtlasHistory, uploadAtlasImage } from "../tile-editing"
+import { loadAtlasDraft, autoSliceSelectedImage, drawAtlas, finishAtlasEdits, scheduleAtlasDraw, commitTile, moveSelectedTile, deleteSelectedTile, populateTileInspector, nextSliceIndex, toggleAtlasGuides, stepAtlasHistory, uploadAtlasImage } from "../tile-editing"
 import { type TileRect, duplicateTileSlice } from "../../tiles.ts"
 import { type Change } from "../../history.ts"
 import { showStatus, runFileOperation, showError } from "../file-operations"
-import { resourceRootPath } from "../layout-image-replace"
+import { resourceRootPath } from "../config-context"
 import { isSupportedSkinPath, loadDroppedPath, loadDroppedSourceWorkspace } from "../archive-io"
 import { canvasBackgroundFromDevice } from "../../canvas-background.ts"
 import { applyCanvasBackground } from "../preferences"
@@ -37,7 +36,7 @@ import { initInspectorShell } from "../../inspector-shell.ts"
 import { resourceWindow } from "../resource-grid-window"
 import { bindListboxKeys } from "../../dom-element.ts"
 import { collapseMobileInspector, exitMobileInspectorFullscreen } from "../mobile-inspector"
-import { closeLayoutOverview } from "../layout-overview"
+import { closeLayoutOverview } from "../layout-overview-entry"
 import { clearMobilePickerPreview, previewMobilePickerSelection } from "../mobile-picker-preview"
 
 /** 样式图片资源、面板缩放、模拟输入与启动时的初始状态。只在启动时由 main.ts 按顺序调用一次。 */
@@ -135,7 +134,7 @@ export function wireResourcesAndStartup(): void {
     viewportCanvas: () => undefined,
     update(state) {
       if (!state.active && !state.styleActive && !state.soundActive && !state.reference) return
-      loadingAtlas ??= import("../../atlas-workspace").then(({ createAtlasWorkspace }) => {
+      loadingAtlas ??= Promise.all([import("../../atlas-workspace"), loadAtlasDraft()]).then(([{ createAtlasWorkspace }]) => {
         appState.atlasWorkspace = createAtlasWorkspace({
           begin: () => { appState.atlasEdits = new Map() },
           finish: action => {
@@ -144,7 +143,12 @@ export function wireResourcesAndStartup(): void {
             appState.atlasStyleEdit = undefined
             finishAtlasEdits(action === "save", () => {
               if (action === "source" && selectedTileIndex !== undefined) {
-                openResourceImageParameters(selectedResourcePath, selectedTileIndex, bdaTileUsages.find(usage => usage.index === selectedTileIndex))
+                const archive = appState.archive
+                void import("../resource-image-preview").then(({ openResourceImageParameters }) => {
+                  if (appState.archive === archive && appState.selectedResourcePath === selectedResourcePath) {
+                    openResourceImageParameters(selectedResourcePath, selectedTileIndex, bdaTileUsages.find(usage => usage.index === selectedTileIndex))
+                  }
+                }).catch(error => showError(error, "加载图片参数"))
               } else if (reference) reference.restore()
               else if (appState.selectedResourcePath) resourceBackButton.click()
             })

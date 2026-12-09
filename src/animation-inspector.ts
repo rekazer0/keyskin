@@ -1,3 +1,4 @@
+import { shell } from "./app/animation-shell.ts"
 import { confirmDeletion } from "./app/ask.ts"
 /*
  * 动画资源检查器的公共骨架（DESIGN.md §10「动画资源」）：手心 skin.json、百度 anim.ini 与 BDA animationConfig
@@ -100,30 +101,12 @@ type AnimationResourceView = {
   sections: HTMLElement[]
 }
 
-type AnimationInspectorShell = {
-  heading: HTMLElement
-  format(): string | undefined
-  editingStyle(): boolean
-  showingSource(): boolean
-  syncSourceToggle(button: HTMLButtonElement): void
-  toggleSource(): void
-  revealSource(): void
-}
-
-let shell: AnimationInspectorShell | undefined
-
-export function bindAnimationInspectorShell(next: AnimationInspectorShell): void {
-  shell = next
-}
 
 const MODE_NOUN: Record<AnimationMode, string> = { all: "动画", motion: "动效", particle: "粒子" }
 
 /** Keyboard selection rebuilds the inspector; the new list takes the focus back. */
 const focus = { list: false }
 
-export function animationModeTitle(mode: AnimationMode): string {
-  return mode === "particle" ? "粒子设计" : mode === "motion" ? "动效设计" : "动画"
-}
 
 function actionButton(icon: string, label: string, onClick: () => void, disabled: boolean): HTMLButtonElement {
   const button = iconButton(icon, label, onClick)

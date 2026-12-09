@@ -12,6 +12,7 @@ import { newDocument } from "./new-document"
 import { openNative, loadDroppedSourceWorkspace, restoreLastSourceWorkspace, openSkinBytes, UNSUPPORTED_SKIN_MESSAGE } from "./archive-io"
 import { isSupportedSkinPath } from "./skin-path"
 import { prepareDocumentReplacement } from "./edit-history"
+import { sourceDirectoryInitialization } from "./preferences"
 
 export function startEditor(): void {
   wireCanvasAndInspector()
@@ -41,7 +42,6 @@ export function openNativePath(path?: string, directory = false): Promise<void> 
 }
 
 export async function restoreWorkspace(): Promise<void> {
-  const { sourceDirectoryInitialization } = await import("./preferences")
   await sourceDirectoryInitialization
   await restoreLastSourceWorkspace()
 }

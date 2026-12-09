@@ -323,7 +323,6 @@ function fileGroups(path: string): Group[] {
 }
 
 /** Inspector header for a board or its selected keys: the board / key class name and the file it lives in. */
-export { editSsfAnimation, ssfAnimationLibraryPayload } from "./ssf-animation-picker"
 export { ssfSoundLibraryPayload } from "./ssf-media-fields"
 
 export function ssfInspectorTitle(): { name: string; context: string } | undefined {

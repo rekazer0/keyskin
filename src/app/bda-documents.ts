@@ -109,12 +109,12 @@ export function commitBdaSourceEdit(): void {
   }
 }
 
-export function bdaAvailableLayoutPaths(): string[] {
+export function bdaAvailableLayoutPaths(appearance = theme.value, direction = orientation.value): string[] {
   if (!appState.archive || appState.archive.format !== "bda") return []
-  const path = bdaAppearancePath(appState.archive, theme.value, orientation.value)
+  const path = bdaAppearancePath(appState.archive, appearance, direction)
   const appearanceBytes = path && appState.archive.getBytes(path)
   if (!appearanceBytes) return []
-  const prefix = `${theme.value}/skin/${orientation.value}/`
+  const prefix = `${appearance}/skin/${direction}/`
   return bdaLayoutNames(appearanceBytes)
     .map((name) => `${prefix}${name.replace(/\.ini$/i, "")}.ini`)
     .filter((name) => appState.bdaBase?.isText(bdaBasePath(name)))

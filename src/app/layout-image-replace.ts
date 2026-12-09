@@ -1,13 +1,13 @@
 import type { Change } from "../history.ts"
 import { packTiles } from "../font-bake.ts"
-import { designPixelBudget } from "../psd-design.ts"
-import { theme, layout } from "./dom"
+import { designPixelBudget } from "../raster-budget.ts"
+import { layout } from "./dom"
 import { IniDocument } from "../ini.ts"
 import type { Visual } from "../atlas.ts"
 import { preview } from "./canvas-interaction"
 import { effectivePreviewItem, paddedRect } from "../preview-items.ts"
 import { appState } from "./state"
-import { currentConfigPath, styleConfigPath, genConfigPath, toolbarConfigPath, setSourceValue, layoutSource } from "./config-context"
+import { resourceRootPath, currentConfigPath, styleConfigPath, genConfigPath, toolbarConfigPath, setSourceValue, layoutSource } from "./config-context"
 import { type LayoutImageTarget, type LayoutKeyGeometry, planLayoutImage, layoutImageTileBytes, applyCandidateImageStyles, layoutKeyRects, type LayoutImagePlan, validateKeyRects, applyLayoutImageStyles } from "../layout-image.ts"
 import { resolvePanelConfig } from "../keyboard.ts"
 import { candidateBarBackgroundStyle, resolveCandidateRect } from "../candidate-style.ts"
@@ -19,10 +19,6 @@ import { nextTileIndex, updateTileSlice, withTileHeader, type TileRect } from ".
 import { populateKeyInspector } from "./key-inspector"
 import { styleConfigDocument } from "./style-picker"
 import { applyTextResizes, type TextResize } from "./canvas-text-resize"
-
-export function resourceRootPath(): string {
-  return `${theme.value}/skin/res`
-}
 
 function currentLayoutDocument(): IniDocument | undefined {
   if (!appState.archive || appState.archive.format === "bda") return

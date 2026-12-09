@@ -3,7 +3,7 @@ import { appState } from "./state"
 import { canvasWrap } from "./dom"
 import { preview, source, toolbarPreview } from "./canvas-interaction"
 import { normalizeKeySections } from "../ini.ts"
-import { canvasEditable, commitText, updateDirty } from "./edit-history"
+import { canvasEditable, commitText, commitTextChanges, groupUndoChanges, updateDirty } from "./edit-history"
 import { isToolbarPath, listGeometryDocument, setSourceValue, scrollSelectedSource } from "./config-context"
 import { populateKeyInspector, updateSelectedKey } from "./key-inspector"
 import { selectFile } from "./navigation"
@@ -160,6 +160,17 @@ export function selectedRects(): LayoutRect[] {
 export function resizeSelectedKeys(rects: LayoutRect[], move = false, coalesce = false): void {
   if (!canvasEditable() || ["bda", "ssf"].includes(appState.archive?.format ?? "")) return
   if (palmBoard()) return palmInspector!.writePalmKeyRects(rects, coalesce)
+  const listRects = rects.filter(rect => isListCell(rect.section))
+  if (listRects.length) {
+    groupUndoChanges(() => {
+      for (const rect of listRects) updateListGeometry(rect.section, [
+        ["x", String(rect.x)], ["y", String(rect.y)], ["width", String(rect.width)], ["height", String(rect.height)],
+      ], coalesce)
+      const keyRects = rects.filter(rect => !isListCell(rect.section))
+      if (keyRects.length) resizeSelectedKeys(keyRects, move, coalesce)
+    })
+    return
+  }
   const document = appState.layoutDocument
   if (!document) return
   const before = document.toString()
@@ -186,18 +197,19 @@ export function commitKeyGeometry(before: string, coalesce = false): void {
 
 export function updateListGeometry(section: string, fields: ReadonlyArray<readonly [string, string]>, coalesce = false): void {
   if (!canEditKeyGeometry() || !fields.length) return
-  const geometry = listGeometryDocument(fields[0][0])
-  if (!geometry) return
-  const before = geometry.document.toString()
   const count = Number(appState.layoutDocument?.get("LIST", "LIST_NUM")) || 1
-  for (const [name, value] of fields) setListCellValue(geometry.document, section, name, value, count)
-  const text = geometry.document.toString()
-  if (text === before) return
-  commitText(geometry.path, before, text, coalesce)
-  if (appState.selectedPath === geometry.path) setSourceValue(text)
-  refreshPreview()
-  populateKeyInspector()
-  updateDirty()
+  const documents = new Map<string, { document: NonNullable<ReturnType<typeof listGeometryDocument>>["document"]; before: string }>()
+  for (const [name, value] of fields) {
+    const geometry = listGeometryDocument(name)
+    if (!geometry) continue
+    let entry = documents.get(geometry.path)
+    if (!entry) {
+      entry = { document: geometry.document, before: geometry.document.toString() }
+      documents.set(geometry.path, entry)
+    }
+    setListCellValue(entry.document, section, name, value, count)
+  }
+  commitTextChanges([...documents].map(([path, { document, before }]) => ({ path, before, after: document.toString() })), coalesce)
 }
 
 export function applyLayoutAction(action: string): void {

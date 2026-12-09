@@ -1,5 +1,4 @@
 import { confirmDeletion } from "./ask"
-import { showImageBrowser, clearImageBrowser } from "./resource-image-preview"
 import { type StyleImagePickerTarget, type SoundEntry } from "./types"
 import { appState } from "./state"
 import { source, mobilePortraitQuery, keySoundBuffers, releaseKeySound } from "./canvas-interaction"
@@ -14,7 +13,7 @@ import { selectFile } from "./navigation"
 import { populateTileInspector, drawAtlas, loadTiles, syncAtlasWorkspace, setDrawingTile } from "./tile-editing"
 import { styleConfigPath, setSourceValue, scrollSelectedSource } from "./config-context"
 import { IniDocument } from "../ini.ts"
-import { bdaEditor, palmInspector, legacyInspector } from "./format-modules"
+import { bdaEditor, palmInspector, legacyInspector, loadAnimationInspector } from "./format-modules"
 import { drawVisualPreview, parseColor, retinaThumbnail, thumbnailRecycler, type VisualResolver } from "../atlas.ts"
 import { argbColor } from "../native-scene.ts"
 import { translatedConfigLabel } from "./document-inspector"
@@ -29,7 +28,6 @@ import { updateInspectorView, updateSourceHighlight } from "./source-panel"
 import { previewStyleAnimation } from "./animation-resource"
 import { configField } from "./config-value-control"
 import { field, section as sectionNode } from "./property-rows"
-import { renderSoundLibrary } from "./sound-library"
 import { baiduTypographyRows } from "./text-styles"
 import { keySoundSample } from "./style-card-preview"
 import { imageResourceCard, styleAddCard, styleCard, styleCategory, styleMatches, styleTypeOptions, textStylePreview, textStyleSample } from "../style-card"
@@ -113,7 +111,6 @@ function styleSectionTarget(styleID: string, property: "NM_IMG" | "HL_IMG"): Sty
   }
 }
 
-
 /** The library, the animation workspace and the reference editor share these fields. */
 export async function renderStyleResourceDetail(embedded?: {
   container: HTMLElement; id: string; refresh(): void
@@ -190,6 +187,15 @@ export async function renderStyleResourceDetail(embedded?: {
   }
   if (!stylesDocument) return
   const archive = appState.archive!
+  if (animated && !legacyInspector && (archive.format === "bdi" || archive.format === "bds")) {
+    try {
+      await loadAnimationInspector(archive.format)
+    } catch (error) {
+      showError(error, "加载动画样式")
+      return
+    }
+    if (appState.archive !== archive || styleConfigPath() !== path || !embedded && appState.selectedStyleID !== styleID) return
+  }
   fieldsHost.replaceChildren(...textPreview ? [textPreview] : [], ...animated && (!embedded || draft) ? legacyInspector?.styleAnimationPlayers(styleID, stylesDocument) ?? [] : [])
   const fontKeys = ["FONT_NAME", "FONT_SIZE", "FONT_WEIGHT", "FONT_CLEARTYPE"]
   const colorKeys = ["NM_COLOR", "HL_COLOR", "BORDER_COLOR", "BORDER_SIZE"]
@@ -307,7 +313,6 @@ export function selectResourceImage(path: string): void {
   selectGalleryItem(path)
 }
 
-/** 列表头：标题、数量角标与搜索框的名字（搜索框 placeholder 固定「搜索」）。 */
 function listHeader(title: string, count: number): void {
   resourceListTitle.textContent = title
   resourceCount.textContent = String(count)
@@ -382,6 +387,13 @@ async function renderStyleResourceGallery(galleryCanvas: ReturnType<typeof thumb
       search: query ? [styleID, ...notes(styleID), styleSoundFile(styleID, stylesDocument)].join(" ") : "",
     }, category, appState.styleUsageFilter, query)
   }))
+  const archive = appState.archive
+  if (!legacyInspector && (archive.format === "bdi" || archive.format === "bds") &&
+      styleIDs.some(id => styleKind(id, stylesDocument) === "anim")) {
+    await loadAnimationInspector(archive.format)
+    if (appState.archive === archive && appState.resourceConfigActive && appState.resourceInspectorMode === "style" && !appState.resourceCatalog) renderResourceInspector()
+    return
+  }
   listHeader("样式", styleIDs.length)
   resourceUploadButton.hidden = true
   resourceDownloadButton.hidden = true
@@ -542,8 +554,15 @@ export function currentSoundEntries(): SoundEntry[] {
   })
 }
 
-function renderSoundResourceGallery(): void {
-  if (!appState.archive) return
+let soundLibrary: typeof import("./sound-library") | undefined
+
+function renderSoundResourceGallery(): void | Promise<void> {
+  const archive = appState.archive
+  if (!archive) return
+  if (!soundLibrary) return import("./sound-library").then(module => {
+    soundLibrary = module
+    if (archive === appState.archive && appState.resourceConfigActive && appState.resourceInspectorMode === "sound" && !appState.resourceCatalog) renderSoundResourceGallery()
+  }).catch(error => showError(error, "加载音效库"))
   const entries = currentSoundEntries()
   const desktop = browsingResources()
   listHeader("音效", entries.length)
@@ -558,12 +577,12 @@ function renderSoundResourceGallery(): void {
   resourceListView.hidden = false
   imageResourceDetail.hidden = true
   styleResourceDetail.hidden = true
-  renderSoundLibrary(entries, updateResourceActionButtons, desktop ? soundResourceDetail : undefined)
+  soundLibrary.renderSoundLibrary(entries, updateResourceActionButtons, desktop ? soundResourceDetail : undefined)
   soundResourceDetail.hidden = !desktop
   resourceDetail.hidden = !desktop
 }
 
-export function renderResourceInspector(): void {
+export function renderResourceInspector(): void | Promise<void> {
   if (!appState.archive) return
   clearResourceWindow()
   if (renderResourceCatalogSearch()) return
@@ -578,12 +597,11 @@ export function renderResourceInspector(): void {
   resourceRenameButton.hidden = appState.resourceInspectorMode !== "image"
   if (appState.resourceInspectorMode === "style") {
     resourceGallery.dataset.kind = "style"
-    void renderStyleResourceGallery(galleryCanvas)
+    void renderStyleResourceGallery(galleryCanvas).catch(error => showError(error, "加载样式库"))
     return
   }
   if (appState.resourceInspectorMode === "sound") {
-    renderSoundResourceGallery()
-    return
+    return renderSoundResourceGallery()
   }
   resourceUploadInput.accept = ".png,image/png"
   resourceUploadButton.hidden = false
@@ -635,16 +653,21 @@ export function renderResourceInspector(): void {
   syncResourceSelection()
   updateResourceActionButtons()
   syncAtlasWorkspace()
-  if (browsingResources()) {
-    if (appState.selectedResourceGalleryPath) showImageBrowser(appState.selectedResourceGalleryPath)
+  if (browsingResources()) refreshImageBrowser()
+}
+
+function refreshImageBrowser(): void {
+  const archive = appState.archive
+  void import("./resource-image-preview").then(({ showImageBrowser, clearImageBrowser }) => {
+    if (archive !== appState.archive || !browsingResources() || appState.resourceInspectorMode !== "image" || appState.resourceCatalog) return
+    const path = appState.selectedResourceGalleryPath
+    if (path) showImageBrowser(path)
     else clearImageBrowser()
-  }
+  }).catch(error => showError(error, "加载图片详情"))
 }
 
 resourceGallery.addEventListener("resource-selection-change", () => {
-  if (appState.resourceInspectorMode !== "image" || !browsingResources()) return
-  if (appState.selectedResourceGalleryPath) showImageBrowser(appState.selectedResourceGalleryPath)
-  else clearImageBrowser()
+  if (appState.resourceInspectorMode === "image" && browsingResources()) refreshImageBrowser()
 })
 
 function focusSelectedResourceCard(): void {
@@ -676,10 +699,7 @@ export function showResourceList(): void {
   populateTileInspector()
   syncAtlasWorkspace()
   if (restoreFocus) focusSelectedResourceCard()
-  if (appState.resourceInspectorMode === "image" && browsingResources()) {
-    if (appState.selectedResourceGalleryPath) showImageBrowser(appState.selectedResourceGalleryPath)
-    else clearImageBrowser()
-  }
+  if (appState.resourceInspectorMode === "image" && browsingResources()) refreshImageBrowser()
 }
 
 export function clearImagePreviewError(): void {

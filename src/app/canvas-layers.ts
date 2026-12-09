@@ -16,10 +16,9 @@ import { isTextEditingTarget, keyEventElement, moveSelectedKeys, resizeSelectedK
 import { highlightPreviewLayer, isLayerImagePath, previewLayerTarget, replacePreviewLayer } from "./preview-layer-files"
 import { artworkCanvas, artworkFrame, artworkGuard, artworkKeys, captureArtwork, captureClipboardArtwork, captureLayerSelection, cutArtworkStyle, deviceArtworkSize, layerSelectionItems, layerPointAt, loadLayerArtwork, pasteLayerArtwork, saveLayerArtwork, writeLayerArtwork, type ClipboardArtwork, type LayerArtworkTarget } from "./canvas-layer-artwork"
 import { clearTransformDrafts, layerMoveSnap, place, previewTransforms, refreshLayerEditFrames, renderOverlay, saveTransform, saveTransforms, transformFrames, type LayerEditFrame, type Transform } from "./canvas-layer-transform"
-import { replaceLayoutImage } from "./layout-image-replace"
 import { requestEditMode } from "./mobile-layout"
 import { wireMobileDirectionPad } from "./mobile-direction-pad"
-import { openCanvasLayerPicker, type CanvasLayerScope as Scope } from "./canvas-layer-picker"
+import type { CanvasLayerScope as Scope } from "./canvas-layer-picker"
 
 const baseScopes = ["overall", "keyboard", "background"] as const
 const scopeName = (scope: Scope) => scope === "overall" ? "整体" :
@@ -245,9 +244,14 @@ export function wireCanvasLayers(): void {
     event.stopPropagation()
   }, true)
 
-  status.addEventListener("click", () => {
+  status.addEventListener("click", async () => {
     if (!isEditing() || !interactive() || gesture || projectedMove || busy) return
     const { archive, layoutPath, previewLayerPressed } = appState
+    const { openCanvasLayerPicker } = await import("./canvas-layer-picker").catch(error => {
+      showError(error, "加载图层选择")
+      return { openCanvasLayerPicker: undefined }
+    })
+    if (!openCanvasLayerPicker || archive !== appState.archive || layoutPath !== appState.layoutPath || !interactive() || status.ariaExpanded === "true") return
     const canAdd = !canvasWrap.hasAttribute("data-exploded-preview") && archive?.format !== "ssf" && artworkKeys().length > 0
     openCanvasLayerPicker(status, scopes(), scope, previewLayerPressed, canAdd ? foregroundCount() : undefined, (next, count) => {
       if (!isEditing() || !available() || archive !== appState.archive || layoutPath !== appState.layoutPath) return
@@ -716,7 +720,7 @@ export function wireCanvasLayers(): void {
           const scale = initial.native || initial.stretch ? 1 : Math.min(initial.icon.width / image.width, initial.icon.height / image.height)
           const width = Math.max(1, Math.round(image.width * scale)), height = Math.max(1, Math.round(image.height * scale))
           const bytes = await composePng(width, height, [{ image, rect: [0, 0, width, height] }])
-          await replaceLayoutImage({ target: appState.previewLayerPressed ? "fore-highlight" : "fore-normal", bytes, width, height,
+          await (await import("./layout-image-replace")).replaceLayoutImage({ target: appState.previewLayerPressed ? "fore-highlight" : "fore-normal", bytes, width, height,
             sections: [initial.section], layer: { check, candidateIcon: true, single: true, nativeSize: true, foregroundSlot: 0 } })
           return
         }

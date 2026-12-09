@@ -183,18 +183,9 @@ export function panLayoutOverview(x: number, y: number): void {
   place(state, true)
 }
 
-/** 全局预览里移动当前格子；平时直接切到前一个 / 后一个布局。 */
 export function stepLayout(dx: number, dy: number): void {
   const state = appState.layoutOverview
-  if (state) {
-    selectLayoutCell(state.index + dx + dy * state.columns)
-    return
-  }
-  const buttons = previewLayoutRows()
-  if (!buttons.length) return
-  const index = buttons.findIndex((button) => button.dataset.path === appState.layoutPath)
-  const path = buttons[(index + (dx || dy) + buttons.length) % buttons.length].dataset.path
-  if (path) selectLayoutFile(path)
+  if (state) selectLayoutCell(state.index + dx + dy * state.columns)
 }
 
 export async function openLayoutOverview(): Promise<void> {

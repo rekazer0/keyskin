@@ -1,3 +1,4 @@
+import { openAnimationWorkspace } from "./animation-resource"
 import { bindNavigationKeys } from "./navigation-keys"
 import { wireResourcePage } from "./resource-page"
 import { loadShareDialog as openShareDialog } from "./export-entry"
@@ -70,10 +71,7 @@ export function wireWorkspaceNavigation(): void {
       if (page === "resources" || page === "animation") {
         setSidebarView("overview")
         if (page === "resources") openResources()
-        else {
-          animationEntry()?.click()
-          appState.animationWorkspace?.showAll()
-        }
+        else void openAnimationWorkspace(animationEntry())
         inspectorTab("properties")
       } else {
         const source = page === "source"
