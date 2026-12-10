@@ -22,6 +22,7 @@ import { renderResourceInspector, renderStyleResourceDetail } from "../resource-
 import { runFileOperation, showError } from "../file-operations"
 import { inspectorSourceToggle } from "../dom"
 import { layoutConversionButton } from "../dom"
+import { refreshLayoutOverview } from "../layout-overview-entry"
 
 /** 源码编辑器、属性字段、主题与方向、资源与键盘图替换。只在启动时由 main.ts 按顺序调用一次。 */
 export function wireEditingControls(): void {
@@ -130,16 +131,24 @@ export function wireEditingControls(): void {
     control.addEventListener("change", () => {
       const browsing = control === theme && appState.resourceConfigActive
       const archive = appState.archive
+      const overviewPath = appState.layoutOverview?.path
+      const shownPath = overviewPath ?? appState.layoutPath
       const otherOrientation = orientation.value === "port" ? "land" : "port"
       let path = preferredPath()
       // 切换外观或横竖屏时，搜狗皮肤停留在当前键盘（概览里选的可能不是 9 / 26 键）。
       if (appState.archive?.format === "ssf") {
-        return sogouPreview!.switchSsfPreviewLayout(path.replace(/[^/]+$/, appState.layoutPath.split("/").pop()!))
+        sogouPreview!.switchSsfPreviewLayout(path.replace(/[^/]+$/, shownPath.split("/").pop()!))
+        refreshLayoutOverview()
+        return
       }
       if (archive?.format === "sxi") {
         if (browsing && !palmInspector!.preferredPalmBoard()) orientation.value = otherOrientation
-        return palmInspector!.switchPalmLayout(control === theme && !browsing)
+        palmInspector!.switchPalmLayout(control === theme && !browsing && !overviewPath, shownPath)
+        refreshLayoutOverview()
+        return
       }
+      const shown = /^(light|dark)\/skin\/(port|land)\/([^/]+\.ini)$/i.exec(shownPath)
+      const counterpart = shown && `${theme.value}/skin/${orientation.value}/${shown[3]}`
       if (control === theme && archive) {
         // 外观目录已就绪；在目标外观中选择可用布局，不补复制单个布局。
         const layouts = () => {
@@ -147,10 +156,8 @@ export function wireEditingControls(): void {
           const prefix = `${theme.value}/skin/${orientation.value}/`
           return archive.names().filter(name => name.startsWith(prefix) && /^(?!gen\.ini$)[^/]+\.ini$/i.test(name.slice(prefix.length)))
         }
-        const shown = /^(light|dark)\/skin\/(port|land)\/([^/]+\.ini)$/i.exec(appState.layoutPath)
-        const counterpart = shown && `${theme.value}/skin/${orientation.value}/${shown[3]}`
         let paths = layouts()
-        if (counterpart && shown[1] !== theme.value && !paths.includes(counterpart) && !browsing) {
+        if (counterpart && shown[1] !== theme.value && !paths.includes(counterpart) && !browsing && !overviewPath) {
           const target = theme.value
           theme.value = shown[1]
           updateDevicePreview()
@@ -166,7 +173,11 @@ export function wireEditingControls(): void {
         }
         path = counterpart && paths.includes(counterpart) ? counterpart : paths.includes(preferredPath()) ? preferredPath() : paths[0] ?? path
         if (!paths.length) renderFiles()
-      } else if (!createMissingVariant(path)) return
+      } else {
+        if (overviewPath && counterpart && (archive?.format === "bda"
+          ? bdaEditor?.bdaAvailableLayoutPaths().includes(counterpart) : archive?.names().includes(counterpart))) path = counterpart
+        if (!createMissingVariant(path)) return
+      }
       let selected = false
       if (appState.archive?.format === "bda") {
         renderFiles()
@@ -186,6 +197,7 @@ export function wireEditingControls(): void {
       updateDevicePreview()
       syncSegmentedControls()
       if (!selected) refreshPreview()
+      refreshLayoutOverview()
     })
   }
   mode.addEventListener("change", () => {

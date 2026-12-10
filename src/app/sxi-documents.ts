@@ -84,8 +84,8 @@ export function preferredPalmBoard(type = boardTypeFromIniFileName(layout.value)
  * Switching theme or orientation shows the same board there; a look the skin lacks is not created
  * (skin.json would gain a theme the skin never had), the pickers go back instead.
  */
-export function switchPalmLayout(keepBoard = false): void {
-  const shown = sxiPointer(appState.layoutPath)
+export function switchPalmLayout(keepBoard = false, shownPath = appState.layoutPath): void {
+  const shown = sxiPointer(shownPath)
   const board = keepBoard && shown && !palmBoardTypes().includes(shown[3]) ? undefined : preferredPalmBoard(shown?.[3])
   if (board) {
     renderFiles()

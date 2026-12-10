@@ -1,7 +1,7 @@
 import { createIcon } from "../icons.ts"
 import { candidateBackgroundPreview, mobilePortraitQuery, preview, previewRegions, scheduleSelectionInspectorSync, toolbarPreview } from "./canvas-interaction"
 import { candidateArea, canvasWrap, deviceShell, layoutOverviewToggle, previewLayerPress, previewModes, previewModeTrigger } from "./dom"
-import { closeLayoutOverview, openLayoutOverview } from "./layout-overview-entry"
+import { closeLayoutOverview, openLayoutOverview, refreshLayoutOverview } from "./layout-overview-entry"
 import { appState } from "./state"
 
 export type ExplodedLayerMode = "flat" | "3d"
@@ -19,7 +19,8 @@ export function wirePreviewModes(): () => void {
   let controllerPromise: Promise<ExplodedController> | undefined
 
   const modeItems = [...previewModes.querySelectorAll<HTMLButtonElement>("[data-preview-mode]")]
-  const available = () => !canvasWrap.classList.contains("empty") && !deviceShell.hidden && !appState.layoutOverview
+  const hasKeyboard = () => !canvasWrap.classList.contains("empty") && !deviceShell.hidden
+  const available = () => hasKeyboard() && !appState.layoutOverview
 
   function syncMenu(): void {
     const active = layoutOverviewToggle.ariaChecked === "true" ? "overview" : mode ?? "default"
@@ -43,6 +44,7 @@ export function wirePreviewModes(): () => void {
       source.lastRenderCache = undefined
       void source.draw()
     }
+    refreshLayoutOverview()
     scheduleSelectionInspectorSync(appState.previewLayerSelection?.source ?? preview)
   }
 
@@ -72,7 +74,6 @@ export function wirePreviewModes(): () => void {
           mode = undefined
           syncMenu()
         },
-        setPressed,
       })
       return controller
     }).catch((error) => {
@@ -111,11 +112,9 @@ export function wirePreviewModes(): () => void {
   new MutationObserver(syncMenu).observe(layoutOverviewToggle, { attributes: true, attributeFilter: ["aria-checked"] })
 
   function syncAvailability(): void {
-    previewLayerPress.hidden = !available()
-    if (previewLayerPress.hidden) {
-      setMode()
-      if (appState.previewLayerPressed) setPressed(false)
-    }
+    previewLayerPress.hidden = !hasKeyboard()
+    if (!available()) setMode()
+    if (previewLayerPress.hidden && appState.previewLayerPressed) setPressed(false)
     controller?.syncAvailability()
   }
 

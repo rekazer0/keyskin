@@ -1,13 +1,14 @@
 import { zoomedPan } from "../wheel-zoom.ts"
 import { appState } from "./state"
 import { canvasWrap, candidateArea, candidateInput, deviceShell, editorCrosshair, layoutOverview, layoutOverviewGrid, layoutOverviewToggle, mode, orientation, previewCanvas, previewZoomIn, previewZoomOut, theme } from "./dom"
-import { currentDeviceValue, preview, toolbarPreview } from "./canvas-interaction"
+import { currentDeviceValue, preview, previewRegions, toolbarPreview } from "./canvas-interaction"
 import { applyPreviewZoom, keyboardInputRowShown, keyboardSnapshot, setPreviewPan } from "./preview-render"
 import { selectChoice } from "./mobile-layout"
 import { previewLayoutRows, selectLayoutFile } from "./sidebar-layouts"
+import { selectPreviewBoard } from "./navigation"
 
 // 全局预览：概览里的每个布局按原分辨率截图，排成正方形网格，数量不足的格子留空。
-// 当前格子放的是真正的画布（按交互预览响应点击），其余格子是截图；空格进入当前布局。
+// 当前格子放的是真正的画布（按交互预览响应点击），其余格子是截图；双击或空格进入布局。
 
 type Overview = NonNullable<typeof appState.layoutOverview>
 
@@ -17,10 +18,11 @@ const settle = (element: Element) => Promise.all(element.getAnimations().map((an
 const cells = () => Array.from(layoutOverviewGrid.children) as HTMLElement[]
 const frameOf = (index: number) => cells()[index]?.querySelector<HTMLElement>(".layout-overview-frame")
 const current = (state: Overview) => appState.layoutOverview === state && !state.closing
-const drawn = () => Promise.all([preview.whenDrawn(), toolbarPreview.whenDrawn()]).catch(() => undefined)
+const drawn = () => Promise.all(previewRegions.filter(([region]) => !region.canvas.closest("[hidden]"))
+  .map(([region]) => region.whenDrawn())).catch(() => undefined)
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 // 截图都在交互预览下画，与模式无关；皮肤状态（skinState）随布局变化，不算在内。皮肤改动（revision）单独比较。
-const cacheKey = () => [theme.value, orientation.value, currentDeviceValue()].join("|")
+const cacheKey = () => [theme.value, orientation.value, currentDeviceValue(), appState.previewLayerPressed].join("|")
 const snapshotCanvases = () => layoutOverviewGrid.querySelectorAll<HTMLCanvasElement>(".layout-overview-frame > canvas")
 
 /**
@@ -95,6 +97,9 @@ function alignCell(state: Overview, index: number, target: { left: number; top: 
 function showSnapshot(index: number, snapshot: HTMLCanvasElement | undefined): void {
   const frame = frameOf(index)
   if (!frame) return
+  const label = cells()[index].querySelector(".layout-overview-label")!
+  const name = label.textContent!.replace(/ · 无法预览$/, "")
+  label.textContent = snapshot ? name : `${name} · 无法预览`
   if (snapshot) {
     const previous = frame.querySelector<HTMLCanvasElement>(":scope > canvas")
     previous?.remove()
@@ -102,14 +107,16 @@ function showSnapshot(index: number, snapshot: HTMLCanvasElement | undefined): v
     if (previous !== snapshot) release(previous)
     // 旧截图换成新的，不再弹一次。
     if (previous) snapshot.getAnimations().forEach((animation) => animation.finish())
-  } else {
-    cells()[index].querySelector(".layout-overview-label")!.textContent += " · 无法预览"
   }
 }
 
 function focusCell(state: Overview, index: number): void {
   state.index = index
-  for (const [i, cell] of cells().entries()) cell.ariaSelected = String(i === index)
+  const options = cells()
+  const selected = options[index]
+  state.path = selected.dataset.path!
+  layoutOverviewGrid.setAttribute("aria-activedescendant", selected.id)
+  for (const cell of options) cell.ariaSelected = String(cell === selected)
 }
 
 /** 把画布上的键盘（拼音栏或候选栏顶到面板底）缩放对齐到当前格子。 */
@@ -129,22 +136,23 @@ export function fitLiveKeyboard(): void {
 async function goLive(state: Overview, index: number): Promise<void> {
   focusCell(state, index)
   const frame = frameOf(index)
-  const path = cells()[index]?.dataset.path
-  const button = previewLayoutRows().find((candidate) => candidate.dataset.path === path)
-  if (!frame || !path || !button) return
+  const path = state.path
+  if (!frame || !path) return
   state.live.parentElement?.removeAttribute("data-live")
   frame.dataset.live = "pending"
   frame.append(state.live)
-  if (appState.layoutPath !== path) selectLayoutFile(path)
+  selectLayoutFile(path)
   await drawn()
-  if (state.index !== index || !current(state) || state.capturing) return
+  if (frame !== state.live.parentElement || state.index !== index || !current(state) || state.capturing) return
   fitLiveKeyboard()
   frame.dataset.live = "ready"
 }
 
 function selectLayoutCell(index: number): void {
   const state = appState.layoutOverview
-  if (state && current(state) && index !== state.index && cells()[index]) void goLive(state, index)
+  if (!state || !current(state) || index === state.index || !cells()[index]) return
+  if (state.capturing) focusCell(state, index)
+  else void goLive(state, index)
 }
 
 export function fitLayoutOverview(instant = false): void {
@@ -189,27 +197,36 @@ export function stepLayout(dx: number, dy: number): void {
 }
 
 export async function openLayoutOverview(): Promise<void> {
-  if (appState.layoutOverview || !appState.archive) return
-  const buttons = previewLayoutRows()
-  if (!buttons.length) return
+  if (appState.layoutOverview || !appState.archive || !previewLayoutRows().length) return
   appState.layoutOverviewReturn = false
-  const originIndex = buttons.findIndex((button) => button.dataset.path === appState.layoutPath)
-  const columns = Math.ceil(Math.sqrt(buttons.length))
   const live = document.createElement("span")
   live.className = "layout-overview-live"
   const state: Overview = {
-    index: Math.max(0, originIndex), columns, zoom: 1, scale: 1, x: 0, y: 0, maxZoom: 4, touched: false, capturing: false, idleAt: 0, closing: false,
+    index: 0, path: appState.layoutPath, columns: 1, zoom: 1, scale: 1, x: 0, y: 0, maxZoom: 4, touched: false, capturing: false, idleAt: 0, closing: false,
     mode: mode.value, previewPan: { x: appState.previewPanX, y: appState.previewPanY }, home: deviceShell.nextSibling, live,
   }
   appState.layoutOverview = state
   // 全局预览里没有十字线浮层，画布要显示系统光标。
   preview.setCrosshair(false)
   toolbarPreview.setCrosshair(false)
-  layoutOverviewGrid.style.setProperty("--_columns", String(columns))
   layoutOverviewGrid.style.removeProperty("--_scale")
+  layoutOverviewGrid.style.removeProperty("--_aspect")
+  layoutOverviewToggle.ariaChecked = "true"
+  previewZoomOut.disabled = previewZoomIn.disabled = false
+  void selectChoice(mode, "preview")
+  await captureLayouts(state)
+}
+
+function updateCells(state: Overview, buttons: HTMLButtonElement[]): void {
+  const existing = cells()
+  if (existing.length === buttons.length && existing.every((cell, index) => cell.dataset.path === buttons[index].dataset.path)) return
+  const previousCanvases = snapshotCanvases()
+  state.columns = Math.ceil(Math.sqrt(buttons.length))
+  layoutOverviewGrid.style.setProperty("--_columns", String(state.columns))
   layoutOverviewGrid.replaceChildren(...buttons.map((button, index) => {
     const cell = document.createElement("div")
     cell.className = "layout-overview-cell"
+    cell.id = `layout-overview-cell-${index}`
     cell.role = "option"
     cell.dataset.path = button.dataset.path
     const frame = document.createElement("span")
@@ -218,94 +235,108 @@ export async function openLayoutOverview(): Promise<void> {
     label.className = "layout-overview-label"
     label.textContent = button.querySelector(".nav-label")?.textContent ?? ""
     cell.append(frame, label)
-    cell.addEventListener("click", () => { if (!state.pan?.moved) selectLayoutCell(index) })
+    cell.addEventListener("click", (event) => {
+      if (state.pan?.moved) return
+      if (!state.live.contains(event.target as Node)) layoutOverviewGrid.focus({ preventScroll: true })
+      selectLayoutCell(index)
+    })
+    cell.addEventListener("dblclick", (event) => {
+      if (!current(state) || state.pan?.moved) return
+      event.preventDefault()
+      focusCell(state, index)
+      void closeLayoutOverview()
+    })
     return cell
   }))
-  focusCell(state, state.index)
-  layoutOverviewToggle.ariaChecked = "true"
-  previewZoomOut.disabled = previewZoomIn.disabled = false
-  // 全局预览里的画布按交互预览响应点击，进入布局时恢复原来的模式。
-  selectChoice(mode, "preview")
+  previousCanvases.forEach(release)
+  const index = buttons.findIndex((button) => button.dataset.path === state.path)
+  const currentIndex = buttons.findIndex((button) => button.dataset.path === appState.layoutPath)
+  focusCell(state, index >= 0 ? index : Math.max(0, currentIndex))
+}
+
+export function refreshLayoutOverview(): void {
+  const state = appState.layoutOverview
+  if (state && current(state) && appState.layoutOverviewCache?.key !== cacheKey()) void captureLayouts(state)
+}
+
+async function captureLayouts(state: Overview): Promise<void> {
+  const archive = appState.archive
+  const buttons = previewLayoutRows()
+  if (!archive || !buttons.length) return
   const key = cacheKey()
-  const revision = appState.archive.revision
-  const cached = appState.layoutOverviewCache?.archive === appState.archive && appState.layoutOverviewCache.key === key
-    ? appState.layoutOverviewCache
-    : undefined
-  // 皮肤改过：先摆上次的截图，再逐个重截替换，不用从空格子等起。
-  const stale = cached?.revision !== revision ? cached?.snapshots : undefined
   const previous = appState.layoutOverviewCache
-  const cache = cached && !stale ? cached : appState.layoutOverviewCache = { archive: appState.archive, key, revision, snapshots: new Map() }
-  // 换了主题、方向或皮肤的旧截图用不上了；改过的旧截图先摆出来，换下或退出时再清。
-  if (previous !== cache && !stale) previous?.snapshots.forEach(release)
+  const cached = previous?.archive === archive && previous.key === key ? previous : undefined
+  const cache = cached?.revision === archive.revision ? cached
+    : appState.layoutOverviewCache = { archive, key, revision: archive.revision, snapshots: new Map() }
+  const active = () => current(state) && appState.layoutOverviewCache === cache
+  const opening = layoutOverview.hidden
+  state.capturing = true
+  updateCells(state, buttons)
   for (const [index, button] of buttons.entries()) {
-    const path = button.dataset.path ?? ""
-    const snapshot = cache.snapshots.get(path) ?? stale?.get(path)
+    const path = button.dataset.path!
+    const snapshot = cache.snapshots.get(path) ?? cached?.snapshots.get(path)
     if (snapshot) showSnapshot(index, snapshot)
   }
-  // 画布上现成的布局直接截，空格子按它的比例占位。
-  if (originIndex >= 0) {
+  if (previous !== cache) previous?.snapshots.forEach((snapshot) => { if (!snapshot.isConnected) release(snapshot) })
+  state.live.parentElement?.removeAttribute("data-live")
+  const frame = frameOf(state.index)
+  if (!opening) {
+    frame?.append(state.live)
+    frame?.setAttribute("data-live", "pending")
+  }
+  const capture = async (index: number) => {
+    const path = buttons[index].dataset.path!
+    if (path !== appState.layoutPath) selectPreviewBoard(path)
     await drawn()
-    if (!current(state)) return
-    const first = keyboardSnapshot()
-    if (first) {
-      cache.snapshots.set(buttons[originIndex].dataset.path ?? "", first)
-      layoutOverviewGrid.style.setProperty("--_aspect", String(first.width / first.height))
-      showSnapshot(originIndex, first)
-    }
-  }
-  // 进入动画从画布上键盘的位置开始，先记下它。
-  const keyboard = originIndex >= 0 ? keyboardRect() : undefined
-  setPreviewPan(0, 0)
-  live.append(deviceShell)
-  frameOf(state.index)?.append(live)
-  frameOf(state.index)?.setAttribute("data-live", "pending")
-  // 与进入布局相反：只有当前格子正好盖在画布的键盘上，网格从这里缩小到全貌，其余格子淡入。
-  layoutOverview.dataset.entering = ""
-  layoutOverview.hidden = false
-  frameOf(state.index)?.querySelector("canvas")?.getAnimations().forEach((animation) => animation.finish())
-  const snapshotWidth = snapshotCanvases()[0]?.width
-  if (snapshotWidth) state.maxZoom = snapshotWidth / devicePixelRatio / (frameOf(0)?.offsetWidth || 1)
-  fitLayoutOverview(true)
-  if (keyboard) {
-    alignCell(state, state.index, keyboard)
-    place(state, true)
-  }
-  canvasWrap.dataset.layoutOverview = ""
-  void layoutOverview.offsetWidth
-  delete layoutOverview.dataset.entering
-  fitLayoutOverview()
-  // 从当前格子附近开始截。
-  const missing = buttons.filter((button) => !cache.snapshots.has(button.dataset.path ?? ""))
-    .sort((a, b) => Math.abs(buttons.indexOf(a) - state.index) - Math.abs(buttons.indexOf(b) - state.index))
-  state.capturing = true
-  for (const button of missing) {
-    while (current(state) && performance.now() < state.idleAt) await pause(60)
-    if (!current(state)) return
-    const path = button.dataset.path
-    if (!path) continue
-    selectLayoutFile(path)
-    const snapshot = appState.layoutPath === path ? (await drawn(), keyboardSnapshot()) : undefined
+    if (!active()) return
+    const snapshot = appState.layoutPath === path ? keyboardSnapshot() : undefined
     if (snapshot) cache.snapshots.set(path, snapshot)
-    if (appState.layoutOverview !== state) return
-    showSnapshot(buttons.indexOf(button), snapshot)
+    showSnapshot(index, snapshot)
   }
-  state.capturing = false
-  if (!current(state)) return
-  // 截图比占位高时网格会变大；用户还没缩放或拖动过就重新适配。
+  const first = state.index
+  if (!cache.snapshots.has(state.path)) await capture(first)
+  if (!active()) return
+  const snapshot = cache.snapshots.get(buttons[first].dataset.path!)
+  if (snapshot) layoutOverviewGrid.style.setProperty("--_aspect", String(snapshot.width / snapshot.height))
+  if (opening) {
+    // 先贴合画布上的键盘，再缩到全貌。
+    const keyboard = appState.layoutPath === state.path ? keyboardRect() : undefined
+    setPreviewPan(0, 0)
+    state.live.append(deviceShell)
+    frame?.append(state.live)
+    frame?.setAttribute("data-live", "pending")
+    layoutOverview.dataset.entering = ""
+    layoutOverview.hidden = false
+    if (!document.querySelector("dialog[open]")) layoutOverviewGrid.focus({ preventScroll: true })
+    if (keyboard) alignCell(state, first, keyboard)
+    place(state, true)
+    canvasWrap.dataset.layoutOverview = ""
+    void layoutOverview.offsetWidth
+    delete layoutOverview.dataset.entering
+    fitLayoutOverview()
+  }
+  const missing = buttons.map((_, index) => index).filter((index) => index !== first && !cache.snapshots.has(buttons[index].dataset.path!))
+    .sort((a, b) => Math.abs(a - first) - Math.abs(b - first))
+  for (const index of missing) {
+    while (active() && performance.now() < state.idleAt) await pause(60)
+    if (!active()) return
+    await capture(index)
+  }
+  if (!active()) return
+  if (snapshot && frame?.offsetWidth) state.maxZoom = snapshot.width * state.scale / (devicePixelRatio * frame.offsetWidth)
   if (missing.length && !state.touched) fitLayoutOverview()
+  state.capturing = false
   await goLive(state, state.index)
 }
 
 /** 开始退出：停掉截图，切到当前格子的布局。 */
-function beginClose(state: Overview): string | undefined {
+function beginClose(state: Overview): void {
   state.closing = true
   // 截图途中进入时检查器还没重建，即使布局没变也要重新选中一次。
   const rebuild = state.capturing
   state.capturing = false
-  const path = cells()[state.index]?.dataset.path
-  const button = previewLayoutRows().find((candidate) => candidate.dataset.path === path)
-  if (path && button && (appState.layoutPath !== path || rebuild)) selectLayoutFile(path)
-  return path
+  const path = state.path
+  if ((appState.layoutPath !== path || rebuild) && previewLayoutRows().some((button) => button.dataset.path === path)) selectLayoutFile(path)
 }
 
 /** 把画布交还编辑器，恢复打开前的模式与位置。 */
@@ -320,10 +351,12 @@ function restoreCanvas(state: Overview): void {
 function finishClose(): void {
   clearTimeout(appState.layoutOverview?.settleTimer)
   delete canvasWrap.dataset.layoutOverview
+  if (layoutOverview.contains(document.activeElement)) previewCanvas.focus({ preventScroll: true })
   layoutOverview.hidden = true
   delete layoutOverview.dataset.closing
   snapshotCanvases().forEach(release)
   layoutOverviewGrid.replaceChildren()
+  layoutOverviewGrid.removeAttribute("aria-activedescendant")
   appState.layoutOverview = undefined
   preview.setCrosshair(editorCrosshair.checked)
   toolbarPreview.setCrosshair(editorCrosshair.checked)
@@ -345,12 +378,11 @@ export async function closeLayoutOverview(): Promise<void> {
   const state = appState.layoutOverview
   if (!state || state.closing) return
   const index = state.index
-  const path = beginClose(state)
+  beginClose(state)
   await drawn()
   if (appState.layoutOverview !== state) return
   // 换成实时画布此刻的样子，再把画布交还编辑器。
   const snapshot = keyboardSnapshot()
-  if (snapshot && path && appState.layoutOverviewCache) appState.layoutOverviewCache.snapshots.set(path, snapshot)
   showSnapshot(index, snapshot)
   restoreCanvas(state)
   layoutOverview.dataset.closing = ""

@@ -547,13 +547,21 @@ aside:has(.raw-files:not([hidden])) #files { height: 100%; }
   position: absolute;
   inset: 0;
   z-index: 7;
-  overflow: hidden;
+  overflow: clip;
   opacity: 0;
   transition: opacity var(--duration-base) var(--ease-standard);
 }
 
 .canvas-wrap[data-layout-overview] .layout-overview {
   opacity: 1;
+}
+
+#layout-overview-hint {
+  position: absolute;
+  inset: var(--space-sm) var(--space-sm) auto;
+  text-align: center;
+  color: var(--secondary);
+  pointer-events: none;
 }
 
 .canvas-wrap[data-layout-overview] > .device-shell {
@@ -584,6 +592,7 @@ aside:has(.raw-files:not([hidden])) #files { height: 100%; }
 /* 键盘贴着格子底边，矮的面板（符号面板没有候选栏）与同一行底边、标签对齐 */
 .layout-overview-cell {
   display: flex;
+  touch-action: manipulation;
   flex-direction: column;
   justify-content: flex-end;
   gap: calc(var(--space-sm) * var(--_scale));

@@ -237,6 +237,7 @@ export const appState = {
   previewZoom: 1,
   /** 全局预览：网格的缩放与平移、当前格子（放着真正的画布）、打开前的模式与画布位置。 */
   layoutOverview: undefined as {
+    path: string
     index: number
     columns: number
     /** 网格 transform 的倍率；显示倍率是 zoom × scale。 */

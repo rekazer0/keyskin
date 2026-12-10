@@ -8,7 +8,8 @@ import { renderSourceValueThumbnail, updateSourceFindVisibility, syncInspectorSo
 import { settingsWorkspace, sidebarProjectName, documentName, canvasWrap, deviceShell, toolbarStrip, previewCanvas, toolbarCanvas, editorCrosshair, previewCoordinates, previewCoordinateX, previewCoordinateY, mobileUndoButton, undoButton, mobileRedoButton, redoButton, quickInspector, mobileInspectorGroups, bdaInspectorStateButtons, bdaConfigFieldsGroup, files, previewLayout, previewZoomOut, previewZoomFit, previewZoomIn, layoutOverview, previewModeTrigger, previewModes, toolbarMenus, candidateArea, candidateInputText, styleDetailImageButtons, workspaceImage, sourceStyleProxy, toolbarFields, keyFields, mode } from "../dom"
 import { appState } from "../state"
 import { hydrateIcons } from "../../icons"
-import { hydrateShortcuts } from "../../dom-element"
+import { bindListboxKeys, hydrateShortcuts } from "../../dom-element"
+import { layoutOverviewGrid } from "../dom"
 import { syncSinglePageInspectorGroup, setMobilePane, syncMobileInspectorGroups, syncMobileKeyPreview } from "../mobile-layout"
 import { fitCandidateInputBar, scrollSelectedSource } from "../config-context"
 import { measureCanvasWrapInnerSize, scheduleFitCanvasPreview, applyPreviewZoom, resetPreviewViewport, setPreviewPanLocked, finishPreviewPan, schedulePreviewPan, schedulePreviewGesture } from "../preview-render"
@@ -263,6 +264,16 @@ export function wireCanvasAndInspector(): void {
   const canSpacePan = () => isEditing() && !appState.layoutOverview && !deviceShell.hidden &&
     !canvasWrap.classList.contains("empty") && canvasWrap.offsetParent !== null
   const clearSpacePan = () => canvasWrap.classList.remove("preview-space-pan")
+  bindListboxKeys(layoutOverviewGrid, (option) => {
+    const state = appState.layoutOverview
+    if (state) stepLayout(Array.from(layoutOverviewGrid.children).indexOf(option) - state.index, 0)
+  }, () => {
+    const state = appState.layoutOverview
+    if (state) return {
+      length: layoutOverviewGrid.childElementCount, current: state.index, columns: state.columns,
+      at: (index) => layoutOverviewGrid.children[index] as HTMLElement | undefined,
+    }
+  })
   const showKeySpacing = (show: boolean) => {
     if (preview.showKeySpacing === show) return
     preview.showKeySpacing = show
@@ -296,7 +307,10 @@ export function wireCanvasAndInspector(): void {
       preview.cancelPointerInteraction()
     } else if (appState.layoutOverview) {
       if (typing) return
-      if (event.key === " " || event.key === "Escape") void closeLayoutOverview()
+      if (target === layoutOverviewGrid && step) return
+      if (event.key === " " && target?.matches(":focus-visible") && target.closest(".preview-toolbar button")) return
+      if (event.key === " " || event.key === "Escape" ||
+        event.key === "Enter" && target && layoutOverview.contains(target)) void closeLayoutOverview()
       else if (step) stepLayout(...step)
       else return
     } else if (event.key === "Escape" && preview.planes && !typing && !toolbarMenus.some(menu => menu.open)) {

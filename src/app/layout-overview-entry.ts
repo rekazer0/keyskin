@@ -38,6 +38,7 @@ export async function closeLayoutOverview(): Promise<void> {
 }
 
 export const fitLiveKeyboard: typeof import("./layout-overview").fitLiveKeyboard = (...args) => overview?.fitLiveKeyboard(...args)
+export const refreshLayoutOverview: typeof import("./layout-overview").refreshLayoutOverview = () => overview?.refreshLayoutOverview()
 export const fitLayoutOverview: typeof import("./layout-overview").fitLayoutOverview = (...args) => overview?.fitLayoutOverview(...args)
 export const zoomLayoutOverview: typeof import("./layout-overview").zoomLayoutOverview = (...args) => overview?.zoomLayoutOverview(...args)
 export const panLayoutOverview: typeof import("./layout-overview").panLayoutOverview = (...args) => overview?.panLayoutOverview(...args)

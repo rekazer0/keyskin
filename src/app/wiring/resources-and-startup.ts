@@ -19,7 +19,7 @@ import { setSourceDropTarget, sourceDropFolder, commitSourceUploads } from "../s
 import { closeSourceFind, updateSourceHighlight, updateInspectorView } from "../source-panel"
 import { initInspectorShell } from "../../inspector-shell.ts"
 import { collapseMobileInspector, exitMobileInspectorFullscreen } from "../mobile-inspector"
-import { closeLayoutOverview } from "../layout-overview-entry"
+import { closeLayoutOverview, refreshLayoutOverview } from "../layout-overview-entry"
 
 const isLayerImagePath = (path: string): boolean => /\.(png|psd)$/i.test(path)
 
@@ -55,6 +55,7 @@ export function wireResourcesAndStartup(): void {
     aiWorkspace?.syncAiDesignContext()
     updateDevicePreview()
     refreshPreview()
+    refreshLayoutOverview()
   })
   clearSimulationButton.addEventListener("click", clearSimulatedOutput)
   simulatedOutput.addEventListener("input", refreshSimulationPreview)

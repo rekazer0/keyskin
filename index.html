@@ -358,7 +358,10 @@
           </figure>
           <output id="preview-coordinates" aria-label="鼠标坐标" hidden><span class="preview-snap-guides" aria-hidden="true"></span><span class="preview-crosshair" aria-hidden="true"></span><span class="preview-coordinate-label">x: <span id="preview-coordinate-x">—</span>  y: <span id="preview-coordinate-y">—</span></span></output>
           <div id="preview-exploded" class="ui-exploded-preview" role="group" aria-label="图层预览" inert></div>
-          <div id="layout-overview" class="layout-overview" hidden><div id="layout-overview-grid" class="layout-overview-grid" role="group" aria-label="全部布局"></div></div>
+          <div id="layout-overview" class="layout-overview" hidden>
+            <div id="layout-overview-grid" class="layout-overview-grid" role="listbox" aria-label="全部布局" aria-describedby="layout-overview-hint" tabindex="0"></div>
+            <p id="layout-overview-hint" class="ui-field-note">双击布局或按空格进入</p>
+          </div>
         </div>
         <div class="preview-zoom-control glass-module" aria-label="画布缩放">
           <button id="preview-zoom-out" class="ui-icon-button" type="button" aria-label="缩小画布" title="缩小" data-icon="minus" data-icon-size="16"></button>

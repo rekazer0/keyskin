@@ -20,7 +20,6 @@ type ExplodedOptions = {
   available: () => boolean
   getMode: () => ExplodedLayerMode | undefined
   onModeCleared: () => void
-  setPressed: (pressed: boolean) => void
 }
 
 export function createExplodedPreview(options: ExplodedOptions): {
@@ -335,10 +334,8 @@ export function createExplodedPreview(options: ExplodedOptions): {
   })
 
   function syncAvailability(): void {
-    if (!available()) {
-      setMode()
-      if (appState.previewLayerPressed) options.setPressed(false)
-    } else scheduleLayout()
+    if (!available()) setMode()
+    else scheduleLayout()
   }
   const resize = new ResizeObserver(scheduleLayout)
   resize.observe(canvasWrap)
