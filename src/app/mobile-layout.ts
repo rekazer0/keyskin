@@ -15,7 +15,7 @@ import { updateSourceSearchStatus } from "./source-panel"
 import { aiWorkspace } from "./ai-workspace"
 import { layoutLabel } from "./file-tree"
 import { syncMobileInspectorDock } from "./mobile-inspector"
-import { playEnter, playRotation } from "../motion"
+import { playEnter, playReveal, playRotation } from "../motion"
 import { layoutConversionButton } from "./dom"
 
 export function syncSegmentedControls(): void {
@@ -108,7 +108,8 @@ export function setMobileInspectorGroup(id: string, scroll = true): void {
   revealActiveRailButton()
   if (scroll) {
     scrollToInspectorGroup()
-    playEnter(current)
+    if (mobilePortraitQuery.matches) playReveal(current)
+    else playEnter(current)
   }
   // 点击或编辑了露出一部分的分区：实际滚动前保持选中，不回跳上一组。
   if (scroll || current?.contains(document.activeElement)) pinnedScrollTop = quickInspector.scrollTop

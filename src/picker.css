@@ -71,7 +71,7 @@
   .picker-toolbar { display: flex; flex: none; flex-wrap: wrap; align-content: center; height: auto; gap: var(--space-sm); padding: var(--space-sm) var(--mobile-page-gutter); border: 0; }
   .picker-toolbar .ui-pane-header-actions { display: contents; }
   #picker-close { order: 1; margin-left: auto; }
-  .picker-toolbar .ui-search { order: 2; flex-basis: 100%; width: 100%; min-height: var(--mobile-control-height); }
+  .picker-toolbar .ui-search { order: 2; flex-basis: 100%; width: 100%; min-height: var(--mobile-control-height); border: 1px solid var(--mobile-control-border); }
   .picker-toolbar > .ui-icon-button, .picker-toolbar .ui-pane-header-actions > .ui-icon-button { min-width: var(--mobile-control-height); min-height: var(--mobile-control-height); }
   .picker-slice-actions { padding-inline: var(--mobile-page-gutter); }
   .picker-slice-actions :is(.ui-input, .ui-button) { min-height: var(--mobile-control-height); }

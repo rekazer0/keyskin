@@ -328,7 +328,7 @@
   .mobile-settings-group { flex: none; display: grid; gap: var(--space-sm); }
   .mobile-settings-group > h3 { display: flex; align-items: center; gap: var(--space-sm); margin: 0; color: var(--secondary); font-size: var(--font-size-xs); font-weight: 500; }
   .mobile-settings-group > h3 > .ui-icon { width: var(--icon-size-sm); height: var(--icon-size-sm); }
-  .mobile-settings-rows { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
+  .mobile-settings-rows { overflow: hidden; border: 1px solid var(--mobile-control-border); border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--mobile-card-shadow); }
   #settings-workspace .mobile-settings-rows > :is(.settings-row, .ui-list-item) { width: 100%; min-height: var(--mobile-primary-height); padding: var(--space-sm) var(--space-md); margin: 0; border: 0; position: relative; border-bottom: 1px solid transparent; border-radius: 0; font-size: var(--font-size-md); }
   #settings-workspace .mobile-settings-rows > :last-child { border-bottom: 0; }
   .mobile-settings-rows > .ui-list-item > :first-child { flex: 1; }
@@ -342,14 +342,14 @@
   #settings-workspace .mobile-settings-rows .ui-segmented > button { padding-inline: var(--space-sm); }
   #settings-workspace .settings-row > .settings-appearance-mode {
     flex-basis: 100%; height: auto; padding: var(--space-xs); gap: var(--space-xs);
-    border-radius: var(--radius-lg); background: var(--content);
+    border: 1px solid var(--mobile-control-border); border-radius: var(--radius-lg); background: var(--content);
   }
   #settings-workspace .settings-appearance-mode > button {
     min-height: var(--mobile-control-height); padding-inline: var(--space-2xs); border-radius: var(--radius-md); font-size: var(--font-size-xs);
   }
   .settings-appearance-mode .ui-icon { flex: none; }
   #settings-workspace .settings-appearance-mode > :is(.ui-segment-thumb, button[aria-pressed="true"]) {
-    border-radius: var(--radius-md); background: var(--accent-soft); color: var(--accent); box-shadow: none;
+    border-radius: var(--radius-md); background: var(--mobile-segment-active); color: var(--text); font-weight: var(--font-weight-semibold); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--mobile-control-border);
   }
   #settings-workspace .settings-appearance-mode[data-sliding] > button[aria-pressed="true"] { background: transparent; }
 

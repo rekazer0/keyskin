@@ -66,9 +66,9 @@ export function animateProgress(progress: HTMLProgressElement, target: number, u
 }
 
 /** 同一表面只保留最后一次反馈；减少动态效果时也取消旧动画。 */
-function animateChange(element: Element, frames: Keyframe[], duration: Duration = "base"): void {
+function animateChange(element: Element, frames: Keyframe[], duration: Duration = "base", ease: Ease = "standard"): void {
   entering.get(element)?.cancel()
-  const options = timing(duration, "standard")
+  const options = timing(duration, ease)
   if (options) entering.set(element, element.animate(frames, options))
 }
 
@@ -76,12 +76,17 @@ export function playEnter(element: Element | null | undefined, duration?: Durati
   if (element) animateChange(element, [{ opacity: 0 }, { opacity: 1 }], duration)
 }
 
-export function playPageSlide(element: Element, direction: -1 | 1): void {
-  const offset = direction === 1 ? "var(--space-xl)" : "calc(-1 * var(--space-xl))"
+export function playReveal(element: Element | null | undefined, duration: Duration = "base"): void {
+  if (element) animateChange(element, [{ opacity: 0, transform: "translateY(var(--space-xs))" }, { opacity: 1, transform: "translateY(0)" }], duration, "emphasized")
+}
+
+export function playPageSlide(element: Element, direction: -1 | 1, options?: { duration?: Duration; distance?: string }): void {
+  const distance = options?.distance ?? "var(--space-xl)"
+  const offset = direction === 1 ? distance : `calc(-1 * ${distance})`
   animateChange(element, [
     { opacity: 0, transform: `translateX(${offset})` },
     { opacity: 1, transform: "translateX(0)" },
-  ])
+  ], options?.duration, "emphasized")
 }
 
 export function playRotation(element: Element, fromDegrees: number): void {

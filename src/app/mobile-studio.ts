@@ -7,7 +7,7 @@ import { selectFile } from "./navigation"
 import { setSidebarView } from "./source-files"
 import { appState } from "./state"
 import { openResources, showResourceList } from "./resource-entry"
-import { closeDialog, playEnter } from "../motion"
+import { closeDialog, playPageSlide, playReveal } from "../motion"
 import { bindDialog } from "./ask"
 import type { WorkbenchPage } from "./mobile-workbench"
 import { $, canvasWrap, mode, settingsWorkspace, files, inspectorTabs, inspectorSourceToggle, quickInspector, sourceEditor, documentName, mobileBack, mobileMore, mobileRouteTitle, mobileRouteSubtitle, workspaceImageFigure, resourceInspector, previewLayout, dirty, mobileWorkbench, workspaceToolsDialog } from "./dom"
@@ -342,7 +342,14 @@ export function wireMobileStudio(): void {
     if (mobilePortraitQuery.matches && previousView && previousView !== view) {
       const content = view === "resources" ? resourceInspector : view === "source" ? sourceEditor
         : view === "ai" ? $("#ai-design-panel") : page === "edit" || page === "animation" ? quickInspector : null
-      playEnter(content, "slow")
+      const tabOrder: MobilePage[] = ["edit", "resources", "animation", "ai"]
+      const prevIndex = tabOrder.indexOf(previousView)
+      const nextIndex = tabOrder.indexOf(view)
+      if (content && prevIndex >= 0 && nextIndex >= 0) {
+        playPageSlide(content, nextIndex > prevIndex ? 1 : -1, { duration: "slow", distance: "var(--space-md)" })
+      } else {
+        playReveal(content, "slow")
+      }
     }
     previousView = view
   }

@@ -237,6 +237,7 @@
   --control: var(--material-control);
   --glass-surface: var(--material-glass-surface);
   --on-accent: #ffffff;        /* 强调色底上的文字/图标 */
+  --switch-thumb: var(--on-accent);
   --backdrop: rgb(18 20 25 / 28%);   /* 对话框遮罩 */
   --floating: var(--material-panel); /* 浮层底色；玻璃材质下见下方覆盖 */
   /* 画布参考线 */
@@ -544,47 +545,72 @@
     --icon-size-sm: 16px;
     --icon-size-md: 20px;
     --style-card-width: 158px;
-    --line: #DFE1E6;
-    --line-soft: #EEEEF1;
-    --line-strong: #D3D5DB;
+    --line: #E0E3EB;
+    --line-soft: #ECEEF4;
+    --line-strong: #CDD2DC;
     --text: #14161A;
     --secondary: #5B6069;
     --tertiary: #767C87;
-    --accent: #2B59FF;
-    --accent-fill: var(--accent);
-    --accent-soft: #E7EDFF;
+    --accent: #2E5BFF;
+    --accent-fill: #2E5BFF;
+    --accent-soft: #EBF0FF;
     --on-accent: #FFFFFF;
-    --material-window: #F1F1F3;
-    --material-toolbar: #F1F1F3;
+    --switch-thumb: #FFFFFF;
+    --material-window: #F3F4F7;
+    --material-toolbar: #F3F4F7;
     --material-sidebar: #FFFFFF;
     --material-inspector: #FFFFFF;
     --material-panel: #FFFFFF;
     --material-menu: #FFFFFF;
-    --material-content: #F3F3F5;
-    --material-control: #E8E8EC;
+    --material-content: #EFF1F5;
+    --material-control: #E6E9F0;
     --canvas: #E9E9EC;
     --canvas-surface: #E9E9EC;
+    --mobile-control-border: color-mix(in srgb, var(--line-strong) 55%, transparent);
+    --mobile-sheet-shadow: 0 -4px 24px rgb(18 24 40 / 8%), 0 -1px 0 rgb(18 24 40 / 5%);
+    --mobile-card-shadow: 0 1px 2px rgb(18 24 40 / 4%), 0 4px 12px rgb(18 24 40 / 3%);
+    --mobile-sheet-backdrop: rgb(14 16 22 / 36%);
+    --mobile-segment-active: #FFFFFF;
+    --mobile-switch-width: 42px;
+    --mobile-switch-height: 24px;
+    --mobile-switch-thumb: 20px;
   }
   :root[data-app-theme="dark"] {
-    --line: #30353D;
-    --line-soft: #22252A;
-    --line-strong: #3A3F47;
-    --text: #F3F4F6;
-    --secondary: #A5AAB3;
-    --tertiary: #7E848E;
-    --accent: #7C93FF;
-    --accent-soft: #1C2545;
-    --on-accent: #0B1020;
+    --line: #2C313C;
+    --line-soft: #21252E;
+    --line-strong: #3F4554;
+    --text: #F2F4F8;
+    --secondary: #9EA6B4;
+    --tertiary: #747C8C;
+    --accent: #7A96FF;
+    --accent-fill: #4B72FF;
+    --accent-soft: #1D2847;
+    --on-accent: #FFFFFF;
+    --switch-thumb: #F5F7FA;
     --material-window: #0E0F12;
     --material-toolbar: #0E0F12;
-    --material-sidebar: #17191D;
-    --material-inspector: #17191D;
-    --material-panel: #17191D;
-    --material-menu: #1E2126;
-    --material-content: #23272D;
-    --material-control: #2E323A;
+    --material-sidebar: #16181D;
+    --material-inspector: #16181D;
+    --material-panel: #16181D;
+    --material-menu: #1E2128;
+    --material-content: #20232B;
+    --material-control: #2B2F39;
     --canvas: #0A0B0D;
     --canvas-surface: #0A0B0D;
+    --mobile-control-border: rgb(255 255 255 / 7%);
+    --mobile-sheet-shadow: 0 -8px 28px rgb(0 0 0 / 48%), inset 0 1px 0 rgb(255 255 255 / 6%);
+    --mobile-card-shadow: 0 2px 10px rgb(0 0 0 / 32%), inset 0 1px 0 rgb(255 255 255 / 5%);
+    --mobile-sheet-backdrop: rgb(0 0 0 / 56%);
+    --mobile-segment-active: #2E3340;
+  }
+}
+
+@media (max-width: 950px) and (max-height: 600px) and (orientation: landscape) {
+  :root {
+    --mobile-control-border: color-mix(in srgb, var(--line-strong) 55%, transparent);
+  }
+  :root[data-app-theme="dark"] {
+    --mobile-control-border: rgb(255 255 255 / 7%);
   }
 }
 

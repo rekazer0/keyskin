@@ -1,4 +1,5 @@
 import { createIcon } from "../icons"
+import { playEnter, playReveal } from "../motion"
 import { mobilePortraitQuery } from "./canvas-interaction"
 import { appState } from "./state"
 import { mobileInspectorResize, mobileInspectorFullscreen, inspectorSourceToggle, quickInspector, inspectorPane, canvasWrap } from "./dom"
@@ -30,15 +31,19 @@ export function collapseMobileInspector(): boolean {
   return true
 }
 
-function setFullscreen(active: boolean): void {
+function setFullscreen(active: boolean, animate = false): void {
   document.documentElement.toggleAttribute("data-mobile-inspector-fullscreen", active)
   mobileInspectorFullscreen.title = mobileInspectorFullscreen.ariaLabel = active ? "退出全屏" : "全屏显示"
   mobileInspectorFullscreen.replaceChildren(createIcon(active ? "chevron-down" : "maximize"))
+  if (animate) {
+    playEnter(mobileInspectorFullscreen.firstElementChild, "fast")
+    playReveal(inspectorPane.querySelector("#quick-inspector:not([hidden]), #resource-inspector:not([hidden]), #source-editor:not([hidden]), #ai-design-panel:not([hidden])"), "base")
+  }
 }
 
-export function exitMobileInspectorFullscreen(): boolean {
+export function exitMobileInspectorFullscreen(animate = false): boolean {
   if (!document.documentElement.hasAttribute("data-mobile-inspector-fullscreen")) return false
-  setFullscreen(false)
+  setFullscreen(false, animate)
   return true
 }
 
@@ -62,9 +67,9 @@ export function wireMobileInspector(): void {
     }).catch(error => showError(error, "加载动作码选择"))
   })
   mobileInspectorFullscreen.addEventListener("click", () => {
-    if (exitMobileInspectorFullscreen()) return
+    if (exitMobileInspectorFullscreen(true)) return
     if (appState.inspectorTab === "source" && !inspectorSourceToggle.hidden) inspectorSourceToggle.click()
-    setFullscreen(true)
+    setFullscreen(true, true)
   })
 
   let drag: { id: number; startY: number; y: number; available: number; startHeight: number } | undefined
@@ -77,6 +82,7 @@ export function wireMobileInspector(): void {
     const available = inspectorPane.getBoundingClientRect().bottom - canvasWrap.getBoundingClientRect().top
     if (available <= 0) return
     drag = { id: event.pointerId, startY: event.clientY, y: event.clientY, available, startHeight: panelHeight }
+    mobileInspectorResize.dataset.dragging = "true"
     mobileInspectorResize.setPointerCapture(event.pointerId)
   })
   mobileInspectorResize.addEventListener("pointermove", event => {
@@ -91,6 +97,7 @@ export function wireMobileInspector(): void {
     if (!drag || drag.id !== event.pointerId) return
     if (dragFrame) cancelAnimationFrame(dragFrame)
     dragFrame = 0
+    delete mobileInspectorResize.dataset.dragging
     if (event.type === "pointerup") resizeFromPointer(event.clientY)
     else resizeMobileInspector(drag.startHeight)
     drag = undefined

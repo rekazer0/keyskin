@@ -431,3 +431,9 @@
 .source .tile-toolbar::after {
   content: ""; position: absolute; bottom: -1px; inset-inline: var(--space-xs); height: 1px; background: var(--line-soft); border-radius: var(--radius-full); pointer-events: none;
 }
+
+@media (max-width: 760px) and (orientation: portrait) {
+  .source .inspector-gesture { background: var(--content); border-color: var(--mobile-control-border); transition: transform var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard); }
+  .source .inspector-gesture[data-configured="false"] { background: transparent; border-color: var(--line); }
+  .source .inspector-gesture:has(input:enabled):where(:not(:focus-within)):active { transform: scale(0.97); }
+}

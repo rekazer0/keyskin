@@ -1,5 +1,6 @@
 import { element, iconButton } from "../dom-element"
 import { createIcon } from "../icons"
+import { playPageSlide } from "../motion"
 import { $, settingsWorkspace } from "./dom"
 import { ask } from "./ask"
 import { nativeSettings } from "./platform"
@@ -34,11 +35,16 @@ export function wireMobileSettings(): void {
     if (detail) copy.append(Object.assign(element("small"), { textContent: detail }))
     button.append(copy, createIcon("chevron-right"))
     button.addEventListener("click", () => {
+      const wasIndex = settingsWorkspace.dataset.mobileSettings === "index"
       const scrollTop = overview.scrollTop
       action()
       if (settingsWorkspace.dataset.mobileSettings === "detail") {
         returnLink = button
         overviewScroll = scrollTop
+        if (wasIndex && mobilePortraitQuery.matches) {
+          const content = settingsWorkspace.querySelector(".settings-content")
+          if (content) playPageSlide(content, 1, { distance: "var(--space-lg)" })
+        }
       }
     })
     host.append(button)
@@ -52,11 +58,16 @@ export function wireMobileSettings(): void {
     const value = Object.assign(element("small", "mobile-settings-value"), { textContent: "" })
     button.append(copy, value, createIcon("chevron-right"))
     button.addEventListener("click", () => {
+      const wasIndex = settingsWorkspace.dataset.mobileSettings === "index"
       const scrollTop = overview.scrollTop
       action()
       if (settingsWorkspace.dataset.mobileSettings === "detail") {
         returnLink = button
         overviewScroll = scrollTop
+        if (wasIndex && mobilePortraitQuery.matches) {
+          const content = settingsWorkspace.querySelector(".settings-content")
+          if (content) playPageSlide(content, 1, { distance: "var(--space-lg)" })
+        }
       }
     })
     host.append(button)
@@ -146,6 +157,7 @@ export function wireMobileSettings(): void {
   const back = iconButton("arrow-left", "返回设置", () => {
     showIndex()
     overview.scrollTop = overviewScroll
+    if (mobilePortraitQuery.matches) playPageSlide(overview, -1, { distance: "var(--space-lg)" })
     const target = returnLink ?? $("#settings-title")
     target.focus({ preventScroll: true })
   })
