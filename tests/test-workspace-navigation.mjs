@@ -20,17 +20,17 @@ try {
     const nav = page.locator("#workspace-navigation")
     const entry = name => nav.getByRole("button", { name, exact: true })
     assert.deepEqual(await nav.locator("[data-workspace-page]").evaluateAll(nodes => nodes.map(node => node.ariaLabel)), ["文件", "概览", "资源", "工具", "动画", "源代码", "AI 设计"])
-    assert.deepEqual(await nav.locator("button > span:last-child").allTextContents(), ["文件", "概览", "资源", "工具", "动画", "源代码", "AI 设计", "分享", "设置"])
+    assert.deepEqual(await nav.locator("button > span:last-child").allTextContents(), ["文件", "概览", "资源", "工具", "动画", "源代码", "AI 设计", "导出", "设置"])
     assert.equal(await entry("资源").isDisabled(), true)
     assert.equal(await entry("动画").isDisabled(), true)
     assert.equal(await entry("AI 设计").isDisabled(), true)
-    assert.equal(await entry("分享").isDisabled(), true)
+    assert.equal(await entry("导出").isDisabled(), true)
     await page.locator("#browser-open").setInputFiles({ name: "导航.bds", mimeType: "application/octet-stream", buffer: Buffer.from(bdsFixture()) })
     await page.waitForFunction(() => !document.querySelector("#open").disabled && !document.querySelector("#file-operation-dialog").open)
     await page.getByRole("button", { name: "编辑模式", exact: true }).click()
     await entry("文件").click()
     assert.equal(await page.locator("#file-project-chooser").isVisible(), true)
-    for (const name of ["概览", "资源", "工具", "动画", "源代码", "AI 设计", "分享"]) {
+    for (const name of ["概览", "资源", "工具", "动画", "源代码", "AI 设计", "导出"]) {
       assert.equal(await entry(name).isEnabled(), true, `${name} remains available with an open skin on the files page`)
     }
     await entry("工具").click()
@@ -58,11 +58,11 @@ try {
     assert.equal(await entry("资源").evaluate(node => node === document.activeElement), true)
     await page.keyboard.press("End")
     assert.equal(await entry("设置").evaluate(node => node === document.activeElement), true)
-    for (const [name, target] of [["源代码", "#source-editor"], ["资源", "#resource-list-view"], ["动画", ".animation-library"], ["分享", "#share-dialog"]]) {
+    for (const [name, target] of [["源代码", "#source-editor"], ["资源", "#resource-list-view"], ["动画", ".animation-library"], ["导出", "#share-dialog"]]) {
       await entry("文件").click()
       await entry(name).click()
       await page.locator(target).waitFor()
-      if (name === "分享") {
+      if (name === "导出") {
         await page.keyboard.press("Escape")
         await page.locator(target).waitFor({ state: "hidden" })
         assert.equal(await entry("文件").getAttribute("aria-current"), "page")
@@ -110,9 +110,9 @@ try {
     assert.equal(await page.locator(".animation-library").isVisible(), true)
     await entry("概览").click()
     assert.equal(await page.locator("#project-sidebar").isVisible(), false)
-    await entry("分享").click()
+    await entry("导出").click()
     await page.locator("#share-dialog").waitFor({ state: "visible" })
-    assert.equal(await entry("分享").getAttribute("aria-expanded"), "true")
+    assert.equal(await entry("导出").getAttribute("aria-expanded"), "true")
     assert.equal(await page.locator("#share-dialog:modal").count(), 1)
     await page.keyboard.press("Escape")
     await page.locator("#share-dialog").waitFor({ state: "hidden" })

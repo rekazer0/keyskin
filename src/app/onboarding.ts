@@ -99,8 +99,8 @@ function onboardingSteps(compact: boolean): TourStep[] {
     {
       target: compact ? ["#mobile-more"] : ["#workspace-export"],
       title: "保存与导出",
-      body: compact ? "顶部保存按钮保存当前皮肤；更多菜单打开分享与导出弹窗。" : "左侧「分享」集中管理保存、分享到输入法、ADB 与各格式导出。",
-      action: { hint: compact ? "打开更多，选择「保存、分享与另存为」" : "点击左侧「分享」", done: () => document.querySelector<HTMLDialogElement>("#share-dialog")!.open },
+      body: compact ? "顶部保存按钮保存当前皮肤；更多菜单打开分享与导出弹窗。" : "左侧「导出」集中管理保存、分享到输入法、ADB 与各格式导出。",
+      action: { hint: compact ? "打开更多，选择「保存、分享与另存为」" : "点击左侧「导出」", done: () => document.querySelector<HTMLDialogElement>("#share-dialog")!.open },
     },
     {
       title: "准备就绪",
