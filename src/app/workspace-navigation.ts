@@ -6,6 +6,7 @@ import { closeDialog } from "../motion"
 import { appState } from "./state"
 import { selectFile } from "./navigation"
 import { setSidebarView } from "./source-files"
+import { dismissLayoutOverview, openPreferredLayoutOverview } from "./layout-overview-entry"
 import { openResources, resourceNavigationPath } from "./resource-entry"
 import { $, canvasWrap, files, inspectorTabs, mobileExportOpen, workspaceExport, workspaceNavigation, workspaceToolsDialog, workspaceToolsContext, inspectorSourceToggle, shareDialog, resourcePageTabs, resourceTheme, mode, layout, settingsWorkspace } from "./dom"
 
@@ -65,6 +66,13 @@ export function wireWorkspaceNavigation(): void {
     if (page === "files") $("#recent-files").click()
     else if (page === "tools") workspaceToolsDialog.showModal()
     else if (appState.archive) {
+      const usesOverviewLayout = page === "overview" || page === "ai"
+      if (!usesOverviewLayout) dismissLayoutOverview()
+      else if (appState.layoutOverview && appState.sidebarView === "overview") {
+        inspectorTab(page === "ai" ? "ai" : "properties")
+        sync()
+        return
+      }
       canvasWrap.classList.remove("empty")
       if (page === "resources" || page === "animation") {
         setSidebarView("overview")
@@ -79,6 +87,7 @@ export function wireWorkspaceNavigation(): void {
         if (path) selectFile(path, source ? "source" : "overview")
         setSidebarView(source ? "source" : "overview")
         inspectorTab(source ? "source" : page === "ai" ? "ai" : "properties")
+        if (usesOverviewLayout) openPreferredLayoutOverview()
       }
     }
     sync()
@@ -101,6 +110,16 @@ export function wireWorkspaceNavigation(): void {
   })
   bindNavigationKeys(workspaceToolsDialog, "[data-workspace-tool]")
   workspaceToolsDialog.addEventListener("close", sync)
+  let previousOverviewLayout: string | undefined
+  settingsWorkspace.addEventListener("settings-enter", () => {
+    previousOverviewLayout = document.documentElement.dataset.overviewLayout
+  })
+  settingsWorkspace.addEventListener("settings-exit", () => {
+    const currentLayout = document.documentElement.dataset.overviewLayout
+    if (currentLayout === previousOverviewLayout) return
+    if (currentLayout === "global") openPreferredLayoutOverview()
+    else dismissLayoutOverview()
+  })
   const observer = new MutationObserver(sync)
   observer.observe(settingsWorkspace, { attributes: true, attributeFilter: ["hidden"] })
   observer.observe(files, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-current", "aria-selected", "hidden"] })

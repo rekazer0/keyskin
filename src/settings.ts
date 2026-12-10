@@ -22,33 +22,36 @@ export function initializeSettings(workspace: HTMLElement, setGuides: (enabled: 
   accent.addEventListener('input', apply)
   setGuides(guides.checked)
   const theme = workspace.querySelector<HTMLSelectElement>('#interface-theme')!
-  const themeList = workspace.querySelector<HTMLElement>('#settings-theme-list')!
-  for (const option of theme.options) {
-    const card = element('button', 'ui-project-card')
-    card.type = 'button'
-    card.dataset.variant = 'theme'
-    card.dataset.settingChoice = theme.id
-    card.dataset.value = option.value
-    card.setAttribute('role', 'option')
-    const image = element('img')
-    image.alt = ''
-    image.loading = 'lazy'
-    image.src = `${import.meta.env.BASE_URL}theme-previews/${option.value}.webp`
-    image.draggable = false
-    card.append(image, option.text)
-    themeList.append(card)
+  for (const list of workspace.querySelectorAll<HTMLElement>('.settings-preview-list')) {
+    const select = list.parentElement!.querySelector('select')!
+    const directory = select === theme ? 'theme-previews' : 'overview-previews'
+    for (const option of select.options) {
+      const card = element('button', 'ui-project-card')
+      card.type = 'button'
+      card.dataset.variant = 'preview'
+      card.dataset.settingChoice = select.id
+      card.dataset.value = option.value
+      card.setAttribute('role', 'option')
+      const image = element('img')
+      image.alt = ''
+      image.loading = 'lazy'
+      image.src = `${import.meta.env.BASE_URL}${directory}/${option.value}.webp`
+      image.draggable = false
+      card.append(image, option.text)
+      list.append(card)
+    }
+    bindListboxKeys(list, option => {
+      option.click()
+      option.focus()
+    })
+    new ResizeObserver(() => {
+      const card = list.querySelector<HTMLElement>('[aria-selected="true"]')
+      if (!card || !list.clientWidth) return
+      const inset = (list.firstElementChild as HTMLElement).offsetLeft
+      list.scrollLeft = Math.min(card.offsetLeft - inset, Math.max(list.scrollLeft,
+        card.offsetLeft + card.offsetWidth + inset - list.clientWidth))
+    }).observe(list)
   }
-  bindListboxKeys(themeList, option => {
-    option.click()
-    option.focus()
-  })
-  new ResizeObserver(() => {
-    const card = themeList.querySelector<HTMLElement>('[aria-selected="true"]')
-    if (!card || !themeList.clientWidth) return
-    const inset = (themeList.firstElementChild as HTMLElement).offsetLeft
-    themeList.scrollLeft = Math.min(card.offsetLeft - inset, Math.max(themeList.scrollLeft,
-      card.offsetLeft + card.offsetWidth + inset - themeList.clientWidth))
-  }).observe(themeList)
   const sync = () => {
     for (const button of workspace.querySelectorAll<HTMLButtonElement>('[data-setting-choice]')) {
       const control = input(button.dataset.settingChoice!)
@@ -56,7 +59,7 @@ export function initializeSettings(workspace: HTMLElement, setGuides: (enabled: 
         ? theme.selectedOptions[0]?.dataset.colorScheme
         : control.value
       const selected = mode === button.dataset.value
-      if (control === theme) {
+      if (button.getAttribute('role') === 'option') {
         button.setAttribute('aria-selected', String(selected))
         button.tabIndex = selected ? 0 : -1
       } else button.setAttribute('aria-pressed', String(selected))

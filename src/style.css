@@ -1900,9 +1900,24 @@ main {
 }
 
 @media (min-width: 761px) and (min-height: 601px), (min-width: 951px) {
-  body:not(.resource-workspace, .animation-workspace, :has(#files .raw-files:not([hidden]), #ai-design-panel:not([hidden]))) > main {
-    &:not(:has(.canvas-wrap.empty)) { grid-template-columns: minmax(0, 1fr) var(--space-xs) var(--inspector-width, 360px); }
-    & > #project-sidebar { display: none; }
+  body:not(.resource-workspace, .animation-workspace, :has(#files .raw-files:not([hidden]))) > main {
+    :root:where(:not([data-overview-layout="sidebar"])) & {
+      &:not(:has(.canvas-wrap.empty)) { grid-template-columns: minmax(0, 1fr) var(--space-xs) var(--inspector-width, 360px); }
+      & > #project-sidebar { display: none; }
+    }
+    :root[data-overview-layout="sidebar"] & {
+      &:not(:has(.canvas-wrap.empty)) {
+        grid-template-columns: min(var(--sidebar-width, 248px), 24vw) minmax(0, 1fr) var(--space-xs) min(var(--inspector-width, 360px), 30vw);
+      }
+      .preview-toolbar {
+        grid-template-columns: minmax(var(--control-height-md), 1fr) minmax(0, var(--preview-picker-width)) minmax(max-content, 1fr);
+      }
+      .preview-toolbar-start { display: contents; }
+      #toggle-guides { grid-column: 1; justify-self: start; }
+      #device-control { grid-column: 2; grid-row: 1; width: 100%; max-width: none; }
+      #device-control > select { width: 100%; field-sizing: fixed; }
+      #preview-layout-control { display: none; }
+    }
   }
   .sidebar > .pane-heading { display: none; }
   #files .nav-resource-inventory { display: none; }

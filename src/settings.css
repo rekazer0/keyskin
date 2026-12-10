@@ -91,8 +91,8 @@
 #settings-workspace .settings-row > span:first-child .ui-badge { margin-left: var(--space-sm); vertical-align: 1px; }
 #settings-workspace .settings-row > :is(.ui-select, .settings-secret, .model-image-name, input:not([type="checkbox"])) { flex: none; width: min(var(--settings-field-width), 55%); }
 #settings-workspace .settings-row > .ui-segmented { flex: none; }
-#settings-workspace .settings-theme-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); }
-#settings-theme-list {
+#settings-workspace .settings-preview-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); }
+.settings-preview-list {
   position: relative;
   display: grid;
   grid-auto-flow: column;
@@ -104,7 +104,10 @@
   scroll-padding-inline: var(--space-xs);
 }
 @media (pointer: fine) {
-  #settings-theme-list { scrollbar-color: var(--scrollbar-thumb) transparent; }
+  .settings-preview-list { scrollbar-color: var(--scrollbar-thumb) transparent; }
+}
+@media (max-width: 760px), (max-width: 950px) and (max-height: 600px) {
+  #settings-workspace #settings-overview-row { display: none; }
 }
 .settings-appearance-label { display: inline; }
 

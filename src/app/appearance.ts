@@ -7,6 +7,7 @@ const root = document.documentElement
 
 export function readAppearance() {
   const density = input('interface-density')
+  const overviewLayout = input('overview-layout') as HTMLSelectElement
   const accent = input('interface-accent')
   const soften = input('dark-canvas-soften') as HTMLInputElement
   const lockCanvas = input('default-canvas-locked') as HTMLInputElement
@@ -16,7 +17,9 @@ export function readAppearance() {
   const groupedInspector = input('inspector-grouped-display') as HTMLInputElement
   const reduceMotion = input('reduce-interface-motion') as HTMLInputElement
   reduceMotion.checked = localStorage.getItem(reduceMotion.id) === 'true'
-  const preferences = [density, accent, soften, lockCanvas, safe, guides, sectionScrollbar, reduceMotion, groupedInspector]
+  const preferences = [density, overviewLayout, accent, soften, lockCanvas, safe, guides, sectionScrollbar, reduceMotion, groupedInspector]
+  overviewLayout.value = localStorage.getItem(overviewLayout.id) ?? 'default'
+  if (overviewLayout.selectedIndex === -1) overviewLayout.value = 'default'
   const defaultAccent = '#3a6df0'
   density.value = localStorage.getItem(density.id) === 'compact' ? 'compact' : 'standard'
   const savedAccent = localStorage.getItem(accent.id)
@@ -32,6 +35,7 @@ export function readAppearance() {
     root.dataset.sourceSectionScrollbar = String(sectionScrollbar.checked)
     root.toggleAttribute('data-inspector-grouped-display', groupedInspector.checked)
     root.dataset.interfaceDensity = density.value
+    root.dataset.overviewLayout = overviewLayout.value
     // 默认强调色交还给主题，深色模式才能用它自己的提亮蓝
     if (accent.value.toLowerCase() === defaultAccent) for (const name of ['--accent', '--accent-soft']) root.style.removeProperty(name)
     else {

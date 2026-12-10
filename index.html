@@ -838,10 +838,15 @@
             <section class="settings-page" data-settings-panel="appearance" role="tabpanel" id="settings-panel-appearance" aria-labelledby="settings-tab-appearance">
               <section class="settings-group" aria-labelledby="settings-theme-title">
                 <h3 id="settings-theme-title">主题与显示</h3>
-                <div class="settings-row settings-theme-row">
+                <div class="settings-row settings-preview-row">
                   <span id="settings-theme-label">界面主题</span>
-                  <div id="settings-theme-list" role="listbox" aria-labelledby="settings-theme-label" aria-orientation="horizontal"></div>
+                  <div id="settings-theme-list" class="settings-preview-list" role="listbox" aria-labelledby="settings-theme-label" aria-orientation="horizontal"></div>
                   <select id="interface-theme" hidden><option value="default">默认</option><option value="refined" data-color-scheme="light">精修浅色</option><option value="workbench" data-color-scheme="dark">深色工作台</option><option value="paper" data-color-scheme="light">纸感暖色</option><option value="industrial" data-color-scheme="light">工业</option><option value="aurora" data-color-scheme="light">极光玻璃</option><option value="terminal" data-color-scheme="dark">终端</option><option value="rose-quartz" data-color-scheme="light">玫瑰石英</option><option value="deep-sea" data-color-scheme="dark">深海蓝</option></select>
+                </div>
+                <div class="settings-row settings-preview-row" id="settings-overview-row">
+                  <span id="settings-overview-label">概览布局</span>
+                  <div id="settings-overview-list" class="settings-preview-list" role="listbox" aria-labelledby="settings-overview-label" aria-orientation="horizontal"></div>
+                  <select id="overview-layout" hidden><option value="default">默认布局</option><option value="sidebar">侧边栏布局</option><option value="global">全局预览</option></select>
                 </div>
                 <div class="settings-row"><span>外观模式<small id="interface-theme-note" hidden>设计主题使用固定明暗配色</small></span><div class="ui-segmented settings-appearance-mode" role="group" aria-label="外观模式"><button type="button" data-setting-choice="app-theme" data-value="system" aria-label="跟随系统"><span class="system-symbol" data-icon="sun-moon" aria-hidden="true"></span><span class="settings-appearance-label">跟随系统</span></button><button type="button" data-setting-choice="app-theme" data-value="light" aria-label="浅色"><span class="system-symbol" data-icon="sun" aria-hidden="true"></span><span class="settings-appearance-label">浅色</span></button><button type="button" data-setting-choice="app-theme" data-value="dark" aria-label="深色"><span class="system-symbol" data-icon="moon" aria-hidden="true"></span><span class="settings-appearance-label">深色</span></button></div><select id="app-theme" aria-label="外观模式" hidden><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></div>
                 <label class="settings-row"><span>强调色</span><span class="ui-input ui-color settings-color"><input id="interface-accent" type="color" value="#3a6df0" aria-label="强调色"><output id="interface-accent-value" for="interface-accent">#3A6DF0</output></span></label>

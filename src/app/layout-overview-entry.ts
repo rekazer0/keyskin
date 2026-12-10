@@ -1,4 +1,6 @@
 import { showError } from "./file-operations"
+import { canvasWrap, deviceShell, settingsWorkspace } from "./dom"
+import { mobileLayoutQuery } from "./platform"
 import { stepPreviewLayout } from "./sidebar-layouts"
 import { appState } from "./state"
 
@@ -18,7 +20,16 @@ export async function openLayoutOverview(): Promise<void> {
 
 export function dismissLayoutOverview(): void {
   request++
+  appState.layoutOverviewReturn = false
   overview?.dismissLayoutOverview()
+}
+
+export function openPreferredLayoutOverview(): void {
+  if (document.documentElement.dataset.overviewLayout !== "global" || mobileLayoutQuery.matches ||
+    !settingsWorkspace.hidden || canvasWrap.classList.contains("empty") || deviceShell.hidden ||
+    appState.sidebarView !== "overview" ||
+    appState.resourceConfigActive || appState.animationDesignMode !== "all" || appState.layoutOverview) return
+  void openLayoutOverview()
 }
 
 export async function closeLayoutOverview(): Promise<void> {

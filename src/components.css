@@ -123,10 +123,10 @@
   .ui-inspector-source-toggle[data-variant="filled"]:not([aria-pressed="true"], :active) { background: transparent; color: var(--secondary); }
 }
 
-/* —— 首页模板与最近打开卡片 —— */
+/* —— 首页模板、最近打开与设置预览卡片 —— */
 .ui-project-card { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: var(--space-sm); min-width: 0; padding: var(--space-md); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); color: var(--text); text-align: left; cursor: default; transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard); }
-.ui-project-card[data-variant="theme"] { border: 1px solid var(--line); padding: var(--space-sm); font: inherit; font-weight: var(--font-weight-medium); }
-.ui-project-card[data-variant="theme"] > img { display: block; width: 100%; aspect-ratio: 8 / 5; object-fit: cover; border: 1px solid var(--line); border-radius: var(--radius-md); }
+.ui-project-card[data-variant="preview"] { border: 1px solid var(--line); padding: var(--space-sm); font: inherit; font-weight: var(--font-weight-medium); }
+.ui-project-card[data-variant="preview"] > img { display: block; width: 100%; aspect-ratio: 8 / 5; object-fit: cover; border: 1px solid var(--line); border-radius: var(--radius-md); }
 .ui-project-card > input[type="radio"] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: default; }
 .ui-project-card[aria-selected="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .ui-project-card:focus-visible, .ui-project-card:has(input:focus-visible) { outline: 0; box-shadow: var(--focus-ring); }

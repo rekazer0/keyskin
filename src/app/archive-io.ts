@@ -24,7 +24,7 @@ import { packageArchive as exportArchive } from "./export-entry"
 export { packageArchive as exportArchive } from "./export-entry"
 import { updateHistoryButtons, updateDirty, prepareDocumentReplacement } from "./edit-history"
 import { fileRetentionLimit, recentSourceForPath, recentTemplateForSource, recordRecentFile } from "./recent-files"
-import { dismissLayoutOverview } from "./layout-overview-entry"
+import { dismissLayoutOverview, openPreferredLayoutOverview } from "./layout-overview-entry"
 import { renderFiles } from "./file-tree"
 import { preferredPath } from "./document-context"
 import { selectFile } from "./navigation"
@@ -172,6 +172,7 @@ export async function loadArchive(
   await activateSourceWorkspace(existingSourceWorkspace, sourcePrefix)
   if (!isNew && path && !existingSourceWorkspace) startSourceWorkspace(nextArchive, path, documentName.textContent)
   updateDirty()
+  openPreferredLayoutOverview()
   clientLog.info("archive.load.finish", {
     format: nextArchive.format,
     fileCount: nextArchive.names().length,

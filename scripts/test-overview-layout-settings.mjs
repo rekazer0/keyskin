@@ -1,0 +1,142 @@
+import assert from "node:assert/strict"
+import { chromium } from "playwright"
+import { createServer } from "vite"
+import { openEditorTemplate } from "../tests/helpers/open-editor-template.mjs"
+
+const server = await createServer({ logLevel: "error", server: { host: "127.0.0.1", port: 4173, strictPort: true, hmr: false } })
+await server.listen()
+const url = `http://127.0.0.1:${server.httpServer.address().port}/`
+const browser = await chromium.launch()
+
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  const errors = []
+  page.on("pageerror", error => errors.push(error.message))
+  await page.addInitScript(() => localStorage.setItem("onboarding-tour-v1", "done"))
+  const nav = name => page.locator(`#workspace-navigation [data-workspace-page="${name}"]`)
+  const settings = page.locator("#settings-workspace")
+  const openSettings = async () => {
+    await page.locator('#workspace-navigation [data-settings-entry="settings"]').click()
+    await settings.waitFor()
+  }
+  const closeSettings = async name => {
+    await page.locator(`#settings-${name}`).click()
+    await settings.waitFor({ state: "hidden" })
+  }
+  const list = page.getByRole("listbox", { name: "概览布局", exact: true })
+  const card = name => list.getByRole("option", { name, exact: true })
+  const sidebar = page.locator("#project-sidebar")
+  const layoutPicker = page.locator("#preview-layout-control")
+  const aiPanel = page.locator("#ai-design-panel")
+  const live = page.locator('.layout-overview-frame[data-live="ready"]')
+  const globalPreview = page.locator("#layout-overview")
+  const saved = () => page.evaluate(() => localStorage.getItem("overview-layout"))
+
+  await page.goto(url)
+  await openEditorTemplate(page)
+  assert.equal(await sidebar.isHidden(), true)
+  await nav("ai").click()
+  await aiPanel.waitFor()
+  assert.equal(await sidebar.isHidden(), true)
+  assert.equal(await layoutPicker.isVisible(), true)
+  await nav("overview").click()
+  await openSettings()
+  assert.equal(await list.getByRole("option").count(), 3)
+  await page.waitForFunction(() => [...document.querySelectorAll("#settings-overview-list img")].every(img => img.naturalWidth > 0))
+  assert.equal(await card("默认布局").getAttribute("aria-selected"), "true")
+  await card("默认布局").press("End")
+  assert.equal(await card("全局预览").getAttribute("aria-selected"), "true")
+  await page.keyboard.press("ArrowLeft")
+  assert.equal(await card("侧边栏布局").getAttribute("aria-selected"), "true")
+  assert.equal(await saved(), null)
+  await closeSettings("cancel")
+  assert.equal(await sidebar.isHidden(), true)
+
+  await openSettings()
+  await card("侧边栏布局").click()
+  await closeSettings("save")
+  assert.equal(await saved(), "sidebar")
+  await sidebar.waitFor()
+  await page.setViewportSize({ width: 800, height: 750 })
+  for (const workspace of ["overview", "ai"]) {
+    await nav(workspace).click()
+    assert.equal(await sidebar.isVisible(), true)
+    assert.equal(await layoutPicker.isHidden(), true)
+    assert.equal(await page.locator("#device-control").evaluate(control => {
+      const toolbar = control.closest(".preview-toolbar")
+      const start = toolbar.querySelector("#toggle-guides").getBoundingClientRect()
+      const end = toolbar.querySelector(".preview-toolbar-end").getBoundingClientRect()
+      const bounds = control.getBoundingClientRect()
+      return getComputedStyle(control).gridColumnStart === "2" &&
+        start.right <= bounds.left && bounds.right <= end.left &&
+        end.right <= toolbar.getBoundingClientRect().right
+    }), true)
+    const next = sidebar.locator('.nav-layout:not([aria-current="true"])').first()
+    const path = await next.getAttribute("data-path")
+    await next.click()
+    assert.equal(await page.locator("#preview-layout").inputValue(), path)
+    assert.equal(await sidebar.locator('.nav-layout[aria-current="true"]').getAttribute("data-path"), path)
+    assert.equal(await aiPanel.isVisible(), workspace === "ai")
+  }
+  await page.locator("#device").selectOption("canvas-gray")
+  assert.equal(await page.locator("#canvas-background").inputValue(), "gray")
+  await page.locator("#device").selectOption("canvas-checkerboard")
+
+  await openSettings()
+  await card("全局预览").click()
+  await closeSettings("save")
+  assert.equal(await saved(), "global")
+  assert.equal(await sidebar.isHidden(), true)
+  await live.waitFor()
+  await aiPanel.waitFor()
+  await nav("source").click()
+  await globalPreview.waitFor({ state: "hidden" })
+  await sidebar.locator(".raw-files").waitFor()
+  assert.equal(await layoutPicker.isVisible(), true)
+  assert.equal(await page.locator("#mode").inputValue(), "edit")
+  await nav("overview").click()
+  await live.waitFor()
+  await page.keyboard.press("Space")
+  await globalPreview.waitFor({ state: "hidden" })
+  assert.equal(await page.locator("#mode").inputValue(), "edit")
+  await page.keyboard.press("Escape")
+  await live.waitFor()
+  await nav("ai").click()
+  await aiPanel.waitFor()
+  await live.waitFor()
+  await page.keyboard.press("Space")
+  await globalPreview.waitFor({ state: "hidden" })
+  assert.equal(await aiPanel.isVisible(), true)
+
+  await page.reload()
+  await openEditorTemplate(page)
+  await live.waitFor()
+  await openSettings()
+  assert.equal(await card("全局预览").getAttribute("aria-selected"), "true")
+  await card("默认布局").click()
+  await closeSettings("cancel")
+  await live.waitFor()
+  await openSettings()
+  await card("默认布局").click()
+  await closeSettings("save")
+  await globalPreview.waitFor({ state: "hidden" })
+  assert.equal(await saved(), "default")
+  assert.equal(await sidebar.isHidden(), true)
+  assert.deepEqual(errors, [])
+  await page.close()
+
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  await phone.addInitScript(() => {
+    localStorage.setItem("overview-layout", "global")
+    localStorage.setItem("onboarding-tour-v1", "done")
+  })
+  await phone.goto(url)
+  await openEditorTemplate(phone)
+  assert.equal(await phone.locator("#layout-overview").isHidden(), true)
+  assert.equal(await phone.locator("#project-sidebar").isHidden(), true)
+  await phone.close()
+  console.log("概览布局设置通过桌面与手机检查")
+} finally {
+  await browser.close()
+  await server.close()
+}

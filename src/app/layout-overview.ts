@@ -318,6 +318,7 @@ function restoreCanvas(state: Overview): void {
 }
 
 function finishClose(): void {
+  clearTimeout(appState.layoutOverview?.settleTimer)
   delete canvasWrap.dataset.layoutOverview
   layoutOverview.hidden = true
   delete layoutOverview.dataset.closing
@@ -333,8 +334,8 @@ function finishClose(): void {
 /** 立即退出全局预览，不做动画（回到启动页、打开别的皮肤时）。 */
 export function dismissLayoutOverview(): void {
   const state = appState.layoutOverview
-  if (!state || state.closing) return
-  beginClose(state)
+  if (!state) return
+  if (!state.closing) beginClose(state)
   restoreCanvas(state)
   finishClose()
 }
@@ -346,6 +347,7 @@ export async function closeLayoutOverview(): Promise<void> {
   const index = state.index
   const path = beginClose(state)
   await drawn()
+  if (appState.layoutOverview !== state) return
   // 换成实时画布此刻的样子，再把画布交还编辑器。
   const snapshot = keyboardSnapshot()
   if (snapshot && path && appState.layoutOverviewCache) appState.layoutOverviewCache.snapshots.set(path, snapshot)
@@ -357,12 +359,15 @@ export async function closeLayoutOverview(): Promise<void> {
     await nextFrame()
     await drawn()
     await nextFrame()
+    if (appState.layoutOverview !== state) return
     alignCell(state, index, keyboardRect())
     place(state)
     await settle(layoutOverviewGrid)
   }
+  if (appState.layoutOverview !== state) return
   delete canvasWrap.dataset.layoutOverview
   await settle(layoutOverview)
+  if (appState.layoutOverview !== state) return
   finishClose()
   appState.layoutOverviewReturn = true
 }
