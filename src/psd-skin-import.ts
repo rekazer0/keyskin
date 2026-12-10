@@ -1,7 +1,7 @@
 import { ColorMode, getLayerCanvas, getLayerImageData, readPsd, type Layer, type Psd } from "ag-psd"
 import { strFromU8, strToU8, unzipSync } from "fflate"
 import { SkinArchive } from "./skin.ts"
-import { encodePng, type RgbaImage } from "./ssf/ssf-png.ts"
+import { encodePng, type RgbaImage } from "./png-codec.ts"
 import { crc32 } from "./zip-write.ts"
 import { isPsdFile, maxPsdBytes, maxPsdLayouts, psdAssetsGroup, psdBoardId, psdBubbleGroup, psdBundleMarker, psdKeyActions, psdPanelGroup, psdToolbarGroup,
   readPsdSkinMetadata, type PsdBox, type PsdLayoutInfo, type PsdSkinKey } from "./psd-skin-metadata.ts"

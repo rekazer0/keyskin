@@ -2,8 +2,8 @@ import { bindDialog, confirmDeletion } from "./ask"
 import { bindListboxKeys, element, emptyState, searchField } from "../dom-element.ts"
 import { createIcon } from "../icons.ts"
 import { closeDialog } from "../motion.ts"
-import { pngSize } from "../ssf/ssf-png.ts"
-import { isSoundPath, soundMimeType, soundPathForFilename } from "../sounds.ts"
+import { pngSize } from "../png-size.ts"
+import { isSoundPath, soundMimeType, soundPathForFilename } from "../sound-paths.ts"
 import { styleCategory, styleTypeOptions } from "../style-card.ts"
 import { appState } from "./state"
 import { availableStyleIDs, canAddStyle, removeUnusedStyles, styleConfigDocument, styleKind, styleSoundFile } from "./style-picker"
@@ -13,7 +13,7 @@ import { requestEditMode } from "./mobile-layout"
 import { selectFile } from "./navigation"
 import { visualResolver } from "./document-context"
 import { orientation, theme } from "./dom"
-import { palmStyleImage } from "./sxi-styles"
+import { palmInspector } from "./format-modules"
 import { styleConfigPath } from "./config-context"
 import { openResources } from "./resource-navigation"
 import { selectGalleryItem } from "./resource-gallery"
@@ -55,7 +55,7 @@ export function resourceInventoryItems(): InventoryItem[] {
       const path = resolver?.imagePath?.(id, pressed)
       const label = `样式 ${id} · ${pressed ? "按下" : "正常"}`
       if (path && (!resolver?.sourceSize || resolver.sourceSize(id, pressed))) { addUse(path); continue }
-      const reference = archive.format === "sxi" ? palmStyleImage(id, pressed) : ["bdi", "bds"].includes(archive.format)
+      const reference = archive.format === "sxi" ? palmInspector!.palmStyleImage(id, pressed) : ["bdi", "bds"].includes(archive.format)
         ? (pressed ? styles?.get(`STYLE${id}`, "HL_IMG") : undefined) ?? styles?.get(`STYLE${id}`, "NM_IMG") : undefined
       if (reference?.trim()) items.push({ id: `missing-image:${id}:${pressed}`, title: `图片或切片缺失 · ${reference}`, detail: label, status: "missing", icon: "image-off", open: () => openStyleReferenceEditor(id) })
     }

@@ -19,7 +19,7 @@ import { populateKeyInspector } from "./key-inspector"
 import { updateSourceHighlight } from "./source-panel"
 import { scrollSelectedSource, styleConfigPath, genConfigPath, currentConfigPath, layoutSource } from "./config-context"
 import { compositionSkinState, deleteBackward, deleteForward, moveCaretVertical, moveCaret, insertText } from "../simulation.ts"
-import { decodeAiffPcm, soundMimeType, soundPathForFilename, soundFilenameForKey } from "../sounds.ts"
+import { soundMimeType, soundPathForFilename, soundFilenameForKey } from "../sound-paths.ts"
 import { cachedIniDocument } from "./style-document"
 import { previewStateFromAction, previewToggleStateFromAction, previewStateTransitionFromAction, previewPageTransition, skinStateFallbackText } from "../actions.ts"
 import { stateStyleValue, stateTipSection } from "../panel-tools.ts"
@@ -386,6 +386,7 @@ async function playDecodedSound(path: string, bytes: Uint8Array, audio: HTMLAudi
       buffer = await appState.keySoundContext.decodeAudioData(new Uint8Array(bytes).buffer)
     } catch (error) {
       if (/^FORM$/.test(new TextDecoder("ascii").decode(bytes.subarray(0, 4)))) {
+        const { decodeAiffPcm } = await import("../sounds.ts")
         const decoded = decodeAiffPcm(bytes)
         buffer = appState.keySoundContext.createBuffer(decoded.channelData.length, decoded.samplesDecoded, decoded.sampleRate)
         decoded.channelData.forEach((channel, index) => buffer!.copyToChannel(new Float32Array(channel), index))

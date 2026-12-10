@@ -4,8 +4,6 @@ import { preview, toolbarPreview, source } from "./canvas-interaction"
 import { appState } from "./state"
 import { updateSourceHighlight } from "./source-panel"
 
-export { sourceDirectoryInitialization } from "./source-directory"
-
 export function applyEditorCrosshairSetting(): void {
   const state = editorCrosshair.checked ? "on" : "off"
   deviceShell.dataset.crosshair = state

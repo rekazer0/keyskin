@@ -1,6 +1,6 @@
 import { cloneJson } from "../clone-json.ts"
 // Android NinePatchDrawable keeps atlas borders in device pixels; bake them at the layout's scale.
-import { decodePng, encodePng, MAX_PIXELS, nineSliceImage, type RgbaImage } from "../ssf/ssf-png.ts"
+import { decodePng, encodePng, MAX_PIXELS, nineSliceImage, type RgbaImage } from "../png-codec.ts"
 import { fingerprint } from "../ssf/ssf-cache.ts"
 import { numbers } from "./palm-board.ts"
 import { candidateDimensions } from "./palm-export-layout.ts"

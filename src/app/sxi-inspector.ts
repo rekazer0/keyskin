@@ -7,7 +7,7 @@ import { isListCell } from "../layout.ts"
 import { palmBoardLabel, palmPartLabel } from "../palm/palm-labels.ts"
 import { palmInspectorCollection, palmInspectorModel } from "../palm/palm-inspector.ts"
 import { typographyRows } from "./typography"
-import { skinFontChoices } from "./skin-fonts"
+import { skinFontChoices } from "./font-choices"
 import { addPalmStyle } from "../palm/palm-style-edit.ts"
 import { asObject, type Json, type JsonObject } from "../palm/sxi-ini.ts"
 import { SXI_SKIN_PATH } from "../palm/sxi-json.ts"
@@ -20,9 +20,9 @@ import { palmStylePointer } from "./sxi-styles"
 import { sxiAnimationInspector } from "./format-modules"
 
 import { resizeSelectedKeys, selectedRects } from "./key-editing"
-import { geometryPreview } from "./geometry-preview"
-import { toolbarIconSection } from "./toolbar-icon-inspector"
 import { skinMetadataSections } from "./skin-metadata"
+import { mobilePortraitQuery } from "./canvas-interaction"
+import { syncMobileInspectorGroups } from "./mobile-layout"
 
 // Board parts a canvas selection can stand for, by the section the renderer gives them.
 const PART_SECTIONS: Record<string, string> = {
@@ -167,8 +167,18 @@ function palmKeyGroups(skin: JsonObject, models: SxiPointer[], layer?: PreviewLa
   const gestureGroup = renderSxiGroup("手势", [], { extra: gestureRows(gestureBlock, ["values"], gestures) })
   gestureGroup?.querySelector("h3")?.append(count)
   const rects = selectedRects()
+  const layoutGroup = renderSxiGroup("布局", [{ targets: models, only: LAYOUT_FIELDS, expect: ["rect", "hit_rect"], note }])
+  if (layoutGroup && rects.length && !mobilePortraitQuery.matches) {
+    const placeholder = document.createComment("geometry-preview")
+    layoutGroup.querySelector("h3")?.after(placeholder)
+    const archive = appState.archive, path = appState.selectedPath
+    void import("./geometry-preview").then(({ geometryPreview }) => {
+      if (appState.archive !== archive || appState.selectedPath !== path || !placeholder.isConnected || mobilePortraitQuery.matches) return
+      placeholder.replaceWith(geometryPreview(rects, isEditing() ? values => resizeSelectedKeys(values.map((rect, index) => ({ ...rect, section: rects[index].section }))) : undefined))
+    })
+  }
   return [
-    renderSxiGroup("布局", [{ targets: models, only: LAYOUT_FIELDS, expect: ["rect", "hit_rect"], note }], { extra: rects.length ? [geometryPreview(rects, isEditing() ? values => resizeSelectedKeys(values.map((rect, index) => ({ ...rect, section: rects[index].section }))) : undefined)] : [] }),
+    layoutGroup,
     styleGroup(), soundGroup(), animationGroup(), textGroup(),
     gestureGroup,
     renderSxiGroup("状态", [{ targets: models, only: ["fix_a"] }]),
@@ -220,7 +230,17 @@ export function populateSxiInspector(container: HTMLElement, layer?: PreviewLaye
     if (text.length) groups.push(renderSxiGroup("气泡文字", text))
   }
   container.append(...groups.filter((group): group is HTMLElement => Boolean(group)))
-  if (!candidateBackground && selected.kind === "part" && selected.pointer[2] === "c") container.append(toolbarIconSection())
+  if (!candidateBackground && selected.kind === "part" && selected.pointer[2] === "c") {
+    const placeholder = document.createComment("toolbar-icons")
+    container.append(placeholder)
+    const archive = appState.archive, path = appState.selectedPath
+    void import("./toolbar-icon-inspector").then(({ toolbarIconSection }) => {
+      if (appState.archive === archive && appState.selectedPath === path && placeholder.isConnected) {
+        placeholder.replaceWith(toolbarIconSection())
+        syncMobileInspectorGroups()
+      }
+    })
+  }
   container.dataset.path = appState.selectedPath
   return container.childElementCount > 0
 }
@@ -261,4 +281,6 @@ export { addPalmStyle, palmStyleLocation, palmTilePointer, palmTileSlices, remap
 export { PalmStyles } from "../palm/palm-styles.ts"
 export { PALM_ANIMATION_EVENTS } from "../palm/sxi-animation.ts"
 export { sxiSectionRanges } from "../palm/sxi-edit.ts"
+export { actionText } from "../palm/sxi-ini.ts"
+export { encodeSkinJson, parseSkinJson, sxiFragment, sxiFragmentPath } from "../palm/sxi-json.ts"
 export { boardFileName } from "../palm/sxi-layout.ts"

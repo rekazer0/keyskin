@@ -1,4 +1,4 @@
-import { openAnimationWorkspace } from "./animation-resource"
+import { openAnimationWorkspace } from "./animation-entry"
 import { syncMobileHome } from "./mobile-home"
 import { mobileLayoutQuery, mobilePortraitQuery } from "./canvas-interaction"
 import { setMobilePane, selectChoice } from "./mobile-layout"
@@ -6,11 +6,10 @@ import { exitMobileInspectorFullscreen } from "./mobile-inspector"
 import { selectFile } from "./navigation"
 import { setSidebarView } from "./source-files"
 import { appState } from "./state"
-import { showResourceList } from "./resource-inspector"
-import { openResources } from "./resource-navigation"
+import { openResources, showResourceList } from "./resource-entry"
 import { closeDialog, playEnter } from "../motion"
 import { bindDialog } from "./ask"
-import { wireMobileWorkbench, openCanvasOptions, type WorkbenchPage } from "./mobile-workbench"
+import type { WorkbenchPage } from "./mobile-workbench"
 import { $, canvasWrap, mode, settingsWorkspace, files, inspectorTabs, inspectorSourceToggle, quickInspector, sourceEditor, documentName, mobileBack, mobileMore, mobileRouteTitle, mobileRouteSubtitle, workspaceImageFigure, resourceInspector, previewLayout, dirty, mobileWorkbench, workspaceToolsDialog } from "./dom"
 import { element } from "../dom-element"
 import { bindNavigationKeys } from "./navigation-keys"
@@ -115,6 +114,18 @@ function openAi(): void {
   inspectorTabs.querySelector<HTMLButtonElement>('[data-inspector-tab="ai"]')?.click()
 }
 
+let workbenchMod: Promise<typeof import("./mobile-workbench")> | undefined
+function ensureWorkbench(openPage: (page: WorkbenchPage) => void) {
+  workbenchMod ??= import("./mobile-workbench").then((module) => {
+    module.wireMobileWorkbench(openPage)
+    return module
+  }).catch((error) => {
+    workbenchMod = undefined
+    throw error
+  })
+  return workbenchMod
+}
+
 function openPage(page: WorkbenchPage): void {
   if (page === "resources") {
     if (appState.animationDesignMode !== "all") goEdit()
@@ -131,7 +142,7 @@ function openPage(page: WorkbenchPage): void {
   } else if (page === "tools") {
     workspaceToolsDialog.showModal()
   } else if (page === "canvas-options") {
-    openCanvasOptions()
+    void ensureWorkbench(openPage).then(({ openCanvasOptions }) => openCanvasOptions())
   } else if (page === "settings") {
     document.querySelector<HTMLButtonElement>('[data-settings-entry="settings"]')?.click()
   }
@@ -233,7 +244,8 @@ export function wireMobileStudio(): void {
     retry.textContent = action === "保存" ? "重试保存" : action === "另存为" ? "重试另存为" : "重试导出"
   }).observe(operationDialog, { attributes: true, subtree: true, attributeFilter: ["data-outcome", "data-stage", "disabled"] })
 
-  wireMobileWorkbench(openPage)
+  $("#mobile-more").addEventListener("click", () => void ensureWorkbench(openPage).then(({ openWorkbench }) => openWorkbench()))
+  $("#mobile-canvas-options").addEventListener("click", () => void ensureWorkbench(openPage).then(({ openCanvasOptions }) => openCanvasOptions()))
   bindDialog(mobileWorkbench)
   mobileBack.addEventListener("click", back)
 

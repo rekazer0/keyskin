@@ -3,14 +3,10 @@
 // (sxi-to-baidu.ts).
 
 import { ACTION_CODES } from "./palm-ini.ts"
-import { PALM_INT_MAX, type PalmJSONValue } from "./palm-json.ts"
+import { PALM_INT_MAX } from "./palm-json.ts"
+import { asObject, type Json, type JsonObject } from "../json-value.ts"
 
-export type Json = PalmJSONValue
-export type JsonObject = Record<string, Json>
-
-export function asObject(value: Json): JsonObject | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : undefined
-}
+export { asObject, type Json, type JsonObject }
 
 export function numberText(value: Json): string | undefined {
   if (typeof value !== "number") return

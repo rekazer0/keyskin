@@ -10,7 +10,7 @@ import { selectResourceImage } from "./resource-inspector"
 import { bdaImageTiles, drawAtlas, populateTileInspector, resourceImageSlices } from "./tile-editing"
 import { section } from "./property-rows"
 import { openImageParameters } from "./source-panel"
-import { SXI_SKIN_PATH } from "../palm/sxi-json.ts"
+import { SXI_SKIN_PATH } from "./skin-path"
 
 export function openResourceImageParameters(path: string, index: number, usage?: BdaTileUsage): void {
   if (appState.archive?.format === "bda") {

@@ -7,7 +7,7 @@ import { encodedField, encodeVarint, join, rawFields, updateBdaAnimationEffect }
 import { IniDocument } from "./ini.ts"
 import { legacyAnimationReferences, legacyAnimationValueParts, parseLegacyAnimationFile, type LegacyAnimationEntry, type LegacyAnimationReference } from "./legacy-animation.ts"
 import { SkinArchive } from "./skin.ts"
-import { cropImage, decodePng, encodePng } from "./ssf/ssf-png.ts"
+import { cropImage, decodePng, encodePng } from "./png-codec.ts"
 
 const SIMPLE = ["group", "alpha", "scale", "shift", "rotate"] as const
 const COMPLEX = ["frame", "image", "emitter", "lottie", "video"] as const

@@ -1,5 +1,5 @@
 import { writeIosToolbarMenu } from "../ios-toolbar.ts"
-import { decodePng, encodePng, placeImage, resizeImage } from "../ssf/ssf-png.ts"
+import { decodePng, encodePng, placeImage, resizeImage } from "../png-codec.ts"
 import { numbers } from "./palm-board.ts"
 import { asObject, type JsonObject } from "./sxi-ini.ts"
 import { candidateDimensions } from "./palm-export-layout.ts"

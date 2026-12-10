@@ -1,5 +1,5 @@
 import { trimHistory, type Change } from "../history.ts"
-import { decodePng } from "../ssf/ssf-png.ts"
+import { decodePng } from "../png-codec.ts"
 import { appState } from "./state"
 
 type FileChange = Exclude<Change, { kind: "batch" }>

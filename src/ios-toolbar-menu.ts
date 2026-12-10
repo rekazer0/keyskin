@@ -1,5 +1,5 @@
-import { parseXmlPlist } from "./palm/palm-plist.ts"
-import { asObject } from "./palm/sxi-ini.ts"
+import { parseXmlPlist } from "./xml-plist.ts"
+import { asObject } from "./json-value.ts"
 
 // 百度 iOS 菜单功能 ID；名称和顺序与当前客户端一致，不依赖皮肤可改写的标题或图片名。
 const FUNCTIONS = [

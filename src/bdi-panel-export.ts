@@ -4,7 +4,8 @@ import { IniDocument } from "./ini.ts"
 import { appendStyle } from "./ios-toolbar.ts"
 import { foregroundLayerRect } from "./preview-draw.ts"
 import { offsetFromSection, paddedRect, previewItems, type PreviewItem, type Rect } from "./preview-items.ts"
-import { compositeImage, cropImage, decodePng, encodePng, MAX_PIXELS, pngSize, type RgbaImage } from "./ssf/ssf-png.ts"
+import { pngSize } from "./png-size.ts"
+import { compositeImage, cropImage, decodePng, encodePng, MAX_PIXELS, type RgbaImage } from "./png-codec.ts"
 import { tileSlices } from "./tiles.ts"
 
 const integerRect = (r: Rect) => [r.x, r.y, r.width, r.height].every(Number.isSafeInteger) && r.width > 0 && r.height > 0

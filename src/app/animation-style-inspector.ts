@@ -3,7 +3,7 @@ import { type AnimationStyleItem, type AnimationStyleList } from "../animation-i
 import { section } from "./property-rows"
 import { element } from "../dom-element.ts"
 import { styleCard } from "../style-card.ts"
-import { asObject } from "../palm/sxi-ini.ts"
+import { asObject } from "../json-value.ts"
 import { styleConfigPath } from "./config-context"
 import { documentFields, selectedKeyName, selectedKeyContext, selectedKeyPreview } from "./dom"
 import { createIcon } from "../icons.ts"

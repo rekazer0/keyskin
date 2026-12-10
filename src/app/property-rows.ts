@@ -6,7 +6,7 @@
  */
 import { drawVisualPreview, type Visual } from "../atlas.ts"
 import { element, iconButton } from "../dom-element.ts"
-import { fontControl, type FontChoice } from "./font-picker.ts"
+import { type FontChoice } from "./font-choices.ts"
 import { createIcon } from "../icons.ts"
 import { stepNumber } from "../number-input-wheel.ts"
 import { styleReferenceAddButton, styleReferenceCard } from "../style-card.ts"
@@ -176,13 +176,41 @@ export function section(title: string, rows: HTMLElement[] = [], options: { clas
   return node
 }
 
+let fontPickerMod: typeof import("./font-picker.ts") | undefined
+
+function lazyFontControl(spec: { value: string; choices: FontChoice[]; placeholder?: string }, label: string, commit: (value: string) => void, state: { editable: boolean; mixed?: boolean }): HTMLElement {
+  if (fontPickerMod) return fontPickerMod.fontControl(spec, label, commit, state)
+  const wrap = element("span", "ui-input ui-font-control")
+  const input = element("input")
+  input.value = spec.value
+  input.placeholder = state.mixed ? "混合" : spec.placeholder ?? "系统默认"
+  input.setAttribute("aria-label", label)
+  input.disabled = !state.editable
+  input.addEventListener("change", () => commit(input.value.trim()))
+  const button = element("button", "ui-button ui-font-picker")
+  button.type = "button"
+  button.setAttribute("aria-label", `选择${label}`)
+  button.setAttribute("aria-haspopup", "dialog")
+  button.disabled = !state.editable
+  button.append(createIcon("chevron-down", 14))
+  wrap.append(input, button)
+  void import("./font-picker.ts").then((module) => {
+    fontPickerMod = module
+    if (!wrap.isConnected) return
+    const control = module.fontControl(spec, label, commit, state)
+    if (button.id) control.querySelector("button.ui-font-picker")!.id = button.id
+    wrap.replaceWith(control)
+  })
+  return wrap
+}
+
 /** 不带行的控件本身：给仍自己拼行的旧检查器用（configValueControl、numberParts）。 */
 export function fieldControl<S extends FieldSpec>(spec: S, label: string, commit: Commit<S>, state: { editable: boolean; mixed?: boolean }): HTMLElement {
   const disabled = !state.editable
   const send = (value: unknown, edit: Edit) => { if (!disabled) commit(value as Values[S["kind"]], edit) }
   const placeholder = state.mixed ? "混合" : "未设置"
   switch (spec.kind) {
-    case "font": return fontControl(spec, label, value => send(value, {}), state)
+    case "font": return lazyFontControl(spec, label, value => send(value, {}), state)
     case "text": {
       const box = element("span", "ui-input")
       const input = textInput(spec.value, label, placeholder, disabled)

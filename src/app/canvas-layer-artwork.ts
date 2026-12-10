@@ -1,6 +1,6 @@
 import { designPixelBudget } from "../raster-budget.ts"
 import { alphaMask, detectGridCells } from "../layout-scan.ts"
-import { isPng } from "../ssf/ssf-png.ts"
+import { isPng } from "../png-size.ts"
 import { paintPreview, inkExtent } from "../preview-paint.ts"
 import { constrainedCanvasSize, nineSliceRegion } from "../preview-draw.ts"
 import { foregroundSlot, type PreviewLayer } from "../preview-planes.ts"

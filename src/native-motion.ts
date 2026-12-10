@@ -6,7 +6,6 @@
 import type { Visual } from "./atlas.ts"
 import { drawVisual, withTransform } from "./preview-draw.ts"
 import type { Rect } from "./preview-items.ts"
-import { decodeGifFrames } from "./gif-frames.ts"
 
 export type Pair = readonly [number, number]
 
@@ -177,6 +176,7 @@ async function decode(bytes: Uint8Array, type: string): Promise<Frame[]> {
     }
   }
   if (type === "image/gif") {
+    const { decodeGifFrames } = await import("./gif-frames.ts")
     const frames = await decodeGifFrames(bytes).catch(() => [])
     if (frames.length) return frames
   }

@@ -10,7 +10,7 @@ import { textDocument, visualResolver } from "./document-context"
 import { genConfigPath, keyboardContext, refreshToolbarPreview, legacyAnimationConfigPath, styleConfigPath, toolbarConfigPath, isToolbarPath, layoutSource } from "./config-context"
 import { deviceSpec, keyboardPreviewGeometry, showsKeyboardAccessories } from "../devices.ts"
 import { skinPlatform } from "./document-context"
-import { parseLegacyAnimation } from "../preview-animation.ts"
+import { loadedPreviewAnimation, loadPreviewAnimation } from "../preview-animation-loader.ts"
 import { parseLegacyHint } from "../preview-hints.ts"
 import { bdiPinyinListSymbols, previewItems, previewStateImpact, previewSurfaceHeight, previewContentVerticalBounds, type PreviewItem } from "../preview-items.ts"
 import { IniDocument } from "../ini.ts"
@@ -188,11 +188,17 @@ export function refreshPreview(): void {
     ? { styles: layouts.readIni(styleConfigPath()), animations: layouts.readIni(legacyAnimationPath) }
     : undefined
   // 面板的显示动画（SHOW_ANIM）在面板出现时自己播，按键的按下动画只在按下时播。
-  const legacyAnimation = legacyActions
-    ? parseLegacyAnimation(legacyActions.styles, legacyActions.animations)
+  const previewAnim = legacyActions ? loadedPreviewAnimation() : undefined
+  if (legacyActions && !previewAnim) {
+    void loadPreviewAnimation().then(() => {
+      if (appState.archive === currentArchive) refreshPreview()
+    })
+  }
+  const legacyAnimation = legacyActions && previewAnim
+    ? previewAnim.parseLegacyAnimation(legacyActions.styles, legacyActions.animations)
     : undefined
-  const legacyShowAnimation = legacyActions
-    ? parseLegacyAnimation(legacyActions.styles, legacyActions.animations, "SHOW_ANIM")
+  const legacyShowAnimation = legacyActions && previewAnim
+    ? previewAnim.parseLegacyAnimation(legacyActions.styles, legacyActions.animations, "SHOW_ANIM")
     : undefined
   preview.setLegacyAnimation(legacyAnimation)
   preview.setLegacyShowAnimation(legacyShowAnimation)

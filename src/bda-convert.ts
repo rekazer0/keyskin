@@ -6,8 +6,8 @@ import { buildLegacyMotion, legacyMotionIni, legacyStyleProp, type LegacyMotionB
 import { IniDocument } from "./ini.ts"
 import { scaleIniDocument } from "./panel-tools.ts"
 import { SkinArchive } from "./skin.ts"
-import { soundPathForFilename } from "./sounds.ts"
-import { pngSize } from "./ssf/ssf-png.ts"
+import { soundPathForFilename } from "./sound-paths.ts"
+import { pngSize } from "./png-size.ts"
 import { resolveFontReference } from "./font-files.ts"
 
 /** Sound styles sit above the image/color/text ranges used by bdaStyleID. */

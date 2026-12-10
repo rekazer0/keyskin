@@ -3,9 +3,9 @@ import type { Preview } from "../preview.ts"
 import type { AiSession } from "./ai-sessions"
 import type { StyleLibraryPreview } from "../picker-window"
 // 编辑器的全部可变状态（原 main.ts 顶层 let）。各模块通过 appState.x 读写。
-import { SkinArchive } from "../skin.ts"
+import type { SkinArchive } from "../skin.ts"
 import type { UnwatchFn } from "@tauri-apps/plugin-fs"
-import { IniDocument } from "../ini.ts"
+import type { IniDocument } from "../ini.ts"
 import type { Change } from "../history.ts"
 import type { AtlasDraftSnapshot } from "./atlas-draft"
 import type { AiDraft } from "./types"
@@ -28,7 +28,7 @@ import type { createAnimationWorkspace } from "../animation-workspace"
 import type { VisualResolver } from "../atlas.ts"
 import type { SourceEditorValueRange } from "../lazy-source-editor.ts"
 import type { WindowMaterialKind } from "./types"
-import type { JsonObject } from "../palm/sxi-ini.ts"
+import type { JsonObject } from "../json-value.ts"
 import type { SsfPackage } from "../ssf/ssf-package.ts"
 type CandidateSelection = boolean | "input" | "parts"
 
@@ -173,7 +173,7 @@ export const appState = {
   bdaSliceReturn: undefined as { path: string; styleID: string; styleReturnPath: string; styleReturnCandidate: CandidateSelection } | undefined,
   selectedResourcePath: "",
   tilePath: "",
-  tileDocument: IniDocument.parse(""),
+  tileDocument: undefined as IniDocument | undefined,
   atlasGuidesVisible: true,
   atlasEdits: undefined as Map<string, Exclude<Change, { kind: "batch" }>> | undefined,
   atlasHistory: { undo: [] as AtlasDraftSnapshot[], redo: [] as AtlasDraftSnapshot[] },

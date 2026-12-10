@@ -629,6 +629,8 @@ export function decorateStyleAnimationField(row: HTMLElement, styleID: string, k
   }))
 }
 
+export { LEGACY_ANIMATION_FIELDS } from "../legacy-animation.ts"
+
 /** 对象头：动效设计 / 粒子设计与文件位置。 */
 export function legacyAnimationInspectorTitle(): { name: string; context: string } | undefined {
   if (!isLegacyAnimationDocument()) return undefined

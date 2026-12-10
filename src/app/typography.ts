@@ -1,7 +1,7 @@
 // 所有皮肤共用的文字属性顺序与控件；格式适配器只提供字段、单位和写回。
 import { element } from "../dom-element.ts"
 import { field, fieldCaption, fieldControl, type FieldSpec } from "./property-rows"
-import { SYSTEM_FONTS, type FontChoice } from "./font-picker"
+import { SYSTEM_FONTS, type FontChoice } from "./font-choices"
 import { typographyPreview } from "./typography-preview"
 
 type Attribute = "text" | "font" | "size" | "weight" | "bold" | "smooth" | "color" | "pressed" | "shadowColor" | "shadowSize"

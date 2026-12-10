@@ -12,27 +12,49 @@ import { refreshPreview } from "./preview-render"
 import { showError, showStatus } from "./file-operations"
 import { actionFieldNames, inspectorPreviewLayer, preview, keyboardFields, layoutActionButtons, actionMeaningNodes } from "./canvas-interaction"
 import { actionDescription } from "../actions.ts"
-import { keyFields, documentFieldsGroup, skinFieldsGroup, toolbarFieldsGroup, keyboardFieldsGroup, keyOnlyGroups, textStyleGroup, keyGestureFieldsGroup, ssfGestureNote, keyTypographyFieldsGroup, selectedKeyName, selectedKeyPreview, selectedKeyContext, animationObjectHeading, quickInspector, skinFields, toolbarFields, keyTextLayerSwitch, $, keyLayoutFieldsGroup, gapFields, mode, theme, mobileKeyCopy, mobileKeyDelete } from "./dom"
+import { keyFields, documentFieldsGroup, skinFieldsGroup, toolbarFieldsGroup, bdaConfigFieldsGroup, keyboardFieldsGroup, keyOnlyGroups, textStyleGroup, keyGestureFieldsGroup, ssfGestureNote, keyTypographyFieldsGroup, selectedKeyName, selectedKeyPreview, selectedKeyContext, animationObjectHeading, quickInspector, skinFields, toolbarFields, keyTextLayerSwitch, $, keyLayoutFieldsGroup, gapFields, mode, theme, mobileKeyCopy, mobileKeyDelete } from "./dom"
 import { deferNumberInputRefresh } from "../number-input-wheel.ts"
 import { effectivePanelSection } from "../panel-tools.ts"
 import { createIcon } from "../icons"
 import { aiWorkspace } from "./ai-workspace"
 import { setInspectorKind, syncInspectorRows } from "../inspector-shell.ts"
-import { syncPanelLayerStyles } from "./panel-layer-styles"
-import { syncMobileInspectorGroups, revealSinglePageInspectorGroup, applyModeState } from "./mobile-layout"
-import { syncMobileKeyPreview } from "./mobile-key-preview"
+import { syncMobileInspectorGroups, revealSinglePageInspectorGroup, applyModeState, syncMobileKeyPreview } from "./mobile-layout"
 import { keyboardConfig, setKeyboardHeight } from "../keyboard.ts"
-import { soundStyleForKey } from "../sounds.ts"
+import { soundStyleForKey } from "../sound-paths.ts"
 import { canEditKeyGeometry, selectedRects, updateListGeometry } from "./key-editing"
-import { updateStylePreviews } from "./style-picker"
+import { updateStylePreviews } from "./style-references"
 import { populateDocumentInspector, populateBdaConfigInspector } from "./document-inspector"
 import { renderForeLayerFields } from "./fore-layer-fields"
 import { populateTextStyleGroup, renderBdaKeyTypography } from "./text-styles"
 import { skinMetadataSections } from "./skin-metadata"
-import { animationSelectionContext } from "./animation-resource"
+import { animationSelectionContext } from "./animation-entry"
 import { animationModeTitle } from "./animation-shell"
 import { syncSkinConfigControl } from "./config-value-control"
 import { renderKeyGeometry } from "./key-geometry"
+
+let panelLayerStylesMod: typeof import("./panel-layer-styles") | undefined
+
+function refreshPanelLayerStyles(available: boolean, layer: ReturnType<typeof inspectorPreviewLayer>): void {
+  if (!available && !panelLayerStylesMod) {
+    const existing = quickInspector.querySelector<HTMLElement>("#panel-layer-styles")
+    if (existing) existing.hidden = true
+    return
+  }
+  if (panelLayerStylesMod) {
+    panelLayerStylesMod.syncPanelLayerStyles(available, layer)
+    return
+  }
+  const archive = appState.archive, path = appState.selectedPath
+  void import("./panel-layer-styles").then((module) => {
+    panelLayerStylesMod = module
+    if (appState.archive !== archive || appState.selectedPath !== path) return
+    const nowAvailable = Boolean(appState.archive && appState.layoutPath && appState.selectedPath === appState.layoutPath &&
+      !appState.selectedKeySections.length && !appState.selectedCandidate &&
+      skinFieldsGroup.hidden && toolbarFieldsGroup.hidden && bdaConfigFieldsGroup.hidden)
+    module.syncPanelLayerStyles(nowAvailable, inspectorPreviewLayer())
+    syncMobileInspectorGroups()
+  })
+}
 
 export function selectedBdaRefs(
   source: "BACK_STYLE" | "FORE_STYLE",
@@ -474,7 +496,7 @@ export function populateKeyInspector(): void {
   else populateDocumentInspector(layer)
   populateBdaConfigInspector()
   if (!layer) animationStyleInspector?.populateAnimationStyleInspector(syncSelectionRows)
-  syncPanelLayerStyles(Boolean(appState.archive && appState.layoutPath && appState.selectedPath === appState.layoutPath &&
+  refreshPanelLayerStyles(Boolean(appState.archive && appState.layoutPath && appState.selectedPath === appState.layoutPath &&
     !hasSelection && !appState.selectedCandidate && !skinSelected && !toolbarSelected && !bdaConfigSelected), layer)
   syncMobileInspectorGroups()
   revealSinglePageInspectorGroup(JSON.stringify([appState.selectedPath, appState.selectedKeySections, appState.selectedCandidate, layer]))

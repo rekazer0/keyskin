@@ -1,11 +1,8 @@
 import { paintDragGuides } from "./preview-drag-guides.ts"
 import type { Preview } from "./preview.ts"
-import { legacyParticleFrames, legacyParticleImageScale } from "./preview-animation.ts"
+import { loadedPreviewAnimation, loadPreviewAnimation } from "./preview-animation-loader.ts"
 import { drawSprite, withMotion, type SceneSprite } from "./native-motion.ts"
 import { scheduleNativeFrame } from "./preview-native.ts"
-import { bdaAnimationBindingsForKey } from "./preview-animation.ts"
-import { bdaBindingEffects } from "./preview-animation.ts"
-import { bdaParticleEmitter } from "./preview-animation.ts"
 import { legacyPreviewHint, resolvePreviewHint } from "./preview-hint-paint.ts"
 import { previewDrawOrder } from "./preview-items.ts"
 import { isLayeredKey, visiblePreviewItems } from "./preview-items.ts"
@@ -16,7 +13,6 @@ import { type TextVisual } from "./atlas.ts"
 import { previewSurfaceColor } from "./preview-items.ts"
 import { drawKeySelection, drawVisual, isNativeAtlasSample } from "./preview-draw.ts"
 import { previewSelectionVisible } from "./preview-items.ts"
-import { bdaTransforms, legacyAnimationMotion } from "./preview-animation.ts"
 import { phoneForegroundLayers } from "./preview-draw.ts"
 import { shouldDrawItemBackground } from "./preview-items.ts"
 import { foregroundOffset } from "./preview-items.ts"
@@ -66,6 +62,11 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     return undefined
   })
   const sceneKeys = new Map(scene?.keys.map((key) => [key.section, key]))
+  const needsAnimation = Boolean(
+    self.legacyAnimationStates.size || self.legacyPanelAnimationStartedAt ||
+    self.playerParticles?.particles.length || (self.animation && self.bdaAnimationState)
+  )
+  const anim = needsAnimation ? (loadedPreviewAnimation() ?? await loadPreviewAnimation()) : undefined
   const now = Date.now()
   const keyMotionTimes = new Map<string, number>()
   if (!capture) for (const [section, animation] of self.legacyAnimationStates) {
@@ -78,27 +79,27 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   // 面板自己的粒子：先看面板的显示动画（SHOW_ANIM），再看面板的按下动画。
   const particles = (self.legacyShowAnimation?.get(self.panelAnimationStyle)
     ?? self.legacyAnimation?.get(self.panelAnimationStyle))?.particles ?? []
-  const particleFrames = panelAnimationElapsed < 0
-    ? []
-    : particles.flatMap((particle) =>
-        legacyParticleFrames(particle, panelAnimationElapsed, self.panelWidth, self.panelHeight)
+  const particleFrames = anim && panelAnimationElapsed >= 0
+    ? particles.flatMap((particle) =>
+        anim.legacyParticleFrames(particle, panelAnimationElapsed, self.panelWidth, self.panelHeight)
       )
+    : []
   const player = capture ? undefined : self.playerParticles
   const playerRect = player?.key?.rect ?? { x: 0, y: 0, width: self.panelWidth, height: self.panelHeight }
-  const playerParticleFrames = (player?.particles ?? []).flatMap((item) =>
+  const playerParticleFrames = anim ? (player?.particles ?? []).flatMap((item) =>
     player!.elapsed < item.start || player!.elapsed > item.start + item.duration
       ? []
-      : legacyParticleFrames(item.emitter, player!.elapsed - item.start, playerRect.width, playerRect.height)
+      : anim.legacyParticleFrames(item.emitter, player!.elapsed - item.start, playerRect.width, playerRect.height)
         .map((frame) => ({ ...frame, x: frame.x + playerRect.x, y: frame.y + playerRect.y })),
-  )
+  ) : []
   const bdaAnimationElapsed = !capture && self.bdaAnimationState ? Date.now() - self.bdaAnimationState.startedAt : -1
   // The player already draws this key's particles at its own time.
-  const bdaParticleFrames = self.animation && self.bdaAnimationState && bdaAnimationElapsed >= 0 && player?.key !== self.bdaAnimationState.key
-    ? bdaAnimationBindingsForKey(self.animation, self.bdaAnimationState.key).flatMap((binding) =>
-        bdaBindingEffects(self.animation!, binding).flatMap((effect) => {
+  const bdaParticleFrames = anim && self.animation && self.bdaAnimationState && bdaAnimationElapsed >= 0 && player?.key !== self.bdaAnimationState.key
+    ? anim.bdaAnimationBindingsForKey(self.animation, self.bdaAnimationState.key).flatMap((binding) =>
+        anim.bdaBindingEffects(self.animation!, binding).flatMap((effect) => {
           if (effect.kind !== "emitter" || !effect.resources.length) return []
-          return legacyParticleFrames(
-            bdaParticleEmitter(effect), bdaAnimationElapsed,
+          return anim.legacyParticleFrames(
+            anim.bdaParticleEmitter(effect), bdaAnimationElapsed,
             self.bdaAnimationState!.key.rect.width, self.bdaAnimationState!.key.rect.height,
           ).map((frame) => ({
             ...frame,
@@ -109,10 +110,10 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
       )
     : []
   // 旧版按键按下时，它的动画样式引用的粒子从按键上发射；播放器已在画这个键时不重复。
-  const pressedParticleFrames = capture ? [] : [...self.legacyAnimationStates.values()].flatMap((pressed) =>
+  const pressedParticleFrames = capture || !anim ? [] : [...self.legacyAnimationStates.values()].flatMap((pressed) =>
     player?.key?.section === pressed.key.section ? [] : keyAnimationStyles(pressed.key, self.panelAnimationStyle)
       .flatMap((style) => self.legacyAnimation?.get(style)?.particles ?? [])
-      .flatMap((emitter) => legacyParticleFrames(emitter, now - pressed.startedAt, pressed.key.rect.width, pressed.key.rect.height))
+      .flatMap((emitter) => anim.legacyParticleFrames(emitter, now - pressed.startedAt, pressed.key.rect.width, pressed.key.rect.height))
       .map((frame) => ({ ...frame, x: frame.x + pressed.key.rect.x, y: frame.y + pressed.key.rect.y })),
   )
   const allParticleFrames = [...particleFrames, ...bdaParticleFrames, ...playerParticleFrames, ...pressedParticleFrames]
@@ -310,12 +311,12 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     }
     const area = paddedRect(key)
     const backMotion = animationElapsed >= 0
-      ? legacyAnimationMotion(self.legacyAnimation, key.backAnimStyle || key.animStyle, animationElapsed, area, { relativeSize: key.rect })
-      : bdaTransforms(self.animation, key, activeBdaElapsed, "back")
-    const bdaFore = animationElapsed < 0 ? bdaTransforms(self.animation, key, activeBdaElapsed, "fore") : undefined
+      ? anim?.legacyAnimationMotion(self.legacyAnimation, key.backAnimStyle || key.animStyle, animationElapsed, area, { relativeSize: key.rect })
+      : anim?.bdaTransforms(self.animation, key, activeBdaElapsed, "back")
+    const bdaFore = animationElapsed < 0 ? anim?.bdaTransforms(self.animation, key, activeBdaElapsed, "fore") : undefined
     // Keep a finished foreground at its final opacity until the other layers finish moving.
     const foreMotion = (style?: string) => animationElapsed >= 0
-      ? legacyAnimationMotion(self.legacyAnimation, style || key.foreAnimStyle || key.animStyle, animationElapsed, area, { holdEnd: true })
+      ? anim?.legacyAnimationMotion(self.legacyAnimation, style || key.foreAnimStyle || key.animStyle, animationElapsed, area, { holdEnd: true })
       : bdaFore
     const visual = visuals.get(key.section)
     const styleTexts = visual?.styleTexts ?? []
@@ -573,7 +574,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   const particleVisualByStyle = new Map(
     particleStyleIDs.map((styleID, index) => [styleID, particleVisuals[index]]),
   )
-  const particleImageScale = legacyParticleImageScale(android)
+  const particleImageScale = anim ? anim.legacyParticleImageScale(android) : 1
   for (const frame of allParticleFrames) {
     const visual = particleVisualByStyle.get(frame.styleID)
     if (!visual?.image || !visual.source || frame.scale <= 0 || frame.opacity <= 0) continue

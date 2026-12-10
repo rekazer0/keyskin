@@ -1,8 +1,9 @@
 // iOS Baidu needs FIX_SIZE to draw custom CND toolbar edge images. Native fallback icons are tinted from logo.ini (V6 p160).
 import { strFromU8, strToU8 } from "fflate"
 import { IniDocument } from "./ini.ts"
-import { parseXmlPlist, type PalmPlistValue } from "./palm/palm-plist.ts"
-import { cropImage, decodePng, encodePng, MAX_PIXELS, placeImage, pngSize, type RgbaImage } from "./ssf/ssf-png.ts"
+import { parseXmlPlist, type XmlPlistValue } from "./xml-plist.ts"
+import { pngSize } from "./png-size.ts"
+import { cropImage, decodePng, encodePng, MAX_PIXELS, placeImage, type RgbaImage } from "./png-codec.ts"
 import { addZipEntry } from "./skin-zip.ts"
 import type { SkinArchive } from "./skin.ts"
 
@@ -32,19 +33,9 @@ export function appendStyle(css: IniDocument, entries: Array<{ key: string; valu
   return id
 }
 
-/** Android bitmap index (LogoIconSource) → the iOS plist function ID that names the same function. */
-export const TOOLBAR_FUNCTIONS = [
-  [26, "F7", "19", "表情", "Emoji"], [27, "F13", "17", "键盘类型", "KBSwitch"],
-  [29, "F72", "23", "语音输入", "Voice"], [31, "F82", "26", "搜索", "Search"],
-  [25, "", "18", "光标", "MoveCursor"], [50, "", "35", "剪贴板", "pasteBoard"], [62, "F68", "45", "AI侃侃", "AIKankan"],
-] as const
+import { TOOLBAR_FUNCTIONS, toolbarFunctionLabel } from "./toolbar-functions.ts"
 
-/** plist 缺少标题时，按功能 ID 或原生图片名识别功能。 */
-export function toolbarFunctionLabel(id: string, path: string): string {
-  const name = path.match(/toolbarMenuItem_(.+?)_Normal/)?.[1]
-  return TOOLBAR_FUNCTIONS.find((entry) => entry[2] === id || entry[4] === name)?.[3]
-    ?? (name === "NewWords" ? "常用语" : id ? `功能 ${id}` : "未知功能")
-}
+export { TOOLBAR_FUNCTIONS, toolbarFunctionLabel }
 
 /**
  * Gives an iOS-authored package the Android function bar: Baidu Android draws the candidate bar's F14 icons from
@@ -63,7 +54,7 @@ export function adaptAndroidToolbar(files: Map<string, Uint8Array>, warnings?: s
     if (!Array.isArray(entries)) continue
     const tiles: Array<{ index: number; image: RgbaImage }> = []
     for (const value of entries) {
-      const item = typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, PalmPlistValue> : undefined
+      const item = typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, XmlPlistValue> : undefined
       if (item?.Position !== "toolbar" && item?.Position !== "menu" && item?.Position !== "left" && item?.Position !== "right") continue
       const index = TOOLBAR_FUNCTIONS.find(([, , id]) => id === String(item.Name ?? ""))?.[0]
       const name = toolbarImageName(item.Images)
@@ -79,11 +70,11 @@ export function adaptAndroidToolbar(files: Map<string, Uint8Array>, warnings?: s
 }
 
 /** The plist's Images dict: the Normal state's picture is the icon; Highlight only shows while pressed. */
-function toolbarImageName(images: PalmPlistValue | undefined): string | undefined {
+function toolbarImageName(images: XmlPlistValue | undefined): string | undefined {
   if (typeof images !== "object" || images === null || Array.isArray(images)) return
-  const states = (images as Record<string, PalmPlistValue>)["Normal"]
+  const states = (images as Record<string, XmlPlistValue>)["Normal"]
   if (typeof states !== "object" || states === null || Array.isArray(states)) return
-  const normal = (states as Record<string, PalmPlistValue>)["Normal"]
+  const normal = (states as Record<string, XmlPlistValue>)["Normal"]
   return typeof normal === "string" ? normal : undefined
 }
 

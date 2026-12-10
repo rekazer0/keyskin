@@ -15,14 +15,14 @@ import { SXI_SKIN_PATH, encodeSkinJson, parseSkinJson } from "../palm/sxi-json.t
 import { commitText, isEditing } from "./edit-history"
 import { showError } from "./file-operations"
 import { typographyRows } from "./typography"
-import { skinFontChoices } from "./skin-fonts"
+import { skinFontChoices } from "./font-choices"
 import { bindFieldReset, fieldCaption, fieldControl, numberParts, section } from "./property-rows"
 import { appState } from "./state"
 import { inspectorPreviewLayer } from "./canvas-interaction"
 import { decorateStyleReferenceInput } from "./style-references"
 import { openPalmSkin, refreshSxiDocument } from "./sxi-documents"
 import { keySoundSample } from "./style-card-preview"
-import { soundPathForFilename, soundResourcePaths } from "../sounds.ts"
+import { soundPathForFilename, soundResourcePaths } from "../sound-paths.ts"
 import { theme, orientation } from "./dom"
 
 /** Where a model lives in skin.json: object keys and array indexes from the root. */

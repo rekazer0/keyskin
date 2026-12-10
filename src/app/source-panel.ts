@@ -1,13 +1,12 @@
 import { jsonFragmentRange } from "../highlight.ts"
 import { shortcutLabel } from "../dom-element"
 import { palmInspector, bdaEditor, sourceEditPath, sogouDocuments } from "./format-modules"
-import { syncAtlasWorkspace } from "./tile-editing"
+import { syncAtlasWorkspace } from "./tile-editing-entry"
 import { files, sourceContext, previewLayout, sourceName, quickInspector, asset, resourceInspector, resourceDetail, styleResourceDetail, resourceSourceToggle, inspectorSourceToggle, inspectorPane, sourceEditor, aiDesignPanel, sourceToolbar, sourceFindToggle, sourceSearch, sourceValueHintsEnabled, sourceCompletionEnabled, sourceLineExplanationEnabled, sourceSearchCount, sourceSearchPrevious, sourceSearchNext, sourceReplacement, sourceReplace, sourceReplaceAll, sourceColorPicker, sourceStyleProxy } from "./dom"
 import { appState } from "./state"
 import { showsLayoutProperties, isSkinInfoPath, selectedSourceSections, selectedBdaSourceRange, scrollSelectedSource, styleConfigPath, sxiSourceRanges, sourceImageRange } from "./config-context"
 import { visualResolver } from "./document-context"
 import { inspectorTabButtons, source, mobilePortraitQuery, preview } from "./canvas-interaction"
-import { loadVisibleSourceEditor } from "./resource-inspector"
 import { refreshPreview, syncCandidateSelection } from "./preview-render"
 import { populateKeyInspector } from "./key-inspector"
 import { jsonPropertyRanges, iniSectionRanges, findTextMatches, replaceTextMatches, jsonPropertyAtOffset, iniSectionAtOffset } from "../highlight.ts"
@@ -19,9 +18,21 @@ import { selectFile } from "./navigation"
 import { openSourceFile, revealSourceFile } from "./source-files"
 import { setMobilePane } from "./mobile-layout"
 import { isEditing } from "./edit-history"
-import { openStylePicker } from "./style-picker"
+import { showError } from "./file-operations"
+import { openStylePicker } from "./picker-entry"
 import { openStyleReferenceStateImage } from "./style-references"
 import { previewItems } from "../preview-items.ts"
+
+export function loadVisibleSourceEditor(): void {
+  if (sourceEditor.hidden) return
+  void source.load()
+    .then(() => requestAnimationFrame(() => {
+      source.requestMeasure()
+      scrollSelectedSource()
+      updateSourceHighlight()
+    }))
+    .catch((error) => showError(error, "加载源码编辑器"))
+}
 
 export function syncInspectorSourceToggle(button: HTMLButtonElement): void {
   const active = appState.inspectorTab === "source"

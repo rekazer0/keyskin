@@ -13,7 +13,7 @@ import { setSourceValue } from "./config-context"
 import { commitBatch, commitText, isEditing, updateDirty } from "./edit-history"
 import { populateKeyInspector } from "./key-inspector"
 import { refreshPreview } from "./preview-render"
-import { openImageResourceChooser } from "./resource-inspector"
+import { openImageResourceChooser } from "./resource-entry"
 import { sourceEditPath } from "./format-modules"
 import { ssfDocument, ssfPackage, ssfTheme } from "./ssf-documents"
 import { chooseReferenceValue } from "./ask"
@@ -23,7 +23,7 @@ import { element, iconButton } from "../dom-element.ts"
 import { sanitizeFontFileName, uniqueFontFileName } from "../font-files.ts"
 import { type Change } from "../history.ts"
 import { showError, showStatus } from "./file-operations"
-import { validateFont, skinFontChoices } from "./skin-fonts"
+import { skinFontChoices } from "./font-choices"
 import { typographyRows } from "./typography"
 import { bindFieldReset, fieldCaption, fieldControl, numberParts, section } from "./property-rows"
 import { ssfMediaField } from "./ssf-media-fields"
@@ -533,6 +533,7 @@ async function importSsfFont(file: File, targets: SsfLocation[]): Promise<void> 
   try {
     if (!/\.(?:ttf|otf)$/i.test(file.name)) throw new Error("搜狗皮肤只支持 .ttf / .otf 字体文件")
     const bytes = new Uint8Array(await file.arrayBuffer())
+    const { validateFont } = await import("./skin-fonts")
     await validateFont(bytes)
     if (appState.archive !== archive || !isEditing()) return
     const name = uniqueFontFileName(sanitizeFontFileName(file.name), archive.names())

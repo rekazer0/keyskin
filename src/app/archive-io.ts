@@ -1,42 +1,36 @@
-import { chooseSkinPath, pickAndroidSkinFile } from "./native-picker"
 import { bdaEditor, palmInspector, loadFormatModules, sogouPreview, sogouDocuments } from "./format-modules"
 import { isSupportedSkinPath } from "./skin-path"
 export { isSupportedSkinPath } from "./skin-path"
 import { resetPreviewViewport, setPreviewPanLocked } from "./preview-render"
 import { clientLog, flushClientLogs } from "../client-log.ts"
 import { showSkinLoadProgress, showFileOperationProgress, showFileOperationResult, waitForInterfacePaint, updateFileOperationProgress, showStatus, showError, runFileOperation, readNativeSkinFile, readBrowserSkinFile, waitForTap, logShareExport } from "./file-operations"
-import { flushSourceAutosave, activateSourceWorkspace, sourceFilesPayload, decodeBase64Archive, sourceArchiveFromFiles } from "./source-workspace"
+import { flushSourceAutosave, activateSourceWorkspace } from "./source-workspace-entry"
 import { ask } from "./ask.ts"
 import { appState } from "./state"
 import { releaseKeySound, keySoundBuffers, sourceDirectoryEnabledBySettings, isTauri, isAndroidTauri, exportTargets, LAST_SOURCE_WORKSPACE_KEY, isIOSWeb, isAndroidWeb, syncMobileShareLabel } from "./canvas-interaction"
 import { SkinArchive } from "../skin.ts"
 import { parseZip } from "../skin-zip.ts"
-import { isPsdFile, psdBundleMarker } from "../psd-file.ts"
 import { releaseEmbeddedFonts } from "../atlas.ts"
 import { prefixedSourcePath } from "../source-tree.ts"
 import { exportFormatFromPath, exportName, skinFileName, type ExportFormat } from "../export.ts"
 import { type BdaPlatform } from "../bda-platform.ts"
 import { releaseImagePreviewURL } from "../image-preview.ts"
-import { clearImageSlicePicker } from "./image-pickers"
+import { clearImageSlicePicker } from "./picker-entry"
 import { aiDesignStatus, aiDesignPanel, aiSessions, aiNewSession, theme, mode, device, canvasBackground, canvasWrap, documentName, saveButton, layout } from "./dom"
 import { aiWorkspace } from "./ai-workspace"
 import { applyModeState, syncSegmentedControls, setMobilePane } from "./mobile-layout"
 import { canvasDeviceValue, type CanvasBackground } from "../canvas-background.ts"
-import { offerBakedFontRestore } from "./font-restore"
 import { packageArchive as exportArchive } from "./export-entry"
 export { packageArchive as exportArchive } from "./export-entry"
-import { invokeBinary } from "../native-binary.ts"
 import { updateHistoryButtons, updateDirty, prepareDocumentReplacement } from "./edit-history"
 import { fileRetentionLimit, recentSourceForPath, recentTemplateForSource, recordRecentFile } from "./recent-files"
 import { dismissLayoutOverview } from "./layout-overview-entry"
 import { renderFiles } from "./file-tree"
 import { preferredPath } from "./document-context"
 import { selectFile } from "./navigation"
-import { invoke } from "@tauri-apps/api/core"
-import { save } from "@tauri-apps/plugin-dialog"
 import { type SourceFilePayload, type BrowserSaveFileHandle, type RecentFile } from "./types"
-import { readFile, writeFile } from "@tauri-apps/plugin-fs"
 import { flushNumberInputWheel } from "../number-input-wheel.ts"
+import { loadPreviewAnimation } from "../preview-animation-loader.ts"
 import { loadBdaBase, operationErrorLog } from "../operations.ts"
 
 import { availableSkinThemes } from "./config-context"
@@ -78,8 +72,15 @@ export async function loadArchive(
     void flushClientLogs()
     throw error
   }
-  await loadFormatModules(nextArchive.format)
-  await offerBakedFontRestore(nextArchive)
+  const hasBakedFonts = (nextArchive.format === "bds" || nextArchive.format === "bdi")
+    && nextArchive.names().some((name) => name.endsWith("default.css") && nextArchive.getText(name).includes("BAKED_"))
+  await Promise.all([
+    loadFormatModules(nextArchive.format),
+    hasBakedFonts ? import("./font-restore").then(({ offerBakedFontRestore }) => offerBakedFontRestore(nextArchive)) : Promise.resolve(),
+    (nextArchive.format === "bds" || nextArchive.format === "bdi") && nextArchive.names().some((name) => /(?:^|\/)anim\.ini$/i.test(name))
+      ? loadPreviewAnimation()
+      : Promise.resolve(),
+  ])
   if (nextArchive.format === "bda" && !appState.bdaBase) {
     updateFileOperationProgress(52, "正在加载 BDA 基础布局…")
     appState.bdaBase = await SkinArchive.openAsync(await loadBdaBase())
@@ -186,6 +187,10 @@ export function startSourceWorkspace(archive: SkinArchive, path: string, name: s
   const creation = (async () => {
     await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
     if (!stillPending()) return
+    const [{ sourceFilesPayload }, { invoke }] = await Promise.all([
+      import("./source-workspace"),
+      import("@tauri-apps/api/core"),
+    ])
     const files = sourceFilesPayload(archive)
     const create = (directory: string | null) => invoke<string>("create_source_workspace", {
       directory, name, files, sourceLimit: fileRetentionLimit(),
@@ -215,7 +220,7 @@ export function startSourceWorkspace(archive: SkinArchive, path: string, name: s
 }
 
 export async function openNative(pickedPath?: string): Promise<boolean> {
-  const path = pickedPath ?? await chooseSkinPath()
+  const path = pickedPath ?? await (await import("./native-picker")).chooseSkinPath()
   if (typeof path !== "string" || !(await prepareDocumentReplacement("open"))) return false
   await loadNativePath(path)
   return true
@@ -227,6 +232,10 @@ function themeFolderPrefix(name: string, files: readonly { path: string }[]): st
 }
 /** skinPath 非空时表示从最近皮肤打开：保存仍写回原皮肤文件，并沿用这个源码目录。 */
 export async function loadSourceWorkspace(path: string, skinPath = "", template?: RecentFile): Promise<boolean> {
+  const [{ decodeBase64Archive, sourceArchiveFromFiles }, { invoke }] = await Promise.all([
+    import("./source-workspace"),
+    import("@tauri-apps/api/core"),
+  ])
   let files: Array<{ path: string; data: string | Uint8Array }>
   let name: string
   if (isAndroidTauri() && path.startsWith("content://")) {
@@ -278,12 +287,13 @@ export const UNSUPPORTED_SKIN_MESSAGE = "仅支持输入法皮肤文件或键设
 export async function openSkinBytes(bytes: Uint8Array, path: string): Promise<boolean> {
   // Android pickers return content:// URIs without the file name, so the bytes decide there.
   const uri = path.startsWith("content://")
-  const psd = /\.psd$/i.test(path) || uri && isPsdFile(bytes)
+  const psd = /\.psd$/i.test(path) || (uri && bytes.length >= 4 && bytes[0] === 0x38 && bytes[1] === 0x42 && bytes[2] === 0x50 && bytes[3] === 0x53)
   let bundle = /\.zip$/i.test(path)
   let ssf = exportFormatFromPath(path) === "ssf"
   if (uri && !psd) {
     try {
       const { entries } = parseZip(bytes)
+      const { psdBundleMarker } = await import("../psd-file.ts")
       bundle = entries.some(({ name }) => name === psdBundleMarker)
       ssf = entries.some(({ name }) => name === "phoneTheme.ini")
     } catch {
@@ -323,7 +333,7 @@ export async function loadNativePath(path: string): Promise<boolean> {
     }
   }
   const bytes = path.startsWith("content://")
-    ? await readFile(path)
+    ? await (await import("@tauri-apps/plugin-fs")).readFile(path)
     : await readNativeSkinFile(path)
   return openSkinBytes(bytes, path)
 }
@@ -391,7 +401,7 @@ async function saveNative(saveAs: boolean, format: ExportFormat, suggestedName: 
         detail: "系统只允许读取这个皮肤文件。请在接下来打开的文件选择器中再次选中它，授权后保存会写回原文件。",
         actions: [{ value: "cancel", label: "取消" }, { value: "grant", label: "去授权", variant: "primary" }],
       }) === "grant"
-      const authorized = granted ? await pickAndroidSkinFile(path) : undefined
+      const authorized = granted ? await (await import("./native-picker")).pickAndroidSkinFile(path) : undefined
       if (!authorized) return false
       await writeNativePath(authorized, exported.bytes)
       path = authorized
@@ -430,10 +440,13 @@ export async function writeNativePath(path: string, bytes: Uint8Array, report = 
     logShareExport(`客户端写入：${bytes.byteLength} bytes · ${path.startsWith("content://") ? "SAF" : "本地文件"}`)
   }
   if (path.startsWith("content://")) {
+    const { writeFile } = await import("@tauri-apps/plugin-fs")
     await writeFile(path, bytes)
   } else if (isAndroidTauri()) {
+    const { invoke } = await import("@tauri-apps/api/core")
     await invoke("write_file", { path, data: bytes })
   } else {
+    const { invokeBinary } = await import("../native-binary.ts")
     await invokeBinary("write_binary_file", bytes, { path })
   }
   if (report) {
@@ -454,6 +467,7 @@ export async function writeToChosenFile(
     logShareExport("正在打开系统保存窗口")
     let path: string | null
     try {
+      const { save } = await import("@tauri-apps/plugin-dialog")
       path = await save({
         title: "保存文件",
         defaultPath: filename,

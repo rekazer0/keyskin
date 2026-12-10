@@ -5,9 +5,10 @@ import { appendStyle } from "./ios-toolbar.ts"
 import { adaptIosPanelBackgrounds, separateBdsBackgroundSlices } from "./ios-toolbar-background.ts"
 import { candidateBarBackgroundStyle, resolveCandidateRect } from "./candidate-style.ts"
 import { resolvePanelConfig } from "./keyboard.ts"
-import { parseXmlPlist } from "./palm/palm-plist.ts"
+import { parseXmlPlist } from "./xml-plist.ts"
 import { previewItems, type Rect } from "./preview-items.ts"
-import { cropImage, decodePng, encodePng, MAX_PIXELS, nineSliceImage, pngSize, resizeImage, type RgbaImage } from "./ssf/ssf-png.ts"
+import { pngSize } from "./png-size.ts"
+import { cropImage, decodePng, encodePng, MAX_PIXELS, nineSliceImage, resizeImage, type RgbaImage } from "./png-codec.ts"
 
 /** iOS toolbar sizes are @3x pixels, independent of the keyboard's layout width. */
 export function iosToolbarScale(width: number, devicePointWidth: number | undefined): number {

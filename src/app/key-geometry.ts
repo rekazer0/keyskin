@@ -4,7 +4,6 @@ import type { Rect } from "../preview-items.ts"
 import { mobilePortraitQuery, preview } from "./canvas-interaction"
 import { keyLayoutFieldsGroup } from "./dom"
 import { canvasEditable } from "./edit-history"
-import { geometryPreview } from "./geometry-preview"
 import { commitKeyGeometry, resizeSelectedKeys, selectedRects } from "./key-editing"
 import { field } from "./property-rows"
 import { appState } from "./state"
@@ -41,12 +40,19 @@ export function renderKeyGeometry(hasSelection: boolean, showPadding: boolean, r
   const heading = group.querySelector<HTMLElement>("[data-display-geometry]")!
   heading.hidden = !baidu || !keys.length
   heading.textContent = key?.touchRect ? "显示区域（实线）" : "显示区域"
-  if (keys.length) {
+  if (keys.length && !mobilePortraitQuery.matches) {
     const editableRects = selectedRects()
     const editable = canvasEditable() && showPadding && editableRects.length === keys.length
-    const geometry = geometryPreview(editable ? editableRects : keys.map(key => key.rect), editable
-      ? rects => resizeSelectedKeys(rects.map((rect, index) => ({ ...rect, section: editableRects[index].section }))) : undefined)
-    fields.before(geometry)
+    const placeholder = document.createComment("geometry-preview")
+    fields.before(placeholder)
+    const archive = appState.archive, path = appState.selectedPath
+    void import("./geometry-preview").then(({ geometryPreview }) => {
+      if (appState.archive !== archive || appState.selectedPath !== path || !placeholder.isConnected || mobilePortraitQuery.matches) return
+      const geometry = geometryPreview(editable ? editableRects : keys.map(key => key.rect), editable
+        ? rects => resizeSelectedKeys(rects.map((rect, index) => ({ ...rect, section: editableRects[index].section }))) : undefined)
+      placeholder.replaceWith(geometry)
+      syncKeyGeometryLayout()
+    })
   }
   syncKeyGeometryLayout()
   if (key && appState.layoutDocument) renderTouchRect(key.section, key.rect, Boolean(key.touchRect), refresh)

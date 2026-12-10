@@ -1,7 +1,6 @@
 import { PreviewPlanes, foregroundLayer, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
-import { candidateBackgroundPreview, mobilePortraitQuery, preview, previewRegions, measurePreviewRegions, scheduleSelectionInspectorSync, toolbarPreview } from "./canvas-interaction"
-import { canvasWrap, deviceShell, layoutOverviewToggle, previewExploded, previewLayerPress, previewModes, previewModeTrigger, previewCoordinates, candidateArea } from "./dom"
-import { openLayoutOverview, closeLayoutOverview } from "./layout-overview-entry"
+import { mobilePortraitQuery, preview, previewRegions, measurePreviewRegions, scheduleSelectionInspectorSync } from "./canvas-interaction"
+import { canvasWrap, deviceShell, previewExploded, previewCoordinates } from "./dom"
 import { createIcon } from "../icons.ts"
 import { setMobilePane } from "./mobile-layout"
 import { selectParentObject } from "./key-editing"
@@ -9,41 +8,35 @@ import { highlightPreviewLayer, wirePreviewLayerFiles } from "./preview-layer-fi
 import { appState } from "./state"
 import { beginLayerViewport } from "./preview-render"
 import { isEditing } from "./edit-history"
+import type { ExplodedLayerMode } from "./exploded-preview-entry"
 
-type LayerMode = "flat" | "3d"
 const dragDegreesPerPixel = 0.5
 
 function initialOrientation(): DOMMatrix {
   return new DOMMatrix().rotateAxisAngleSelf(1, 0, 0, 60).rotateAxisAngleSelf(0, 0, 1, -10)
 }
 
-export function wirePreviewModes(): () => void {
+type ExplodedOptions = {
+  available: () => boolean
+  getMode: () => ExplodedLayerMode | undefined
+  onModeCleared: () => void
+  setPressed: (pressed: boolean) => void
+}
+
+export function createExplodedPreview(options: ExplodedOptions): {
+  setMode: (next?: ExplodedLayerMode) => void
+  syncAvailability: () => void
+} {
   wirePreviewLayerFiles()
   let frame = 0
   let generation = 0
-  let mode: LayerMode | undefined
+  let mode: ExplodedLayerMode | undefined
   let restoreViewport: (() => void) | undefined
   let geometry: { bounds: DOMRect; left: number; top: number; width: number; height: number; gap: number } | undefined
-  let overviewClosing: Promise<void> | undefined
-  let request = 0
   let view = new DOMMatrix()
   let orbit: { id: number; x: number; y: number } | undefined
   const controls = document.createElement("div")
   controls.className = "ui-exploded-preview-controls"
-  const modeItems = [...previewModes.querySelectorAll<HTMLButtonElement>("[data-preview-mode]")]
-  function syncMenu(): void {
-    const active = layoutOverviewToggle.ariaChecked === "true" ? "overview" : mode ?? "default"
-    for (const item of modeItems) {
-      const checked = String(item.dataset.previewMode === active)
-      if (item.ariaChecked !== checked) item.ariaChecked = checked
-    }
-    const item = modeItems.find(item => item.dataset.previewMode === active)!
-    const icon = item.querySelector<HTMLElement>("[data-icon]")!.dataset.icon!
-    if (previewModeTrigger.querySelector("[data-pen-icon]")?.getAttribute("data-pen-icon") !== icon) {
-      previewModeTrigger.replaceChildren(createIcon(icon, 16))
-    }
-    previewModeTrigger.title = previewModeTrigger.ariaLabel = `预览模式：${item.textContent!.trim()}`
-  }
   const layers = new Map<PreviewLayer, { element: HTMLDivElement; control: HTMLDivElement }>()
   function plane(category: PreviewLayer): HTMLDivElement {
     const existing = layers.get(category)
@@ -99,19 +92,8 @@ export function wirePreviewModes(): () => void {
       scheduleSelectionInspectorSync(source)
       if (previous && previous !== source) previous.draw()
     }, type) }))
-  function setPressed(pressed: boolean): void {
-    appState.previewLayerPressed = pressed
-    previewLayerPress.ariaPressed = String(pressed)
-    for (const { source } of regions) {
-      source.pressPreview = pressed
-      source.lastRenderCache = undefined
-      void source.draw()
-    }
-    scheduleSelectionInspectorSync(appState.previewLayerSelection?.source ?? preview)
-  }
-  previewLayerPress.addEventListener("click", () => setPressed(!appState.previewLayerPressed))
   const opened = () => Boolean(mode)
-  const available = () => !canvasWrap.classList.contains("empty") && !deviceShell.hidden && !appState.layoutOverview
+  const available = options.available
 
   function scheduleViewport(): void {
     if (opened() && !frame) frame = requestAnimationFrame(layout)
@@ -227,7 +209,7 @@ export function wirePreviewModes(): () => void {
     }
   }
 
-  function setMode(next?: LayerMode): void {
+  function setMode(next?: ExplodedLayerMode): void {
     if (mode === next) return
     const wasOpen = opened()
     mode = next
@@ -246,7 +228,7 @@ export function wirePreviewModes(): () => void {
       previewExploded.removeAttribute("aria-description")
     }
     const change = ++generation
-    syncMenu()
+    if (!next) options.onModeCleared()
     if (next) {
       if (!wasOpen) {
         restoreViewport = beginLayerViewport(() => {
@@ -352,47 +334,14 @@ export function wirePreviewModes(): () => void {
     event.stopPropagation()
   })
 
-  for (const item of modeItems) item.addEventListener("click", async () => {
-    previewModes.open = false
-    previewModeTrigger.focus({ preventScroll: true })
-    const next = item.dataset.previewMode
-    const currentRequest = ++request
-    if (overviewClosing) await overviewClosing
-    if (currentRequest !== request) return
-    if (next === "overview") {
-      setMode()
-      void openLayoutOverview()
-      return
-    }
-    if (appState.layoutOverview) {
-      overviewClosing = closeLayoutOverview().finally(() => { overviewClosing = undefined })
-      await overviewClosing
-    } else void closeLayoutOverview()
-    if (currentRequest !== request || !available()) return
-    appState.layoutOverviewReturn = false
-    setMode(next === "flat" || next === "3d" ? next : undefined)
-  })
-  previewModes.addEventListener("toggle", () => { previewModeTrigger.ariaExpanded = String(previewModes.open) })
-  previewModes.addEventListener("pointerenter", event => { if (event.pointerType === "mouse" && !mobilePortraitQuery.matches) previewModes.open = true })
-  previewModes.addEventListener("pointerleave", event => { if (event.pointerType === "mouse" && !mobilePortraitQuery.matches) previewModes.open = false })
-  new MutationObserver(syncMenu).observe(layoutOverviewToggle, { attributes: true, attributeFilter: ["aria-checked"] })
   function syncAvailability(): void {
-    previewLayerPress.hidden = !available()
-    if (previewLayerPress.hidden) {
+    if (!available()) {
       setMode()
-      if (appState.previewLayerPressed) setPressed(false)
+      if (appState.previewLayerPressed) options.setPressed(false)
     } else scheduleLayout()
   }
-  const mutations = new MutationObserver(syncAvailability)
-  mutations.observe(canvasWrap, { attributes: true, attributeFilter: ["class", "data-layout-overview"] })
-  mutations.observe(deviceShell, { attributes: true, attributeFilter: ["hidden", "style", "class"] })
-  mutations.observe(candidateArea, { attributes: true, attributeFilter: ["hidden", "style"] })
-  mutations.observe(candidateBackgroundPreview.canvas, { attributes: true, attributeFilter: ["hidden"] })
-  mutations.observe(toolbarPreview.canvas.parentElement!, { attributes: true, attributeFilter: ["hidden"] })
   const resize = new ResizeObserver(scheduleLayout)
   resize.observe(canvasWrap)
   regions.forEach(({ source }) => resize.observe(source.canvas))
-  syncAvailability()
-  syncMenu()
-  return () => setMode()
+  return { setMode, syncAvailability }
 }

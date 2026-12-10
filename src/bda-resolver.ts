@@ -2,7 +2,7 @@ import { decodeBdaAppearance } from "./bda-decode.ts"
 import { type VisualResolver, type Visual, type TextVisual, type StyleTextVisual, skinImageBitmap } from "./atlas.ts"
 import { type BdaAppearance, bdaStyleRef } from "./bda.ts"
 import { SkinArchive } from "./skin.ts"
-import { pngSize } from "./ssf/ssf-png.ts"
+import { pngSize } from "./png-size.ts"
 
 export function bdaLayoutNames(bytes: Uint8Array): string[] {
   return [...decodeBdaAppearance(bytes).panels.keys()]

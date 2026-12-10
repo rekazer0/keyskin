@@ -1,18 +1,16 @@
-import { openAnimationWorkspace } from "./animation-resource"
+import { openAnimationWorkspace } from "./animation-entry"
 import { bindNavigationKeys } from "./navigation-keys"
-import { wireResourcePage } from "./resource-page"
 import { loadShareDialog as openShareDialog } from "./export-entry"
 import { bindDialog } from "./ask"
 import { closeDialog } from "../motion"
 import { appState } from "./state"
 import { selectFile } from "./navigation"
 import { setSidebarView } from "./source-files"
-import { openResources, resourceNavigationPath } from "./resource-navigation"
+import { openResources, resourceNavigationPath } from "./resource-entry"
 import { $, canvasWrap, files, inspectorTabs, mobileExportOpen, workspaceExport, workspaceNavigation, workspaceToolsDialog, workspaceToolsContext, inspectorSourceToggle, shareDialog, resourcePageTabs, resourceTheme, mode, layout, settingsWorkspace } from "./dom"
 
 /** 桌面导航复用原视图和操作，禁用状态随原入口同步。 */
 export function wireWorkspaceNavigation(): void {
-  wireResourcePage()
   const pages = [...workspaceNavigation.querySelectorAll<HTMLButtonElement>("[data-workspace-page]")]
   const settingsEntry = workspaceNavigation.querySelector<HTMLButtonElement>('[data-settings-entry="settings"]')!
   const resourcePages = [...resourcePageTabs.querySelectorAll<HTMLButtonElement>("[data-resource-page]")]
@@ -108,6 +106,7 @@ export function wireWorkspaceNavigation(): void {
   observer.observe(files, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-current", "aria-selected", "hidden"] })
   observer.observe(inspectorTabs, { subtree: true, attributes: true, attributeFilter: ["aria-selected"] })
   observer.observe(canvasWrap, { attributes: true, attributeFilter: ["class"] })
+  observer.observe($("#resource-inspector"), { attributes: true, attributeFilter: ["hidden"] })
   observer.observe(shareDialog, { attributes: true, attributeFilter: ["open"] })
   observer.observe(mobileExportOpen, { attributes: true, attributeFilter: ["disabled"] })
   for (const button of tools) observer.observe(originalAction(button), { attributes: true, attributeFilter: ["disabled", "hidden"] })

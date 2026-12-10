@@ -3,24 +3,39 @@ import "../device-preview.css"
 import { wireCanvasAndInspector } from "./wiring/canvas-and-inspector"
 import { wireFilesAndSettings } from "./wiring/files-and-settings"
 import { wireEditingControls } from "./wiring/editing-controls"
-import { wireMobileStudio } from "./mobile-studio"
-import { wireWorkspaceNavigation } from "./workspace-navigation"
 import { wireResourcesAndStartup } from "./wiring/resources-and-startup"
+import { mobileLayoutQuery } from "./canvas-interaction"
 
 import { runFileOperation, readBrowserSkinFile } from "./file-operations"
 import { newDocument } from "./new-document"
 import { openNative, loadDroppedSourceWorkspace, restoreLastSourceWorkspace, openSkinBytes, UNSUPPORTED_SKIN_MESSAGE } from "./archive-io"
 import { isSupportedSkinPath } from "./skin-path"
 import { prepareDocumentReplacement } from "./edit-history"
-import { sourceDirectoryInitialization } from "./preferences"
+import { isTauri } from "./platform"
 
 export function startEditor(): void {
   wireCanvasAndInspector()
   wireFilesAndSettings()
   wireEditingControls()
   wireResourcesAndStartup()
-  wireMobileStudio()
-  wireWorkspaceNavigation()
+  let mobileWired = false
+  let desktopWired = false
+  const syncViewportFeatures = () => {
+    if (mobileLayoutQuery.matches) {
+      if (mobileWired) return
+      mobileWired = true
+      void import("./mobile-studio").then(({ wireMobileStudio }) => wireMobileStudio())
+    } else {
+      if (desktopWired) return
+      desktopWired = true
+      void Promise.all([import("./workspace-navigation"), import("./pinned-toolbar")]).then(([{ wireWorkspaceNavigation }, { wirePinnedToolbar }]) => {
+        wirePinnedToolbar()
+        wireWorkspaceNavigation()
+      })
+    }
+  }
+  syncViewportFeatures()
+  mobileLayoutQuery.addEventListener("change", syncViewportFeatures)
 }
 
 export function createProject(templateID: string, bytes?: Uint8Array): Promise<void> {
@@ -42,6 +57,6 @@ export function openNativePath(path?: string, directory = false): Promise<void> 
 }
 
 export async function restoreWorkspace(): Promise<void> {
-  await sourceDirectoryInitialization
+  if (isTauri()) await (await import("./source-directory")).sourceDirectoryInitialization
   await restoreLastSourceWorkspace()
 }

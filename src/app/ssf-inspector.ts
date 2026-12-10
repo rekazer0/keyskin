@@ -10,14 +10,14 @@ import { ssfSectionLabel } from "../ssf/ssf-labels.ts"
 import { firstValue, freeSectionName, ownSection, ssfBackground, ssfForeground, ssfForegroundLayout, ssfIconPair, ssfLabelStyle, ssfSoundSection, ssfTextSections } from "../ssf/ssf-parts.ts"
 import { orientation } from "./dom"
 import { editSsfFile, renderGroup as renderSsfGroup, setSsfValue, ssfButton, ssfEntries, type SsfBlock } from "./ssf-fields"
-import { openImageResourceChooser } from "./resource-inspector"
+import { openImageResourceChooser } from "./resource-entry"
 import { isSsfBoardPath, ssfDocument, ssfKeysPath, ssfPackage, ssfQwertyBoard, ssfSelectedBindings, ssfSkinPath, SSF_SOUNDS_PATH } from "./ssf-documents"
 import { appState } from "./state"
 import { layoutLabel } from "./file-tree"
 
-import { toolbarIconSection } from "./toolbar-icon-inspector"
 import { skinMetadataSections } from "./skin-metadata"
 import { nativeCandidateGeometrySection } from "./candidate-fields"
+import { syncMobileInspectorGroups } from "./mobile-layout"
 
 type Group = { label: string; blocks: SsfBlock[]; code?: string; key?: string }
 
@@ -387,7 +387,17 @@ export function populateSsfInspector(container: HTMLElement, layer?: PreviewLaye
     return group ? [group] : []
   }))
   if (!layer && appState.selectedCandidate === true) container.prepend(nativeCandidateGeometrySection())
-  if (!layer && appState.selectedCandidate !== "input" && (appState.selectedCandidate || /phoneSkin\.ini$/i.test(path))) container.append(toolbarIconSection())
+  if (!layer && appState.selectedCandidate !== "input" && (appState.selectedCandidate || /phoneSkin\.ini$/i.test(path))) {
+    const placeholder = document.createComment("toolbar-icons")
+    container.append(placeholder)
+    const archive = appState.archive, selectedPath = appState.selectedPath
+    void import("./toolbar-icon-inspector").then(({ toolbarIconSection }) => {
+      if (appState.archive === archive && appState.selectedPath === selectedPath && placeholder.isConnected) {
+        placeholder.replaceWith(toolbarIconSection())
+        syncMobileInspectorGroups()
+      }
+    })
+  }
   for (const details of container.querySelectorAll<HTMLDetailsElement>("details[data-ssf-states]")) {
     details.open = expanded.has(details.dataset.ssfStates)
   }

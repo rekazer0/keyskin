@@ -1,11 +1,18 @@
 // `.sxi` packages are edited natively: `skin.json` is the only source of truth, read and written as
 // JSON and saved back verbatim. Parts of it are addressed by their pointer ("skin.json/default/…").
 
+import { strFromU8, strToU8 } from "fflate"
+import { registerSxiInfoMirror } from "../skin.ts"
 import { compactPalmJSON, encodePalmJSON, PALM_INT_MAX } from "./palm-json.ts"
 import { asObject, type Json, type JsonObject } from "./sxi-ini.ts"
 
 export const SXI_SKIN_PATH = "skin.json"
 export const SXI_INFO_PATH = "info.json"
+
+registerSxiInfoMirror((bytes) => {
+  const info = parseSkinJson(strFromU8(bytes)).info
+  return info !== undefined ? strToU8(encodeSkinJson(info)) : undefined
+})
 
 // Swift writes `Int.max` as 9223372036854775807, which a double rounds to 2^63.
 export function parseSkinJsonValue(text: string): Json {

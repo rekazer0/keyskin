@@ -1,6 +1,6 @@
 import { bdaEditor, palmInspector } from "./format-modules"
 import { confirmDeletion } from "./ask"
-import type { JsonObject } from "../palm/sxi-ini.ts"
+import type { JsonObject } from "../json-value.ts"
 import { type BdaTileUsage } from "./types"
 import { appState } from "./state"
 import { type TileSlice, type TileRect, nextTileIndex, tileSlices, tileCorners, type TilePoint, tileStretchMargins, updateTileSlice, removeTileSlice, moveTileRect, duplicateTileSlice, withTileHeader } from "../tiles.ts"
@@ -15,10 +15,10 @@ import { populateKeyInspector } from "./key-inspector"
 import { decodePngMask, showImage, showStatus } from "./file-operations"
 import { detectAtlasCells } from "../layout-scan.ts"
 import { type Change } from "../history.ts"
-import { SXI_SKIN_PATH, encodeSkinJson, parseSkinJson } from "../palm/sxi-json.ts"
-import { prepareResourceImage, renderResourceInspector } from "./resource-inspector"
+import { SXI_SKIN_PATH } from "./skin-path"
+import { prepareResourceImage, renderResourceInspector } from "./resource-entry"
 import { drawAtlasTilePreview } from "./atlas-tile-preview"
-
+import { pngSize } from "../png-size.ts"
 
 function bdaTileUsageKey(usage: BdaTileUsage | undefined): string {
   return usage ? `${usage.ref.key}:${usage.highlighted ? "highlight" : "normal"}` : ""
@@ -32,15 +32,10 @@ export function bdaImageResourceID(path: string): string {
   return (path.split("/").pop() ?? path).replace(/\.png$/i, "")
 }
 
-function pngPixelSize(bytes: Uint8Array | undefined): readonly [number, number] | undefined {
-  if (!bytes || bytes.length < 24 || bytes[0] !== 0x89 || bytes[1] !== 0x50 || bytes[2] !== 0x4e || bytes[3] !== 0x47) return
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  return [view.getUint32(16), view.getUint32(20)]
-}
-
 export function bdaImageTiles(path: string): { slices: TileSlice[]; usages: BdaTileUsage[] } {
   const info = bdaEditor?.currentBdaAppearance()
-  const size = pngPixelSize(appState.archive?.getBytes(path))
+  const bytes = appState.archive?.getBytes(path)
+  const size = bytes ? pngSize(bytes) : undefined
   if (!info || !size) return { slices: [], usages: [] }
   const resourceID = bdaImageResourceID(path)
   const draft = appState.atlasEdits?.get(info.path)
@@ -92,7 +87,7 @@ export function resourceImageSlices(path: string): TileSlice[] {
 
 /** The first slice number the image does not use yet. */
 export function nextSliceIndex(): number {
-  if (sliceStore() !== "palm") return nextTileIndex(appState.tileDocument)
+  if (sliceStore() !== "palm") return nextTileIndex(appState.tileDocument ??= IniDocument.parse(""))
   const used = new Set(appState.slices.map((slice) => slice.index))
   let index = 1
   while (used.has(index)) index += 1
@@ -164,17 +159,17 @@ function writeTileText(path: string, before: string, after: string, coalesce = f
 function editPalmTiles(change: (skin: JsonObject) => void, coalesce = false, image?: Extract<Change, { kind: "bytes" }>): void {
   if (!appState.atlasEdits && !image) return palmInspector!.editSxi(change, coalesce)
   const before = tileText(SXI_SKIN_PATH)
-  const skin = parseSkinJson(before)
-  const baseline = encodeSkinJson(skin)
+  const skin = palmInspector!.parseSkinJson(before)
+  const baseline = palmInspector!.encodeSkinJson(skin)
   change(skin)
-  const after = encodeSkinJson(skin)
+  const after = palmInspector!.encodeSkinJson(skin)
   if (after !== baseline || image) writeTileText(SXI_SKIN_PATH, before, after === baseline ? before : after, coalesce, image)
 }
 
 function reloadPalmSlices(selected = appState.selectedTileIndex, path = appState.selectedResourcePath): void {
   const text = tileText(SXI_SKIN_PATH)
   const staged = appState.atlasEdits?.has(SXI_SKIN_PATH)
-  appState.slices = palmInspector!.palmTileSlices(staged ? parseSkinJson(text) : palmInspector?.openPalmSkin(), path)
+  appState.slices = palmInspector!.palmTileSlices(staged ? palmInspector!.parseSkinJson(text) : palmInspector?.openPalmSkin(), path)
   appState.selectedTileIndex = appState.slices.some((slice) => slice.index === selected) ? selected : undefined
   setSourceValue(text)
   updateSourceHighlight()
@@ -211,7 +206,7 @@ export async function uploadAtlasImage(file: File): Promise<string | undefined> 
   try {
     change = await prepareResourceImage(file, path)
     if (appState.archive !== archive || appState.atlasEdits !== atlasEdits || appState.selectedResourcePath !== path || !isEditing()) return
-    const [width, height] = pngPixelSize(change.after) ?? [0, 0]
+    const [width, height] = (change.after ? pngSize(change.after) : undefined) ?? [0, 0]
     if (width > 8192 || height > 8192 || width * height > 16e6) return "图片不能超过 8192 像素（单边）或 1600 万像素（总计）"
     if (appState.slices.some(({ source: [x, y, w, h] }) => x < 0 || y < 0 || x + w > width || y + h > height)) {
       return "图片太小，无法容纳现有切片"
@@ -627,9 +622,10 @@ export function commitTiles(slices: TileSlice[], keepSelection: boolean, coalesc
     if (expanded && !appState.atlasEdits) palmInspector!.refreshSxiDocument()
     return reloadPalmSlices(selected)
   }
-  const before = appState.tileDocument.toString()
-  for (const slice of slices) updateTileSlice(appState.tileDocument, slice)
-  appState.tileDocument = withTileHeader(appState.tileDocument)
+  const doc = appState.tileDocument ??= IniDocument.parse("")
+  const before = doc.toString()
+  for (const slice of slices) updateTileSlice(doc, slice)
+  appState.tileDocument = withTileHeader(doc)
   const after = appState.tileDocument.toString()
   writeTileText(appState.tilePath, before, after, coalesce, image)
   updateExpandedImage()
@@ -673,10 +669,11 @@ export async function autoSliceSelectedImage(): Promise<void> {
       showStatus(`已自动切片 ${cells.length} 个区域`)
       return
     }
-    const before = appState.tileDocument.toString()
-    for (const slice of appState.slices) removeTileSlice(appState.tileDocument, slice.index)
-    cells.forEach((source, index) => updateTileSlice(appState.tileDocument, { index: index + 1, source }))
-    writeTileText(appState.tilePath, before, withTileHeader(appState.tileDocument).toString())
+    const doc = appState.tileDocument ??= IniDocument.parse("")
+    const before = doc.toString()
+    for (const slice of appState.slices) removeTileSlice(doc, slice.index)
+    cells.forEach((source, index) => updateTileSlice(doc, { index: index + 1, source }))
+    writeTileText(appState.tilePath, before, withTileHeader(doc).toString())
     loadTiles(path, 1)
     updateDirty()
     showStatus(`已自动切片 ${cells.length} 个区域`)
@@ -738,11 +735,12 @@ export async function deleteSelectedTile(): Promise<void> {
     editPalmTiles((skin) => palmInspector!.removePalmTile(skin, path, index))
     return reloadPalmSlices(undefined)
   }
-  const before = appState.tileDocument.toString()
-  if (!removeTileSlice(appState.tileDocument, appState.selectedTileIndex)) return
+  const doc = tileDocument ?? IniDocument.parse("")
+  const before = doc.toString()
+  if (!removeTileSlice(doc, appState.selectedTileIndex)) return
   // 工具书 V6 p43：切片序号禁止跳号；删中间切片后顺延重排，并同步同目录 css 中 *_IMG=素材名,序号 的引用。
-  const shifted = new Map([...appState.tileDocument.renumberSections("IMG")].map(([from, to]) => [from.slice(3), to.slice(3)]))
-  appState.tileDocument = withTileHeader(appState.tileDocument)
+  const shifted = new Map([...doc.renumberSections("IMG")].map(([from, to]) => [from.slice(3), to.slice(3)]))
+  appState.tileDocument = withTileHeader(doc)
   const changes: Array<Extract<Change, { kind: "text" }>> = [{ kind: "text", path: appState.tilePath, before, after: appState.tileDocument.toString() }]
   const directory = appState.selectedResourcePath.slice(0, appState.selectedResourcePath.lastIndexOf("/") + 1)
   const stem = appState.selectedResourcePath.slice(directory.length).replace(/\.png$/i, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")

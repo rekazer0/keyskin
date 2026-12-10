@@ -1,6 +1,4 @@
 import { candidateWordsForeground } from "../candidate-style.ts"
-import { iosCandidateBackground, iosDefaultToolbarScene, iosToolbarImageScene } from "../ios-preview.ts"
-import { hasIosToolbarGeometry, implicitIosToolbarRect } from "../ios-toolbar-geometry.ts"
 import { previewItems } from "../preview-items.ts"
 import type { SceneLayer } from "../native-scene.ts"
 import type { SsfPackage } from "../ssf/ssf-package.ts"
@@ -10,7 +8,7 @@ import { genConfigPath, toolbarConfigPath } from "./config-context"
 import { candidateArea, candidateBackgroundCanvas, candidateComposition } from "./dom"
 import { inputBarInKeyboard } from "./preview-render"
 import { appState } from "./state"
-import { sogouPreview } from "./format-modules"
+import { bdiPreview, sogouPreview } from "./format-modules"
 
 /** Points a Sogou document's canvases at its native scenes; other formats paint their layout's styles. */
 export function refreshNativeScenes(draft?: SsfPackage): void {
@@ -42,7 +40,8 @@ export function refreshNativeScenes(draft?: SsfPackage): void {
     })
     return
   }
-  if (archive.format !== "bdi") return
+  if (archive.format !== "bdi" || !bdiPreview) return
+  const ios = bdiPreview
   const path = toolbarConfigPath()
   const candidate = path && textDocument(path)
   if (!candidate) return
@@ -57,16 +56,16 @@ export function refreshNativeScenes(draft?: SsfPackage): void {
     ...previewItems(candidate, width, height, general),
     ...previewItems(candidate, width, height, general, true),
   ].map((item) => [item.section, item])).values()]
-  if (nativeFunctions && !hasIosToolbarGeometry(general, candidate)) {
-    toolbarPreview.setScene(() => iosDefaultToolbarScene(general, candidate, resolver, items, width, height))
+  if (nativeFunctions && !ios.hasIosToolbarGeometry(general, candidate)) {
+    toolbarPreview.setScene(() => ios.iosDefaultToolbarScene(general, candidate, resolver, items, width, height))
   } else {
-    const implicit = candidateComposition.hidden ? implicitIosToolbarRect(general, candidate, width, height) : undefined
-    toolbarPreview.setScene(() => iosToolbarImageScene(
+    const implicit = candidateComposition.hidden ? ios.implicitIosToolbarRect(general, candidate, width, height) : undefined
+    toolbarPreview.setScene(() => ios.iosToolbarImageScene(
       resolver, items, width, height, toolbarPreview.devicePointWidth,
       resolver.resolveText(candidateWordsForeground(candidate, general), false)?.color ?? getComputedStyle(toolbarPreview.canvas).color, implicit,
     ))
   }
-  candidateBackgroundPreview.setScene(() => iosCandidateBackground(
+  candidateBackgroundPreview.setScene(() => ios.iosCandidateBackground(
     resolver, preview.panelStyle, candidateBackgroundPreview.panelStyle,
     width, preview.surfaceHeight, height, inputHeight, sharedInput,
   ))

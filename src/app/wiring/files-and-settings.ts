@@ -1,10 +1,9 @@
-import { isLayerImagePath } from "../preview-layer-files"
-import { wireSourceFileMenu } from "../source-file-menu"
 import { loadShareDialog as openShareDialog } from "../export-entry"
-import { wirePinnedToolbar } from "../pinned-toolbar"
 import { bdaEditor, palmInspector, sourceEditPath } from "../format-modules"
 import { requestEditMode, setMobilePane } from "../mobile-layout"
-import { $, mobileExportOpen, sourcePasteButton, sourceMoveButton, toolbarMenus, saveButton, mobileShareButton, settingsWorkspace, sidebarViewButtons, undoButton, redoButton, fileOperationDialog, canvasWrap, replaceAssetButton, imageOpen, assetBackButton, sourceColorPicker } from "../dom"
+import { $, files, sourceFileToolbar, mobileExportOpen, sourcePasteButton, sourceMoveButton, toolbarMenus, saveButton, mobileShareButton, settingsWorkspace, sidebarViewButtons, undoButton, redoButton, fileOperationDialog, canvasWrap, replaceAssetButton, imageOpen, assetBackButton, sourceColorPicker } from "../dom"
+
+const isLayerImagePath = (path: string): boolean => /\.(png|psd)$/i.test(path)
 import { appState } from "../state"
 import { isEditing, commitBatch, undo, redo, commitBytes, updateDirty, commitText } from "../edit-history"
 import { wireSourceFileSearch, sourceTargetFolder, sourceCopyPath, refreshAfterSourceMutation, setSourceTransfer, setSidebarView, revealSourceFile, setSourceDropTarget } from "../source-files"
@@ -22,7 +21,7 @@ import { scheduleSourceInputHighlight, applySourceColorPicker, selectKeyFromSour
 import { IniDocument } from "../../ini.ts"
 import { tileSlices } from "../../tiles.ts"
 import { bindMenuKeys } from "../../dom-element.ts"
-import { populateTileInspector, drawAtlas } from "../tile-editing"
+import { populateTileInspector, drawAtlas } from "../tile-editing-entry"
 import { type SourceEditorCursorMove } from "../../lazy-source-editor.ts"
 import { keyEventElement } from "../key-editing"
 
@@ -36,8 +35,43 @@ export function wireFilesAndSettings(): void {
   setGuidesVisible(localStorage.getItem("settings-layout-guides") === "true")
   applyEditorCrosshairSetting()
   applySourceEditorFeatures()
-  wirePinnedToolbar()
-  wireSourceFileMenu()
+  let sourceMenuPromise: Promise<void> | undefined
+  const menuAbort = new AbortController()
+  const ensureSourceFileMenu = () => {
+    sourceMenuPromise ??= import("../source-file-menu").then(({ wireSourceFileMenu }) => {
+      menuAbort.abort()
+      wireSourceFileMenu()
+    }).catch((error) => { sourceMenuPromise = undefined; throw error })
+    return sourceMenuPromise
+  }
+  const replay = (target: Element | null, replayEvent: () => void) => {
+    void ensureSourceFileMenu().then(() => { if (!target || target.isConnected) replayEvent() })
+  }
+  files.addEventListener("contextmenu", (event) => {
+    const row = (event.target as Element | null)?.closest<HTMLElement>(".raw-files .source-tree-row")
+    if (!row) return
+    event.preventDefault()
+    event.stopPropagation()
+    replay(row, () => row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: event.clientX, clientY: event.clientY })))
+  }, { capture: true, signal: menuAbort.signal })
+  files.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "touch" && (event.target as Element | null)?.closest(".raw-files .source-tree-row")) void ensureSourceFileMenu()
+  }, { capture: true, signal: menuAbort.signal })
+  files.addEventListener("keydown", (event) => {
+    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      const target = event.target as HTMLElement | null
+      event.preventDefault()
+      event.stopPropagation()
+      replay(target, () => target?.dispatchEvent(new KeyboardEvent("keydown", { key: event.key, shiftKey: event.shiftKey, bubbles: true, cancelable: true })))
+    } else void ensureSourceFileMenu()
+  }, { capture: true, signal: menuAbort.signal })
+  sourceFileToolbar.addEventListener("click", (event) => {
+    const button = (event.target as Element | null)?.closest<HTMLButtonElement>("button")
+    if (!button) return
+    event.preventDefault()
+    event.stopPropagation()
+    replay(button, () => button.click())
+  }, { capture: true, signal: menuAbort.signal })
   wireSourceFileSearch()
   for (const button of [sourcePasteButton, sourceMoveButton]) {
     button.addEventListener("click", (event) => {
@@ -196,7 +230,7 @@ export function wireFilesAndSettings(): void {
       return
     }
     if (appState.resourceConfigActive && appState.selectedResourcePath) {
-      const before = appState.tileDocument.toString()
+      const before = appState.tileDocument?.toString() ?? ""
       appState.tileDocument = IniDocument.parse(source.value)
       commitText(appState.tilePath, before, source.value)
       appState.slices = tileSlices(appState.tileDocument)

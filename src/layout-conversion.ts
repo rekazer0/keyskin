@@ -1,6 +1,7 @@
  import { IniDocument } from "./ini.ts"
  import type { SkinArchive } from "./skin.ts"
- import { actionText, asObject, rectParts, tipsText, type JsonObject } from "./palm/sxi-ini.ts"
+ import { asObject, type JsonObject } from "./json-value.ts"
+import { actionText, rectParts, tipsText } from "./palm/sxi-ini.ts"
  import { BUTTON_KEYS } from "./palm/sxi-layout.ts"
  import { parseSkinJson, sxiAddressPointer, sxiFragment, sxiFragmentPath } from "./palm/sxi-json.ts"
  import { convertSxiLayout } from "./palm/sxi-layout-conversion.ts"

@@ -2,15 +2,17 @@ import { indexSkinFiles, fileBytes, type SkinFile } from "./skin-file-index.ts"
 import { strFromU8, strToU8, unzipSync, zipSync, inflateSync } from "fflate"
 import type { ExportFormat } from "./export.ts"
 import { IniDocument } from "./ini.ts"
-import { adaptPackageSounds } from "./sounds.ts"
-import { adaptAndroidToolbar, adaptIosToolbar, refreshIosLogo } from "./ios-toolbar.ts"
-import { adaptIosToolbarGeometry } from "./ios-toolbar-geometry.ts"
-import { adaptBdiPanels } from "./bdi-panel-export.ts"
-import { isLegacyAnimationConfig, normalizeLegacyAnimationCounts } from "./legacy-animation.ts"
-import { bdiPinyinListSymbols } from "./preview-items.ts"
-import { SXI_INFO_PATH, SXI_SKIN_PATH, encodeSkinJson, parseSkinJson } from "./palm/sxi-json.ts"
 import { parseZip, patchZip, zipArchiveAsync, validateArchiveLimits, MAX_FILES, safePath, MAX_UNPACKED_BYTES, unpackArchive, isZipEntryEncrypted, hasEncryptedCentralEntries, addZipEntry } from "./skin-zip.ts"
 import { normalizeArchive } from "./skin-zip-repair.ts"
+
+const SXI_SKIN_PATH = "skin.json"
+const SXI_INFO_PATH = "info.json"
+
+let sxiInfoMirror: ((bytes: Uint8Array) => Uint8Array | undefined) | undefined
+
+export function registerSxiInfoMirror(mirror: (bytes: Uint8Array) => Uint8Array | undefined): void {
+  sxiInfoMirror = mirror
+}
 
 const TEXT_EXTENSIONS = new Set(["ini", "css", "til", "cnd", "pop", "txt", "plist"])
 
@@ -516,10 +518,10 @@ export class SkinArchive {
 
   // `info.json` mirrors `skin.json`'s `info`, as the Palm converter writes it.
   private syncSxiInfo(bytes: Uint8Array): void {
-    if (!this.canonicalToRaw.has(SXI_INFO_PATH)) return
+    if (!this.canonicalToRaw.has(SXI_INFO_PATH) || !sxiInfoMirror) return
     try {
-      const info = parseSkinJson(strFromU8(bytes)).info
-      if (info !== undefined) this.setBytes(SXI_INFO_PATH, strToU8(encodeSkinJson(info)))
+      const info = sxiInfoMirror(bytes)
+      if (info !== undefined) this.setBytes(SXI_INFO_PATH, info)
     } catch {
       // Callers validate skin.json before committing it; keep the stale mirror otherwise.
     }
@@ -614,7 +616,7 @@ export class SkinArchive {
     return Object.fromEntries(files)
   }
 
-  private packagedFiles(format: ExportFormat, notes?: string[]): Record<string, Uint8Array> {
+  private packagedFiles(format: ExportFormat): Record<string, Uint8Array> {
     const bdiToBds = format === "bds" && this.format === "bdi"
     const output = new Map<string, Uint8Array>()
     const promoted = this.needsThemeRepack()
@@ -629,22 +631,7 @@ export class SkinArchive {
       let data = source
       // 转成 Android 包时一并清掉文本文件里的假 BOM 和结尾 NUL，否则下游按 UTF-8 解析会丢掉首个段。
       if (bdiToBds && this.isText(path)) data = withoutTextNoise(data) ?? data
-      if (bdiToBds && isLegacyAnimationConfig(path)) {
-        const text = strFromU8(data)
-        const normalized = normalizeLegacyAnimationCounts(text)
-        if (normalized !== text) data = strToU8(normalized)
-      }
       if (bdiToBds && /\.til$/i.test(path)) data = bdiTilesForAndroid(path, data)
-      if (bdiToBds && /\/py_9\.ini$/i.test(path)) {
-        const layout = IniDocument.parse(strFromU8(data))
-        const general = this.getBytes(path.replace(/py_9\.ini$/i, "gen.ini"))
-        const symbols = bdiPinyinListSymbols(path, layout, general && IniDocument.parse(strFromU8(general)))
-        if (symbols) {
-          layout.set("LIST", "NAMES", symbols)
-          layout.set("LIST", "VALUES", symbols)
-          data = strToU8(layout.toString())
-        }
-      }
       if (format === "bdi" && this.format === "bds" && /\/(?:port|land)\/[^/]+\.(?:ini|cnd|pop)$/.test(path)) {
         const document = IniDocument.parse(strFromU8(data))
         let changed = false
@@ -674,15 +661,53 @@ export class SkinArchive {
       }
     }
 
-    if (bdiToBds) {
-      adaptIosToolbarGeometry(output)
-      adaptBdiPanels(output, notes)
-    }
     return Object.fromEntries(output)
   }
 
   private packagedBytes(format: ExportFormat): Uint8Array {
     return zipSync(this.packagedFiles(format), { level: 6 })
+  }
+
+  private async packagedFilesAsync(format: ExportFormat, notes?: string[]): Promise<Map<string, Uint8Array>> {
+    const files = new Map(Object.entries(this.packagedFiles(format)))
+    if (format === "bds" && this.format === "bdi") {
+      const [
+        { isLegacyAnimationConfig, normalizeLegacyAnimationCounts },
+        { bdiPinyinListSymbols },
+        { adaptIosToolbarGeometry },
+        { adaptBdiPanels },
+      ] = await Promise.all([
+        import("./legacy-animation.ts"),
+        import("./preview-items.ts"),
+        import("./ios-toolbar-geometry.ts"),
+        import("./bdi-panel-export.ts"),
+      ])
+      for (const [path, data] of [...files]) {
+        if (isLegacyAnimationConfig(path)) {
+          const text = strFromU8(data)
+          const normalized = normalizeLegacyAnimationCounts(text)
+          if (normalized !== text) files.set(path, strToU8(normalized))
+        } else if (/\/py_9\.ini$/i.test(path)) {
+          const layout = IniDocument.parse(strFromU8(data))
+          const general = files.get(path.replace(/py_9\.ini$/i, "gen.ini"))
+          const symbols = bdiPinyinListSymbols(path, layout, general && IniDocument.parse(strFromU8(general)))
+          if (symbols) {
+            layout.set("LIST", "NAMES", symbols)
+            layout.set("LIST", "VALUES", symbols)
+            files.set(path, strToU8(layout.toString()))
+          }
+        }
+      }
+      adaptIosToolbarGeometry(files)
+      adaptBdiPanels(files, notes)
+    }
+    return files
+  }
+
+  /** Repackages files for another layout (such as BDI → BDS geometry & panels) without adapting sounds or Android menu atlases. */
+  async packagedBytesAsync(format: ExportFormat, notes?: string[]): Promise<Uint8Array> {
+    assertRepackable(this.format, format)
+    return zipArchiveAsync(Object.fromEntries(await this.packagedFilesAsync(format, notes)))
   }
 
   /**
@@ -711,8 +736,12 @@ export class SkinArchive {
     if (this.format !== "bdi") {
       if (this.needsThemeRepack()) return zipArchiveAsync(this.promotedBdaFiles() ?? this.packagedFiles(this.format))
       if (!this.sourceZip || (sameFormat && !reuseSource)) return zipArchiveAsync(this.unpackedFiles())
-    } else if (sameFormat && !reuseSource) {
-      return zipArchiveAsync(this.unpackedFiles())
+    } else if (sameFormat) {
+      if (this.changed.size > 0) {
+        const { refreshIosLogo } = await import("./ios-toolbar.ts")
+        refreshIosLogo(this)
+      }
+      if (!reuseSource) return zipArchiveAsync(this.unpackedFiles())
     }
     return this.toBytes(format)
   }
@@ -720,15 +749,20 @@ export class SkinArchive {
   /** Packages for a BDI/BDS platform, pointing key sounds at a format that platform plays (AIFF / OGG). */
   async platformBytesAsync(format: "bdi" | "bds", warnings?: string[], fromAndroid = false, notes = warnings): Promise<Uint8Array> {
     assertRepackable(this.format, format)
-    const files = new Map(Object.entries(this.packagedFiles(format, notes)))
+    const files = await this.packagedFilesAsync(format, notes)
+    if (format === "bds" && this.format === "bdi") {
+      // An iOS BDI on Android: Android draws the candidate bar's function icons from res/logo/pop_menu_icons,
+      // which only the iOS plists and 1.0 artwork describe. Without it Baidu draws an empty function bar.
+      const { adaptAndroidToolbar } = await import("./ios-toolbar.ts")
+      adaptAndroidToolbar(files, notes)
+    }
     // An Android BDS on iOS: without LOGO entry points iOS draws faint default toolbar icons.
     if (fromAndroid) {
+      const { adaptIosToolbar } = await import("./ios-toolbar.ts")
       await adaptIosToolbar(files, notes)
       sortIosTiles(files)
     }
-    // An iOS BDI on Android: Android draws the candidate bar's function icons from res/logo/pop_menu_icons,
-    // which only the iOS plists and 1.0 artwork describe. Without it Baidu draws an empty function bar.
-    if (format === "bds" && this.format === "bdi") adaptAndroidToolbar(files, notes)
+    const { adaptPackageSounds } = await import("./sounds.ts")
     const adapted = await adaptPackageSounds(files, format)
     warnings?.push(...adapted.warnings)
     return zipArchiveAsync(Object.fromEntries(files))
@@ -737,7 +771,6 @@ export class SkinArchive {
   toBytes(format?: ExportFormat): Uint8Array {
     assertRepackable(this.format, format)
 
-    if (this.format === "bdi" && (!format || format === "bdi")) refreshIosLogo(this)
     if (format && (format !== this.format || this.layout === "legacy-ios")) {
       return this.packagedBytes(format)
     }

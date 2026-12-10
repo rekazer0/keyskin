@@ -9,17 +9,17 @@ import { settingsWorkspace, sidebarProjectName, documentName, canvasWrap, device
 import { appState } from "../state"
 import { hydrateIcons } from "../../icons"
 import { hydrateShortcuts } from "../../dom-element"
-import { syncSinglePageInspectorGroup, setMobilePane, syncMobileInspectorGroups } from "../mobile-layout"
-import { syncMobileKeyPreview } from "../mobile-key-preview"
+import { syncSinglePageInspectorGroup, setMobilePane, syncMobileInspectorGroups, syncMobileKeyPreview } from "../mobile-layout"
 import { fitCandidateInputBar, scrollSelectedSource } from "../config-context"
 import { measureCanvasWrapInnerSize, scheduleFitCanvasPreview, applyPreviewZoom, resetPreviewViewport, setPreviewPanLocked, finishPreviewPan, schedulePreviewPan, schedulePreviewGesture } from "../preview-render"
 import { isEditing } from "../edit-history"
-import { chooseStyleImageSlice, clearImagePreviewError, showImagePreviewError } from "../resource-inspector"
+import { clearImagePreviewError, showImagePreviewError } from "../file-operations"
+import { chooseStyleImageSlice } from "../resource-entry"
 import { replacedSourceStyle } from "../../source-value-ranges.ts"
 import { decorateStyleReferenceInput } from "../style-references"
 import { bindAnimationInspectorShell } from "../animation-shell"
 import { bindFieldServices } from "../property-rows"
-import { pickAnimationKeys } from "../animation-resource"
+import { pickAnimationKeys } from "../animation-entry"
 import { populateKeyInspector, renameDocumentTitle } from "../key-inspector"
 import { syncKeyGeometryLayout } from "../key-geometry"
 import { initDisclosureReveal, initSegmentSlide } from "../../motion"
@@ -28,10 +28,10 @@ import { previewLayoutRows, previewSkinInfoRow, selectLayoutFile, syncPreviewLay
 import { animationObjectHeading } from "../dom"
 
 /** 启动环境、全局指针、画布预览、检查器与缩放。只在启动时由 main.ts 按顺序调用一次。 */
-import { wireCanvasLayers } from "../canvas-layers"
-import { wirePreviewModes } from "../exploded-preview"
+import { wireCanvasLayers } from "../canvas-layers-entry"
+import { wirePreviewModes } from "../exploded-preview-entry"
 import { selectFile } from "../navigation"
-import { OPENING_ANIMATION, playOpeningAnimation, stopOpeningAnimation } from "../opening-animation"
+import { OPENING_ANIMATION, playOpeningAnimation, stopOpeningAnimation } from "../opening-animation-entry"
 
 export function wireCanvasAndInspector(): void {
   const closeLayers = wirePreviewModes()

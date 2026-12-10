@@ -2,8 +2,6 @@ import { parseTextTransform, TEXT_TRANSFORM, type TextTransform } from "./text-t
 import { IniDocument } from "./ini.ts"
 import { SkinArchive } from "./skin.ts"
 import { fontSearchDirectories, resolveFontReference } from "./font-files.ts"
-import { bdiMenuIcons, bdiToolbarIcons } from "./ios-toolbar-menu.ts"
-import { ANDROID_TOOLBAR_ICONS } from "./android-toolbar.ts"
 
 export type Visual = {
   image?: ImageBitmap
@@ -532,6 +530,7 @@ export class AtlasResolver {
   async resolveToolbarImages(limit?: number, iosFunctionIds?: readonly string[]): Promise<ToolbarVisual[]> {
     const plistPath = `${this.theme}/skin/res/logo/com.baidu.inputmethod.toolbarMenuItems.plist`
     if (this.archive.format === "bdi") {
+      const { bdiMenuIcons, bdiToolbarIcons } = await import("./ios-toolbar-menu.ts")
       const plist = this.archive.getBytes(plistPath)
       const all = iosFunctionIds || limit === Number.POSITIVE_INFINITY ? bdiMenuIcons(plist) : undefined
       const items = iosFunctionIds ? iosFunctionIds.flatMap((id) => all?.find((item) => item.id === id) ?? [])
@@ -559,6 +558,7 @@ export class AtlasResolver {
    * covers — 表情 26, 输入方式 27, 语音 29, 搜索 31, 编辑 25, 剪贴板 50 — since the real list lives on the phone.
    */
   private async resolveAndroidToolbarImages(limit?: number): Promise<ToolbarVisual[]> {
+    const { ANDROID_TOOLBAR_ICONS } = await import("./android-toolbar.ts")
     const path = `${this.theme}/skin/res/logo/pop_menu_icons`
     const all = limit === Number.POSITIVE_INFINITY
     const tiles = IniDocument.parse(this.archive.isText(`${path}.til`) ? this.archive.getText(`${path}.til`) : "")

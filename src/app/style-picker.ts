@@ -4,115 +4,27 @@ import { bdaEditor, palmInspector, sogouDocuments, sogouInspector, legacyInspect
 import { showError } from "./file-operations"
 import { appState } from "./state"
 import { visualResolver } from "./document-context"
-import { styleConfigPath } from "./config-context"
 import { IniDocument } from "../ini.ts"
-import { isStyleAnimationField } from "../legacy-animation.ts"
-import { cachedIniDocument } from "./style-document"
+import { availableStyleIDs, canAddStyle, editStyleConfig, recentStyleScope, rememberStyle, styleConfigDocument, styleKind, stylePickerLabel, styleSoundFile } from "./style-document"
 import { type StyleKind } from "./types"
-import { isStyleReferenceKey, styleReferenceForeground, styleWriteTarget, styleReferenceKey, openStyleReferenceEditor, refreshStyleReferenceThumbnail, layoutAnimationFields, styleUsages, replaceStyleReferences } from "./style-references"
-import { commitText, commitBytes, isEditing, updateDirty, updateHistoryButtons } from "./edit-history"
+import { isStyleReferenceKey, styleReferenceForeground, styleWriteTarget, styleReferenceKey, openStyleReferenceEditor, refreshStyleReferenceThumbnails, updateStylePreviews, layoutAnimationFields, styleUsages, replaceStyleReferences } from "./style-references"
+import { commitBytes, isEditing, updateHistoryButtons } from "./edit-history"
 import { updateBdaRefs } from "./key-inspector"
-import { bdaImageResourceID } from "./tile-editing"
+import { bdaImageResourceID } from "./tile-editing-entry"
 import { theme, orientation } from "./dom"
 import { openImageSlicePicker, applyImageSliceSelection, imageDataURL, showPickerWindow, closePickerWindow, emitToPicker, clearImageSlicePicker } from "./image-pickers"
-import { type Visual, type VisualResolver } from "../atlas.ts"
-import { afterNextPaint, inspectorPreviewLayer, mobilePortraitQuery } from "./canvas-interaction"
+import { type Visual } from "../atlas.ts"
+import { mobilePortraitQuery } from "./canvas-interaction"
 import { selectFile } from "./navigation"
-import { renderResourceInspector } from "./resource-inspector"
+import { renderResourceInspector } from "./resource-entry"
 import { resourceImagePaths } from "../resources.ts"
-import { soundPathForFilename } from "../sounds.ts"
+import { soundPathForFilename } from "../sound-paths.ts"
 import { type StyleLibraryPayload, type StyleLibraryVisual, type StyleLibraryPreview } from "../picker-window.ts"
 import { SkinArchive } from "../skin.ts"
 import { nextStyleID } from "../style-properties.ts"
-import { setSourceValue } from "./config-context"
-import { refreshPreview } from "./preview-render"
-import { asObject, type JsonObject } from "../palm/sxi-ini.ts"
+import { asObject, type JsonObject } from "../json-value.ts"
 
-const recentStyleScope = () => `${theme.value}|${orientation.value}|${styleConfigPath()}`
-function rememberStyle(id: string): void {
-  const archive = appState.archive
-  if (!archive) return
-  const scopes = appState.recentStyles.get(archive) ?? new Map<string, string[]>()
-  const scope = recentStyleScope()
-  scopes.set(scope, [id, ...scopes.get(scope) ?? []].filter((value, index, ids) => ids.indexOf(value) === index).slice(0, 12))
-  appState.recentStyles.set(archive, scopes)
-}
-
-export function stylePickerLabel(styleID: string): string {
-  return appState.archive?.format === "bda" ? String(bdaEditor?.bdaStyleRef(styleID)?.key ?? styleID) : styleID
-}
-
-export function availableStyleIDs(): string[] {
-  if (!appState.archive) return []
-  if (appState.archive.format === "bda") {
-    const appearance = bdaEditor?.currentBdaAppearance()?.appearance
-    if (!appearance) return []
-    return [
-      ...[...appearance.imageStyles.keys()].map((key) => bdaEditor!.bdaStyleID({ type: "image", key })),
-      ...[...appearance.colorStyles.keys()].map((key) => bdaEditor!.bdaStyleID({ type: "color", key })),
-      ...[...appearance.textStyles.keys()].map((key) => bdaEditor!.bdaStyleID({ type: "text", key })),
-    ]
-  }
-  if (appState.archive.format === "sxi") return palmInspector!.palmStyleIDs()
-  return (styleConfigDocument()?.sections() ?? [])
-    .flatMap((section) => section.match(/^STYLE(\d+)$/)?.[1] ?? [])
-    .sort(new Intl.Collator(undefined, { numeric: true }).compare)
-}
-
-/** 按样式内容判定类型：动画优先，其次图片、文字、纯颜色和音效；INFO 只是备注，不算属性。 */
-export function styleKind(styleID: string, styles = styleConfigDocument()): StyleKind {
-  if (appState.archive?.format === "bda") return bdaEditor?.bdaStyleRef(styleID)?.type ?? "empty"
-  if (appState.archive?.format === "sxi") return palmInspector!.palmStyleKind(styleID)
-  const keys = new Set(styles?.entries(`STYLE${styleID}`).filter((entry) => entry.key !== "INFO" && entry.value.trim()).map((entry) => entry.key) ?? [])
-  const has = (pattern: RegExp) => [...keys].some((key) => pattern.test(key))
-  if ([...keys].some(isStyleAnimationField)) return "anim"
-  if (has(/^(?:NM|HL)_IMG$/)) return "image"
-  if (styles?.get(`STYLE${styleID}`, "SHOW") !== undefined || has(/^(?:FONT(?:_|$)|BOLD$|ITALIC$|UNDERLINE$|STRIKE)/)) return "text"
-  if (has(/^(?:NM|HL)_COLOR$/)) return "color"
-  if (keys.has("PRESS_SOUND_PATH")) return "sound"
-  return keys.size ? "text" : "empty"
-}
-
-/** The press sound file a style plays: default.css PRESS_SOUND_PATH, or a Palm style's `s_4.path_1`. */
-export function styleSoundFile(styleID: string, styles = styleConfigDocument()): string | undefined {
-  if (appState.archive?.format === "sxi") return palmInspector!.palmStyleSound(styleID)
-  return styles?.get(`STYLE${styleID}`, "PRESS_SOUND_PATH")?.trim() || undefined
-}
-
-/** Whether new styles can be added: BDI/BDS to their default.css, Palm to skin.json; BDA styles are typed. */
-export function canAddStyle(): boolean {
-  const archive = appState.archive
-  return archive?.format === "sxi" ? Boolean(asObject(palmInspector?.openPalmSkin()?.[palmInspector!.palmTheme()])) : Boolean(archive?.isText(styleConfigPath()) && archive.format !== "bda")
-}
-
-/** default.css 的只读视图：检查器一次重建会问几十次，交给 style-document.ts 的缓存。 */
-export function styleConfigDocument(): IniDocument | undefined {
-  return cachedIniDocument(styleConfigPath())
-}
-
-/**
- * default.css 的一次改动：一个撤销步骤，源码编辑器正显示它时同步。STYLE_NUM 记的是最大编号，
- * 新建超过它就跟上，删掉的正是它就退到剩下的最大编号。
- */
-export function editStyleConfig(change: (styles: IniDocument) => void): boolean {
-  const path = styleConfigPath()
-  if (!appState.archive?.isText(path) || !isEditing()) return false
-  const styles = appState.archive.readIni(path)
-  const before = styles.toString()
-  const counter = Number(styles.get("GLOBAL", "STYLE_NUM") ?? -1)
-  const had = styles.sections().includes(`STYLE${counter}`)
-  change(styles)
-  const ids = styles.sections().flatMap((section) => /^STYLE(\d+)$/.exec(section)?.[1] ?? []).map(Number)
-  const max = Math.max(0, ...ids)
-  if (!Number.isFinite(counter) || max > counter || had && !ids.includes(counter)) styles.set("GLOBAL", "STYLE_NUM", String(max))
-  const text = styles.toString()
-  if (text === before) return false
-  commitText(path, before, text)
-  if (appState.selectedPath === path) setSourceValue(text)
-  refreshPreview()
-  updateDirty()
-  return true
-}
+export { availableStyleIDs, canAddStyle, editStyleConfig, styleConfigDocument, styleKind, stylePickerLabel, styleSoundFile, refreshStyleReferenceThumbnails, updateStylePreviews }
 
 /** 新建一个样式，编号自动取下一个（BDI/BDS 写 default.css，手心写 skin.json）；给了动画编号时按下播放它。返回新编号。 */
 export function addStyle(pressAnimation?: number): string | undefined {
@@ -536,36 +448,4 @@ export function addStyleFromLibrary(): void {
     applyStyleLibrarySelection()
     openStyleReferenceEditor(id)
   } else void emitStyleLibrary()
-}
-
-export async function updateStylePreviews(): Promise<void> {
-  if (appState.stylePreviewsPending) return
-  appState.stylePreviewsPending = true
-  afterNextPaint(() => {
-    appState.stylePreviewsPending = false
-    refreshStyleReferenceThumbnails()
-  })
-}
-
-// What each thumbnail was last drawn from; selecting a key re-runs this for every
-// trigger, and rebuilding unchanged ones dominated the click cost.
-const styleReferenceThumbnailInputs = new WeakMap<HTMLElement, { archive: SkinArchive; signature: string }>()
-
-export function refreshStyleReferenceThumbnails(): void {
-  let resolver: VisualResolver | undefined
-  const layer = inspectorPreviewLayer()
-  for (const list of Array.from(document.querySelectorAll<HTMLElement>(".ui-style-ref-list"))) {
-    // 列表的第一个子元素是隐藏的引用输入框（decorateStyleReferenceInput），卡片按它的值重建。
-    const input = list.firstElementChild
-    if (!(input instanceof HTMLInputElement)) continue
-    const key = styleReferenceKey(input)
-    if (appState.archive) {
-      const signature = `${appState.archive.revision}|${theme.value}|${orientation.value}|${key}|${input.value}|${input.disabled}|${appState.previewLayerPressed}|${layer}`
-      const previous = styleReferenceThumbnailInputs.get(list)
-      if (previous?.archive === appState.archive && previous.signature === signature) continue
-      styleReferenceThumbnailInputs.set(list, { archive: appState.archive, signature })
-    } else styleReferenceThumbnailInputs.delete(list)
-    resolver ??= visualResolver()
-    refreshStyleReferenceThumbnail(list, input, key, resolver)
-  }
 }

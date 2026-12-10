@@ -1,20 +1,18 @@
-import { sogouDocuments } from "./format-modules"
 import { confirmDeletion } from "./ask"
 // 皮肤字体按浅色 / 深色分别管理，同一模式的横竖屏共用字体与 GLOBAL FONT_PATH。
 import { appState } from "./state"
-import { cachedIniDocument } from "./style-document"
 import { commitBatch, isEditing, updateDirty } from "./edit-history"
 import { refreshPreview } from "./preview-render"
 import { populateKeyInspector } from "./key-inspector"
 import { showError, showStatus } from "./file-operations"
-import { styleConfigPath } from "./config-context"
 import { fontImportInput, theme } from "./dom"
-import { embeddedFontPath, loadEmbeddedFont } from "../atlas.ts"
 import { element, iconButton } from "../dom-element.ts"
-import { SYSTEM_FONTS, type FontChoice } from "./font-picker"
+import { fontStylePath, fontStylePaths, skinFontChoices, styleFontChoices, styleFontReference } from "./font-choices.ts"
 import { field } from "./property-rows"
 
-import { renderResourceCatalogSearch } from "./resource-page"
+export { skinFontChoices, styleFontChoices }
+
+import { renderResourceCatalogSearch } from "./resource-entry"
 import { type Change } from "../history.ts"
 import {
   fontSearchDirectories,
@@ -23,27 +21,11 @@ import {
   resolveFontReference,
   sanitizeFontFileName,
   skinFontFiles,
-  skinStylePaths,
   themeOfPath,
   uniqueFontFileName,
   withFontReferencesCleared,
   withGlobalFontPath,
 } from "../font-files.ts"
-
-/** 只有带 CSS 的百度皮肤（BDI/BDS）有字体文件与 FONT_PATH；BDA、搜狗、手心皮肤不显示这组控件。 */
-function fontStylePaths(scope = theme.value): string[] {
-  const archive = appState.archive
-  if (!archive || archive.format !== "bdi" && archive.format !== "bds") return []
-  return skinStylePaths(archive.names()).filter(path => themeOfPath(path) === scope)
-}
-
-function fontStylePath(scope = theme.value): string {
-  return fontStylePaths(scope).find(path => path === styleConfigPath().replace(/^[^/]+/, scope)) ?? fontStylePaths(scope)[0] ?? styleConfigPath()
-}
-
-function styleFontReference(scope = theme.value): string {
-  return cachedIniDocument(fontStylePath(scope))?.get("GLOBAL", "FONT_PATH")?.trim() ?? ""
-}
 
 function resolveStyleFont(reference: string, scope = theme.value): string | undefined {
   if (!appState.archive || !reference) return
@@ -52,28 +34,6 @@ function resolveStyleFont(reference: string, scope = theme.value): string | unde
 
 function replaceText(changes: Change[], path: string, text: string, after: string | undefined): void {
   if (after !== undefined) changes.push({ kind: "text", path, before: text, after })
-}
-
-/** 字体候选与画布使用同一个文件解析器；系统字体仍可直接输入。 */
-export function skinFontChoices(inherited = "", sourcePath = styleConfigPath()): FontChoice[] {
-  const archive = appState.archive
-  const files = archive?.names() ?? []
-  const paths = new Map(files.map(path => [path.toLowerCase(), path]))
-  const pkg = archive?.format === "ssf" ? sogouDocuments!.ssfPackage() : undefined
-  const make = (value: string, label = value): FontChoice => {
-    const reference = value || inherited
-    const path = archive && (archive.format === "ssf" ? pkg?.path(sogouDocuments!.ssfTheme(), reference)
-      : isFontFile(reference) && archive.getBytes(reference) ? reference : embeddedFontPath(paths, sourcePath, reference, true))
-    return { value, label, detail: path, ...(path && archive ? { load: preview => loadEmbeddedFont(archive, path, preview) } : { family: reference || undefined }),
-      missing: Boolean(reference && !path && isFontFile(reference)) }
-  }
-  if (archive?.format === "sxi" || archive?.format === "bda") return SYSTEM_FONTS.map(choice => make(choice.value, choice.label))
-  const names = [...new Set(skinFontFiles(files).filter(path => !["bdi", "bds"].includes(archive?.format ?? "") || themeOfPath(path) === themeOfPath(sourcePath)).map(path => path.split("/").pop()!))]
-  return [make("", inherited ? "继承皮肤字体" : "系统默认"), ...names.map(name => make(name))]
-}
-
-export function styleFontChoices(): FontChoice[] {
-  return skinFontChoices(styleFontReference())
 }
 
 /** 皮肤默认字体与当前文字使用同一个紧凑字段，导入/移除只影响所属模式。 */

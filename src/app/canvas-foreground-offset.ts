@@ -2,9 +2,9 @@ import { baiduOffsetWriter } from "../baidu-offsets.ts"
 import { IniDocument } from "../ini.ts"
 import { foregroundLayer, foregroundSlot } from "../preview-planes.ts"
 import { foregroundOffset, paddedRect, type PreviewItem } from "../preview-items.ts"
-import { type PalmOrientation, type PalmTheme } from "../palm/palm-board.ts"
-import { asObject } from "../palm/sxi-ini.ts"
-import { SXI_SKIN_PATH, encodeSkinJson, parseSkinJson, sxiFragment } from "../palm/sxi-json.ts"
+import type { PalmOrientation, PalmTheme } from "../palm/palm-board.ts"
+import { asObject } from "../json-value.ts"
+import { SXI_SKIN_PATH } from "./skin-path"
 import { artworkKeys, type LayerArtworkTarget } from "./canvas-layer-artwork"
 import { preview } from "./canvas-interaction"
 import { effectiveKeySection, genConfigPath } from "./config-context"
@@ -90,16 +90,16 @@ function clearSlot(layout: IniDocument, section: string, field: string, slot: nu
 function palmOffset(section: string, slot: number, dx: number, dy: number): TextChange[] {
   const pointer = palmInspector?.sxiPointer(appState.layoutPath)
   if (!pointer) throw new Error("当前前景不支持独立移动")
-  const before = appState.archive!.getText(SXI_SKIN_PATH), skin = parseSkinJson(before)
+  const before = appState.archive!.getText(SXI_SKIN_PATH), skin = palmInspector!.parseSkinJson(before)
   const board = new palmInspector!.PalmBoard(skin, pointer[0] as PalmTheme, pointer[1].replace(/_layout$/, "") as PalmOrientation, pointer[3])
-  const document = asObject(sxiFragment(skin, pointer))
+  const document = asObject(palmInspector!.sxiFragment(skin, pointer))
   const owner = palmInspector!.list(document?.keys).map(asObject).find(key => `KEY${key?.id}` === section)
   const base = asObject(owner?.b), active = board.keys(preview.skinState).find(key => key.section === section)?.base
   if (!document || !base || !active) throw new Error("当前前景不支持独立移动")
   const refs = palmInspector!.list(base.base_o).slice()
   if (active.fores[slot] !== palmInspector!.list(base.base_f)[slot] || active.offsets[slot] !== refs[slot]) throw new Error("请切回默认键盘状态后移动前景")
   const [x, y] = board.offset(refs[slot]) ?? [0, 0]
-  const global = asObject(asObject(sxiFragment(skin, [...pointer.slice(0, 3), "defaultGlobal"]))?.offset)
+  const global = asObject(asObject(palmInspector!.sxiFragment(skin, [...pointer.slice(0, 3), "defaultGlobal"]))?.offset)
   const local = asObject(document.offset) ?? {}
   const table = { ...global, ...local }
   const point = [x + dx, y + dy]
@@ -112,5 +112,5 @@ function palmOffset(section: string, slot: number, dx: number, dy: number): Text
   base.base_o = refs
   if (board.keys(preview.skinState).find(key => key.section === section)?.base.offsets[slot] !== Number(id))
     throw new Error("请切回默认键盘状态后移动前景")
-  return [{ path: SXI_SKIN_PATH, before, after: encodeSkinJson(skin) }]
+  return [{ path: SXI_SKIN_PATH, before, after: palmInspector!.encodeSkinJson(skin) }]
 }

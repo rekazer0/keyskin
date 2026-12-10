@@ -9,6 +9,7 @@ export let bdaEditor: typeof import("../bda-editor") | undefined
 export let sogouDocuments: typeof import("./ssf-documents") | undefined
 export let sogouInspector: typeof import("./ssf-inspector") | undefined
 export let palmInspector: typeof import("./sxi-inspector") | undefined
+export let bdiPreview: (typeof import("../ios-preview") & typeof import("../ios-toolbar-geometry")) | undefined
 export let sogouPreview: typeof import("./sogou-preview") | undefined
 export let palmPreview: typeof import("./palm-preview") | undefined
 export let xunfeiPreview: typeof import("./xunfei-preview") | undefined
@@ -20,7 +21,10 @@ export function sourceEditPath(path = appState.selectedPath): string {
 
 // Load before publishing the new archive so synchronous redraws always see its format's tools.
 export async function loadFormatModules(format: ExportFormat): Promise<void> {
-  if (format === "bda") {
+  if (format === "bdi") {
+    const [iosPreview, iosToolbarGeometry] = await Promise.all([import("../ios-preview"), import("../ios-toolbar-geometry")])
+    bdiPreview = { ...iosPreview, ...iosToolbarGeometry }
+  } else if (format === "bda") {
     bdaEditor = await import("../bda-editor")
   } else if (format === "ssf") {
     ;[sogouDocuments, sogouInspector, sogouPreview] = await Promise.all([import("./ssf-documents"), import("./ssf-inspector"), import("./sogou-preview")])

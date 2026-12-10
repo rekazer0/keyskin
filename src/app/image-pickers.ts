@@ -1,5 +1,5 @@
 import { palmInspector, sogouDocuments } from "./format-modules"
-import { asObject } from "../palm/sxi-ini.ts"
+import { asObject } from "../json-value.ts"
 import { closeDialog } from "../motion.ts"
 import { IniDocument } from "../ini.ts"
 import { appState } from "./state"
@@ -8,16 +8,23 @@ import { isListCell } from "../layout.ts"
 import { type StyleImagePickerTarget, type NativeResourcePickerPayload } from "./types"
 import { setStyleField } from "../keyboard.ts"
 import { commitBytes, commitText, updateDirty, updateHistoryButtons, isEditing } from "./edit-history"
-import { pngImage, showError } from "./file-operations"
+import { pngImage, runFileOperation, showError } from "./file-operations"
 import { refreshPreview } from "./preview-render"
-import { renderStyleResourceDetail } from "./resource-inspector"
+import { renderStyleResourceDetail, uploadResourceImage } from "./resource-entry"
 import { populateKeyInspector, selectedBdaRefs, updateBdaRefs } from "./key-inspector"
-import { stylePickerLabel, emitStyleLibrary } from "./style-picker"
-import { WebviewWindow } from "@tauri-apps/api/webviewWindow"
+import { stylePickerLabel } from "./style-document"
+import { emitStyleLibrary, emitStyleLibraryPreview, emitStyleLibraryImage, applyStyleLibrarySelection, editStyleLibrarySelection, addStyleFromLibrary, duplicateStyle } from "./style-picker"
+import { playSoundPath } from "./canvas-interaction"
+import { soundPathForFilename } from "../sound-paths.ts"
+import { bindDialog } from "./ask"
+import { clearMobilePickerPreview, previewMobilePickerSelection } from "./mobile-picker-preview"
+import { pickableImagePaths } from "./picker-entry"
 import { resourceImagePaths } from "../resources.ts"
 import { theme, orientation, pickerDialog, pickerFrame } from "./dom"
 import { nativePickerWindow, pickerEmitter, pickerListener } from "../picker-channel.ts"
 import { type TileRect, nextTileIndex, WHOLE_IMAGE_INDEX, tileSlices, updateTileSlice, withTileHeader } from "../tiles.ts"
+
+export { pickableImagePaths }
 
 function selectedStyleImageSections(source: "BACK_STYLE" | "FORE_STYLE"): { document: IniDocument; path: string; sections: string[] } | undefined {
   if (!appState.archive || !appState.layoutDocument || !appState.selectedKeySections.length) return
@@ -167,6 +174,7 @@ export async function showPickerWindow(
     }
     return
   }
+  const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow")
   const existing = await WebviewWindow.getByLabel("image-picker")
   if (existing) {
     if (fullscreen) await existing.setFullscreen(true)
@@ -195,15 +203,10 @@ export function openImagePickerList(): void {
 }
 
 /** Images a style can use: Baidu res/ folders, or the folders a Sogou look looks images up in. */
-export function pickableImagePaths(): string[] {
-  const archive = appState.archive
-  const names = archive?.names() ?? []
-  if (archive?.format !== "ssf") return resourceImagePaths(names, theme.value, orientation.value)
-  const pkg = sogouDocuments!.ssfPackage()
-  const roots = [sogouDocuments!.ssfThemeFolder(), pkg && `${pkg.resolution}/`, "default/", "default/res/"].filter((root): root is string => Boolean(root))
-  return names.filter((path) => /\.(?:png|webp|jpe?g)$/i.test(path)
-    && roots.some((root) => path.startsWith(root) && !path.slice(root.length).includes("/")))
+function unusedPickerImagePathsFallback(): string[] {
+  return resourceImagePaths([], theme.value, orientation.value)
 }
+void unusedPickerImagePathsFallback
 
 export function resourcePickerPayload(): NativeResourcePickerPayload {
   return pickableImagePaths().flatMap((path) => {
@@ -213,8 +216,65 @@ export function resourcePickerPayload(): NativeResourcePickerPayload {
 }
 
 export function closePickerWindow(): void {
-  if (nativePickerWindow) void WebviewWindow.getByLabel("image-picker").then((pickerWindow) => pickerWindow?.close())
-  else closeDialog(pickerDialog)
+  if (nativePickerWindow) {
+    void import("@tauri-apps/api/webviewWindow").then(({ WebviewWindow }) => WebviewWindow.getByLabel("image-picker"))
+      .then((pickerWindow) => pickerWindow?.close())
+  } else closeDialog(pickerDialog)
+}
+
+let pickersWired = false
+export async function wirePickers(): Promise<void> {
+  if (pickersWired) return
+  pickersWired = true
+  bindDialog(pickerDialog)
+  pickerDialog.addEventListener("close", () => {
+    clearMobilePickerPreview()
+    appState.pickerFrameReady = false
+    pickerFrame.src = "about:blank"
+  })
+  await Promise.all([
+    onPickerEvent("picker-window-ready", () => {
+      appState.pickerFrameReady = true
+      void emitPickerView(appState.pickerRequestedView)
+    }),
+    onPickerEvent("picker-close", () => closeDialog(pickerDialog)),
+    onPickerEvent<{ index: number; newStyle?: boolean }>("image-picker-select", ({ index, newStyle }) => {
+      void applyImageSliceSelection(index, newStyle)
+    }),
+    // 切片窗口返回「全部样式」：留在同一个窗口里切视图。
+    onPickerEvent("image-picker-back-styles", () => void emitStyleLibrary(true)),
+    onPickerEvent<{ session: string; styleID: string }>("style-library-preview-request", request => void emitStyleLibraryPreview(request)),
+    onPickerEvent<{ session: string; key: string }>("style-library-image-request", request => void emitStyleLibraryImage(request)),
+    onPickerEvent<{ session?: string; styleID?: string; imagePath?: string }>("style-library-preview-selection", selected => void previewMobilePickerSelection(selected)),
+    onPickerEvent<{ styleID?: string; imagePath?: string; toStyle?: boolean; replaceAll?: boolean }>("style-library-apply", (selected) => {
+      clearMobilePickerPreview()
+      appState.styleLibrarySelected = selected
+      applyStyleLibrarySelection(selected.toStyle, selected.replaceAll)
+    }),
+    onPickerEvent<{ styleID?: string; imagePath?: string }>("style-library-edit", (selected) => {
+      appState.styleLibrarySelected = selected
+      editStyleLibrarySelection()
+    }),
+    onPickerEvent("style-library-add", addStyleFromLibrary),
+    onPickerEvent<{ session: string; name: string; bytes: number[] }>("style-library-import", payload => {
+      if (!isEditing() || payload.session !== appState.styleLibrarySession?.session || !Array.isArray(payload.bytes)) return
+      void runFileOperation("导入图片", async () => {
+        const path = await uploadResourceImage(new File([Uint8Array.from(payload.bytes)], payload.name))
+        if (!path) return false
+        await emitStyleLibrary()
+        await emitToPicker("style-library-imported", { path })
+        return true
+      })
+    }),
+    onPickerEvent<{ styleID: string }>("style-library-duplicate", ({ styleID }) => { if (duplicateStyle(styleID)) void emitStyleLibrary() }),
+    onPickerEvent<{ filename: string }>("style-library-play", ({ filename }) => {
+      const path = appState.archive?.format === "ssf" ? sogouDocuments!.ssfPackage()?.soundPath(sogouDocuments!.ssfTheme(), filename)
+        : soundPathForFilename(appState.archive?.names() ?? [], theme.value, orientation.value, filename)
+      if (path) playSoundPath(path)
+    }),
+    onPickerEvent("image-picker-resources-request", () => void emitToPicker("image-picker-resources-data", resourcePickerPayload())),
+    onPickerEvent<{ path: string }>("resource-picker-select", ({ path }) => selectImageResource(path)),
+  ])
 }
 
 export function selectImageResource(path: string): void {

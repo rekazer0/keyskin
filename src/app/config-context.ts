@@ -1,5 +1,5 @@
 import { jsonFragmentRange } from "../highlight.ts"
-import { palmInspector, bdaEditor, sogouDocuments, sogouPreview } from "./format-modules"
+import { bdiPreview, palmInspector, bdaEditor, sogouDocuments, sogouPreview } from "./format-modules"
 import { appState } from "./state"
 import { skinState, sourceEditor, theme, orientation, candidateArea, toolbarStrip, candidateBackgroundCanvas, candidateInputBackgroundCanvas, candidateInputBox, candidateInputText, toolbarCanvas } from "./dom"
 import { isListCell } from "../layout.ts"
@@ -9,7 +9,7 @@ import { jsonPropertyRanges, iniSectionRanges } from "../highlight.ts"
 import { source, toolbarPreview, candidateBackgroundPreview } from "./canvas-interaction"
 import { deferNumberInputRefresh } from "../number-input-wheel.ts"
 import { updateSourceHighlight } from "./source-panel"
-import { selectedAnimationSourceID } from "./animation-resource"
+import { selectedAnimationSourceID } from "./animation-entry"
 import { IniDocument } from "../ini.ts"
 import { textDocument } from "./document-context"
 import { firstExistingPath } from "../resources.ts"
@@ -21,8 +21,7 @@ import { devicePreviewTransparent, inputBarInKeyboard, toolbarDevicePointWidth }
 import { canvasEditable } from "./edit-history"
 
 import type { SkinArchive } from "../skin.ts"
-import { pngSize } from "../ssf/ssf-png.ts"
-import { hasIosToolbarGeometry, iosToolbarScale } from "../ios-toolbar-geometry.ts"
+import { pngSize } from "../png-size.ts"
 
 export function selectedSourceSections(): string[] {
   if (appState.resourceConfigActive && appState.selectedResourcePath) {
@@ -362,12 +361,11 @@ export function refreshToolbarPreview(
   const { width } = candidateRect
   const pointWidth = toolbarDevicePointWidth()
   toolbarPreview.setDevicePointWidth(pointWidth)
-  const nativeToolbar = hasIosToolbarGeometry(gen, document)
   const inKeyboard = inputBarInKeyboard()
   const ios = appState.archive.format === "bdi" && inKeyboard
+  const nativeToolbar = ios && Boolean(bdiPreview?.hasIosToolbarGeometry(gen, document))
   // shortcut: native iOS toolbar height is calibrated against iPhone screenshots; recheck when its layout changes.
-  const scale = ios && nativeToolbar
-    ? iosToolbarScale(width, pointWidth) : 1
+  const scale = nativeToolbar ? bdiPreview!.iosToolbarScale(width, pointWidth) : 1
   const height = candidateRect.height * scale
   const inputGeneral = bdaPanel?.input?.textStyle
     ? IniDocument.parse(`[INPUT]\nFORE_STYLE=${bdaEditor!.bdaStyleID(bdaPanel.input.textStyle)}\n`)

@@ -2,12 +2,10 @@ import { ask } from "./ask"
 import { playEnter } from "../motion"
 import { wireMobileSettings } from "./mobile-settings"
 import { isTauri, mobilePortraitQuery, nativeSettings } from "./platform"
-import { invoke } from "@tauri-apps/api/core"
 import { initializeSettings } from "../settings"
 import { saveFileRetentionLimit } from "./recent-files"
 import { loadModelPreferences, modelSettingsDraft } from "./ai-workspace"
 import { wireCanvasPreferences } from "./canvas-preferences"
-import { wireSourceDirectory } from "./source-directory"
 import { wireWindowMaterial } from "./window-material"
 import { hydrateIcons } from "../icons"
 import { checkUpdateButton, updateStatus, downloadUpdate, aboutUpdate, settingsWorkspace, settingsModelNav, settingsStorageSection, settingsModelSection, toolbarMenus, aboutDiagnostics, exportLogsButton, exportLogsStatus, copyQqGroupButton, $ } from "./dom"
@@ -21,7 +19,10 @@ async function refreshUpdateStatus(): Promise<void> {
   try {
     const { checkForUpdate } = await import("../update.ts")
     const fetcher = isTauri()
-      ? async () => new Response(await invoke<string>("fetch_release_page"), { status: 200 })
+      ? async () => {
+        const { invoke } = await import("@tauri-apps/api/core")
+        return new Response(await invoke<string>("fetch_release_page"), { status: 200 })
+      }
       : fetch
     const result = await checkForUpdate(aboutUpdate.dataset.currentVersion ?? "0.0.0", fetcher)
     if (result.status === "latest") {
@@ -86,7 +87,7 @@ export function wireSettingsPage() {
   })
   fileRetentionLimitInput.addEventListener("invalid", () => showSettingsPage("files"))
   wireCanvasPreferences()
-  wireSourceDirectory()
+  if (isTauri()) void import("./source-directory").then(({ wireSourceDirectory }) => wireSourceDirectory())
   if (!isTauri()) wireWindowMaterial()
   hydrateIcons(settingsWorkspace)
   checkUpdateButton.addEventListener("click", () => void refreshUpdateStatus())
@@ -199,7 +200,7 @@ export function wireSettingsPage() {
     })
   }
   settingsModelNav.hidden = !nativeSettings
-  if (!nativeSettings) settingsStorageSection.hidden = true
+  settingsStorageSection.hidden = !nativeSettings
   settingsModelSection.toggleAttribute("data-platform-hidden", !nativeSettings)
   // 网页端拿不到文件路径，不记录最近打开；也没有模型设置，AI 设计用不了。
   $(".welcome-recent")!.toggleAttribute("data-platform-hidden", !nativeSettings)

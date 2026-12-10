@@ -1,34 +1,27 @@
 import { source, keyboardFields, layoutActionButtons, preview, inspectorTabButtons, mobilePortraitQuery, activateSkinState, selectCandidateBar } from "../canvas-interaction"
-import { renderResourceCatalogSearch } from "../resource-page"
-import { searchField } from "../../dom-element.ts"
 import { type SourceEditorValueClick } from "../../lazy-source-editor.ts"
-import { openSourceColorPicker, openSourceStyleDefinition, openSourceStylePicker, scheduleSourceSearch, closeSourceFind, findSourceMatch, openSourceFind, syncSourceFindBarOffset, replaceSourceMatches, updateInspectorView, updateSourceHighlight, toggleInspectorSource } from "../source-panel"
-import { settingsWorkspace, sourceSearch, sourceSearchPrevious, sourceSearchNext, sourceFindToggle, sourceEditor, sourceReplaceToggle, sourceReplaceRow, sourceReplacement, sourceReplace, sourceReplaceAll, keyFields, toolbarFields, skinFields, gapFields, quickInspector, mobileKeyCopy, mobileKeyDelete, aiDesignPanel, aiDesignStatus, theme, orientation, mode, eventLog, modeChoiceButtons, mobileChoiceButtons, toggleGuides, newTileButton, duplicateTileButton, deleteTileButton, resourceBackButton, resourceSearch, resourceCategory, bdaTileUsage, tileModeButtons, atlasCanvas, tileSourceFields, tileInnerFields, skinState, panelScaleButton, adaptIos26Button, candidateArea, fontImportInput } from "../dom"
+import { openSourceColorPicker, openSourceStyleDefinition, openSourceStylePicker, scheduleSourceSearch, closeSourceFind, findSourceMatch, openSourceFind, syncSourceFindBarOffset, replaceSourceMatches, updateInspectorView, toggleInspectorSource } from "../source-panel"
+import { settingsWorkspace, sourceSearch, sourceSearchPrevious, sourceSearchNext, sourceFindToggle, sourceEditor, sourceReplaceToggle, sourceReplaceRow, sourceReplacement, sourceReplace, sourceReplaceAll, keyFields, toolbarFields, skinFields, gapFields, quickInspector, mobileKeyCopy, mobileKeyDelete, aiDesignPanel, aiDesignStatus, theme, orientation, mode, eventLog, modeChoiceButtons, mobileChoiceButtons, toggleGuides, skinState, panelScaleButton, adaptIos26Button, candidateArea, fontImportInput } from "../dom"
 import { appState } from "../state"
 import { resourceSourceToggle } from "../dom"
 import { updateSelectedKey, updateKeyboard, updateToolbar, updateSkinInfo, populateKeyInspector } from "../key-inspector"
 import { scrollSelectedSource } from "../config-context"
 import { applyExactGap, applyLayoutAction, duplicateSelectedKeys, deleteSelectedKeys } from "../key-editing"
 import { shouldClearMixedInput } from "../../mixed-input.ts"
-import { syncCandidateSelection, updateDevicePreview, refreshPreview, setGuidesVisible } from "../preview-render"
-import { setMobilePane, syncSegmentedControls, applyModeState, selectChoice, setMobileInspectorGroup, requestEditMode, showMissingThemeLayout } from "../mobile-layout"
+import { updateDevicePreview, refreshPreview, setGuidesVisible } from "../preview-render"
+import { setMobilePane, syncSegmentedControls, applyModeState, selectChoice, requestEditMode, showMissingThemeLayout } from "../mobile-layout"
 import { loadAiWorkspace } from "../ai-workspace"
 import { palmInspector, bdaEditor, sogouPreview } from "../format-modules"
 import { preferredPath, createMissingVariant } from "../document-context"
 import { renderFiles } from "../file-tree"
-import { selectFile, selectPreviewBoard } from "../navigation"
+import { selectPreviewBoard } from "../navigation"
 import { IniDocument } from "../../ini.ts"
-import { importFontFile } from "../skin-fonts"
-import { populateTileInspector, setDrawingTile, duplicateSelectedTile, deleteSelectedTile, drawAtlas, atlasPoint, atlasImageSize, scheduleAtlasDraw, commitTile, commitTiles, updateSelectedTile, nextSliceIndex, slicesEditable } from "../tile-editing"
+import { populateTileInspector } from "../tile-editing-entry"
 import { isEditing } from "../edit-history"
-import { selectStyleResource, showResourceList, renderResourceInspector, renderStyleResourceDetail } from "../resource-inspector"
-import { revealSourceFile } from "../source-files"
-import { type BdaAppearanceStyleGroup } from "../../bda.ts"
-import { tileSliceAt, tileRectFromPoints, moveTileRect, resizeTileSlice, tileCorners, type TilePoint, type TileSlice } from "../../tiles.ts"
+import { renderResourceInspector, renderStyleResourceDetail } from "../resource-entry"
 import { runFileOperation, showError } from "../file-operations"
 import { inspectorSourceToggle } from "../dom"
 import { layoutConversionButton } from "../dom"
-import { bindAtlasStretchGuides } from "../atlas-tile-preview"
 
 /** 源码编辑器、属性字段、主题与方向、资源与键盘图替换。只在启动时由 main.ts 按顺序调用一次。 */
 export function wireEditingControls(): void {
@@ -38,7 +31,7 @@ export function wireEditingControls(): void {
   }))
   fontImportInput.addEventListener("change", () => {
     const file = fontImportInput.files?.[0]
-    if (file) void importFontFile(file, fontImportInput.dataset.theme)
+    if (file) void import("../skin-fonts").then(({ importFontFile }) => importFontFile(file, fontImportInput.dataset.theme))
   })
   source.addEventListener("valueclick", (event) => {
     const detail = (event as CustomEvent<SourceEditorValueClick>).detail
@@ -225,194 +218,6 @@ export function wireEditingControls(): void {
     })
   }
   toggleGuides.addEventListener("click", () => setGuidesVisible(!appState.guidesVisible))
-  newTileButton.addEventListener("click", () => {
-    if (!appState.selectedResourcePath || !isEditing()) return
-    setDrawingTile(!appState.drawingTile)
-  })
-  duplicateTileButton.addEventListener("click", duplicateSelectedTile)
-  deleteTileButton.addEventListener("click", deleteSelectedTile)
-  resourceBackButton.addEventListener("click", () => {
-    if (appState.resourceInspectorMode === "image" && appState.bdaSliceReturn) {
-      const { path, styleID, styleReturnPath, styleReturnCandidate } = appState.bdaSliceReturn
-      selectFile(path, "overview", "style")
-      appState.styleReturnPath = styleReturnPath
-      appState.styleReturnCandidate = styleReturnCandidate
-      selectStyleResource(styleID)
-      return
-    }
-    if (appState.resourceInspectorMode === "style" && appState.styleReturnPath) {
-      const path = appState.styleReturnPath
-      const selection = [...appState.styleReturnSelection]
-      const candidate = appState.styleReturnCandidate
-      const scrollTop = appState.styleReturnScrollTop
-      const inspectorGroup = appState.styleReturnInspectorGroup
-      appState.styleReturnPath = ""
-      appState.styleReturnCandidate = false
-      selectFile(path, "overview")
-      appState.selectedKeySections = candidate ? [] : selection
-      appState.selectedToolbarSections = candidate ? selection : []
-      appState.selectedCandidate = candidate
-      preview.setSelected(appState.selectedKeySections)
-      syncCandidateSelection()
-      populateKeyInspector()
-      if (inspectorGroup) setMobileInspectorGroup(inspectorGroup, false)
-      quickInspector.scrollTop = scrollTop
-      revealSourceFile(path)
-      return
-    }
-    showResourceList()
-  })
-  searchField({ label: "搜索图片", input: resourceSearch, onInput: () => { if (!renderResourceCatalogSearch()) renderResourceInspector() } })
-  resourceCategory.addEventListener("change", () => {
-    if (appState.archive?.format !== "bda" || appState.resourceInspectorMode !== "style" || !appState.resourceConfigActive) {
-      renderResourceInspector()
-      return
-    }
-    const group = resourceCategory.value as BdaAppearanceStyleGroup
-    if (!bdaEditor!.bdaAppearanceStyleGroups.some(([value]) => value === group)) return
-    source.commit()
-    appState.selectedBdaStyleGroup = group
-    renderFiles()
-    selectFile(bdaEditor!.bdaAppearanceStylePath(group), "overview", "style")
-  })
-  bdaTileUsage.addEventListener("change", () => {
-    appState.selectedTileIndex = Number(bdaTileUsage.value)
-    populateTileInspector()
-    drawAtlas()
-  })
-  for (const button of tileModeButtons) {
-    button.addEventListener("click", () => {
-      appState.tileMode = button.dataset.tileMode === "move" ? "move" : "select"
-      tileModeButtons.forEach((item) => item.setAttribute("aria-pressed", String(item === button)))
-      setDrawingTile(false)
-    })
-  }
-  const updateTileSelection = (indices: number[], primary = indices.at(-1)) => {
-    appState.atlasFeedback = ""
-    appState.selectedTileIndex = primary
-    appState.selectedTileGroup = indices.length > 1 ? indices : []
-    updateSourceHighlight()
-    if (primary !== undefined) requestAnimationFrame(scrollSelectedSource)
-    populateTileInspector()
-    drawAtlas()
-  }
-  const canTransformTiles = () => isEditing() && slicesEditable()
-  const chooseTile = (index: number | undefined, event: PointerEvent) => {
-    const { selectedTileIndex, selectedTileGroup, slices } = appState
-    const additive = event.ctrlKey || event.metaKey
-    const current = selectedTileGroup.length ? selectedTileGroup : selectedTileIndex === undefined ? [] : [selectedTileIndex]
-    const selected = new Set(additive ? current : [])
-    const anchor = slices.findIndex(slice => slice.index === (appState.tileSelectionAnchor ?? selectedTileIndex))
-    const end = slices.findIndex(slice => slice.index === index)
-    if (event.shiftKey && anchor >= 0 && end >= 0) {
-      for (const slice of slices.slice(Math.min(anchor, end), Math.max(anchor, end) + 1)) selected.add(slice.index)
-      appState.tileSelectionAnchor = slices[anchor].index
-    } else if (index !== undefined) {
-      if (selected.has(index)) selected.delete(index)
-      else selected.add(index)
-      appState.tileSelectionAnchor = index
-    } else if (additive || event.shiftKey) return
-    else appState.tileSelectionAnchor = undefined
-    updateTileSelection([...selected], index !== undefined && selected.has(index) ? index : undefined)
-  }
-  const startTransform = (event: PointerEvent, point: TilePoint, slice: TileSlice, corner?: number) => {
-    const indices = appState.selectedTileGroup
-    const slices = indices.length ? appState.slices.filter(item => indices.includes(item.index)) : [slice]
-    appState.tileTransform = { pointerId: event.pointerId, start: point, slices, corner }
-    atlasCanvas.setPointerCapture(event.pointerId)
-  }
-  atlasCanvas.tabIndex = 0
-  const atlasFigure = atlasCanvas.parentElement!
-  atlasFigure.addEventListener("pointerdown", (event) => {
-    if ((!appState.resourceConfigActive && !appState.atlasStyleEdit) || event.button !== 0 || !event.isPrimary || atlasCanvas.hidden) return
-    const onCanvas = event.target === atlasCanvas
-    const point = atlasPoint(event)
-    if (appState.drawingTile && onCanvas && canTransformTiles()) {
-      atlasCanvas.focus({ preventScroll: true })
-      appState.tileDragStart = point
-      appState.tileDraft = undefined
-      atlasCanvas.setPointerCapture(event.pointerId)
-      return
-    }
-    const modified = event.ctrlKey || event.metaKey || event.shiftKey
-    const selected = appState.slices.find(slice => slice.index === appState.selectedTileIndex)
-    if (!modified && selected && canTransformTiles() && appState.atlasGuidesVisible && !appState.drawingTile) {
-      const scale = atlasImageSize()[0] / atlasCanvas.getBoundingClientRect().width
-      const [, , width, height] = selected.source
-      const radius = event.pointerType === "touch" ? 22 : 6
-      const corner = tileCorners(selected.source).findIndex(({ x, y }) =>
-        Math.abs(point.x - x) <= Math.min(radius * scale, width / 3) &&
-        Math.abs(point.y - y) <= Math.min(radius * scale, height / 3))
-      if (corner >= 0) {
-        atlasCanvas.focus({ preventScroll: true })
-        startTransform(event, point, selected, corner)
-        return
-      }
-    }
-    if (!onCanvas) return
-    atlasCanvas.focus({ preventScroll: true })
-    if (appState.archive?.format === "bda") return
-    const hit = tileSliceAt(appState.slices, point)
-    if (!modified && appState.tileMode === "move" && hit && canTransformTiles()) {
-      if (!appState.selectedTileGroup.includes(hit.index)) chooseTile(hit.index, event)
-      startTransform(event, point, hit)
-    } else chooseTile(hit?.index, event)
-  })
-  atlasCanvas.addEventListener("contextmenu", event => { if (event.ctrlKey) event.preventDefault() })
-  const updateTileDrag = (event: PointerEvent) => {
-    if (!atlasCanvas.hasPointerCapture(event.pointerId) || !canTransformTiles()) return
-    const point = atlasPoint(event)
-    const [width, height] = atlasImageSize()
-    if (appState.tileDragStart && appState.drawingTile) {
-      appState.tileDraft = tileRectFromPoints(appState.tileDragStart, point)
-    } else {
-      const drag = appState.tileTransform
-      if (!drag || drag.pointerId !== event.pointerId) return
-      const dx = Math.round(point.x - drag.start.x)
-      const dy = Math.round(point.y - drag.start.y)
-      const corner = drag.corner
-      appState.movingTiles = !dx && !dy ? [] : drag.slices.map(slice => {
-        if (corner !== undefined) {
-          const origin = tileCorners(slice.source)[corner]
-          return resizeTileSlice(slice, corner, { x: origin.x + dx, y: origin.y + dy })
-        }
-        const source = moveTileRect(slice.source, dx, dy, width, height)
-        const inner = slice.inner && moveTileRect(slice.inner, source[0] - slice.source[0], source[1] - slice.source[1], width, height)
-        return { ...slice, source, inner }
-      })
-    }
-    scheduleAtlasDraw()
-  }
-  atlasCanvas.addEventListener("pointermove", updateTileDrag)
-  atlasCanvas.addEventListener("pointerup", (event) => {
-    if (!atlasCanvas.hasPointerCapture(event.pointerId)) return
-    updateTileDrag(event)
-    const { tileDraft, movingTiles } = appState
-    setDrawingTile(false)
-    if (tileDraft) commitTile({ index: nextSliceIndex(), source: tileDraft })
-    else if (movingTiles.length) commitTiles(movingTiles, true)
-  })
-  for (const type of ["pointercancel", "lostpointercapture"]) {
-    atlasCanvas.addEventListener(type, () => {
-      if (appState.tileTransform || appState.tileDragStart) setDrawingTile(false)
-    })
-  }
-  document.addEventListener("keydown", (event) => {
-    const target = event.target as Element | null
-    if (event.defaultPrevented || !target?.closest("#atlas-editor-dialog[open]") || target.closest("input, textarea, select, [contenteditable]")) return
-    if (event.key === "Escape" && (appState.tileTransform || appState.tileDragStart)) {
-      event.preventDefault()
-      setDrawingTile(false)
-    } else if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "a" && slicesEditable()) {
-      event.preventDefault()
-      const indices = appState.slices.map(slice => slice.index)
-      updateTileSelection(indices, appState.selectedTileIndex ?? indices[0])
-    }
-  })
-  for (const field of [...tileSourceFields, ...tileInnerFields]) {
-    field.addEventListener("change", updateSelectedTile)
-  }
-  bindAtlasStretchGuides({ schedule: scheduleAtlasDraw, draw: drawAtlas, commit: commitTile })
   skinState.addEventListener("change", () => {
     const state = skinState.value ? Number(skinState.value) : undefined
     activateSkinState(state)

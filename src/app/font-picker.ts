@@ -1,21 +1,11 @@
-import { canvasFontFamily, retinaThumbnail, type EmbeddedFont } from "../atlas.ts"
+import { canvasFontFamily, retinaThumbnail } from "../atlas.ts"
 import { bindListboxKeys, element, emptyState, searchField } from "../dom-element.ts"
 import { releaseOnRemove } from "../dom-lifecycle.ts"
 import { bindDialog } from "./ask.ts"
 import { createIcon } from "../icons.ts"
+import { SYSTEM_FONTS, resolveFontChoice, type FontChoice } from "./font-choices.ts"
 
-export const SYSTEM_FONTS = [
-  { value: "", label: "系统默认" }, { value: "sans-serif", label: "无衬线" }, { value: "serif", label: "衬线" }, { value: "monospace", label: "等宽" },
-]
-
-export type FontChoice = { value: string; label: string; detail?: string; family?: string; load?: (preview?: AbortSignal) => EmbeddedFont | undefined; missing?: boolean }
-
-export async function resolveFontChoice(choice: FontChoice, preview?: AbortSignal): Promise<{ family?: string; loaded: boolean }> {
-  if (choice.missing) return { loaded: false }
-  if (!choice.load) return { family: choice.family, loaded: true }
-  const font = choice.load(preview)
-  return font && await font.ready ? { family: font.family, loaded: true } : { loaded: false }
-}
+export { SYSTEM_FONTS, resolveFontChoice, type FontChoice }
 
 /** 可手输名称，也可点字形预览选择；两种操作共用同一个字段。 */
 export function fontControl(spec: { value: string; choices: FontChoice[]; placeholder?: string }, label: string, commit: (value: string) => void, state: { editable: boolean; mixed?: boolean }): HTMLElement {

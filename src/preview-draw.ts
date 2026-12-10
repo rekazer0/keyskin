@@ -5,7 +5,6 @@ import { type StyleTextVisual, type Visual, canvasFont, isTransparentColor, with
 import { dynamicToolbarRect, type PreviewItem, type Rect } from "./preview-items.ts"
 import { iconMarkup } from "./icons.ts"
 import { tileStretchSample, type TileRect } from "./tiles.ts"
-import { ANDROID_BUILTIN_TOOLBAR } from "./android-toolbar.ts"
 import { candidateWordsForeground } from "./candidate-style.ts"
 
 /** 默认图标只用于预览，不写入皮肤图片或配置。 */
@@ -22,9 +21,11 @@ export async function resolvePreviewToolbar({ resolver, document, offsets, panel
   if (!resolver) return []
   const android = resolver.androidKeyLayers
   const available = await resolver.resolveToolbarImages()
-  const visuals = android && available.every(visual => !visual.image)
-    ? ANDROID_BUILTIN_TOOLBAR.flatMap(index => available.find(visual => visual.atlas?.index === index) ?? [])
-    : available
+  let visuals = available
+  if (android && available.every(visual => !visual.image)) {
+    const { ANDROID_BUILTIN_TOOLBAR } = await import("./android-toolbar.ts")
+    visuals = ANDROID_BUILTIN_TOOLBAR.flatMap(index => available.find(visual => visual.atlas?.index === index) ?? [])
+  }
   if (visuals.every(visual => visual.image || !visual.defaultIcon)) return visuals
   const toolbar = android && document && dynamicToolbarRect(document, panelWidth, panelHeight)
   const size = toolbar ? Math.min(toolbar.width / visuals.length, toolbar.height) * 0.8

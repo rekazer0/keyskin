@@ -2,7 +2,6 @@ import { bdaEditor, sogouInspector, palmInspector, legacyInspector } from "./for
 import { element } from "../dom-element.ts"
 import { sourceKeyLabels } from "../config-labels.ts"
 import { baiduInspectorEntries, baiduInspectorTuple } from "../baidu-inspector-fields.ts"
-import { LEGACY_ANIMATION_FIELDS } from "../legacy-animation.ts"
 import { visualResolver, textDocument } from "./document-context"
 import { documentFields, documentFieldsGroup, skinFields, toolbarFields, bdaConfigFields, bdaConfigFieldsGroup, theme, orientation } from "./dom"
 import { appState } from "./state"
@@ -19,14 +18,11 @@ import { commitTextChanges, commitText, updateDirty, isEditing, commitBytes } fr
 import { inputBarInKeyboard, refreshPreview } from "./preview-render"
 import { isStyleReferenceKey, openBdaStyleReferencePicker, layoutAnimationFields } from "./style-references"
 import { updateBdaRefs, updateSelectedBdaPanelProperty, updateBdaAppearanceStyleRef } from "./key-inspector"
-import { openImageResourceChooser, replaceBdaStyleImage } from "./resource-inspector"
-import { keyAnimationItems, keyboardPlayback, selectAnimation, selectAnimationStyle, selectedAnimation, selectedAnimationStyle } from "./animation-resource"
-import { bdaAnimationBindingsForKey, bdaBindingEffects } from "../preview-animation.ts"
+import { openImageResourceChooser, replaceBdaStyleImage } from "./resource-entry"
 import { configField } from "./config-value-control"
 import { field, section, type FieldSpec } from "./property-rows"
-import { toolbarIconSection } from "./toolbar-icon-inspector"
 import { keySoundSample } from "./style-card-preview"
-import { soundResourcePaths, soundPathForFilename } from "../sounds.ts"
+import { soundResourcePaths, soundPathForFilename } from "../sound-paths.ts"
 import { nativeCandidateGeometrySection } from "./candidate-fields"
 import { syncMobileInspectorGroups } from "./mobile-layout"
 
@@ -222,9 +218,12 @@ const layoutIDLabels: Record<string, string> = {
   sym_26_pad: "中文 26 键符号（加高）",
 }
 
+let legacyAnimationFields: Record<string, { label?: string }> | undefined
+let legacyAnimationFieldsPromise: Promise<void> | undefined
+
 export function translatedConfigLabel(key: string): string {
   // 文档标签优先，其次复用源码侧的通用标签表；都没有时保留原始键名，而不是猜一个词。
-  const known = documentFieldLabels[key] ?? LEGACY_ANIMATION_FIELDS[key]?.label ?? sourceKeyLabels[key]
+  const known = documentFieldLabels[key] ?? legacyAnimationFields?.[key]?.label ?? legacyInspector?.LEGACY_ANIMATION_FIELDS[key]?.label ?? sourceKeyLabels[key]
   if (known) return known
   const layout = key.match(/^([A-Z0-9_]+)_LAYOUT$/)
   if (layout) {
@@ -281,9 +280,20 @@ export function populateDocumentInspector(layer?: PreviewLayer): void {
     return
   }
   // 旧版百度皮肤的 anim.ini（粒子也只在这里）有自己的可视化动效检查器，不再按通用 INI 行展开。
-  if (appState.archive?.format !== "bda" && /(^|\/)anim\.ini$/i.test(appState.selectedPath) && legacyInspector?.populateLegacyAnimationInspector(documentFields)) {
-    documentFieldsGroup.hidden = false
-    return
+  if (appState.archive?.format !== "bda" && /(^|\/)anim\.ini$/i.test(appState.selectedPath)) {
+    if (legacyInspector?.populateLegacyAnimationInspector(documentFields)) {
+      documentFieldsGroup.hidden = false
+      return
+    }
+    if (!legacyAnimationFields && !legacyAnimationFieldsPromise) {
+      const archive = appState.archive, path = appState.selectedPath
+      legacyAnimationFieldsPromise = import("../legacy-animation.ts").then(({ LEGACY_ANIMATION_FIELDS }) => {
+        legacyAnimationFields = LEGACY_ANIMATION_FIELDS
+        if (appState.archive === archive && appState.selectedPath === path) populateDocumentInspector()
+      }).catch(() => {
+        legacyAnimationFieldsPromise = undefined
+      })
+    }
   }
   const hasSelection = layer !== "keyboard" && appState.selectedPath === appState.layoutPath && appState.selectedKeySections.length > 0
   const listSelected = hasSelection && appState.selectedKeySections.every(isListCell)
@@ -339,7 +349,15 @@ export function populateDocumentInspector(layer?: PreviewLayer): void {
   const document = appState.selectedDocument
   if (panelBackground && !document.hasSection("PANEL")) entries.unshift({ section: "PANEL", key: "BACK_STYLE", value: "" })
   if (!layer && (wholeToolbarSelected || [...toolbarSections].some((name) => /^ICON\d+$/i.test(name) && document.get(name, "KEY")?.trim().toUpperCase() === "F14"))) {
-    documentFields.append(toolbarIconSection())
+    const placeholder = globalThis.document.createComment("toolbar-icons")
+    documentFields.append(placeholder)
+    const archive = appState.archive, path = appState.selectedPath
+    void import("./toolbar-icon-inspector").then(({ toolbarIconSection }) => {
+      if (appState.archive === archive && appState.selectedPath === path && placeholder.isConnected) {
+        placeholder.replaceWith(toolbarIconSection())
+        syncMobileInspectorGroups()
+      }
+    })
     const existing = document.entries().filter((entry) => entry.section === "SWITCH" && !entries.some((item) => item.section === entry.section && item.key === entry.key))
     entries.push(...existing, ...SWITCH_STYLE_KEYS
       .filter((key) => !entries.some((entry) => entry.section === "SWITCH" && entry.key === key) && !existing.some((entry) => entry.key === key))
@@ -502,10 +520,13 @@ export function selectedBdaSourceKeys(): string[] {
   return bdaEditor?.isBdaLayoutPath(appState.selectedPath) ? selectedBdaKeyNames() : []
 }
 
+let animationResource: typeof import("./animation-resource") | undefined
+let animationResourcePromise: Promise<void> | undefined
+
 /** A BDA key plays an effect bound to it directly, or through a group holding the effect, on press. */
 function bdaKeyPlays(id: string, key: PreviewItem): boolean {
-  return bdaAnimationBindingsForKey(preview.animation, key).some((binding) =>
-    `${binding.kind}:${binding.key}` === id || bdaBindingEffects(preview.animation!, binding).some((effect) => `${effect.kind}:${effect.key}` === id))
+  return bdaEditor!.bdaAnimationBindingsForKey(preview.animation, key).some((binding) =>
+    `${binding.kind}:${binding.key}` === id || bdaEditor!.bdaBindingEffects(preview.animation!, binding).some((effect) => `${effect.kind}:${effect.key}` === id))
 }
 
 export function populateBdaConfigInspector(): void {
@@ -574,6 +595,16 @@ export function populateBdaConfigInspector(): void {
   const bytes = appState.archive.isBdaConfig(appState.selectedPath) ? appState.archive.getBytes(appState.selectedPath) : undefined
   bdaConfigFieldsGroup.hidden = !bytes
   if (!bytes) return
+  if (!animationResource) {
+    if (!animationResourcePromise) {
+      const archive = appState.archive, path = appState.selectedPath
+      animationResourcePromise = import("./animation-resource").then((module) => {
+        animationResource = module
+        if (appState.archive === archive && appState.selectedPath === path) populateBdaConfigInspector()
+      }).catch(() => { animationResourcePromise = undefined })
+    }
+    return
+  }
   const update = (after: Uint8Array) => {
     commitBytes(appState.selectedPath, bytes, after)
     if (/appearanceConfig$/i.test(appState.selectedPath)) bdaEditor!.refreshBdaLayout(appState.layoutPath)
@@ -606,10 +637,10 @@ export function populateBdaConfigInspector(): void {
     )),
     animationView: {
       source: appState.archive,
-      mode: appState.animationDesignMode, select: selectedAnimation, onSelect: selectAnimation,
-      filter: (items) => keyAnimationItems(items, bdaKeyPlays),
-      targets: { selected: selectedAnimationStyle(), onSelect: selectAnimationStyle },
+      mode: appState.animationDesignMode, select: animationResource.selectedAnimation, onSelect: animationResource.selectAnimation,
+      filter: (items) => animationResource!.keyAnimationItems(items, bdaKeyPlays),
+      targets: { selected: animationResource.selectedAnimationStyle(), onSelect: animationResource.selectAnimationStyle },
     },
-    keyboardPlayback: (id) => keyboardPlayback((key) => bdaKeyPlays(id, key)),
+    keyboardPlayback: (id) => animationResource!.keyboardPlayback((key) => bdaKeyPlays(id, key)),
   })
 }

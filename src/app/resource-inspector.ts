@@ -2,15 +2,15 @@ import { confirmDeletion } from "./ask"
 import { type StyleImagePickerTarget, type SoundEntry } from "./types"
 import { appState } from "./state"
 import { source, mobilePortraitQuery, keySoundBuffers, releaseKeySound } from "./canvas-interaction"
-import { openImagePickerList, openImageSlicePicker, pickableImagePaths } from "./image-pickers"
+import { openImagePickerList, openImageSlicePicker, pickableImagePaths } from "./picker-entry"
 import { type BdaStyleRef } from "../bda.ts"
 import { updateBdaRefs } from "./key-inspector"
 import { isEditing, commitText, updateDirty, commitBytes } from "./edit-history"
 import { visualResolver } from "./document-context"
 import { logoImageFolder, resourceImagePaths } from "../resources.ts"
-import { theme, orientation, resourceName, resourceMeta, imageResourceDetail, styleResourceDetail, styleDetailPreviews, styleDetailFields, styleDetailNormal, styleDetailHighlighted, resourceListView, resourceDetail, resourceInspector, tileModeButtons, resourceGallery, resourceCategory, resourceSearch, resourceListTitle, resourceCount, resourceUploadButton, resourceSelectionActions, imageResourcePreview, soundResourceDetail, resourceDownloadButton, resourceRenameButton, resourceDeleteButton, resourceUploadInput, sourceName, atlasCanvas, assetImage, workspaceImageError, workspaceImageFigure, deviceShell, sourceEditor } from "./dom"
+import { theme, orientation, resourceName, resourceMeta, imageResourceDetail, styleResourceDetail, styleDetailPreviews, styleDetailFields, styleDetailNormal, styleDetailHighlighted, resourceListView, resourceDetail, resourceInspector, tileModeButtons, resourceGallery, resourceCategory, resourceSearch, resourceListTitle, resourceCount, resourceUploadButton, resourceSelectionActions, imageResourcePreview, soundResourceDetail, resourceDownloadButton, resourceRenameButton, resourceDeleteButton, resourceUploadInput, sourceName } from "./dom"
 import { selectFile } from "./navigation"
-import { populateTileInspector, drawAtlas, loadTiles, syncAtlasWorkspace, setDrawingTile } from "./tile-editing"
+import { populateTileInspector, drawAtlas, ensureTileEditing, loadTiles, syncAtlasWorkspace, setDrawingTile } from "./tile-editing-entry"
 import { styleConfigPath, setSourceValue, scrollSelectedSource } from "./config-context"
 import { IniDocument } from "../ini.ts"
 import { bdaEditor, palmInspector, legacyInspector, loadAnimationInspector } from "./format-modules"
@@ -18,20 +18,21 @@ import { drawVisualPreview, parseColor, retinaThumbnail, thumbnailRecycler, type
 import { argbColor } from "../native-scene.ts"
 import { translatedConfigLabel } from "./document-inspector"
 import { refreshPreview } from "./preview-render"
-import { soundPathForFilename, soundResourcePaths, SOUND_ACCEPT, isSoundPath } from "../sounds.ts"
-import { addStyle, availableStyleIDs, canAddStyle, duplicateStyle, removeStyleIDs, styleKind, styleConfigDocument, styleSoundFile, styleLibraryCategories } from "./style-picker"
+import { soundPathForFilename, soundResourcePaths, SOUND_ACCEPT, isSoundPath } from "../sound-paths.ts"
+import { availableStyleIDs, canAddStyle, styleKind, styleConfigDocument, styleSoundFile } from "./style-document"
+import { addStyle, duplicateStyle, removeStyleIDs, styleLibraryCategories } from "./style-picker"
 import { styleUsages } from "./style-references"
-import { SXI_SKIN_PATH } from "../palm/sxi-json.ts"
-import { asObject, type JsonObject } from "../palm/sxi-ini.ts"
-import { showImage, showError, showStatus } from "./file-operations"
+import { SXI_SKIN_PATH } from "./skin-path"
+import { asObject, type JsonObject } from "../json-value.ts"
+import { hideImageWorkspace, showImage, showError, showStatus } from "./file-operations"
 import { updateInspectorView, updateSourceHighlight } from "./source-panel"
-import { previewStyleAnimation } from "./animation-resource"
+import { previewStyleAnimation } from "./animation-entry"
 import { configField } from "./config-value-control"
 import { field, section as sectionNode } from "./property-rows"
 import { baiduTypographyRows } from "./text-styles"
 import { keySoundSample } from "./style-card-preview"
 import { imageResourceCard, styleAddCard, styleCard, styleCategory, styleMatches, styleTypeOptions, textStylePreview, textStyleSample } from "../style-card"
-import { isStyleAnimationField, STYLE_ANIM_FIELDS } from "../legacy-animation.ts"
+import { isStyleAnimationField, STYLE_ANIM_FIELDS } from "../style-animation-fields.ts"
 import { bindListActionKeys, emptyState, listToolbar } from "../dom-element.ts"
 import { releaseOnRemove } from "../dom-lifecycle.ts"
 import { appendResourceCards, clearResourceWindow } from "./resource-grid-window"
@@ -39,6 +40,7 @@ import { bindResourceCard, selectGalleryItem, syncResourceSelection } from "./re
 import { replaceResourceFile } from "./resource-transfer"
 import type { Change } from "../history"
 import { renderResourceCatalogSearch, renderStyleFilters, resourceStyleMatchesUsage, sortResources, updateResourcePage } from "./resource-page"
+import { renderSoundLibrary } from "./sound-library"
 
 export function openStyleImageResourceChooser(target: StyleImagePickerTarget): void {
   appState.resourcePickerSelect = undefined
@@ -73,14 +75,18 @@ function editBdaStyleImageSlice(ref: BdaStyleRef, highlighted: boolean): void {
     .find((candidate) => candidate.split("/").pop()?.replace(/\.png$/i, "") === resourceID)
   if (!path) return
   const { selectedPath, selectedStyleID, styleReturnPath, styleReturnCandidate } = appState
-  selectFile(info.path, "overview", "image")
-  appState.bdaSliceReturn = { path: selectedPath, styleID: selectedStyleID, styleReturnPath, styleReturnCandidate }
-  selectResourceImage(path)
-  appState.selectedTileIndex = appState.bdaTileUsages.find((usage) =>
-    usage.ref.type === ref.type && usage.ref.key === ref.key && usage.highlighted === highlighted)?.index
-    ?? appState.selectedTileIndex
-  populateTileInspector()
-  drawAtlas()
+  const archive = appState.archive
+  void ensureTileEditing().then(() => {
+    if (appState.archive !== archive) return
+    selectFile(info.path, "overview", "image")
+    appState.bdaSliceReturn = { path: selectedPath, styleID: selectedStyleID, styleReturnPath, styleReturnCandidate }
+    selectResourceImage(path)
+    appState.selectedTileIndex = appState.bdaTileUsages.find((usage) =>
+      usage.ref.type === ref.type && usage.ref.key === ref.key && usage.highlighted === highlighted)?.index
+      ?? appState.selectedTileIndex
+    populateTileInspector()
+    drawAtlas()
+  }).catch((error) => showError(error, "加载切片编辑器"))
 }
 
 export function chooseStyleImageSlice(property: "NM_IMG" | "HL_IMG"): void {
@@ -554,15 +560,9 @@ export function currentSoundEntries(): SoundEntry[] {
   })
 }
 
-let soundLibrary: typeof import("./sound-library") | undefined
-
-function renderSoundResourceGallery(): void | Promise<void> {
+function renderSoundResourceGallery(): void {
   const archive = appState.archive
   if (!archive) return
-  if (!soundLibrary) return import("./sound-library").then(module => {
-    soundLibrary = module
-    if (archive === appState.archive && appState.resourceConfigActive && appState.resourceInspectorMode === "sound" && !appState.resourceCatalog) renderSoundResourceGallery()
-  }).catch(error => showError(error, "加载音效库"))
   const entries = currentSoundEntries()
   const desktop = browsingResources()
   listHeader("音效", entries.length)
@@ -577,7 +577,7 @@ function renderSoundResourceGallery(): void | Promise<void> {
   resourceListView.hidden = false
   imageResourceDetail.hidden = true
   styleResourceDetail.hidden = true
-  soundLibrary.renderSoundLibrary(entries, updateResourceActionButtons, desktop ? soundResourceDetail : undefined)
+  renderSoundLibrary(entries, updateResourceActionButtons, desktop ? soundResourceDetail : undefined)
   soundResourceDetail.hidden = !desktop
   resourceDetail.hidden = !desktop
 }
@@ -700,35 +700,6 @@ export function showResourceList(): void {
   syncAtlasWorkspace()
   if (restoreFocus) focusSelectedResourceCard()
   if (appState.resourceInspectorMode === "image" && browsingResources()) refreshImageBrowser()
-}
-
-export function clearImagePreviewError(): void {
-  atlasCanvas.hidden = false
-  assetImage.hidden = false
-  workspaceImageError.hidden = true
-  drawAtlas()
-}
-
-export function showImagePreviewError(): void {
-  atlasCanvas.hidden = true
-  assetImage.hidden = true
-  workspaceImageError.hidden = false
-}
-
-export function hideImageWorkspace(): void {
-  workspaceImageFigure.hidden = true
-  deviceShell.hidden = false
-}
-
-export function loadVisibleSourceEditor(): void {
-  if (sourceEditor.hidden) return
-  void source.load()
-    .then(() => requestAnimationFrame(() => {
-      source.requestMeasure()
-      scrollSelectedSource()
-      updateSourceHighlight()
-    }))
-    .catch((error) => showError(error, "加载源码编辑器"))
 }
 
 export function updateResourceActionButtons(): void {

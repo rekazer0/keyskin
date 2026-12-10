@@ -7,7 +7,7 @@
 // previews read the same data the scene does.
 
 import { skinImageBitmap, type StyleTextVisual, type TextVisual, type Visual, type VisualResolver, type ToolbarVisual } from "../atlas.ts"
-import { TOOLBAR_FUNCTIONS, toolbarFunctionLabel } from "../ios-toolbar.ts"
+import { TOOLBAR_FUNCTIONS, toolbarFunctionLabel } from "../toolbar-functions.ts"
 import { argbColor, imageAt, type SceneLayer, type SceneText } from "../native-scene.ts"
 import type { Rect } from "../preview-items.ts"
 import type { SkinArchive } from "../skin.ts"

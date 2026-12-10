@@ -1,7 +1,8 @@
 import { strFromU8, strToU8 } from "fflate"
 import { IniDocument } from "./ini.ts"
 import { appendStyle } from "./ios-toolbar.ts"
-import { cropImage, decodePng, encodePng, MAX_PIXELS, pngSize } from "./ssf/ssf-png.ts"
+import { pngSize } from "./png-size.ts"
+import { cropImage, decodePng, encodePng, MAX_PIXELS } from "./png-codec.ts"
 import { tileSlices } from "./tiles.ts"
 
 /** Android draws the toolbar separately; use the authored lower slice instead of stretching the whole scene under it. */

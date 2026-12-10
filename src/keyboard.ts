@@ -1,4 +1,4 @@
-import { IniDocument } from "./ini.ts"
+import type { IniDocument } from "./ini.ts"
 
 export const DEFAULT_PANEL_WIDTH = 1125
 export const DEFAULT_PANEL_HEIGHT = 648

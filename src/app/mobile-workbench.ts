@@ -29,11 +29,9 @@ export function wireMobileWorkbench(openPage: (page: WorkbenchPage) => void): vo
   $("#mobile-workbench-export").addEventListener("click", () => {
     void closeDialog(mobileWorkbench).then(() => openShareDialog())
   })
-  $("#mobile-more").addEventListener("click", () => openWorkbench())
-  $("#mobile-canvas-options").addEventListener("click", () => openCanvasOptions())
 }
 
-function openWorkbench(): void {
+export function openWorkbench(): void {
   if (!appState.archive) return
   const name = $("#document-name").textContent?.trim() ?? ""
   const format = appState.archive.format.toUpperCase()

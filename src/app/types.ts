@@ -1,8 +1,8 @@
-import { SkinArchive } from "../skin.ts"
+import type { SkinArchive } from "../skin.ts"
 import { type Change } from "../history.ts"
 import { type AiSkinDraftChange } from "../ai-skin-workspace.ts"
 import { type AiDesignConversation } from "../ai-design.ts"
-import { IniDocument } from "../ini.ts"
+import type { IniDocument } from "../ini.ts"
 import { type TileSlice } from "../tiles.ts"
 import { type BdaStyleRef } from "../bda.ts"
 

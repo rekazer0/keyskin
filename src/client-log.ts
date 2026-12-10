@@ -1,5 +1,3 @@
-import { invoke } from "@tauri-apps/api/core"
-import { strToU8, zipSync } from "fflate"
 import { operationLogText } from "./operations.ts"
 
 type LogLevel = "info" | "warn" | "error"
@@ -64,7 +62,8 @@ export async function flushClientLogs(): Promise<void> {
   }
   const batch = lines.join("\n")
   let flushed = true
-  flushPromise = invoke<void>("append_client_log", { lines: batch })
+  flushPromise = import("@tauri-apps/api/core")
+    .then(({ invoke }) => invoke<void>("append_client_log", { lines: batch }))
     .catch(() => {
       flushed = false
       queue.unshift(...batch.split("\n"))
@@ -118,6 +117,10 @@ export function installClientLogging(version: string): void {
 export async function clientLogZip(): Promise<Uint8Array> {
   clientLog.info("logs.export")
   await flushClientLogs()
+  const [{ invoke }, { strToU8, zipSync }] = await Promise.all([
+    import("@tauri-apps/api/core"),
+    import("fflate"),
+  ])
   const files = await invoke<NativeLogFile[]>("read_client_logs")
   return zipSync({
     ...Object.fromEntries(files.map((file) => [file.name, new Uint8Array(file.data)])),

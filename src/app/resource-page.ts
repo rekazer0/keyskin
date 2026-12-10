@@ -1,3 +1,4 @@
+import { resourceInventoryItems } from "./resource-inventory"
 import { bindResourceMenu } from "./resource-gallery"
 import { clearResourceWindow } from "./resource-grid-window"
 import { bindListActionKeys, bindListboxKeys, element, emptyState } from "../dom-element"
@@ -194,19 +195,9 @@ export function updateResourcePage(title: string, count: number, fontCatalog = f
   create.disabled = !isEditing() || kind === "style" && !canAddStyle()
 }
 
-let inventory: typeof import("./resource-inventory") | undefined
-
 function renderCatalog(): void {
   const archive = appState.archive
   if (!archive || !appState.resourceCatalog) return
-  if (appState.resourceCatalog !== "font" && !inventory) {
-    void import("./resource-inventory").then(module => {
-      if (inventory) return
-      inventory = module
-      renderResourceCatalogSearch()
-    })
-    return
-  }
   clearResourceWindow()
   const catalog = appState.resourceCatalog
   updateResourcePage(catalog === "font" ? "字体" : "全部资源", 0, catalog === "font")
@@ -227,7 +218,7 @@ function renderCatalog(): void {
   const canEditFonts = catalog === "font" && ["bdi", "bds"].includes(archive.format) && isEditing()
   const fonts = resourceFonts()
   const scope = new Set([...pickableImagePaths(), ...currentSoundEntries().map(entry => entry.path)])
-  const items = appState.resourceCatalog === "font" ? [] : inventory!.resourceInventoryItems().filter(item => scope.has(item.id))
+  const items = appState.resourceCatalog === "font" ? [] : resourceInventoryItems().filter(item => scope.has(item.id))
   const entries = [...items.map(item => ({ ...item, font: false })), ...fonts.map(path => ({
     id: path, title: path.split("/").pop()!, detail: path, icon: "type", font: true, open: undefined as (() => void) | undefined,
   }))]

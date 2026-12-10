@@ -9,14 +9,12 @@ import { operationError, operationErrorDetail, operationErrorLog, operationLogTe
 import { clientLog, flushClientLogs } from "../client-log.ts"
 import { ask } from "./ask.ts"
 import { animateProgress, closeDialog } from "../motion.ts"
-import { invoke, Channel } from "@tauri-apps/api/core"
-import { save } from "@tauri-apps/plugin-dialog"
 import { writeNativePath } from "./archive-io"
 import { replaceImagePreviewURL } from "../image-preview.ts"
-import { clearImagePreviewError } from "./resource-inspector"
 import { createIcon } from "../icons.ts"
 import { type TileRect } from "../tiles.ts"
 import { atlasCanvas, workspaceImageEmpty, workspaceImageError } from "./dom"
+import { drawAtlas } from "./tile-editing-entry"
 
 export async function resizePng(bytes: Uint8Array, xRatio: number, yRatio: number): Promise<Uint8Array> {
   const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes).buffer], { type: "image/png" }))
@@ -136,6 +134,7 @@ function wireFileOperationLog(): void {
     status("")
     try {
       if (isTauri()) {
+        const { save } = await import("@tauri-apps/plugin-dialog")
         const path = await save({ title: "导出日志", defaultPath: filename, filters: [{ name: "文本文件", extensions: ["txt"] }] })
         if (!path) return
         await writeNativePath(path, new TextEncoder().encode(text), false)
@@ -240,6 +239,7 @@ export async function readBrowserSkinFile(file: File): Promise<Uint8Array> {
 }
 
 export async function readNativeSkinFile(path: string): Promise<Uint8Array> {
+  const { invoke, Channel } = await import("@tauri-apps/api/core")
   const size = await invoke<number>("skin_file_size", { path })
   if (showSkinLoadProgress(size)) {
     updateFileOperationProgress(2, "正在读取皮肤文件… 0%")
@@ -449,6 +449,24 @@ export function percentProgress(start: number, end: number, detail: string): (fr
  * Shows a button in the progress dialog and resolves once it is tapped (true) or the dialog is dismissed
  * (false). `onTap` runs inside the tap's click handler, while its user activation is still live.
  */
+export function clearImagePreviewError(): void {
+  atlasCanvas.hidden = false
+  assetImage.hidden = false
+  workspaceImageError.hidden = true
+  drawAtlas()
+}
+
+export function showImagePreviewError(): void {
+  atlasCanvas.hidden = true
+  assetImage.hidden = true
+  workspaceImageError.hidden = false
+}
+
+export function hideImageWorkspace(): void {
+  workspaceImageFigure.hidden = true
+  deviceShell.hidden = false
+}
+
 export function waitForTap(detail: string, action: string | HTMLAnchorElement, onTap?: () => void | Promise<boolean>): Promise<boolean> {
   return new Promise((resolve, reject) => {
     showFileOperationProgress()

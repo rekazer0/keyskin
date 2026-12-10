@@ -4,8 +4,6 @@ import { appState } from "./state"
 import { builtInProjectTemplateExtension } from "../operations"
 import { symbolSpan, createIcon } from "../icons"
 import { isTauri, mobilePortraitQuery, LAST_SOURCE_WORKSPACE_KEY } from "./platform"
-import { invoke } from "@tauri-apps/api/core"
-import { readFile } from "@tauri-apps/plugin-fs"
 import { $, canvasWrap, welcomeScroller } from "./dom"
 import { bindListActionKeys, bindListboxKeys, iconButton } from "../dom-element"
 import { ask, confirmDeletion } from "./ask"
@@ -182,13 +180,14 @@ const recentPreviewMaxBytes = 64 * 1024 * 1024
 
 async function readRecentPreviewBytes(path: string): Promise<Uint8Array> {
   if (!isTauri()) throw new Error("仅在桌面应用中生成本地预览")
+  const { invoke } = await import("@tauri-apps/api/core")
   const size = path.startsWith("content://")
     ? (await invoke<number[]>("skin_file_stamp", { path }))[0]!
     : await invoke<number>("skin_file_size", { path })
   if (size > recentPreviewMaxBytes) {
     throw new Error("皮肤文件过大，暂不生成预览")
   }
-  return path.startsWith("content://") ? readFile(path) : new Uint8Array(await invoke<ArrayBuffer>("read_file", { path }))
+  return path.startsWith("content://") ? (await import("@tauri-apps/plugin-fs")).readFile(path) : new Uint8Array(await invoke<ArrayBuffer>("read_file", { path }))
 }
 
 function welcomeVisible(): boolean {
@@ -280,6 +279,7 @@ async function drainRecentPreviews(): Promise<void> {
       let image: HTMLImageElement | undefined
       try {
         if (template === undefined) {
+          const { invoke } = await import("@tauri-apps/api/core")
           const fileStamp = await invoke<number[]>("skin_file_stamp", { path })
           stamp = fileStamp.join(":")
           const meta = card.querySelector<HTMLElement>(".ui-skin-entry-meta")
@@ -423,6 +423,7 @@ async function deleteRecentFiles(paths: ReadonlySet<string>, trigger: HTMLElemen
         await (await import("./source-workspace")).activateSourceWorkspace("")
       }
       try {
+        const { invoke } = await import("@tauri-apps/api/core")
         results = await invoke<(string | null)[] | null>("delete_skin_files", { skins })
         return results !== null
       } finally {

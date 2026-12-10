@@ -1,6 +1,5 @@
 import type { LayerMultiSelect } from "../preview.ts"
 import { foregroundLayer, foregroundSlot, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
-import { createIcon } from "../icons.ts"
 import { usesAppleShortcuts } from "../dom-element.ts"
 import { cssTimeMs } from "../motion.ts"
 import { foregroundOffset, paddedRect, visiblePreviewItems, type Rect } from "../preview-items.ts"
@@ -17,7 +16,6 @@ import { highlightPreviewLayer, isLayerImagePath, previewLayerTarget, replacePre
 import { artworkCanvas, artworkFrame, artworkGuard, artworkKeys, captureArtwork, captureClipboardArtwork, captureLayerSelection, cutArtworkStyle, deviceArtworkSize, layerSelectionItems, layerPointAt, loadLayerArtwork, pasteLayerArtwork, saveLayerArtwork, writeLayerArtwork, type ClipboardArtwork, type LayerArtworkTarget } from "./canvas-layer-artwork"
 import { clearTransformDrafts, layerMoveSnap, place, previewTransforms, refreshLayerEditFrames, renderOverlay, saveTransform, saveTransforms, transformFrames, type LayerEditFrame, type Transform } from "./canvas-layer-transform"
 import { requestEditMode } from "./mobile-layout"
-import { wireMobileDirectionPad } from "./mobile-direction-pad"
 import type { CanvasLayerScope as Scope } from "./canvas-layer-picker"
 
 const baseScopes = ["overall", "keyboard", "background"] as const
@@ -27,7 +25,7 @@ const contains = (rect: Rect, x: number, y: number) => x >= rect.x && y >= rect.
 const isLayerSurface = (element: Element | null) => Boolean(element?.closest("#panel-viewport, .ui-exploded-preview-surface, #preview-exploded:not([inert])"))
 
 function available(): boolean {
-  const page = workspaceNavigation.querySelector('[aria-current="page"][data-workspace-page]')?.getAttribute("data-workspace-page")
+  const page = mobileLayoutQuery.matches ? undefined : workspaceNavigation.querySelector('[aria-current="page"][data-workspace-page]')?.getAttribute("data-workspace-page")
   return Boolean(appState.archive && !deviceShell.hidden && !canvasWrap.classList.contains("empty") && !appState.layoutOverview &&
     settingsWorkspace.hidden && (!page || page === "overview" || page === "source"))
 }
@@ -41,7 +39,15 @@ function stage(layer?: PreviewLayer): HTMLElement | null {
   return preview.canvas.parentElement
 }
 
-export function wireCanvasLayers(): void {
+export function initCanvasLayers(shell: { status: HTMLButtonElement; activeName: HTMLElement }): {
+  openPicker: () => Promise<void>
+  stepScope: (direction: 1 | -1) => void
+  selectAll: () => void
+  pickLayer: (layer: PreviewLayer) => void
+  handleDragOver: (event: DragEvent) => void
+  handleKeyDown: (event: KeyboardEvent) => void
+  handleArrowKeyDown: (event: KeyboardEvent) => void
+} {
   let scope: Scope = "overall"
   let scopeBeforePlanePick: Scope | undefined
   let projectedMove: { id: number; surface: HTMLElement } | undefined
@@ -55,18 +61,7 @@ export function wireCanvasLayers(): void {
   let drag: { identity: string | File; image?: ImageBitmap; size?: ReturnType<typeof deviceArtworkSize>; latest: PointerLocation; previewKey?: string } | undefined
   type PointerLocation = { clientX: number; clientY: number; target: EventTarget | null }
   type DropTarget = LayerArtworkTarget | { section: string; icon: Rect; native: boolean; stretch: boolean }
-  const status = document.createElement("button")
-  status.className = "ui-button ui-canvas-layer-status"
-  status.type = "button"
-  status.hidden = true
-  status.setAttribute("aria-haspopup", "dialog")
-  status.ariaExpanded = "false"
-  const caption = document.createElement("span")
-  caption.textContent = "图层"
-  const activeName = document.createElement("strong")
-  activeName.ariaLive = "polite"
-  status.append(createIcon("layers", 16), caption, activeName, createIcon("chevron-down", 14))
-  deviceShell.before(status)
+  const { status, activeName } = shell
   let statusArchive: typeof appState.archive, statusPath: string
   let emptySlots = 0
   const focusCanvas = document.createElement("canvas")
@@ -86,10 +81,20 @@ export function wireCanvasLayers(): void {
     return styles?.artwork ? styles.sections : appState.selectedKeySections
   }
   const currentSections = () => actualLayer() === "keyboard" ? [""] : selectedSections()
-  const syncDirectionPad = wireMobileDirectionPad(() => {
-    const current = frames.size === 1 ? frames.values().next().value : undefined
-    return current?.target?.layer === actualLayer() ? current : undefined
-  }, () => busy || Boolean(gesture || projectedMove) || !interactive(), doEdit)
+  let padSync: (() => void) | undefined
+  let padPromise: Promise<void> | undefined
+  const syncDirectionPad = () => {
+    if (padSync) { padSync(); return }
+    if (!mobileLayoutQuery.matches || padPromise) return
+    padPromise = import("./mobile-direction-pad").then(({ wireMobileDirectionPad }) => {
+      padSync = wireMobileDirectionPad(() => {
+        const current = frames.size === 1 ? frames.values().next().value : undefined
+        return current?.target?.layer === actualLayer() ? current : undefined
+      }, () => busy || Boolean(gesture || projectedMove) || !interactive(), doEdit)
+      padSync()
+    }).catch(() => { padPromise = undefined })
+  }
+  if (!mobileLayoutQuery.matches) mobileLayoutQuery.addEventListener("change", syncDirectionPad)
   function refresh(): void {
     if (projectedMove && (!preview.planes || !projectedMove.surface.isConnected || !available())) finish()
     if (gesture) return
@@ -98,7 +103,7 @@ export function wireCanvasLayers(): void {
       scopeBeforePlanePick = undefined
     }
     const layoutChanged = statusArchive !== appState.archive || statusPath !== appState.layoutPath
-    if (layoutChanged || (!preview.planes && preview.foregroundCount >= emptySlots)) emptySlots = 0
+    if (layoutChanged || (!preview.planes && preview.foregroundCount > emptySlots)) emptySlots = 0
     if (!scopes().includes(scope)) scope = foregroundCount() ? "foreground" : "overall"
     const editing = isEditing()
     const visible = editing && available()
@@ -244,7 +249,7 @@ export function wireCanvasLayers(): void {
     event.stopPropagation()
   }, true)
 
-  status.addEventListener("click", async () => {
+  const openPicker = async () => {
     if (!isEditing() || !interactive() || gesture || projectedMove || busy) return
     const { archive, layoutPath, previewLayerPressed } = appState
     const { openCanvasLayerPicker } = await import("./canvas-layer-picker").catch(error => {
@@ -258,7 +263,8 @@ export function wireCanvasLayers(): void {
       if (count !== undefined) emptySlots = count
       selectScope(next)
     })
-  })
+  }
+  status.addEventListener("click", openPicker)
 
   function selectAllInLayer(): void {
     if (selectLayerItems("all")) return
@@ -349,6 +355,8 @@ export function wireCanvasLayers(): void {
       if (artwork.normal.empty && (artwork.highlight?.empty ?? true)) throw new Error(`${scopeName(layer)}没有素材`)
       check()
       if (key === "x") {
+        const cutSlot = foregroundSlot(layer)
+        if (cutSlot !== undefined) emptySlots = Math.max(emptySlots, cutSlot + 1)
         if (artwork.style) cutArtworkStyle(target, artwork.style)
         else await saveLayerArtwork(target, artworkCanvas(current.frame), check)
       }
@@ -370,7 +378,7 @@ export function wireCanvasLayers(): void {
     if (layerClipboard("v", file)) event.preventDefault()
   }, true)
 
-  window.addEventListener("keydown", event => {
+  const handleKeyDown = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || !isEditing() || !interactive()) return
     const target = event.target instanceof Element ? event.target : null
     const onCanvas = onLayerCanvas(target)
@@ -400,9 +408,9 @@ export function wireCanvasLayers(): void {
         event.stopPropagation()
       } else if (layerClipboard(key)) event.preventDefault()
     }
-  }, true)
+  }
 
-  window.addEventListener("keydown", event => {
+  const handleArrowKeyDown = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey ||
       !interactive() || !isEditing() || appState.resourceConfigActive || appState.atlasEdits || isTextEditingTarget(event.target)) return
     const direction = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[event.key]
@@ -427,7 +435,7 @@ export function wireCanvasLayers(): void {
       const moved = { ...bounds, x: bounds.x + dx, y: bounds.y + dy }
       await saveTransform(target, { selection: { ...current, artwork, bounds }, bounds: moved }, check)
     })
-  })
+  }
   function start(event: PointerEvent): void {
     if (event.button !== 0 || !event.isPrimary || busy || gesture || projectedMove || !interactive() || !isEditing() ||
       canvasWrap.classList.contains("preview-space-pan")) return
@@ -755,14 +763,14 @@ export function wireCanvasLayers(): void {
   document.addEventListener("dragend", clearDrop)
   canvasWrap.addEventListener("canvas-layer-refresh", refresh)
   preview.onForegroundCountChange = refresh
-  canvasWrap.addEventListener("canvas-layer-pick", event => {
-    const layer = (event as CustomEvent<PreviewLayer>).detail
+  const pickLayer = (layer: PreviewLayer) => {
     const changed = scope !== layer
     if (changed) scopeBeforePlanePick ??= scope
     scope = layer
     if (changed && available()) pulse()
     refresh()
-  })
+  }
+  canvasWrap.addEventListener("canvas-layer-pick", event => pickLayer((event as CustomEvent<PreviewLayer>).detail))
   mode.addEventListener("change", () => { finish(); refresh() })
   const observer = new MutationObserver(refresh)
   observer.observe(canvasWrap, { attributes: true, attributeFilter: ["data-exploded-preview", "class", "data-layout-overview"] })
@@ -770,4 +778,6 @@ export function wireCanvasLayers(): void {
   observer.observe(settingsWorkspace, { attributes: true, attributeFilter: ["hidden"] })
   observer.observe(previewExploded, { childList: true })
   observer.observe(workspaceNavigation, { subtree: true, attributes: true, attributeFilter: ["aria-current"] })
+  refresh()
+  return { openPicker, stepScope, selectAll: selectAllInLayer, pickLayer, handleDragOver: fileDragOver, handleKeyDown, handleArrowKeyDown }
 }

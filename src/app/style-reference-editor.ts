@@ -3,7 +3,7 @@ import { element, iconButton } from "../dom-element.ts"
 import { IniDocument } from "../ini.ts"
 import { nextStyleID } from "../style-properties.ts"
 import { closeDialog } from "../motion.ts"
-import { SXI_SKIN_PATH, parseSkinJson } from "../palm/sxi-json.ts"
+import { SXI_SKIN_PATH } from "./skin-path"
 import { updateTileSlice, withTileHeader } from "../tiles.ts"
 import { bindDialog } from "./ask"
 import { visualResolver } from "./document-context"
@@ -14,10 +14,11 @@ import { commitBytes, groupUndoChanges, isEditing, updateDirty } from "./edit-hi
 import { showImage } from "./file-operations"
 import { populateKeyInspector } from "./key-inspector"
 import { refreshPreview } from "./preview-render"
-import { renderStyleResourceDetail } from "./resource-inspector"
+import { renderStyleResourceDetail } from "./resource-entry"
 import { appState } from "./state"
-import { createImageStyleReference, duplicateStyle, editStyleConfig, styleKind, stylePickerLabel } from "./style-picker"
-import { bdaImageResourceID, drawAtlas, loadTiles, populateTileInspector, syncAtlasWorkspace } from "./tile-editing"
+import { createImageStyleReference, duplicateStyle } from "./picker-entry"
+import { editStyleConfig, styleKind, stylePickerLabel } from "./style-document"
+import { bdaImageResourceID, drawAtlas, ensureTileEditing, loadTiles, populateTileInspector, syncAtlasWorkspace } from "./tile-editing-entry"
 
 export async function editReferencedStyle(input: HTMLInputElement, allStyles: () => void, highlighted = false, textIndex?: number): Promise<void> {
   const id = input.value
@@ -43,6 +44,7 @@ export async function editReferencedStyle(input: HTMLInputElement, allStyles: ()
   const bda = archive.format === "bda" ? bdaEditor?.currentBdaAppearance() : undefined
   const ref = bda && bdaEditor?.bdaStyleRef(id)
   if (kind === "image") {
+    await ensureTileEditing()
     const visual = await visualResolver()?.resolve(id, highlighted).catch(() => undefined)
     if (!current() || appState.atlasStyleEdit) return
     const path = visual?.imagePath
@@ -125,7 +127,7 @@ export async function editReferencedStyle(input: HTMLInputElement, allStyles: ()
   const path = styleConfigPath()
   const section = `STYLE${id}`
   const ini = archive.isText(path) ? archive.readIni(path) : undefined
-  const palm = archive.format === "sxi" ? parseSkinJson(archive.getText(SXI_SKIN_PATH)) : undefined
+  const palm = archive.format === "sxi" ? palmInspector!.parseSkinJson(archive.getText(SXI_SKIN_PATH)) : undefined
   if (!ref && !(ini?.sections().includes(section) || palm && palmInspector!.palmStyle(id, palm))) return allStyles()
   const dialog = element("dialog", "ui-dialog")
   dialog.id = "style-reference-editor"

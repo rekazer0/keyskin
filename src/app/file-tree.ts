@@ -6,19 +6,19 @@ import { selectFile, overviewGroupState, currentNavigationMode, syncSkinInfoPrev
 
 import { mobilePortraitQuery, sourceThumbnail } from "./canvas-interaction"
 import { requestEditMode, setMobilePane } from "./mobile-layout"
-import { asObject } from "../palm/sxi-ini.ts"
-import { SXI_SKIN_PATH, sxiFragment, sxiFragmentPath } from "../palm/sxi-json.ts"
+import { asObject } from "../json-value.ts"
+import { SXI_SKIN_PATH } from "./skin-path"
 import { toolbarConfigPath, legacyAnimationConfigPath } from "./config-context"
 import { firstExistingPath } from "../resources.ts"
 import { openSourceFile, selectSourceRow, visibleSourceRows, isSourceMultiselect, filterSourceFiles, updateSourceFileActions, setSourceDropTarget, sourceDropFolder, commitSourceUploads, ensureSourcePathRendered, setSidebarView, setRowSelected } from "./source-files"
-import { isSoundPath, soundMimeType } from "../sounds.ts"
+import { isSoundPath, soundMimeType } from "../sound-paths.ts"
 import { commitBytes, isEditing, updateDirty } from "./edit-history"
 import { runFileOperation } from "./file-operations"
-import { askToCreateAnimationConfig, canCreateAnimationConfig } from "./animation-resource"
+import { askToCreateAnimationConfig, canCreateAnimationConfig } from "./animation-entry"
 import { decorateLayoutGroup, renderPreviewLayoutOptions, selectLayoutFile } from "./sidebar-layouts"
-import { OPENING_ANIMATION_LABEL } from "./opening-animation"
+import { OPENING_ANIMATION_LABEL } from "./opening-animation-entry"
 import { releaseOnRemove } from "../dom-lifecycle"
-import { prepareResourceImage } from "./resource-inspector"
+import { prepareResourceImage } from "./resource-entry"
 
 const layoutGroups = ["键盘布局", "数字与符号", "手写与语音", "手写与选择"]
 
@@ -173,7 +173,7 @@ export function layoutLabel(name: string): string {
 function palmOverviewEntries(): NavEntry[] {
   const layout = [palmInspector!.palmTheme(), `${palmInspector!.palmOrientation()}_layout`]
   const skin = palmInspector?.openPalmSkin()
-  const parts = (kind: string) => Object.keys(asObject(skin ? sxiFragment(skin, [...layout, kind]) : undefined) ?? {})
+  const parts = (kind: string) => Object.keys(asObject(skin ? palmInspector!.sxiFragment(skin, [...layout, kind]) : undefined) ?? {})
   const rank = (type: string) => ({ "py_9.ini": 0, "py_26.ini": 1, "bh.ini": 3 } as Record<string, number>)[palmInspector!.boardFileName(type)] ?? 2
   const boards = [...parts("b").includes(palmInspector!.PALM_SHARED_BOARD) ? [palmInspector!.PALM_SHARED_BOARD] : [], ...palmInspector!.palmBoardTypes()]
     .sort((a, b) => rank(a) - rank(b) || palmInspector!.boardFileName(a).localeCompare(palmInspector!.boardFileName(b)))
@@ -183,13 +183,13 @@ function palmOverviewEntries(): NavEntry[] {
       const info = iniTypes[palmInspector!.boardFileName(type)] ?? { group: "扩展布局", className: "nav-layout", icon: "" }
       return { ...info, label: palmInspector!.palmBoardLabel(type), path: palmInspector!.sxiBoardAddress(type) }
     }),
-    ...parts("c").map((name, _, all) => ({ group: "键盘组件", label: all.length > 1 ? `候选栏与工具栏 · ${name}` : "候选栏与工具栏", path: sxiFragmentPath([...layout, "c", name]), className: "nav-component", icon: "panel-top" })),
+    ...parts("c").map((name, _, all) => ({ group: "键盘组件", label: all.length > 1 ? `候选栏与工具栏 · ${name}` : "候选栏与工具栏", path: palmInspector!.sxiFragmentPath([...layout, "c", name]), className: "nav-component", icon: "panel-top" })),
     ...hints.map((name) => {
       // Like Baidu's hint1.pop / hint2.pop: `hint2` is the long-press bubble.
       const long = name === "hint2"
       const kind = long ? "长按气泡" : "按键气泡"
       const label = hints.filter((other) => (other === "hint2") === long).length > 1 ? `${kind} · ${name}` : kind
-      return { group: "键盘组件", label, path: sxiFragmentPath([...layout, "h", name]), className: "nav-component", icon: long ? "message-square-more" : "message-square" }
+      return { group: "键盘组件", label, path: palmInspector!.sxiFragmentPath([...layout, "h", name]), className: "nav-component", icon: long ? "message-square-more" : "message-square" }
     }),
   ]
 }
@@ -242,7 +242,7 @@ export function renderFiles(): void {
     ["sticker", "贴纸配置", "贴纸配置", "sticker"],
     ["scene", "场景配置", "场景配置", "layers"],
   ] as const
-  const overviewPath = appState.archive.format === "sxi" ? sxiFragmentPath(["info"])
+  const overviewPath = appState.archive.format === "sxi" ? palmInspector!.sxiFragmentPath(["info"])
     : appState.archive.hasFile(`${theme.value}/skin/Info.txt`) ? `${theme.value}/skin/Info.txt`
     : "Info.txt"
   entries.push({

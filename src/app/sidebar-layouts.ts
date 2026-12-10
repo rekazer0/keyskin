@@ -4,7 +4,7 @@ import { isEditing } from "./edit-history"
 import { requestEditMode } from "./mobile-layout"
 import { appState } from "./state"
 import { selectFile, selectPreviewBoard } from "./navigation"
-import { hasOpeningAnimation, OPENING_ANIMATION, OPENING_ANIMATION_LABEL } from "./opening-animation"
+import { hasOpeningAnimation, OPENING_ANIMATION, OPENING_ANIMATION_LABEL } from "./opening-animation-entry"
 
 export function previewLayoutRows(): HTMLButtonElement[] {
   return Array.from(files.querySelectorAll<HTMLButtonElement>(

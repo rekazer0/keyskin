@@ -1,21 +1,7 @@
 import { PALM_INT_MAX } from "./palm-json.ts"
+export { decodeSkinText } from "../skin-text.ts"
 
 export type IniSection = { name: string; entries: Record<string, string> }
-
-const BOM = "\uFEFF"
-
-export function decodeSkinText(bytes: Uint8Array): string | undefined {
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(BOM, "")
-  } catch {
-    // Legacy Baidu skins store INI text as GBK.
-  }
-  try {
-    return new TextDecoder("gbk").decode(bytes).replace(BOM, "")
-  } catch {
-    return undefined
-  }
-}
 
 // Foundation's `replacingOccurrences(of: " ", with: "")` keeps a space when the next
 // scalar extends the grapheme cluster (nonspacing/enclosing marks), so the reader has to

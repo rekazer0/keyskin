@@ -99,9 +99,14 @@ export function wireFileHome(): void {
     button.addEventListener("click", () => void import("./onboarding").then(tour => tour.startOnboarding()).catch(reportError))
   }
   let settingsPage: Promise<(button: HTMLButtonElement) => void> | undefined
+  let openSettings: ((button: HTMLButtonElement) => void) | undefined
   for (const button of settingsEntryButtons) {
     button.addEventListener("click", () => {
-      settingsPage ??= import("./settings-page").then(({ wireSettingsPage }) => wireSettingsPage()).catch(error => {
+      if (openSettings) { openSettings(button); return }
+      settingsPage ??= import("./settings-page").then(({ wireSettingsPage }) => {
+        openSettings = wireSettingsPage()
+        return openSettings
+      }).catch(error => {
         settingsPage = undefined
         throw error
       })

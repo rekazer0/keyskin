@@ -11,10 +11,10 @@ import { strToU8, zipSync } from "fflate"
 import { IniDocument } from "../ini.ts"
 import { skinPlatform } from "../bda-platform.ts"
 import { candidateInputBackgroundStyle, resolveCandidateRect } from "../candidate-style.ts"
-import { TOOLBAR_FUNCTIONS } from "../ios-toolbar.ts"
+import { TOOLBAR_FUNCTIONS } from "../toolbar-functions.ts"
 import { toolbarImageRect } from "../preview-draw.ts"
 import { hasIosToolbarGeometry } from "../ios-toolbar-geometry.ts"
-import { parseXmlPlist } from "../palm/palm-plist.ts"
+import { parseXmlPlist } from "../xml-plist.ts"
 import { offsetFromSection, previewItems } from "../preview-items.ts"
 import { SkinArchive } from "../skin.ts"
 import { withDirectoryEntries } from "../skin-zip.ts"
@@ -761,7 +761,7 @@ export async function convertBaiduToSsf(
 ): Promise<{ bytes: Uint8Array; warnings: string[] }> {
   if (archive.format === "bda") throw new Error("BDA 需要先转换为 BDS 再导出搜狗皮肤")
   const android = skinPlatform(archive) === "android"
-  if (archive.format === "bdi") archive = SkinArchive.open(archive.toBytes("bds"), "bds")
+  if (archive.format === "bdi") archive = SkinArchive.open(await archive.packagedBytesAsync("bds"), "bds")
   const warnings: string[] = []
   const output = new Map<string, Uint8Array>()
   const themes = (["light", "dark"] as const).filter((theme) =>

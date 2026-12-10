@@ -4,7 +4,7 @@ import { IniDocument } from "./ini.ts"
 import { applyDecodedBdaSource, decodedBdaEditorSource } from "./bda-source.ts"
 import { encodeSkinJson, parseSkinJson, sxiFragment, SXI_SKIN_PATH } from "./palm/sxi-json.ts"
 import { palmTilePointer } from "./palm/palm-style-edit.ts"
-import { asObject, type Json } from "./palm/sxi-ini.ts"
+import { asObject, type Json } from "./json-value.ts"
 
 /** 先完整校验并生成改动，再由调用方一次提交，避免引用改到一半才发现冲突。 */
 export function imageRenameChanges(archive: SkinArchive, path: string, name: string): Change[] {

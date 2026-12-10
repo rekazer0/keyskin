@@ -3,7 +3,7 @@ import { IniDocument } from "./ini.ts"
 import { parseSkinJson, SXI_SKIN_PATH } from "./palm/sxi-json.ts"
 import type { SkinArchive } from "./skin.ts"
 import { decodeSsfText } from "./ssf/ssf-package.ts"
-import { pngSize } from "./ssf/ssf-png.ts"
+import { pngSize } from "./png-size.ts"
 import { tileSlices } from "./tiles.ts"
 
 type Issue = { location: string; message: string; fixable: boolean }

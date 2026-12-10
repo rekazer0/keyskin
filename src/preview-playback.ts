@@ -1,7 +1,8 @@
 import type { Preview } from "./preview.ts"
 import type { PreviewItem } from "./preview-items.ts"
 import { keyAnimationStyles } from "./preview-items.ts"
-import { animationDuration, animationSequenceForKey, bdaAnimationBindingsForKey, bdaBindingEffects, bdaEffectDuration, type LegacyParticleEmitter } from "./preview-animation.ts"
+import type { LegacyParticleEmitter } from "./preview-animation.ts"
+import { loadedPreviewAnimation, loadPreviewAnimation } from "./preview-animation-loader.ts"
 import { playNativePress } from "./preview-native.ts"
 
 /** The first particle is born at the trigger, not one birth interval later. */
@@ -9,13 +10,15 @@ const particleDuration = (particle: LegacyParticleEmitter) => (particle.totalNum
 
 export async function playAnimation(self: Preview, key: PreviewItem): Promise<void> {
   if (self.scene) return playNativePress(self, key)
+  const hasAnimation = Boolean(self.animation || self.legacyAnimation?.size || self.legacyShowAnimation?.size)
+  const animationModule = hasAnimation ? (loadedPreviewAnimation() ?? await loadPreviewAnimation()) : undefined
   // A press supersedes a manual PRESS_ANIM preview. The panel's SHOW_ANIM keeps playing.
   if (!self.legacyShowAnimation?.get(self.panelAnimationStyle)?.particles.length) stopLegacyPanelAnimation(self)
-  playLegacyAnimation(self, key)
-  const effects = self.animation
-    ? bdaAnimationBindingsForKey(self.animation, key).flatMap((binding) => bdaBindingEffects(self.animation!, binding))
+  if (animationModule) playLegacyAnimation(self, key, animationModule.animationDuration)
+  const effects = self.animation && animationModule
+    ? animationModule.bdaAnimationBindingsForKey(self.animation, key).flatMap((binding) => animationModule.bdaBindingEffects(self.animation!, binding))
     : []
-  const duration = Math.max(0, ...effects.map(bdaEffectDuration))
+  const duration = animationModule ? Math.max(0, ...effects.map(animationModule.bdaEffectDuration)) : 0
   if (self.bdaAnimationTimer) window.cancelAnimationFrame(self.bdaAnimationTimer)
   self.bdaAnimationState = duration ? { key, startedAt: Date.now() } : undefined
   if (duration) {
@@ -33,7 +36,7 @@ export async function playAnimation(self: Preview, key: PreviewItem): Promise<vo
   const playback = ++self.animationPlayback
   if (self.animationTimer) window.clearTimeout(self.animationTimer)
   self.animationVisual = undefined
-  const sequence = animationSequenceForKey(self.animation, key)
+  const sequence = animationModule?.animationSequenceForKey(self.animation, key)
   if (!sequence?.frames.length || !self.resolver?.resolveResource) return
   const play = async (index: number): Promise<void> => {
     if (playback !== self.animationPlayback) return
@@ -100,7 +103,11 @@ export function syncLegacyPanelAnimation(self: Preview, restart = false): void {
   startPanelParticles(self, particles, restart || !self.legacyPanelAnimationStartedAt ? Date.now() : self.legacyPanelAnimationStartedAt)
 }
 
-function playLegacyAnimation(self: Preview, key: PreviewItem): void {
+function playLegacyAnimation(
+  self: Preview,
+  key: PreviewItem,
+  animationDuration: typeof import("./preview-animation.ts").animationDuration,
+): void {
   const motionStyles = new Set([key.animStyle, key.backAnimStyle, key.foreAnimStyle, ...key.foreAnimStyles])
   const motionDuration = Math.max(0, ...[...motionStyles].flatMap(style => style
     ? self.legacyAnimation?.get(style)?.frames.map(frame => frame.start + frame.delay + animationDuration(frame)) ?? []

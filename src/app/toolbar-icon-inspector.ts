@@ -6,16 +6,15 @@ import { commitBatch, isEditing, updateDirty } from "./edit-history"
 import { refreshPreview } from "./preview-render"
 import { runFileOperation } from "./file-operations"
 import { section } from "./property-rows"
-import { showPickerWindow } from "./image-pickers"
+import { showPickerWindow } from "./picker-entry"
 import { tileSlices, updateTileSlice, type TileRect } from "../tiles.ts"
 import { IniDocument } from "../ini.ts"
 import type { Change } from "../history.ts"
 import { createIcon } from "../icons.ts"
 import { palmInspector, sogouPreview } from "./format-modules"
 import { actionDescription } from "../actions.ts"
-import { actionText, asObject } from "../palm/sxi-ini.ts"
-import { sxiFragment } from "../palm/sxi-json.ts"
-import { decodeSkinText } from "../palm/palm-ini.ts"
+import { asObject } from "../json-value.ts"
+import { decodeSkinText } from "../skin-text.ts"
 
 /** 只在确认替换后补齐缺失的声明；保留原 XML 的其他功能与状态。 */
 function toolbarIconBinding(visual: ToolbarVisual): Change[] {
@@ -139,7 +138,7 @@ async function toolbarImages(): Promise<ToolbarVisual[]> {
   const skin = palmInspector?.openPalmSkin()
   const pointer = palmInspector?.sxiPointer(appState.selectedPath)
   if (!skin || pointer?.[2] !== "c") return visuals
-  const icons = asObject(sxiFragment(skin, pointer))?.icon_list
+  const icons = asObject(palmInspector!.sxiFragment(skin, pointer))?.icon_list
   if (!Array.isArray(icons)) return visuals
   const fixed = await Promise.all(icons.map(async (value) => {
     const icon = asObject(value)
@@ -147,7 +146,7 @@ async function toolbarImages(): Promise<ToolbarVisual[]> {
     const base = asObject(icon?.b)
     const ids = Array.isArray(base?.base_f) ? base.base_f : [base?.base_f]
     const layers = await Promise.all(ids.map((id) => resolver?.resolve(String(id ?? ""), false)))
-    return layers.flatMap((visual) => visual?.imagePath ? [{ ...visual, label: actionDescription(actionText(icon?.k) ?? "") }] : [])
+    return layers.flatMap((visual) => visual?.imagePath ? [{ ...visual, label: actionDescription(palmInspector!.actionText(icon?.k) ?? "") }] : [])
   }))
   return [...fixed.flat(), ...visuals]
 }

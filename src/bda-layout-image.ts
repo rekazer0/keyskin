@@ -3,7 +3,7 @@ import { decodeBdaAppearance } from "./bda-decode.ts"
 import { rawFields, encodedField, encodeVarint, join, replaceField, removeFields } from "./bda-encode.ts"
 import { decodedBdaAppearancePart, applyDecodedBdaAppearancePart } from "./bda-source.ts"
 import { type LayoutImagePlan } from "./layout-image.ts"
-import { encodePng } from "./ssf/ssf-png.ts"
+import { encodePng } from "./png-codec.ts"
 
 const integer = (field: number, value: number) => encodedField(field, 0, encodeVarint(value))
 const message = (field: number, value: Uint8Array) => encodedField(field, 2, value)

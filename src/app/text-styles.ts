@@ -15,7 +15,7 @@ import { styleConfigPath, genConfigPath, isToolbarPath, effectiveToolbarSections
 import { commitTextChanges, isEditing } from "./edit-history"
 import { bdaStyleValue, createBdaPanelTextStyle, updateBdaRefs } from "./key-inspector"
 import { typographyRows } from "./typography"
-import { styleFontChoices } from "./skin-fonts"
+import { styleFontChoices } from "./font-choices"
 import { textStyleGroup, textStyleNote, textStyleRows, textStyleTargetSwitch, primaryCssFields } from "./dom"
 import { type PalmText } from "./sxi-text"
 import { createIcon } from "../icons"

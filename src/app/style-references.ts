@@ -3,29 +3,29 @@ import { foregroundLayer, foregroundSlot } from "../preview-planes.ts"
 import { appState } from "./state"
 import { legacyAnimationConfigPath, styleConfigPath } from "./config-context"
 import { IniDocument } from "../ini.ts"
-import { soundPathForFilename, soundResourcePaths } from "../sounds.ts"
+import { soundPathForFilename, soundResourcePaths } from "../sound-paths.ts"
 import { theme, orientation, keyFields, toolbarFields, quickInspector } from "./dom"
-import { inspectorPreviewLayer, keyboardFields } from "./canvas-interaction"
-import { createImageStyleReference, editStyleConfig, refreshStyleReferenceThumbnails, openStylePicker, styleConfigDocument, styleKind, availableStyleIDs, styleSoundFile } from "./style-picker"
-import { drawVisualPreview } from "../atlas.ts"
+import { afterNextPaint, inspectorPreviewLayer, keyboardFields } from "./canvas-interaction"
+import { availableStyleIDs, editStyleConfig, styleConfigDocument, styleKind, styleSoundFile } from "./style-document"
+import { createImageStyleReference, openImageSlicePicker, openStylePicker } from "./picker-entry"
+import { drawVisualPreview, type VisualResolver } from "../atlas.ts"
+import type { SkinArchive } from "../skin.ts"
 import { phoneForegroundVisual } from "../preview-draw.ts"
 import { visualResolver } from "./document-context"
 import { type StyleImagePickerTarget } from "./types"
-import { openImageSlicePicker } from "./image-pickers"
-import { openStyleImageResourceChooser, selectStyleResource } from "./resource-inspector"
+import { openStyleImageResourceChooser, selectStyleResource } from "./resource-entry"
 import { type BdaAppearanceStyleGroup, type BdaStyleRef } from "../bda.ts"
 import { selectFile } from "./navigation"
-import { previewStyleAnimation } from "./animation-resource"
+import { previewStyleAnimation } from "./animation-entry"
 import { populateKeyInspector, updateBdaAppearanceStyleRef } from "./key-inspector"
 import { keySoundSample, palmStyleAnimationStates } from "./style-card-preview"
 import { styleKindIcon, styleReferenceAddButton, styleReferenceCard, textStyleSample, type StyleReferenceState } from "../style-card"
-import { asObject, type Json } from "../palm/sxi-ini.ts"
+import { asObject, type Json } from "../json-value.ts"
 import { chooseReferenceValue } from "./ask"
 import { commitBytes, commitTextChanges, isEditing, updateDirty } from "./edit-history"
 import { refreshPreview } from "./preview-render"
 import { showError } from "./file-operations"
 import { field } from "./property-rows"
-import type { SkinArchive } from "../skin.ts"
 
 export const layoutAnimationFields = new Set(["ANIM_STYLE", "BACK_ANIM_STYLE", "FORE_ANIM_STYLE", "PRESS_STYLE"])
 
@@ -520,4 +520,36 @@ export function openBdaStyleReferencePicker(paths: string[][], ref: BdaStyleRef,
     if (owner.isConnected) return editReferencedStyle(input, () => openStylePicker(input, highlighted, false, true), highlighted)
   }).catch(error => showError(error, "加载样式编辑器"))
   else openStylePicker(input, highlighted)
+}
+
+export async function updateStylePreviews(): Promise<void> {
+  if (appState.stylePreviewsPending) return
+  appState.stylePreviewsPending = true
+  afterNextPaint(() => {
+    appState.stylePreviewsPending = false
+    refreshStyleReferenceThumbnails()
+  })
+}
+
+// What each thumbnail was last drawn from; selecting a key re-runs this for every
+// trigger, and rebuilding unchanged ones dominated the click cost.
+const styleReferenceThumbnailInputs = new WeakMap<HTMLElement, { archive: SkinArchive; signature: string }>()
+
+export function refreshStyleReferenceThumbnails(): void {
+  let resolver: VisualResolver | undefined
+  const layer = inspectorPreviewLayer()
+  for (const list of Array.from(document.querySelectorAll<HTMLElement>(".ui-style-ref-list"))) {
+    // 列表的第一个子元素是隐藏的引用输入框（decorateStyleReferenceInput），卡片按它的值重建。
+    const input = list.firstElementChild
+    if (!(input instanceof HTMLInputElement)) continue
+    const key = styleReferenceKey(input)
+    if (appState.archive) {
+      const signature = `${appState.archive.revision}|${theme.value}|${orientation.value}|${key}|${input.value}|${input.disabled}|${appState.previewLayerPressed}|${layer}`
+      const previous = styleReferenceThumbnailInputs.get(list)
+      if (previous?.archive === appState.archive && previous.signature === signature) continue
+      styleReferenceThumbnailInputs.set(list, { archive: appState.archive, signature })
+    } else styleReferenceThumbnailInputs.delete(list)
+    resolver ??= visualResolver()
+    refreshStyleReferenceThumbnail(list, input, key, resolver)
+  }
 }

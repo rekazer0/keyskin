@@ -25,9 +25,10 @@ const formats = {
   itx: zipFile("test.itx", { "offset.ini": "[PANEL]\nW=120\nH=60\n" }),
 }
 const formatCode = {
+  bdi: /^\/src\/(?:ios-|bdi-)/,
   bda: /^(?:\/(?:default-template\.bda|bda-base\.bds)$|\/src\/(?:app\/)?bda(?:[.-]|$))/,
-  sxi: /^\/src\/(?:app\/(?:sxi-|palm-preview)|palm\/(?:sxi-(?!ini|json)|palm-(?!ini|json|plist)))/,
-  ssf: /^\/src\/(?:ssf\/(?!ssf-png\.ts)|app\/(?:ssf-|sogou-preview))/,
+  sxi: /^\/src\/(?:app\/(?:sxi-|palm-preview)|palm\/)/,
+  ssf: /^\/src\/(?:ssf\/|app\/(?:ssf-|sogou-preview))/,
   xunfei: /^\/src\/(?:app\/xunfei-preview|xunfei\/)/,
 }
 
@@ -73,6 +74,11 @@ try {
       "app/animation-drop", "app/legacy-animation-files", "app/canvas-layer-picker", "app/layout-overview",
       "app/style-reference-editor", "app/gesture-recording", "app/atlas-draft", "app/sound-library",
       "app/resource-image-preview", "app/layout-image-replace", "psd-design", "psd-skin-import", "psd-skin-metadata", "slice-picker-canvas",
+      "app/exploded-preview", "app/opening-animation", "app/canvas-layers", "app/tile-editing",
+      "app/tile-editing-wiring", "app/resource-inspector", "app/resource-wiring", "app/resource-page",
+      "app/resource-gallery", "app/style-picker", "app/image-pickers", "app/font-picker", "app/skin-fonts",
+      "sounds", "wav", "legacy-animation", "gif-frames",
+      "app/source-file-menu", "app/toolbar-icon-inspector",
     )
     const onlyFormats = (...allowed) => {
       for (const [format, pattern] of Object.entries(formatCode)) {
@@ -118,15 +124,24 @@ try {
     absent("app/mobile-export", "app/archive-export", "app/font-bake-export", "app/resource-inventory", "app/system-share", "skin-preflight", "bds-package", "ssf/ssf-convert", "app/ssf-preview")
     onlyFormats()
     noEditingTools()
+    absent("preview-animation")
+    if (!native) absent("app/source-directory")
+    if (entry === "mobile-template" || entry === "web-template") {
+      console.log(`  [${entry} initial BDS] total requests: ${requests.size}, /src/ modules: ${[...requests].filter(p => p.startsWith("/src/")).length}`)
+    }
     if (mobile) {
+      absent("app/workspace-navigation", "app/pinned-toolbar", "app/geometry-preview", "app/mobile-workbench", "app/mobile-direction-pad")
       await page.locator("#mobile-more").tap()
       await page.locator('#mobile-workbench [data-workbench-page="settings"]').tap()
+      assert.ok(fetched("app/mobile-workbench"), "opening mobile workbench should fetch its module")
       await page.locator(".mobile-settings-overview").waitFor({ timeout: 5000 })
       await page.context().setOffline(true)
       await page.locator("#settings-save").tap()
       await page.locator("#settings-workspace").waitFor({ state: "hidden" })
       await page.context().setOffline(false)
       absent("app/ai-panel", "model-settings")
+    } else {
+      absent("app/mobile-studio", "app/mobile-workbench", "app/mobile-direction-pad", "app/mobile-key-preview")
     }
     assert.equal(await page.locator(".raw-files").count(), 0, "source tree was built on keyboard entry")
     if (!mobile) {
@@ -154,15 +169,16 @@ try {
         await page.locator(".template-card").first().waitFor()
         await open(file, format)
         const active = format.startsWith("it") ? "xunfei" : format
-        if (active === "bdi") onlyFormats()
-        else onlyFormats(active)
+        onlyFormats(active)
         if (active !== "bdi") assert.ok([...requests].some(path => formatCode[active].test(path)), `missing ${active} modules`)
         noEditingTools()
+        if (active !== "sxi" && active !== "bda") absent("preview-animation")
         if (format === "ssf") {
           await page.reload()
           await page.locator(".template-card").first().waitFor()
           await open({ ...file, name: "test.mssf" }, "ssf")
           noEditingTools()
+        if (active !== "sxi" && active !== "bda") absent("preview-animation")
         }
         absent("model-settings", "app/ai-panel", "app/archive-export")
       }
@@ -176,7 +192,20 @@ try {
       await page.locator('#workspace-navigation [data-workspace-page="overview"]').click()
       await page.locator(".ui-canvas-layer-status").click()
       await page.getByRole("dialog", { name: "图层", exact: true }).waitFor()
+      assert.ok(fetched("app/canvas-layers"), "opening the layer chooser should fetch canvas-layers")
       assert.ok(fetched("app/canvas-layer-picker"), "opening the layer chooser should fetch its code")
+      await page.keyboard.press("Escape")
+      await page.getByRole("dialog", { name: "图层", exact: true }).waitFor({ state: "hidden" })
+      await page.locator(".ui-style-ref-action:visible").first().click()
+      await page.locator("#picker-dialog[open]").waitFor()
+      assert.ok(fetched("app/style-picker"), "opening the style picker should fetch style-picker")
+      assert.ok(fetched("app/image-pickers"), "opening the style picker should fetch image-pickers")
+      await page.frameLocator("#picker-frame").locator("#picker-close").click()
+      await page.locator("#picker-dialog").waitFor({ state: "hidden" })
+      await page.locator('#workspace-navigation [data-workspace-page="resources"]').click()
+      await page.locator(".workspace #resource-list-view").waitFor()
+      assert.ok(fetched("app/resource-inspector"), "opening resources should fetch resource-inspector")
+      assert.ok(fetched("app/resource-wiring"), "opening resources should fetch resource-wiring")
     }
     assert.deepEqual(errors, [], entry + ": " + errors.join("\n"))
     await page.close()

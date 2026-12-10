@@ -2,12 +2,12 @@ import { palmInspector } from "./format-modules"
 import { setSoundSamplePlaying, soundStyleSample } from "../style-card"
 import { createIcon } from "../icons.ts"
 import { element } from "../dom-element.ts"
-import { asObject } from "../palm/sxi-ini.ts"
-import { sxiFragmentPath } from "../palm/sxi-json.ts"
+import { asObject } from "../json-value.ts"
 import { playSoundPath, releaseKeySound } from "./canvas-interaction"
 import { visualResolver } from "./document-context"
-import { openAnimation } from "./animation-resource"
-import { availableStyleIDs, openAnimationStylePicker, styleKind } from "./style-picker"
+import { openAnimation } from "./animation-entry"
+import { openAnimationStylePicker } from "./picker-entry"
+import { availableStyleIDs, styleKind } from "./style-document"
 import { showError } from "./file-operations"
 import { appState } from "./state"
 
@@ -40,7 +40,7 @@ export function palmStyleAnimationStates(id: string) {
     return [{ label: "未设置动画", content }]
   }
   return animations.map((animation) => {
-    const path = sxiFragmentPath([palmInspector!.palmTheme(), animation in local ? localName : "s_info", "ss_2"])
+    const path = palmInspector!.sxiFragmentPath([palmInspector!.palmTheme(), animation in local ? localName : "s_info", "ss_2"])
     const content = element("span")
     const archive = appState.archive
     void import("../animation-player.ts").then(({ animationPlayer }) => {
