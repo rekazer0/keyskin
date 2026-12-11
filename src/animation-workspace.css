@@ -27,7 +27,7 @@
 .animation-workspace .animation-stage-resize-handle:hover { background: var(--accent); }
 }
 .animation-workspace .animation-stage-resize-handle[aria-busy="true"] { background: var(--accent); }
-.animation-workspace .animation-stage-resize-handle:focus-visible { outline: 0; box-shadow: var(--focus-ring); background: var(--accent); }
+.animation-workspace .animation-stage-resize-handle:focus-visible { background: var(--accent); }
 .animation-workspace .animation-stage { display: flex; flex-direction: column; grid-row: 3; gap: var(--space-sm); min-height: 0; padding: var(--space-md) var(--space-lg); overflow: auto; box-sizing: border-box; position: relative; border-top: 1px solid transparent; background: var(--panel); }
 /* 「最近打开」回到启动页时不关闭皮肤，播放条跟着画布一起收起 */
 body:has(.canvas-wrap.empty) :is(.animation-stage, .animation-stage-resize-handle) { display: none; }
@@ -67,5 +67,5 @@ body:has(.canvas-wrap.empty) :is(.animation-stage, .animation-stage-resize-handl
 @media (hover: hover) {
   .animation-library [data-animation-draggable]:hover { border-color: var(--accent); }
 }
-.animation-library [data-animation-draggable][data-dragging] { border-color: var(--accent); background: var(--accent-soft); box-shadow: var(--focus-ring); }
+.animation-library [data-animation-draggable][data-dragging] { border-color: var(--accent); background: var(--accent-soft); box-shadow: var(--shadow-md); }
 .animation-drag-ghost { position: fixed; top: var(--space-md); left: var(--space-md); z-index: 21; pointer-events: none; background: var(--accent); color: var(--on-accent); box-shadow: var(--shadow-sm); }

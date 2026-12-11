@@ -4,7 +4,7 @@ import { exportSkin } from "../tests/helpers/export-skin.mjs"
 // Run: node scripts/test-user-flows.mjs
 // Starts a Vite dev server (or uses BASE_URL) and drives Chromium through Playwright
 // (set PLAYWRIGHT_MODULE / CHROMIUM_PATH like test-mobile-layout.mjs). Real skins from
-// REAL_SKINS_DIR (default /Users/kaze/work/bd) are opened when that folder exists.
+// REAL_SKINS_DIR are opened when that environment variable points to an existing folder.
 import assert from "node:assert/strict"
 import { execSync } from "node:child_process"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
@@ -889,8 +889,8 @@ await check("web: recent files and AI design are hidden; AI composer keeps keys 
 /* ------------------------------------------------------------------------------------------------
  * 13 · Real skins: open .bdi / .bds / .bda files from disk and inspect them
  * ---------------------------------------------------------------------------------------------- */
-const skinDirectory = process.env.REAL_SKINS_DIR ?? "/Users/kaze/work/bd"
-if (existsSync(skinDirectory)) {
+const skinDirectory = process.env.REAL_SKINS_DIR ?? ""
+if (skinDirectory && existsSync(skinDirectory)) {
   const skins = readdirSync(skinDirectory).filter((name) => /\.(bdi|bds|bda)$/i.test(name)).sort()
   const limit = Number(process.env.REAL_SKINS_LIMIT ?? skins.length)
   await check(`real skins: ${Math.min(limit, skins.length)} files open, render and inspect`, () => withPage(async (page) => {

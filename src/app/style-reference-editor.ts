@@ -1,11 +1,12 @@
 import { bdaEditor, palmInspector } from "./format-modules"
-import { element, iconButton } from "../dom-element.ts"
+import { uniqueCopyBase } from "../bytes.ts"
+import { actionButton, element } from "../dom-element.ts"
 import { IniDocument } from "../ini.ts"
 import { nextStyleID } from "../style-properties.ts"
 import { closeDialog } from "../motion.ts"
 import { SXI_SKIN_PATH } from "./skin-path"
-import { updateTileSlice, withTileHeader } from "../tiles.ts"
-import { bindDialog } from "./ask"
+import { updateTileSlice, withTileHeader, type TileSlice } from "../tiles.ts"
+import { createDialog, syncMobileDialogActions } from "../dialog.ts"
 import { visualResolver } from "./document-context"
 import { mobilePortraitQuery, source } from "./canvas-interaction"
 import { setSourceValue, styleConfigPath } from "./config-context"
@@ -16,9 +17,100 @@ import { populateKeyInspector } from "./key-inspector"
 import { refreshPreview } from "./preview-render"
 import { renderStyleResourceDetail } from "./resource-entry"
 import { appState } from "./state"
-import { createImageStyleReference, duplicateStyle } from "./picker-entry"
+import { createImageStyleReference, duplicateStyle, ensurePickers } from "./picker-entry"
 import { editStyleConfig, styleKind, stylePickerLabel } from "./style-document"
 import { bdaImageResourceID, drawAtlas, ensureTileEditing, loadTiles, populateTileInspector, syncAtlasWorkspace } from "./tile-editing-entry"
+
+async function openAtlasReferenceEditor(options: {
+  path: string
+  allStyles?(): void
+  save(selected?: number): boolean
+  saveAs?(): string | undefined
+  onRestore?(): void
+  initialSlice?(): number | undefined
+}): Promise<boolean> {
+  const archive = appState.archive
+  if (!archive || !archive.isImage(options.path) || appState.atlasStyleEdit) return false
+  await Promise.all([ensureTileEditing(), ensurePickers()])
+  if (appState.archive !== archive || appState.atlasStyleEdit || !isEditing()) return false
+  const workspaceNodes = [asset, deviceShell, sourceEditor, workspaceImageFigure]
+  const hidden = workspaceNodes.map(node => node.hidden)
+  const oldName = sourceName.textContent, oldSource = source.value, sourceDisabled = source.disabled
+  const oldPath = appState.selectedResourcePath
+  const oldSlice = appState.selectedTileIndex
+  appState.atlasStyleEdit = {
+    restore() {
+      options.onRestore?.()
+      appState.selectedResourcePath = oldPath
+      if (oldPath) showImage(oldPath)
+      loadTiles(oldPath)
+      appState.selectedTileIndex = oldSlice
+      workspaceNodes.forEach((node, index) => { node.hidden = hidden[index] })
+      sourceName.textContent = oldName
+      source.disabled = sourceDisabled
+      setSourceValue(archive.isText(appState.selectedPath) ? archive.getText(appState.selectedPath) : oldSource)
+      syncAtlasWorkspace()
+      if (archive.format === "bda") {
+        bdaEditor!.refreshBdaLayout(appState.layoutPath)
+        bdaEditor?.refreshSelectedBdaSource()
+      }
+      refreshPreview()
+      populateKeyInspector()
+      updateDirty()
+    },
+    allStyles: options.allStyles,
+    save: options.save,
+    saveAs: options.saveAs,
+  }
+  appState.selectedResourcePath = options.path
+  showImage(options.path)
+  deviceShell.hidden = hidden[1]
+  asset.hidden = hidden[0]
+  loadTiles(options.path)
+  const initial = options.initialSlice?.()
+  if (initial !== undefined) appState.selectedTileIndex = initial
+  populateTileInspector()
+  drawAtlas()
+  return true
+}
+
+/** SSF 图片预览点击后复用百度的「编辑切片」弹窗（含九宫格拉伸与尺寸调整）。 */
+export async function openSsfAtlasReferenceEditor(options: {
+  label: string
+  path: string
+  initialStretch?: [number, number, number, number]
+  allStyles?(): void
+  commitStretch(slice: TileSlice | undefined): boolean
+  saveAs?(slice: TileSlice | undefined, editedBytes?: Uint8Array): string | undefined
+}): Promise<boolean> {
+  const archive = appState.archive
+  if (!archive || archive.format !== "ssf" || !isEditing() || !archive.isImage(options.path) || appState.atlasStyleEdit) return false
+  appState.ssfAtlasEdit = {
+    label: options.label,
+    imagePath: options.path,
+    initialStretch: options.initialStretch,
+    canStretch: true,
+    commitStretch: options.commitStretch,
+  }
+  appState.ssfAtlasSlice = undefined
+  const opened = await openAtlasReferenceEditor({
+    path: options.path,
+    allStyles: options.allStyles,
+    save: () => options.commitStretch(appState.ssfAtlasSlice),
+    saveAs: options.saveAs ? () => {
+      const staged = appState.atlasEdits?.get(options.path)
+      const bytes = staged?.kind === "bytes" ? staged.after : undefined
+      return options.saveAs!(appState.ssfAtlasSlice, bytes)
+    } : undefined,
+    initialSlice: () => 1,
+    onRestore: () => { appState.ssfAtlasEdit = undefined; appState.ssfAtlasSlice = undefined },
+  })
+  if (!opened) {
+    appState.ssfAtlasEdit = undefined
+    appState.ssfAtlasSlice = undefined
+  }
+  return opened
+}
 
 export async function editReferencedStyle(input: HTMLInputElement, allStyles: () => void, highlighted = false, textIndex?: number): Promise<void> {
   const id = input.value
@@ -44,30 +136,37 @@ export async function editReferencedStyle(input: HTMLInputElement, allStyles: ()
   const bda = archive.format === "bda" ? bdaEditor?.currentBdaAppearance() : undefined
   const ref = bda && bdaEditor?.bdaStyleRef(id)
   if (kind === "image") {
-    await ensureTileEditing()
+    await Promise.all([ensureTileEditing(), ensurePickers()])
     const visual = await visualResolver()?.resolve(id, highlighted).catch(() => undefined)
     if (!current() || appState.atlasStyleEdit) return
     const path = visual?.imagePath
     if (path && archive.isImage(path)) {
-      const workspaceNodes = [asset, deviceShell, sourceEditor, workspaceImageFigure]
-      const hidden = workspaceNodes.map(node => node.hidden)
-      const oldName = sourceName.textContent, oldSource = source.value, sourceDisabled = source.disabled
-      const oldPath = appState.selectedResourcePath
-      const oldSlice = appState.selectedTileIndex
-      appState.atlasStyleEdit = {
-        restore() {
-          appState.selectedResourcePath = oldPath
-          if (oldPath) showImage(oldPath)
-          loadTiles(oldPath)
-          appState.selectedTileIndex = oldSlice
-          workspaceNodes.forEach((node, index) => { node.hidden = hidden[index] })
-          sourceName.textContent = oldName
-          source.disabled = sourceDisabled
-          setSourceValue(oldSource)
-          syncAtlasWorkspace()
-          refresh()
-        },
+      let initialSlice: number | undefined
+      const tileReference = (imagePath: string, sliceIndex: number): string => {
+        const resourceID = bdaImageResourceID(imagePath)
+        if (archive.format === "bdi" && appState.tileDocument) {
+          const order = appState.tileDocument.sections().filter(name => /^IMG\d+$/i.test(name))
+            .findIndex(name => Number(name.slice(3)) === sliceIndex)
+          if (order >= 0) return `${resourceID},${order + 1}`
+        }
+        return `${resourceID},${sliceIndex}`
+      }
+      await openAtlasReferenceEditor({
+        path,
         allStyles,
+        save(selected?: number) {
+          if (!current() || bda || selected === undefined || selected === initialSlice) return false
+          if (!appState.slices.some(slice => slice.index === selected)) return false
+          const value = tileReference(path, selected)
+          if (archive.format === "sxi") {
+            const before = archive.getText(SXI_SKIN_PATH)
+            palmInspector!.editSxi(skin => palmInspector!.setPalmStyleImage(skin, [id], highlighted, value))
+            return archive.getText(SXI_SKIN_PATH) !== before
+          }
+          return editStyleConfig(styles => {
+            if (styles.hasSection(`STYLE${id}`)) styles.set(`STYLE${id}`, highlighted ? "HL_IMG" : "NM_IMG", value)
+          })
+        },
         saveAs() {
           if (!current()) return "当前皮肤已切换"
           try {
@@ -81,42 +180,41 @@ export async function editReferencedStyle(input: HTMLInputElement, allStyles: ()
                 rebind(bdaEditor!.bdaStyleID(added.ref))
                 return
               }
+              const slice = appState.selectedTileGroup.length ? undefined : appState.slices.find(item => item.index === appState.selectedTileIndex)
               if (!edits?.size) {
+                if (slice && slice.index !== initialSlice) {
+                  if (!createImageStyleReference(input, id, tileReference(path, slice.index), highlighted)) return "无法另存样式"
+                  return
+                }
                 const next = duplicateStyle(id)
                 if (!next) return "无法另存样式"
                 rebind(next)
                 return
               }
-              const slice = appState.slices.find(item => item.index === appState.selectedTileIndex)
               if (!slice) return "请选择要另存的切片"
               const staged = edits.get(path)
               const bytes = staged?.kind === "bytes" ? staged.after : archive.getBytes(path)
               if (!bytes) return "找不到图片资源"
-              const base = path.replace(/\.png$/i, "")
-              let copy = `${base}_copy`
-              for (let index = 2; archive.getBytes(`${copy}.png`) || archive.getBytes(`${copy}.til`); index++) copy = `${base}_copy${index}`
-              if (!createImageStyleReference(input, id, `${bdaImageResourceID(copy)},${slice.index}`, highlighted)) return "无法另存样式"
+              const copy = uniqueCopyBase(path.replace(/\.png$/i, ""), candidate => Boolean(archive.getBytes(`${candidate}.png`) || archive.getBytes(`${candidate}.til`)))
+              const copySlice = archive.format === "bdi" ? { ...slice, index: 1 } : slice
+              if (!createImageStyleReference(input, id, `${bdaImageResourceID(copy)},${copySlice.index}`, highlighted)) return "无法另存样式"
               commitBytes(`${copy}.png`, undefined, bytes)
-              if (archive.format === "sxi") palmInspector!.editSxi(skin => palmInspector!.setPalmTile(skin, `${copy}.png`, slice))
+              if (archive.format === "sxi") palmInspector!.editSxi(skin => palmInspector!.setPalmTile(skin, `${copy}.png`, copySlice))
               else {
                 const tiles = IniDocument.parse("")
-                updateTileSlice(tiles, slice)
+                updateTileSlice(tiles, copySlice)
                 commitBytes(`${copy}.til`, undefined, new TextEncoder().encode(withTileHeader(tiles).toString()))
               }
             })
           } catch (error) { return error instanceof Error ? error.message : String(error) }
         },
-      }
-      appState.selectedResourcePath = path
-      showImage(path)
-      deviceShell.hidden = hidden[1]
-      asset.hidden = hidden[0]
-      loadTiles(path)
-      appState.selectedTileIndex = ref
-        ? appState.bdaTileUsages.find(usage => usage.ref.key === ref.key && usage.highlighted === highlighted)?.index ?? appState.selectedTileIndex
-        : visual.atlasTile?.index ?? appState.slices.find(slice => slice.source.every((value, index) => value === visual.source?.[index]))?.index ?? appState.slices[0]?.index
-      populateTileInspector()
-      drawAtlas()
+        initialSlice: () => {
+          initialSlice = ref
+            ? appState.bdaTileUsages.find(usage => usage.ref.key === ref.key && usage.highlighted === highlighted)?.index ?? appState.selectedTileIndex
+            : visual.atlasTile?.index ?? appState.slices.find(slice => slice.source.every((value, index) => value === visual.source?.[index]))?.index ?? appState.slices[0]?.index
+          return initialSlice
+        },
+      })
       return
     }
     allStyles()
@@ -129,49 +227,26 @@ export async function editReferencedStyle(input: HTMLInputElement, allStyles: ()
   const ini = archive.isText(path) ? archive.readIni(path) : undefined
   const palm = archive.format === "sxi" ? palmInspector!.parseSkinJson(archive.getText(SXI_SKIN_PATH)) : undefined
   if (!ref && !(ini?.sections().includes(section) || palm && palmInspector!.palmStyle(id, palm))) return allStyles()
-  const dialog = element("dialog", "ui-dialog")
-  dialog.id = "style-reference-editor"
   const textEditor = kind !== "anim"
-  if (textEditor) dialog.dataset.variant = "typography"
-  const form = element("form", "ui-form")
-  form.method = "dialog"
-  const header = element("header", "ui-dialog-header")
-  const title = element("h2")
   const name = `编辑${textEditor ? "文字" : "动画"}样式`
   const label = stylePickerLabel(id)
-  title.textContent = name
-  dialog.setAttribute("aria-label", `${name} · ${label}`)
-  const heading = element("div", "ui-dialog-title")
-  heading.append(title, Object.assign(element("span", "ui-badge"), { textContent: label }))
-  const back = iconButton("arrow-left", "全部样式", () => { void closeDialog(dialog, "styles") })
-  header.append(back, heading)
-  const body = element("div", "ui-dialog-body")
+  const { dialog, form, header, titleEl: title, badgeEl, body, footer, focusDefault } = createDialog({
+    id: "style-reference-editor",
+    title: name,
+    badge: label,
+    variant: textEditor ? "typography" : undefined,
+    bodyLayout: textEditor ? undefined : "stack",
+    formClass: "ui-form",
+    back: { label: "全部样式", onClick: () => { void closeDialog(dialog, "styles") } },
+  })
   const fields = textEditor ? element("div", "ui-dialog-fields") : body
   if (textEditor) body.append(fields)
-  else body.dataset.layout = "stack"
-  const footer = element("footer", "ui-dialog-footer")
   const status = element("span", "ui-dialog-status ui-field-error")
   status.setAttribute("role", "status")
-  const saveAs = Object.assign(element("button", "ui-button"), { type: "submit", value: "save-as", textContent: "另存为新样式" })
-  const save = Object.assign(element("button", "ui-button"), { type: "submit", value: "save", textContent: "保存" })
-  save.dataset.variant = "primary"
-  const cancel = Object.assign(element("button", "ui-button"), { type: "button", textContent: "取消", autofocus: true })
-  cancel.addEventListener("click", () => { void closeDialog(dialog, "cancel") })
+  const saveAs = Object.assign(actionButton("另存为新样式", { type: "submit" }), { value: "save-as" })
+  const save = Object.assign(actionButton("保存", { type: "submit", variant: "primary" }), { value: "save" })
+  const cancel = actionButton("取消", { onClick: () => { void closeDialog(dialog, "cancel") } })
   footer.append(status, cancel, saveAs, save)
-  const types = element("div", "ui-segmented mobile-style-editor-types")
-  if (textEditor) {
-    types.setAttribute("role", "group")
-    types.setAttribute("aria-label", "样式内容")
-    for (const [index, type] of ["文字", "图片", "切片"].entries()) {
-      const button = Object.assign(element("button"), { type: "button", textContent: type, disabled: index > 0 })
-      button.setAttribute("aria-pressed", String(index === 0))
-      types.append(button)
-    }
-  }
-  form.append(header)
-  if (textEditor) form.append(types)
-  form.append(body, footer)
-  dialog.append(form)
   let bytes = bda?.bytes
   const render = () => {
     if (ref && bytes) bdaEditor?.renderBdaStyleEditor(fields, {
@@ -225,21 +300,14 @@ export async function editReferencedStyle(input: HTMLInputElement, allStyles: ()
     })
     refresh()
   })
-  bindDialog(dialog)
-  header.querySelector(".ui-mobile-back")?.remove()
-  const badge = heading.querySelector("span")!
-  const close = header.querySelector<HTMLButtonElement>('button[aria-label="关闭"]')!
+  const badge = badgeEl!
+  const close = header.querySelector<HTMLButtonElement>('button[aria-label="关闭"]')
   const info = ini?.get(section, "INFO")?.trim()
   const syncMobileHeader = () => {
     const mobile = mobilePortraitQuery.matches
     title.textContent = mobile ? "文字样式" : name
     badge.textContent = mobile && info ? `${label} · ${info}` : label
-    close.hidden = mobile
-    if (mobile) header.append(cancel, save)
-    else {
-      saveAs.before(cancel)
-      footer.append(save)
-    }
+    syncMobileDialogActions({ mobile, headerHost: header, footer, cancel, save, beforeCancel: saveAs, close })
   }
   if (textEditor) {
     syncMobileHeader()
@@ -247,10 +315,10 @@ export async function editReferencedStyle(input: HTMLInputElement, allStyles: ()
   }
   dialog.addEventListener("close", () => {
     mobilePortraitQuery.removeEventListener("change", syncMobileHeader)
-    dialog.remove()
     if (dialog.returnValue === "styles" && current()) allStyles()
   }, { once: true })
   document.body.append(dialog)
   render()
   dialog.showModal()
+  focusDefault()
 }

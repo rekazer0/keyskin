@@ -329,7 +329,7 @@ export function renderFiles(): void {
       })
     }
   }
-  const legacyAnimationPath = ["sxi", "bdi", "bds"].includes(appState.archive.format) ? legacyAnimationConfigPath() : undefined
+  const legacyAnimationPath = ["sxi", "bdi", "bds", "ssf"].includes(appState.archive.format) ? legacyAnimationConfigPath() : undefined
   const layoutPaths = ["bda", "ssf", "sxi"].includes(appState.archive.format) ? [] : appState.archive.names()
   for (const path of layoutPaths.sort()) {
     if (!path.startsWith(configPrefix) || path.slice(configPrefix.length).includes("/") || !/\.ini$/i.test(path)) continue
@@ -435,13 +435,13 @@ export function renderFiles(): void {
     addSkinPreviewUpload(skinCard, demoPath)
   }
   if (skinCard.childElementCount) overview.append(skinCard)
-  if (format === "bdi" || format === "bds") {
+  if (format === "bdi" || format === "bds" || format === "ssf") {
     const opening = document.createElement("button")
     opening.type = "button"
     opening.className = "ui-list-item nav-item"
     opening.dataset.openingAnimation = ""
     opening.hidden = true
-    opening.append(symbolSpan("play"), OPENING_ANIMATION_LABEL)
+    opening.append(symbolSpan(format === "ssf" ? "clapperboard" : "play"), OPENING_ANIMATION_LABEL)
     overview.append(opening)
   }
   syncSkinInfoPreview()

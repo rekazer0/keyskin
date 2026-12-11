@@ -1,14 +1,14 @@
 import { element, emptyState } from "../dom-element.ts"
 import { createIcon } from "../icons.ts"
+import { createDialog } from "../dialog.ts"
 import { constrainedCanvasSize } from "../preview-draw.ts"
 import { paintPreview } from "../preview-paint.ts"
 import { foregroundSlot, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
 import { writeToChosenFile } from "./archive-io"
-import { bindDialog } from "./ask"
 import { preview } from "./canvas-interaction"
 import { canvasWrap, documentName, quickInspector } from "./dom"
 import { isEditing } from "./edit-history"
-import { runFileOperation, showFileOperationProgress } from "./file-operations"
+import { canvasToPngBytes, runFileOperation, showFileOperationProgress } from "./file-operations"
 import { requestEditMode } from "./mobile-layout"
 import { isLayerImagePath, replaceLayerImage } from "./preview-layer-files"
 import { section } from "./property-rows"
@@ -47,9 +47,7 @@ export function exportLayerPng(title: string, current: () => boolean, render: ()
     if (panel.width * panel.height > 16_000_000) throw new Error("图层尺寸过大，无法按原尺寸导出")
     const canvas = await render()
     try {
-      const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(
-        image => image ? resolve(image) : reject(new Error("无法生成图层图片")), "image/png"))
-      const bytes = new Uint8Array(await blob.arrayBuffer())
+      const bytes = await canvasToPngBytes(canvas, "无法生成图层图片")
       return current() && Boolean(await writeToChosenFile(`${name}-${title}.png`, bytes, "PNG 图像"))
     } finally { canvas.width = 0 }
   })
@@ -58,19 +56,14 @@ export function exportLayerPng(title: string, current: () => boolean, render: ()
 function openLayerPreview(layer: PreviewLayer, pressed: boolean, trigger: HTMLButtonElement): void {
   const { archive, layoutPath } = appState
   const title = trigger.ariaLabel!
-  const dialog = element("dialog", "ui-dialog")
-  dialog.dataset.size = "lg"
-  dialog.dataset.variant = "layer-preview"
-  dialog.ariaLabel = title
-  const form = element("form")
-  const header = element("header", "ui-dialog-header")
-  const heading = element("div", "ui-dialog-title")
-  heading.append(Object.assign(element("h2"), { textContent: title }))
-  header.append(heading)
-  const body = element("div", "ui-dialog-body")
+  const { dialog, body, footer, focusDefault } = createDialog({
+    title,
+    size: "lg",
+    variant: "layer-preview",
+    headingClass: "ui-dialog-title",
+  })
   const stage = element("div", "ui-layer-preview-stage")
   body.append(stage)
-  const footer = element("footer", "ui-dialog-footer")
   const status = element("span", "ui-dialog-status")
   status.setAttribute("role", "status")
   status.textContent = "拖入 PNG 或 PSD 替换素材"
@@ -109,10 +102,7 @@ function openLayerPreview(layer: PreviewLayer, pressed: boolean, trigger: HTMLBu
   download.append(createIcon("download", 14), "下载 PNG…")
   download.addEventListener("click", () => exportLayerPng(title, current,
     async () => (await renderLayerStyles(pressed, undefined, undefined, layer)).get(layer)!.canvas))
-  footer.append(status, file, replaceButton, download)
-  form.append(header, body, footer)
-  dialog.append(form)
-  bindDialog(dialog)
+  footer.append(file, status, replaceButton, download)
   let revision = 0
   const draw = async () => {
     const frame = ++revision
@@ -130,11 +120,11 @@ function openLayerPreview(layer: PreviewLayer, pressed: boolean, trigger: HTMLBu
   }
   dialog.addEventListener("close", () => {
     canvasWrap.removeEventListener("canvas-layer-refresh", draw)
-    dialog.remove()
     document.getElementById(trigger.id)?.focus({ preventScroll: true })
   }, { once: true })
   document.body.append(dialog)
   dialog.showModal()
+  focusDefault()
   canvasWrap.addEventListener("canvas-layer-refresh", draw)
   void draw()
 }

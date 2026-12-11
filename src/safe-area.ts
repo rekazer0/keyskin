@@ -36,7 +36,7 @@ function isTextInput(target: EventTarget | null): boolean {
 function revealFocusedInput(): void {
   const active = document.activeElement
   if (!(active instanceof HTMLElement) || !isTextInput(active)) return
-  const scroller = active.closest("#quick-inspector, #resource-inspector, #source-editor, aside #files, .source")
+  const scroller = active.closest("#quick-inspector, #style-resource-detail, #image-resource-detail, #resource-inspector, #source-editor, .settings-layout, .ui-dialog-body, aside #files, .source")
   if (!(scroller instanceof HTMLElement)) return
   const viewport = window.visualViewport
   const viewportTop = viewport?.offsetTop ?? 0
@@ -60,6 +60,7 @@ function resetPageOffset(): void {
 export function installSafeAreaLock(trackBrowserOcclusion: boolean): () => void {
   const root = document.documentElement
   let baselineViewportHeight = window.visualViewport?.height ?? window.innerHeight
+  let lastViewportWidth = window.visualViewport?.width ?? window.innerWidth
   let keyboardWasOpen = false
   let restoreTimers: number[] = []
   let frameRequest = 0
@@ -82,14 +83,21 @@ export function installSafeAreaLock(trackBrowserOcclusion: boolean): () => void 
       layoutHeight: window.innerHeight,
       layoutWidth: window.innerWidth,
     })
-    baselineViewportHeight = Math.max(baselineViewportHeight, frame.height)
+    if (Math.abs(frame.width - lastViewportWidth) > 40) {
+      baselineViewportHeight = frame.height
+      lastViewportWidth = frame.width
+    } else {
+      baselineViewportHeight = Math.max(baselineViewportHeight, frame.height)
+    }
     const visibleHeight = Math.min(frame.height, Math.max(1, window.innerHeight - androidImeOverlap))
-    const focusedInput = isTextInput(document.activeElement)
+    const active = document.activeElement
+    const focusedInput = isTextInput(active)
     const viewportShrunk = isKeyboardViewportOpen({
       viewportHeight: visibleHeight,
       baselineHeight: baselineViewportHeight,
     })
     const keyboardOpen = androidImeOverlap > 0 || viewportShrunk && (focusedInput || keyboardWasOpen)
+    const inspectorTarget = keyboardOpen && active instanceof Element && Boolean(active.closest("#quick-inspector, #ai-design-panel"))
     // iOS WebKit already reports safe areas via CSS; use visualViewport there only for the keyboard.
     if (trackBrowserOcclusion) {
       const browserOverlay = !keyboardOpen && (viewport?.scale ?? 1) === 1
@@ -97,6 +105,11 @@ export function installSafeAreaLock(trackBrowserOcclusion: boolean): () => void 
       root.style.setProperty("--browser-occlusion-bottom", `${browserOverlay ? Math.max(0, window.innerHeight - frame.height - frame.offsetTop) : 0}px`)
     }
     if (root.dataset.keyboardOpen !== String(keyboardOpen)) root.dataset.keyboardOpen = String(keyboardOpen)
+    if (inspectorTarget) {
+      if (root.dataset.keyboardTarget !== "inspector") root.dataset.keyboardTarget = "inspector"
+    } else if (root.dataset.keyboardTarget) {
+      delete root.dataset.keyboardTarget
+    }
     const keyboardHeight = keyboardOpen ? `${Math.round(visibleHeight)}px` : ""
     if (root.style.getPropertyValue("--keyboard-viewport-height") !== keyboardHeight) root.style.setProperty("--keyboard-viewport-height", keyboardHeight)
     if (reveal && keyboardOpen) revealFocusedInput()
@@ -122,6 +135,7 @@ export function installSafeAreaLock(trackBrowserOcclusion: boolean): () => void 
   }
   const resetOrientation = () => {
     baselineViewportHeight = window.visualViewport?.height ?? window.innerHeight
+    lastViewportWidth = window.visualViewport?.width ?? window.innerWidth
     schedule()
     window.setTimeout(schedule, 250)
   }
@@ -133,6 +147,9 @@ export function installSafeAreaLock(trackBrowserOcclusion: boolean): () => void 
     [document, "focusout", schedule],
     [root, "android-ime-overlap", onAndroidIme],
   ]
+  if (screen.orientation && typeof screen.orientation.addEventListener === "function") {
+    listeners.push([screen.orientation, "change", resetOrientation])
+  }
   const viewport = window.visualViewport
   if (viewport) listeners.push([viewport, "resize", reveal], [viewport, "scroll", reveal])
   for (const [target, type, listener] of listeners) target.addEventListener(type, listener, { passive: true })
@@ -145,5 +162,6 @@ export function installSafeAreaLock(trackBrowserOcclusion: boolean): () => void 
     root.style.removeProperty("--browser-occlusion-top")
     root.style.removeProperty("--browser-occlusion-bottom")
     delete root.dataset.keyboardOpen
+    delete root.dataset.keyboardTarget
   }
 }

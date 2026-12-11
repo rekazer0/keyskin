@@ -6,7 +6,7 @@ import { confirmDeletion } from "./app/ask.ts"
  * 播放器放到画布上（animation-workspace.ts），检查器只留参数分组。
  * 这里只负责呈现与交互；读写配置、撤销与选择状态都由各格式的适配器通过回调完成。
  */
-import { bindListActionKeys, bindListboxKeys, element, emptyState, iconButton, listToolbar } from "./dom-element.ts"
+import { bindListActionKeys, bindListboxKeys, element, emptyState, iconButton, listToolbar, selectControl } from "./dom-element.ts"
 import { createIcon } from "./icons.ts"
 import { animationPlayer, type AnimationPlayerOptions } from "./animation-player.ts"
 import { appState } from "./app/state.ts"
@@ -107,12 +107,6 @@ const MODE_NOUN: Record<AnimationMode, string> = { all: "动画", motion: "动�
 /** Keyboard selection rebuilds the inspector; the new list takes the focus back. */
 const focus = { list: false }
 
-
-function actionButton(icon: string, label: string, onClick: () => void, disabled: boolean): HTMLButtonElement {
-  const button = iconButton(icon, label, onClick)
-  button.disabled = disabled
-  return button
-}
 
 function listOption(view: AnimationResourceView, item: AnimationListItem, selected: boolean, existing?: HTMLElement): HTMLElement {
   const card = styleCard({
@@ -383,13 +377,12 @@ function actionsToolbar(view: ListActions): HTMLElement | undefined {
     button.addEventListener("click", () => view.create!.run(kind))
     create = button
   } else if (view.create) {
-    create = element("label", "ui-input ui-select")
-    const select = element("select")
-    select.setAttribute("aria-label", `新建${noun}`)
-    select.disabled = !view.editable
-    select.append(new Option(`新建${noun}`, ""), ...view.create.options.map(([kind, label]) => new Option(label, kind)))
-    select.addEventListener("change", () => { if (select.value) view.create!.run(select.value) })
-    create.append(plus, select)
+    const { root } = selectControl(
+      [["", `新建${noun}`], ...view.create.options],
+      { label: `新建${noun}`, value: "", disabled: !view.editable, onChange: value => { if (value) view.create!.run(value) } },
+    )
+    root.prepend(plus)
+    create = root
   }
   const bar = listToolbar({
     create,
@@ -571,10 +564,10 @@ export function comboList(options: {
         const actions = element("span", "animation-combo-actions")
         const disabled = !options.editable
         if (options.move) actions.append(
-          actionButton("arrow-up", `上移${child.title}`, () => options.move!(index, -1), disabled || index === 0),
-          actionButton("arrow-down", `下移${child.title}`, () => options.move!(index, 1), disabled || index === options.children.length - 1),
+          Object.assign(iconButton("arrow-up", `上移${child.title}`, () => options.move!(index, -1)), { disabled: disabled || index === 0 }),
+          Object.assign(iconButton("arrow-down", `下移${child.title}`, () => options.move!(index, 1)), { disabled: disabled || index === options.children.length - 1 }),
         )
-        if (options.remove) actions.append(actionButton("x", `移除${child.title}`, () => options.remove!(index), disabled))
+        if (options.remove) actions.append(Object.assign(iconButton("x", `移除${child.title}`, () => options.remove!(index)), { disabled }))
         for (const button of actions.children) (button as HTMLElement).dataset.size = "sm"
         row.append(actions)
       }
@@ -587,14 +580,11 @@ export function comboList(options: {
     block.append(empty)
   }
   if (options.add?.options.length) {
-    const control = element("span", "ui-input ui-select")
-    const select = element("select")
-    select.setAttribute("aria-label", "添加子动画")
-    select.disabled = !options.editable
-    select.append(new Option("添加子动画", ""), ...options.add.options.map(([id, label]) => new Option(label, id)))
-    select.addEventListener("change", () => { if (select.value) options.add!.run(select.value) })
-    control.append(select)
-    block.append(control)
+    const { root } = selectControl(
+      [["", "添加子动画"], ...options.add.options],
+      { label: "添加子动画", value: "", disabled: !options.editable, onChange: value => { if (value) options.add!.run(value) } },
+    )
+    block.append(root)
   }
   return block
 }

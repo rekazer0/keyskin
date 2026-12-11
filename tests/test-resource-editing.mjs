@@ -53,7 +53,7 @@ test('undoing image and sound creation removes new files; redo restores their by
   const archive = SkinArchive.fromSourceFiles([{ path: 'port/main.ini', data: new TextEncoder().encode('[PANEL]\n') }])
   const originalNames = archive.names()
   const noop = () => {}
-  const context = withAppState(vm.createContext({ acceptAiDraftPreview: () => {}, recordChange: (stack, change) => stack.push(change), numberInputGesture: () => undefined,
+  const context = withAppState(vm.createContext({ recordChange: (stack, change) => stack.push(change), numberInputGesture: () => undefined,
     archive, undoStack: [], redoStack: [], Uint8Array, sourceHistoryHighlight: undefined,
     scheduleSourceAutosave: noop, updateHistoryButtons: noop, refreshBdaLayout: noop, refreshSelectedBdaSource: noop,
     refreshPreview: noop, populateKeyInspector: noop, updateDirty: noop,
@@ -112,7 +112,7 @@ test('sound upload does not commit after the editing context changes', async () 
   for (const scenario of ['switch archive', 'leave edit mode', 'success']) {
     let editing = true
     let commits = 0
-    const context = withAppState(vm.createContext({ acceptAiDraftPreview: () => {}, recordChange: (stack, change) => stack.push(change), numberInputGesture: () => undefined,
+    const context = withAppState(vm.createContext({ recordChange: (stack, change) => stack.push(change), numberInputGesture: () => undefined,
       archive: { names: () => [], getBytes: () => new Uint8Array([1]) },
       isSoundPath: () => true, isEditing: () => editing,
       currentSoundEntries: () => [], selectedSoundID: '', soundResourcePaths: () => [],
@@ -144,7 +144,7 @@ test('asset replacement uses history and autosave, keeps its target, and rejects
     let handler
     const autosaved = []
     const noop = () => {}
-    const context = withAppState(vm.createContext({ acceptAiDraftPreview: () => {}, recordChange: (stack, change) => stack.push(change), numberInputGesture: () => undefined,
+    const context = withAppState(vm.createContext({ recordChange: (stack, change) => stack.push(change), numberInputGesture: () => undefined,
       archive, selectedPath: 'light/skin/res/a.png', undoStack: [], redoStack: [],
       Uint8Array, Blob, isEditing: () => true, sourceHistoryHighlight: undefined,
       scheduleSourceAutosave: paths => autosaved.push(...paths), updateHistoryButtons: noop,

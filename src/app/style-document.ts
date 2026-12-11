@@ -97,15 +97,6 @@ export function styleConfigDocument(): IniDocument | undefined {
   return cachedIniDocument(styleConfigPath())
 }
 
-function nextStyleConfigID(styles: IniDocument): number {
-  let max = 0
-  for (const section of styles.sections()) {
-    const match = /^STYLE(\d+)$/.exec(section)
-    if (match) max = Math.max(max, Number(match[1]))
-  }
-  return max + 1
-}
-
 /**
  * default.css 的一次改动：一个撤销步骤，源码编辑器正显示它时同步。STYLE_NUM 记的是最大编号，
  * 新建超过它就跟上，删掉的正是它就退到剩下的最大编号。
@@ -129,5 +120,3 @@ export function editStyleConfig(change: (styles: IniDocument) => void): boolean 
   updateDirty()
   return true
 }
-
-export { nextStyleConfigID }

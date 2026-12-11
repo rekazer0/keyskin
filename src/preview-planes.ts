@@ -1,6 +1,7 @@
 import { bindListboxKeys } from "./dom-element.ts"
 import { constrainedCanvasSize, drawKeySelection, drawSelectionOutline, setCanvasSize } from "./preview-draw.ts"
 import { isAdditiveSelection, isTouchLongPress, type PreviewItem, type Rect } from "./preview-items.ts"
+import type { LayoutImageTarget } from "./layout-image.ts"
 import type { NativeScene } from "./native-scene.ts"
 import type { Preview } from "./preview.ts"
 
@@ -22,6 +23,11 @@ export function foregroundLayer(slot: number): PreviewLayer {
 export function previewLayerInfo(layer: PreviewLayer) {
   return layer === "keyboard" || layer === "background" ? backgroundLayers[layer]
     : { label: `前景 ${foregroundSlot(layer)! + 1}`, icon: "image" }
+}
+
+export function layerImageTarget(layer: PreviewLayer, pressed: boolean): LayoutImageTarget {
+  return layer === "keyboard" ? "panel" : foregroundSlot(layer) !== undefined ?
+    (pressed ? "fore-highlight" : "fore-normal") : (pressed ? "key-highlight" : "key-normal")
 }
 
 export type KeyPlane = (slot: number, rect?: Rect, wireframe?: boolean) => CanvasRenderingContext2D

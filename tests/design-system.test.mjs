@@ -195,13 +195,21 @@ test("design system: hover styles only apply on devices that can hover", () => {
   assert.deepEqual(offenders, [], ":hover 必须写在 @media (hover: hover) 里")
 })
 
-test("design system: every interactive component has the shared focus ring and disabled state", () => {
+test("design system: base focus reset removes focus outlines and interactive components share disabled state", () => {
   const components = read("src/components.css")
-  const interactive = [".ui-button", ".ui-icon-button", ".ui-segmented > button", ".ui-switch", ".ui-list-item"]
-  const focus = components.match(/:where\(([^)]*)\):focus-visible/)?.[1] ?? ""
+  assert.match(components, /:where\(:focus,\s*:focus-visible\)\s*\{\s*outline:\s*(?:none|0);?\s*\}/,
+    "src/components.css 缺少去除原生焦点线的底层规则 :where(:focus, :focus-visible) { outline: none; }")
+  const interactive = [".ui-button", ".ui-icon-button", ".ui-segmented > button", ".ui-switch"]
   const disabled = components.match(/:where\(([^)]*)\):is\(:disabled/)?.[1] ?? ""
   for (const c of interactive) {
-    assert.ok(focus.includes(c), `${c} 缺少统一的焦点样式`)
-    if (c !== ".ui-list-item") assert.ok(disabled.includes(c), `${c} 缺少统一的禁用样式`)
+    assert.ok(disabled.includes(c), `${c} 缺少统一的禁用样式`)
   }
+  const offenders = []
+  for (const file of cssFiles) postcss.parse(read(file)).walkRules((rule) => {
+    if (!rule.selectors.some((s) => /:focus(?:-visible)?\b/.test(s))) return
+    rule.walkDecls(/^(?:outline(?:-color)?|box-shadow)$/, (decl) => {
+      if (/--focus-ring|--accent/.test(decl.value)) offenders.push(`${file}: ${rule.selector} { ${decl.prop}: ${decl.value} }`)
+    })
+  })
+  assert.deepEqual(offenders, [], "控件不得绘制蓝色焦点描边或 --focus-ring（见 DESIGN.md §7）")
 })

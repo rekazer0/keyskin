@@ -1,5 +1,5 @@
 import { bdaEditor } from "./format-modules"
-import { canvasWrap, modeChoiceButtons, mode, theme, orientation, mobileChoiceButtons, quickInspector, resourceInspector, mobileInspectorGroups, keyTypographyFieldsGroup, bdaConfigFieldsGroup, bdaConfigFields, documentFieldsGroup, documentFields, textStyleGroup, bdaSelectedStyleHeading, panelScaleButton, adaptIos26Button, editorCrosshair, previewCoordinates, deviceShell, replaceAssetButton, keyFields, toolbarFields, skinFields, gapFields, layout, selectedKeyName, selectedKeyContext } from "./dom"
+import { canvasWrap, modeChoiceButtons, mode, theme, orientation, mobileChoiceButtons, quickInspector, resourceInspector, mobileInspectorGroups, keyTypographyFieldsGroup, bdaConfigFieldsGroup, bdaConfigFields, documentFieldsGroup, documentFields, textStyleGroup, panelScaleButton, adaptIos26Button, editorCrosshair, previewCoordinates, deviceShell, replaceAssetButton, keyFields, toolbarFields, skinFields, gapFields, layout, selectedKeyName, selectedKeyContext } from "./dom"
 import { ask } from "./ask.ts"
 import { availableSkinThemes, usesSkinThemeDirectories } from "./config-context"
 import { createSkinTheme } from "./document-context"
@@ -226,7 +226,6 @@ export function syncMobileInspectorGroups(): void {
   }
   const archive = appState.archive
   const selectedBdaKey = archive?.format === "bda" && appState.selectedKeySections.length > 0 && !appState.selectedCandidate && !inspectorPreviewLayer()
-  bdaSelectedStyleHeading.hidden = !selectedBdaKey
   if (selectedBdaKey) {
     bdaConfigFieldsGroup.dataset.inspectorGroupLabel = "样式"
   } else {
@@ -322,7 +321,7 @@ export function setMobilePane(pane: "canvas" | "layout" | "inspector"): void {
   if (!mobilePortraitQuery.matches) return
   const root = document.documentElement
   if (pane === "layout" || !appState.archive || canvasWrap.classList.contains("empty")) return
-  root.dataset.mobilePage = appState.animationDesignMode !== "all" ? "animation" : appState.resourceConfigActive ? "resources" : appState.inspectorTab === "ai" ? "ai" : "edit"
+  root.dataset.mobilePage = appState.animationDesignMode !== "all" ? "animation" : appState.resourceConfigActive ? "resources" : appState.inspectorTab === "ai" && appState.mobileStandaloneAi ? "ai" : "edit"
   root.dataset.mobilePane = pane
   if (pane === "inspector") syncMobileKeyPreview()
 }

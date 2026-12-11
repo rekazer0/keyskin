@@ -6,24 +6,33 @@ import { foregroundSlot, previewLayerInfo, type PreviewLayer } from "../preview-
 import type { IniDocument } from "../ini.ts"
 import { isListCell } from "../layout.ts"
 import type { SsfKeyBinding } from "../ssf/ssf-keymap.ts"
+import { ssfBacklightClipSections } from "../ssf/ssf-backlight.ts"
 import { ssfSectionLabel } from "../ssf/ssf-labels.ts"
 import { firstValue, freeSectionName, ownSection, ssfBackground, ssfForeground, ssfForegroundLayout, ssfIconPair, ssfLabelStyle, ssfSoundSection, ssfTextSections } from "../ssf/ssf-parts.ts"
 import { orientation } from "./dom"
-import { editSsfFile, renderGroup as renderSsfGroup, setSsfValue, ssfButton, ssfEntries, type SsfBlock } from "./ssf-fields"
+import { ensurePngExtension } from "./skin-path"
+import { isEditing } from "./edit-history"
+import { renderSsfBacklightClipSection, ssfBoardBacklightSection, ssfKeyBacklightRow, ssfOpVideoPreview, ssfOpWebpPreview } from "./ssf-backlight-editor"
+import { editSsfFile, renderGroup as renderSsfGroup, setSsfValue, ssfEntries, type SsfBlock } from "./ssf-fields"
+import { mountToolbarIconSection } from "./property-rows"
+import { actionButton } from "../dom-element.ts"
 import { openImageResourceChooser } from "./resource-entry"
+import { ssfAnimationInspector } from "./format-modules"
 import { isSsfBoardPath, ssfDocument, ssfKeysPath, ssfPackage, ssfQwertyBoard, ssfSelectedBindings, ssfSkinPath, SSF_SOUNDS_PATH } from "./ssf-documents"
 import { appState } from "./state"
 import { layoutLabel } from "./file-tree"
 
 import { skinMetadataSections } from "./skin-metadata"
-import { nativeCandidateGeometrySection } from "./candidate-fields"
 import { syncMobileInspectorGroups } from "./mobile-layout"
 
 type Group = { label: string; blocks: SsfBlock[]; code?: string; key?: string }
 
 const IMAGE_KEYS = ["NORMAL", "PRESSED", "DISABLED", "NORMAL_ON", "PRESSED_ON"]
-const FG_STYLE_KEYS = ["LABEL_STYLE", "LABEL_POSITION", "LABEL_VISIBLE", "LABEL_ORIENTATION", "LABEL_HORIZONTAL_OFFSET", "MINOR_LABEL_STYLE", "MINOR_LABEL_POSITION", "MINOR_LABEL_VISIBLE", "MINOR_LABEL_HORIZONTAL_OFFSET", "ICON_RECT"]
-const KEY_KEYS = ["LABEL", "MINOR_LABEL", "L_KEY", "TYPE"]
+const FG_TEXT_LAYOUT_KEYS = ["LABEL_STYLE", "LABEL_POSITION", "LABEL_VISIBLE", "LABEL_ORIENTATION", "LABEL_HORIZONTAL_OFFSET", "MINOR_LABEL_STYLE", "MINOR_LABEL_POSITION", "MINOR_LABEL_VISIBLE", "MINOR_LABEL_HORIZONTAL_OFFSET"]
+const FG_STYLE_KEYS = [...FG_TEXT_LAYOUT_KEYS, "ICON_RECT"]
+const KEY_TEXT_KEYS = ["LABEL", "MINOR_LABEL"]
+const KEY_GESTURE_KEYS = ["L_KEY"]
+const KEY_KEYS = [...KEY_TEXT_KEYS, ...KEY_GESTURE_KEYS]
 const VIEW_KEYS = ["BG_STYLE", "BG_COLOR", "MARGINS", "PADDINGS"]
 
 /** Known model fields stay available when their INI values are absent. */
@@ -31,6 +40,7 @@ function supportedFields(path: string, section: string): string[] {
   if (path === "phoneTheme.ini") return section === "General" ? ["skin_name", "skin_author", "skin_contact", "skin_tip", "skin_version", "skin_version_self", "skin_id", "skin_type", "supports-screens", "preview_square", "preview_comp"] : []
   if (path === SSF_SOUNDS_PATH) return ["sound"]
   if (/^Anim_Style(?:_|$)/.test(section)) return ["BG_ANIM", "FG_ANIM", "SET_PRESSED", "DECO_ANIM", "DECO_ANIM_NUMBER"]
+  if (/(?:^|\/)anim\.ini$/i.test(path) && /^Animation(?:_|$)/.test(section)) return ["DOWN_ANIM_OBJ", "UP_ANIM_OBJ", "ANCHOR"]
   if (/^TextStyle(?:_|$)/.test(section)) return TEXT_KEYS
   if (/^PopupBG(?:_|$)/.test(section)) return ["BG_IMAGE"]
   const document = ssfDocument(path)
@@ -46,41 +56,51 @@ function supportedFields(path: string, section: string): string[] {
 
 function renderGroup(label: string, blocks: SsfBlock[], code?: string): Group | undefined {
   const shown = blocks.map((block) => {
+    if (block.emptyAdd) return block
     const expected = [...new Set([...block.expect ?? [], ...supportedFields(block.path, block.section).filter((key) => !block.only || block.only.includes(key))])]
       .filter((key) => !block.omit?.includes(key))
     return expected.length ? { ...block, expect: expected } : block
-  }).filter((block) => block.template || block.expect || ssfDocument(block.path).sections().includes(block.section))
+  }).filter((block) => block.emptyAdd || block.template || block.expect || ssfDocument(block.path).sections().includes(block.section))
   return shown.length ? { label, blocks: shown, code } : undefined
 }
 
-function backgroundGroup(skinPath: string, skin: IniDocument, binding: SsfKeyBinding): Group | undefined {
+function backgroundBlocks(skinPath: string, skin: IniDocument, binding: SsfKeyBinding): { blocks: SsfBlock[]; code?: string } {
   const background = ssfBackground(skin, binding)
   if (!background) {
     const owner = ownSection(skin, binding)
-    const add = ssfButton("添加背景图", "square-plus", () => openImageResourceChooser((resourceID) => {
-      const file = /\.\w+$/.test(resourceID) ? resourceID : `${resourceID}.png`
-      editSsfFile(skinPath, (document) => {
-        const images = firstValue(document.get(owner, "BG_IMAGES")) ?? freeSectionName(document, `SMA_${owner}`)
-        setSsfValue(document, images, "NORMAL", file)
-        setSsfValue(document, owner, "BG_IMAGES", images)
-      })
-    }))
-    return renderGroup("背景", [{
-      path: skinPath,
-      section: owner,
-      title: "背景",
-      only: [], template: [], actions: [add],
-    }])
+    return {
+      blocks: [{
+        path: skinPath,
+        section: owner,
+        title: "背景样式",
+        emptyAdd: {
+          key: "BG_IMAGES",
+          label: "背景样式",
+          run: () => openImageResourceChooser((resourceID) => {
+            const file = ensurePngExtension(resourceID)
+            editSsfFile(skinPath, (document) => {
+              const images = firstValue(document.get(owner, "BG_IMAGES")) ?? freeSectionName(document, `SMA_${owner}`)
+              setSsfValue(document, images, "NORMAL", file)
+              setSsfValue(document, owner, "BG_IMAGES", images)
+            })
+          }),
+        },
+      }],
+    }
   }
   if (background.owner) {
-    return renderGroup("背景", [{
-      path: skinPath,
-      section: background.images,
-      reference: { path: skinPath, section: background.owner, key: "BG_IMAGES" },
-    }], background.images)
+    return {
+      blocks: [{
+        path: skinPath,
+        section: background.images,
+        title: "背景样式",
+        reference: { path: skinPath, section: background.owner, key: "BG_IMAGES" },
+      }],
+      code: background.images,
+    }
   }
   // A shared default draws this key: editing it restyles every key of the class, so offer a copy.
-  const copy = ssfButton("单独设置", "copy-plus", () => {
+  const copy = actionButton("单独设置", { icon: "copy-plus", size: "sm", disabled: !isEditing(), onClick: () => {
     const entries = ssfEntries(skinPath, background.images)
     editSsfFile(skinPath, (document) => {
       const owner = ownSection(document, binding)
@@ -88,51 +108,76 @@ function backgroundGroup(skinPath: string, skin: IniDocument, binding: SsfKeyBin
       document.appendSection(images, entries)
       setSsfValue(document, owner, "BG_IMAGES", images)
     })
-  })
-  return renderGroup("背景", [{
-    path: skinPath,
-    section: background.images,
-    note: "共享背景，修改影响其他按键",
-    actions: [copy],
-  }], background.images)
+  } })
+  return {
+    blocks: [{
+      path: skinPath,
+      section: background.images,
+      title: "背景样式",
+      note: "共享背景，修改影响其他按键",
+      actions: [copy],
+    }],
+    code: background.images,
+  }
 }
 
-function foregroundGroup(skinPath: string, keysPath: string, skin: IniDocument, binding: SsfKeyBinding): Group | undefined {
+function foregroundBlocks(skinPath: string, keysPath: string, skin: IniDocument, binding: SsfKeyBinding): SsfBlock[] {
   const keys = ssfDocument(keysPath)
   const foreground = ssfForeground(skin, keys, binding)
   const blocks: SsfBlock[] = []
   if (foreground?.kind === "keys") {
     blocks.push(
-      { path: keysPath, section: foreground.images, title: "前景图", reference: { path: keysPath, section: foreground.owner, key: "FG_IMAGES" } },
-      { path: keysPath, section: foreground.owner, title: "前景位置", omit: ["FG_IMAGES", "ANIM_STYLE"], expect: ["FG_RECT"] },
+      { path: keysPath, section: foreground.images, title: "前景样式", reference: { path: keysPath, section: foreground.owner, key: "FG_IMAGES" } },
+      { path: keysPath, section: foreground.owner, title: "前景区域", omit: ["FG_IMAGES", "ANIM_STYLE"], expect: ["FG_RECT"] },
     )
   } else if (foreground) {
     const images = ssfIconPair(skin, foreground.owner)?.images
     if (images) blocks.push({ path: skinPath, section: images, title: "图标", only: IMAGE_KEYS, expect: IMAGE_KEYS })
     blocks.push({ path: skinPath, section: foreground.owner, title: images ? "图标覆盖" : "图标", only: ["ICON", "ICON_PRESSED", "ICONS"], expect: ["ICON", "ICON_PRESSED"] })
   } else {
-    const add = ssfButton("添加前景图", "square-plus", () => openImageResourceChooser((resourceID) => {
-      const file = /\.\w+$/.test(resourceID) ? resourceID : `${resourceID}.png`
-      editSsfFile(keysPath, (document) => {
-        const owner = ownSection(document, binding)
-        const images = freeSectionName(document, `Foground_${owner}`)
-        document.appendSection(images, [{ key: "NORMAL", value: file }, { key: "PRESSED", value: file }])
-        setSsfValue(document, owner, "FG_IMAGES", images)
-        setSsfValue(document, owner, "FG_RECT", "0,0,1,1")
-      })
-    }))
     const owner = ownSection(skin, binding)
-    blocks.push({ path: skinPath, section: owner, title: "前景", actions: [add], only: [], template: [] })
+    blocks.push({
+      path: skinPath,
+      section: owner,
+      title: "前景样式",
+      emptyAdd: {
+        key: "FG_IMAGES",
+        label: "前景样式",
+        run: () => openImageResourceChooser((resourceID) => {
+          const file = ensurePngExtension(resourceID)
+          editSsfFile(keysPath, (document) => {
+            const keyOwner = ownSection(document, binding)
+            const images = freeSectionName(document, `Foground_${keyOwner}`)
+            document.appendSection(images, [{ key: "NORMAL", value: file }, { key: "PRESSED", value: file }])
+            setSsfValue(document, keyOwner, "FG_IMAGES", images)
+            setSsfValue(document, keyOwner, "FG_RECT", "0,0,1,1")
+          })
+        }),
+      },
+    })
   }
-  // FG_STYLE places the icon and labels inside the key.
-  const owner = binding.sections.find((section) => firstValue(skin.get(section, "FG_STYLE"))) ?? ownSection(skin, binding)
+  const fgOwner = binding.sections.find((section) => firstValue(skin.get(section, "FG_STYLE"))) ?? ownSection(skin, binding)
   const fgStyle = ssfForegroundLayout(skin, binding, appState.layoutPath, orientation.value === "land")?.fgStyle
   blocks.push({
-    path: skinPath, section: fgStyle ?? freeSectionName(skin, `FGStyle_${owner}`), title: "前景布局", expect: FG_STYLE_KEYS,
+    path: skinPath, section: fgStyle ?? freeSectionName(skin, `FGStyle_${fgOwner}`), title: "图标区域",
+    only: ["ICON_RECT"], expect: ["ICON_RECT"],
     create: [{ key: "LABEL_STYLE", value: ssfTextSections(binding, ssfQwertyBoard())[0] }],
-    bind: { section: owner, key: "FG_STYLE" },
+    bind: { section: fgOwner, key: "FG_STYLE" },
   })
-  return renderGroup("前景", blocks)
+  return blocks
+}
+
+function styleGroup(skinPath: string, keysPath: string, skin: IniDocument, binding: SsfKeyBinding, layer?: PreviewLayer): Group | undefined {
+  if (layer === "background") {
+    const bg = backgroundBlocks(skinPath, skin, binding)
+    return renderGroup(previewLayerInfo(layer).label, bg.blocks, bg.code)
+  }
+  if (foregroundSlot(layer) !== undefined) {
+    return renderGroup(previewLayerInfo(layer!).label, foregroundBlocks(skinPath, keysPath, skin, binding))
+  }
+  const bg = backgroundBlocks(skinPath, skin, binding)
+  const fg = foregroundBlocks(skinPath, keysPath, skin, binding)
+  return renderGroup("样式", [...bg.blocks, ...fg])
 }
 
 // What Sogou's TextStyle parser reads (theme/parse/parseimpl/w0.java); missing keys can be added.
@@ -148,31 +193,47 @@ function textBlock(path: string, section: string, keys = TEXT_KEYS, extra: Parti
   }
 }
 
-/** Sogou draws a key's text with `FG_STYLE`'s `LABEL_STYLE`; without one the board's default style applies. */
+/** Sogou draws a key's text with `Key_*` LABEL/MINOR_LABEL, `FG_STYLE`'s `LABEL_STYLE` and text layout. */
 function textGroup(skinPath: string, skin: IniDocument, binding: SsfKeyBinding): Group | undefined {
+  const keyOwner = binding.sections.find((section) => KEY_TEXT_KEYS.some((key) => skin.get(section, key) !== undefined)) ?? ownSection(skin, binding)
+  const blocks: SsfBlock[] = [{
+    path: skinPath, section: keyOwner, title: "显示文字", only: KEY_TEXT_KEYS, expect: KEY_TEXT_KEYS,
+  }]
   const label = ssfLabelStyle(skin, binding)
   const fallbacks = ssfTextSections(binding, ssfQwertyBoard())
   const source = label?.style ?? fallbacks.find((section) => skin.sections().includes(section)) ?? fallbacks[0]
   if (!label?.style) {
-    return renderGroup("文字", [textBlock(skinPath, source, TEXT_KEYS, {
-      note: "使用默认文字样式",
-    })], source)
+    blocks.push(textBlock(skinPath, source, TEXT_KEYS, { title: "文字样式", note: "使用默认文字样式" }))
+  } else {
+    const { owner, fgStyle, style } = label
+    if (style.startsWith(`TextStyle_${owner}`)) {
+      blocks.push(textBlock(skinPath, style, TEXT_KEYS, { title: "文字样式" }))
+    } else {
+      // A shared style restyles every key using it: copy it and the FG_STYLE that names it for this key alone.
+      const copy = actionButton("单独设置", { icon: "copy-plus", size: "sm", disabled: !isEditing(), onClick: () => editSsfFile(skinPath, (document) => {
+        const ownStyle = freeSectionName(document, `TextStyle_${owner}`)
+        document.appendSection(ownStyle, ssfEntries(skinPath, style))
+        const ownFgStyle = freeSectionName(document, `FGStyle_${owner}`)
+        document.appendSection(ownFgStyle, [...ssfEntries(skinPath, fgStyle).filter((entry) => entry.key !== "LABEL_STYLE"), { key: "LABEL_STYLE", value: ownStyle }])
+        const rest = (document.get(owner, "FG_STYLE") ?? "").split(",").slice(1)
+        setSsfValue(document, owner, "FG_STYLE", [ownFgStyle, ...rest].join(","))
+      }) })
+      blocks.push(textBlock(skinPath, style, TEXT_KEYS, {
+        title: "文字样式",
+        note: "共享文字样式，修改影响其他按键",
+        actions: [copy],
+      }))
+    }
   }
-  const { owner, fgStyle, style } = label
-  if (style.startsWith(`TextStyle_${owner}`)) return renderGroup("文字", [textBlock(skinPath, style)], style)
-  // A shared style restyles every key using it: copy it and the FG_STYLE that names it for this key alone.
-  const copy = ssfButton("单独设置", "copy-plus", () => editSsfFile(skinPath, (document) => {
-    const ownStyle = freeSectionName(document, `TextStyle_${owner}`)
-    document.appendSection(ownStyle, ssfEntries(skinPath, style))
-    const ownFgStyle = freeSectionName(document, `FGStyle_${owner}`)
-    document.appendSection(ownFgStyle, [...ssfEntries(skinPath, fgStyle).filter((entry) => entry.key !== "LABEL_STYLE"), { key: "LABEL_STYLE", value: ownStyle }])
-    const rest = (document.get(owner, "FG_STYLE") ?? "").split(",").slice(1)
-    setSsfValue(document, owner, "FG_STYLE", [ownFgStyle, ...rest].join(","))
-  }))
-  return renderGroup("文字", [textBlock(skinPath, style, TEXT_KEYS, {
-    note: "共享文字样式，修改影响其他按键",
-    actions: [copy],
-  })], style)
+  const fgOwner = binding.sections.find((section) => firstValue(skin.get(section, "FG_STYLE"))) ?? ownSection(skin, binding)
+  const fgStyle = ssfForegroundLayout(skin, binding, appState.layoutPath, orientation.value === "land")?.fgStyle
+  blocks.push({
+    path: skinPath, section: fgStyle ?? freeSectionName(skin, `FGStyle_${fgOwner}`), title: "文字布局",
+    only: FG_TEXT_LAYOUT_KEYS, expect: FG_TEXT_LAYOUT_KEYS,
+    create: [{ key: "LABEL_STYLE", value: fallbacks[0] }],
+    bind: { section: fgOwner, key: "FG_STYLE" },
+  })
+  return renderGroup("文字", blocks)
 }
 
 function animationGroup(keysPath: string, binding: SsfKeyBinding): Group | undefined {
@@ -195,7 +256,7 @@ function soundGroup(binding: SsfKeyBinding | undefined): Group | undefined {
       path: SSF_SOUNDS_PATH,
       section,
       note: binding && section === "Key" ? "使用默认音效" : undefined,
-    }], section)
+    }])
   }
   const owner = binding ? binding.sections.find((name) => !/_Land/.test(name)) ?? binding.sections[0] : "Key"
   return renderGroup("音效", [{
@@ -207,30 +268,28 @@ function soundGroup(binding: SsfKeyBinding | undefined): Group | undefined {
   }])
 }
 
-/** Remaining values of the key's own classes (labels, long-press key, type…). */
-function keyGroup(skinPath: string, binding: SsfKeyBinding): Group | undefined {
-  const handled = ["BG_IMAGES", "ICON", "ICON_PRESSED", "FG_STYLE", "TEXT_COLOR", "TEXT_COLOR_PRESSED"]
+/** Sogou keys only support long-press (`L_KEY`), never swipe gestures. */
+function gestureGroup(skinPath: string, binding: SsfKeyBinding): Group | undefined {
+  const handled = ["BG_IMAGES", "ICON", "ICON_PRESSED", "ICONS", "FG_STYLE", "TEXT_COLOR", "TEXT_COLOR_PRESSED", ...KEY_TEXT_KEYS]
   const blocks: SsfBlock[] = binding.sections
     .filter((section) => ssfEntries(skinPath, section).some((entry) => !handled.includes(entry.key)))
     .map((section) => ({ path: skinPath, section, omit: handled }))
-  // The key's own labels (parseimpl/a.java LABEL / MINOR_LABEL) can be set even when it has none.
   if (!blocks.length) blocks.push({ path: skinPath, section: ownSection(ssfDocument(skinPath), binding), omit: handled })
-  blocks[0].expect = KEY_KEYS
-  return renderGroup("按键", blocks)
+  blocks[0].expect = KEY_GESTURE_KEYS
+  return renderGroup("手势", blocks)
 }
 
-function keyGroups(binding: SsfKeyBinding): Group[] {
+function keyGroups(binding: SsfKeyBinding, layer?: PreviewLayer): Group[] {
   const skinPath = ssfSkinPath()
   const keysPath = ssfKeysPath()
   if (!skinPath || !keysPath) return []
   const skin = ssfDocument(skinPath)
   return [
-    backgroundGroup(skinPath, skin, binding),
-    foregroundGroup(skinPath, keysPath, skin, binding),
+    styleGroup(skinPath, keysPath, skin, binding, layer),
     textGroup(skinPath, skin, binding),
-    keyGroup(skinPath, binding),
     animationGroup(keysPath, binding),
     soundGroup(binding),
+    gestureGroup(skinPath, binding),
   ].filter((group): group is Group => Boolean(group))
 }
 
@@ -239,15 +298,21 @@ function imageBlocks(skinPath: string, skin: IniDocument, section: string, key: 
   const target = firstValue(skin.get(section, key))
   if (target && !/\.\w+$/.test(target)) return [block(target, { title, reference: { path: skinPath, section, key }, expect: IMAGE_KEYS })]
   if (target) return []
-  const add = ssfButton(`添加${title}`, "square-plus", () => openImageResourceChooser((resourceID) => {
-    const file = /\.\w+$/.test(resourceID) ? resourceID : `${resourceID}.png`
-    editSsfFile(skinPath, (document) => {
-      const images = freeSectionName(document, `Bg_${section}`)
-      document.appendSection(images, [{ key: "NORMAL", value: file }])
-      setSsfValue(document, section, key, images, [{ key: "BG_STYLE", value: "1" }])
-    })
-  }))
-  return [block(section, { title, only: [], template: [], actions: [add] })]
+  return [block(section, {
+    title,
+    emptyAdd: {
+      key,
+      label: title,
+      run: () => openImageResourceChooser((resourceID) => {
+        const file = ensurePngExtension(resourceID)
+        editSsfFile(skinPath, (document) => {
+          const images = freeSectionName(document, `Bg_${section}`)
+          document.appendSection(images, [{ key: "NORMAL", value: file }])
+          setSsfValue(document, section, key, images, [{ key: "BG_STYLE", value: "1" }])
+        })
+      }),
+    },
+  })]
 }
 
 /** Only the selected board or candidate area contributes property groups. */
@@ -263,16 +328,17 @@ function boardGroups(keyboardOnly = false): Group[] {
   const candidateBackground = keyboardOnly && appState.selectedCandidate === true
   const groups: Array<[string, SsfBlock[]]> = [
     // Sogou skips RootView / CandidateView without BG_STYLE (frame/b0.java), so a new one starts with it.
-    ["键盘背景", [block("RootView", { expect: ["BG_STYLE", "BG_IMAGE", "BG_COLOR", "BG_FUNCTION_COLOR"], create: [{ key: "BG_STYLE", value: "1" }] }), ...skin.sections().includes("WALLPAPER") ? [block("WALLPAPER")] : []]],
-    [candidateBackground ? "候选栏背景" : "候选栏", [block(candidate, {
+    [keyboardOnly ? "键盘背景" : "面板", [block("RootView", { expect: ["BG_STYLE", "BG_IMAGE", "BG_COLOR", "BG_FUNCTION_COLOR"], create: [{ key: "BG_STYLE", value: "1" }] }), ...skin.sections().includes("WALLPAPER") ? [block("WALLPAPER")] : []]],
+    [candidateBackground ? "候选栏背景" : "样式", [block(candidate, {
+      title: candidateBackground ? "候选栏背景" : "样式",
       omit: /\.\w+$/.test(firstValue(skin.get(candidate, "BG_IMAGE")) ?? "") ? [] : ["BG_IMAGE"],
       only: candidateBackground ? [...backgroundFields, "BG_IMAGE"] : undefined,
       expect: candidateBackground ? backgroundFields : [...backgroundFields, "MARGINS"],
       create: [{ key: "BG_STYLE", value: "1" }],
     }), ...referenced(candidate, "BG_IMAGE", "候选栏背景")]],
-    ["候选字", [textBlock(skinPath, "TextStyle_Candidate", CANDIDATE_TEXT_KEYS), textBlock(skinPath, "TextStyle_Candidate_Highlight", ["TEXT_COLOR"])]],
-    ["输入码", [block("ComposingView", { expect: ["BG_STYLE", "BG_COLOR"], create: [{ key: "BG_STYLE", value: "2" }] }), textBlock(skinPath, "TextStyle_Composing", CANDIDATE_TEXT_KEYS)]],
-    ...nineKey ? [["符号列", [
+    ["文字", [textBlock(skinPath, "TextStyle_Candidate", CANDIDATE_TEXT_KEYS), textBlock(skinPath, "TextStyle_Candidate_Highlight", ["TEXT_COLOR"])]],
+    ["输入区", [block("ComposingView", { expect: ["BG_STYLE", "BG_COLOR"], create: [{ key: "BG_STYLE", value: "2" }] }), textBlock(skinPath, "TextStyle_Composing", CANDIDATE_TEXT_KEYS)]],
+    ...nineKey ? [["列表", [
       block("CandidateCodeView", { omit: ["BG_IMAGE", "BG_IMAGES"].filter((key) => !/\.\w+$/.test(firstValue(skin.get("CandidateCodeView", key)) ?? "")), create: [{ key: "BG_STYLE", value: "1" }] }),
       ...referenced("CandidateCodeView", "BG_IMAGE", "符号列背景"),
       ...referenced("CandidateCodeView", "BG_IMAGES", "符号列单元格"),
@@ -281,9 +347,9 @@ function boardGroups(keyboardOnly = false): Group[] {
     ]] as [string, SsfBlock[]]] : [],
   ]
   return groups
-    .filter(([label]) => keyboardOnly ? label === (candidateBackground ? "候选栏背景" : "键盘背景") : appState.selectedCandidate === "input" ? label === "输入码" : appState.selectedCandidate
-      ? ["候选栏", "候选字", "输入码"].includes(label)
-      : label === (appState.selectedKeySections.some(isListCell) ? "符号列" : "键盘背景"))
+    .filter(([label]) => keyboardOnly ? label === (candidateBackground ? "候选栏背景" : "键盘背景") : appState.selectedCandidate === "input" ? label === "输入区" : appState.selectedCandidate
+      ? ["样式", "文字", "输入区"].includes(label)
+      : label === (appState.selectedKeySections.some(isListCell) ? "列表" : "面板"))
     .map(([label, blocks]) => renderGroup(label, blocks))
     .filter((group): group is Group => Boolean(group))
 }
@@ -323,9 +389,10 @@ function fileGroups(path: string): Group[] {
 }
 
 /** Inspector header for a board or its selected keys: the board / key class name and the file it lives in. */
-export { ssfSoundLibraryPayload } from "./ssf-media-fields"
+export { ssfImageLibraryPayload, ssfSoundLibraryPayload, replaceSsfImageStyleReferences } from "./ssf-media-fields"
 
 export function ssfInspectorTitle(): { name: string; context: string } | undefined {
+  if (appState.animationDesignMode !== "all") return ssfAnimationInspector?.ssfAnimationInspectorTitle()
   const path = appState.selectedPath
   const skinPath = ssfSkinPath()
   if (!skinPath || !isSsfBoardPath(path) || path !== appState.layoutPath) return
@@ -344,7 +411,7 @@ function commonKeyGroups(selections: Group[][]): Group[] {
     if (peers.some((peer) => !peer)) return []
     const blocks = group.blocks.flatMap((block, index) => {
       const matches = peers.map((peer) => peer!.blocks[index])
-      if (matches.some((match) => !match || (match.title ?? "") !== (block.title ?? ""))) return []
+      if (matches.some((match) => !match || match.emptyAdd || (match.title ?? "") !== (block.title ?? ""))) return []
       const entries = matches.map((match) => ssfEntries(match.path, match.section).filter((entry) => !match.omit?.includes(entry.key) && (!match.only || match.only.includes(entry.key))))
       const only = entries[0].filter((entry) => entries.every((list) => list.some((item) => item.key === entry.key))).map((entry) => entry.key)
       return only.length || block.expect ? [{ path: block.path, section: block.section, title: block.title, only, expect: block.expect, create: block.create, bind: block.bind,
@@ -366,37 +433,82 @@ export function populateSsfInspector(container: HTMLElement, layer?: PreviewLaye
     : [])
   container.replaceChildren()
   if (!ssfPackage()) return false
+  if (!layer && appState.animationDesignMode !== "all" && ssfAnimationInspector) {
+    return ssfAnimationInspector.populateSsfAnimationInspector(container)
+  }
   const path = appState.selectedPath
   let groups: Group[] = []
   if (isSsfBoardPath(path) && path === appState.layoutPath) {
     const bindings = ssfSelectedBindings()
     groups = layer === "keyboard" || appState.selectedCandidate || !bindings.length
       ? boardGroups(layer === "keyboard")
-      : bindings.length > 1 ? commonKeyGroups(bindings.map(({ binding }) => keyGroups(binding))) : keyGroups(bindings[0].binding)
+      : bindings.length > 1 ? commonKeyGroups(bindings.map(({ binding }) => keyGroups(binding, layer))) : keyGroups(bindings[0].binding, layer)
   } else if (appState.archive?.isText(path) && /\.ini$/i.test(path)) {
     groups = fileGroups(path)
   }
   if (layer) {
-    const labels = foregroundSlot(layer) !== undefined ? ["前景", "文字", "候选字"] : layer === "background" ? ["背景", "候选栏"]
+    const labels = foregroundSlot(layer) !== undefined ? [previewLayerInfo(layer).label, "文字"]
+      : layer === "background" ? [previewLayerInfo(layer).label, "样式"]
       : [appState.selectedCandidate === true ? "候选栏背景" : previewLayerInfo(layer).label]
     groups = groups.filter(group => labels.includes(group.label))
   }
-  container.append(...groups.flatMap(({ label, blocks, code, key }) => {
-    const group = renderSsfGroup(appState.selectedCandidate === true && label === "候选栏" ? "样式" : label, blocks, code, key)
-    if (group && path === "phoneTheme.ini" && blocks.some(block => block.section === "General")) return skinMetadataSections([...group.querySelectorAll<HTMLElement>(".ui-field")])
-    return group ? [group] : []
-  }))
-  if (!layer && appState.selectedCandidate === true) container.prepend(nativeCandidateGeometrySection())
-  if (!layer && appState.selectedCandidate !== "input" && (appState.selectedCandidate || /phoneSkin\.ini$/i.test(path))) {
-    const placeholder = document.createComment("toolbar-icons")
-    container.append(placeholder)
-    const archive = appState.archive, selectedPath = appState.selectedPath
-    void import("./toolbar-icon-inspector").then(({ toolbarIconSection }) => {
-      if (appState.archive === archive && appState.selectedPath === selectedPath && placeholder.isConnected) {
-        placeholder.replaceWith(toolbarIconSection())
-        syncMobileInspectorGroups()
+  if (path === "op.ini") {
+    const clipSections = ssfBacklightClipSections(ssfDocument(path))
+    container.append(...groups.flatMap(({ label, blocks, code, key }) => {
+      if (key && clipSections.has(key)) return [renderSsfBacklightClipSection(key)]
+      const group = renderSsfGroup(label, blocks, code, key)
+      if (group && key && /^(?:StartItem|PopAnimItem)/i.test(key)) {
+        const doc = ssfDocument(path)
+        const pic = doc.get(key, "pic_path")?.trim() ?? ""
+        const loop = /^PopAnimItem/i.test(key) ? Number(doc.get(key, "loop_count")?.trim() ?? -1) : 1
+        const player = ssfOpWebpPreview(pic, ssfSectionLabel(key), Number.isFinite(loop) ? loop : -1)
+        const body = group.querySelector(".ui-subsection")
+        if (player && body) body.prepend(player)
+      } else if (group && key && /^VideoItem/i.test(key)) {
+        const doc = ssfDocument(path)
+        const video = doc.get(key, "video_path")?.trim() ?? ""
+        const placeholder = doc.get(key, "keyboard_bg")?.trim()
+        const player = ssfOpVideoPreview(video, placeholder, ssfSectionLabel(key))
+        const body = group.querySelector(".ui-subsection")
+        if (player && body) body.prepend(player)
       }
-    })
+      return group ? [group] : []
+    }))
+  } else {
+    const selectedBindings = isSsfBoardPath(path) && path === appState.layoutPath ? ssfSelectedBindings() : []
+    const isAnimFile = /(?:^|\/)anim\.ini$/i.test(path)
+    container.append(...groups.flatMap(({ label, blocks, code, key }) => {
+      const group = renderSsfGroup(label, blocks, code, key)
+      if (group && path === "phoneTheme.ini" && blocks.some(block => block.section === "General")) return skinMetadataSections([...group.querySelectorAll<HTMLElement>(".ui-field")])
+      if (group && isAnimFile && key) {
+        const doc = ssfDocument(path)
+        const isStyle = /^Anim_Style(?:_|$)/i.test(key)
+        const isAnimation = !isStyle && (/^Animation(?:_|$)/i.test(key) || doc.get(key, "DOWN_ANIM_OBJ") !== undefined || doc.get(key, "UP_ANIM_OBJ") !== undefined)
+        const body = group.querySelector(".ui-subsection")
+        if ((isStyle || isAnimation) && body) {
+          const host = document.createElement("div")
+          body.prepend(host)
+          const previewKey = isStyle ? "ANIM_STYLE" : /DECO/i.test(key) ? "DECO_ANIM" : /FG/i.test(key) ? "FG_ANIM" : "BG_ANIM"
+          void import("./ssf-animation-picker").then(({ ssfAnimationPreview }) => {
+            if (host.isConnected) host.replaceWith(ssfAnimationPreview(path, previewKey, key, false))
+          })
+        }
+      }
+      if (group && label === "动画" && selectedBindings.length) {
+        const backlightRow = ssfKeyBacklightRow(selectedBindings)
+        const body = group.querySelector(".ui-subsection")
+        if (backlightRow && body) body.append(backlightRow)
+      }
+      return group ? [group] : []
+    }))
+    if (!layer && isSsfBoardPath(path) && path === appState.layoutPath && !appState.selectedCandidate && !selectedBindings.length && !appState.selectedKeySections.some(isListCell)) {
+      const backlightGroup = ssfBoardBacklightSection()
+      if (backlightGroup) container.append(backlightGroup)
+    }
+  }
+  if (!layer && appState.selectedCandidate !== "input" && (appState.selectedCandidate || /phoneSkin\.ini$/i.test(path))) {
+    const archive = appState.archive, selectedPath = appState.selectedPath
+    mountToolbarIconSection(container, () => appState.archive === archive && appState.selectedPath === selectedPath, syncMobileInspectorGroups)
   }
   for (const details of container.querySelectorAll<HTMLDetailsElement>("details[data-ssf-states]")) {
     details.open = expanded.has(details.dataset.ssfStates)

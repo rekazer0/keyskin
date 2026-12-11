@@ -14,6 +14,7 @@ import { SXI_SKIN_PATH } from "../palm/sxi-json.ts"
 import { element } from "../dom-element.ts"
 import { appState } from "./state"
 import { editSxi, gestureRows, renderSxiGroup, sxiValue, type SxiBlock, type SxiPointer } from "./sxi-fields"
+import { mountToolbarIconSection } from "./property-rows"
 import { openPalmSkin, palmTheme, sxiPointer, PALM_SHARED_BOARD } from "./sxi-documents"
 import { isEditing } from "./edit-history"
 import { palmStylePointer } from "./sxi-styles"
@@ -231,15 +232,8 @@ export function populateSxiInspector(container: HTMLElement, layer?: PreviewLaye
   }
   container.append(...groups.filter((group): group is HTMLElement => Boolean(group)))
   if (!candidateBackground && selected.kind === "part" && selected.pointer[2] === "c") {
-    const placeholder = document.createComment("toolbar-icons")
-    container.append(placeholder)
     const archive = appState.archive, path = appState.selectedPath
-    void import("./toolbar-icon-inspector").then(({ toolbarIconSection }) => {
-      if (appState.archive === archive && appState.selectedPath === path && placeholder.isConnected) {
-        placeholder.replaceWith(toolbarIconSection())
-        syncMobileInspectorGroups()
-      }
-    })
+    mountToolbarIconSection(container, () => appState.archive === archive && appState.selectedPath === path, syncMobileInspectorGroups)
   }
   container.dataset.path = appState.selectedPath
   return container.childElementCount > 0

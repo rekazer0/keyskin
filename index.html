@@ -31,7 +31,7 @@
         <button class="ui-icon-button" type="button" data-settings-entry="settings" aria-controls="settings-workspace" aria-label="设置"><span data-icon="settings" aria-hidden="true"></span><span>设置</span></button>
       </div>
     </nav>
-    <dialog id="workspace-tools-dialog" class="ui-dialog" data-variant="tools" aria-labelledby="workspace-tools-title">
+    <dialog id="workspace-tools-dialog" class="ui-dialog ui-mobile-sheet" data-variant="tools" aria-labelledby="workspace-tools-title">
       <form method="dialog">
       <header class="ui-dialog-header"><div><h2 id="workspace-tools-title">工具</h2><p id="workspace-tools-context"></p><p>拖到顶部固定，拖回工具区取消固定。</p></div></header>
       <div class="ui-dialog-body" data-layout="stack">
@@ -215,6 +215,7 @@
           <label id="preview-layout-control" class="ui-input ui-select" hidden>
             <span class="ui-input-affix" data-icon="keyboard" aria-hidden="true"></span>
             <select id="preview-layout" aria-label="皮肤布局"></select>
+            <span class="mobile-select-chevron" data-icon="chevron-down" data-icon-size="12" aria-hidden="true"></span>
           </label>
           <div class="preview-toolbar-end">
             <label id="skin-state-control" class="ui-input ui-select" hidden>
@@ -228,7 +229,7 @@
             <button class="ui-icon-button preview-choice" data-variant="filled" type="button" data-mobile-choice="orientation" title="切换方向（当前竖屏）" aria-label="切换方向（当前竖屏）"><span class="system-symbol" data-mobile-current-icon data-icon="rectangle-vertical" aria-hidden="true"></span></button>
             <button class="ui-icon-button preview-choice" data-variant="filled" type="button" data-mobile-choice="theme" title="切换外观（当前浅色）" aria-label="切换外观（当前浅色）"><span class="system-symbol" data-mobile-current-icon data-icon="sun" aria-hidden="true"></span></button>
             <button id="mobile-canvas-options" class="ui-icon-button" data-variant="filled" type="button" aria-label="画布选项" title="画布选项" aria-haspopup="dialog"><span data-icon="sliders-horizontal" aria-hidden="true"></span></button>
-            <select id="layout" class="ui-select" aria-label="预览布局" hidden><option value="py_9.ini">9 键</option><option value="py_26.ini">26 键</option></select>
+            <span class="ui-input ui-select"><select id="layout" aria-label="预览布局" hidden><option value="py_9.ini">9 键</option><option value="py_26.ini">26 键</option></select></span>
           </div>
         </div>
         <div class="canvas-wrap empty">
@@ -395,11 +396,9 @@
         <div id="mobile-editor-toolbar">
           <nav id="mobile-editor-tabs" class="ui-segmented" data-variant="underline" aria-label="编辑工作区">
             <button type="button" data-mobile-editor-page="edit" aria-pressed="true">属性</button>
-            <button type="button" data-mobile-editor-page="resources" aria-pressed="false">资源</button>
-            <button type="button" data-mobile-editor-page="animation" aria-pressed="false">动画</button>
             <button type="button" data-mobile-editor-page="ai" aria-pressed="false">AI 设计</button>
+            <button type="button" data-mobile-editor-page="source" aria-pressed="false">源代码</button>
           </nav>
-          <button id="mobile-editor-source" class="ui-icon-button" data-size="lg" type="button" title="查看源代码" aria-label="查看源代码" aria-controls="source-editor" aria-pressed="false" data-icon="code-xml"></button>
           <button id="mobile-inspector-fullscreen" class="ui-icon-button" data-size="lg" type="button" title="全屏显示" aria-label="全屏显示" data-icon="maximize"></button>
         </div>
         <div class="pane-heading source-heading">
@@ -486,13 +485,6 @@
             <div id="document-fields"></div>
           </div>
           <div class="bda-config-fields" hidden>
-            <div id="bda-selected-style-heading" class="bda-selected-style-heading" hidden>
-              <h3>样式</h3>
-              <div class="inspector-state-switch ui-segmented" data-size="sm" role="group" aria-label="按键状态">
-                <button type="button" data-bda-inspector-state="normal" aria-pressed="true">正常</button>
-                <button type="button" data-bda-inspector-state="pressed" aria-pressed="false">按下</button>
-              </div>
-            </div>
             <div id="bda-config-fields"></div>
           </div>
           <section class="ui-section inspector-arrange" id="inspector-multi-layout" data-available="false" data-inspector-group-label="排列" hidden>
@@ -523,7 +515,7 @@
             </div></div>
           </section>
           <section class="ui-section key-only key-layout-fields" data-inspector-group-label="布局">
-            <h3><span>布局</span><span class="inspector-heading-note" role="img" aria-label="仅供查看，样式和文字在对应分组中修改" title="仅供查看，样式和文字在对应分组中修改" hidden><span class="system-symbol" data-icon="lock" aria-hidden="true"></span></span></h3>
+            <h3>布局</h3>
             <h4 class="inspector-block-heading" data-display-geometry hidden>显示区域</h4>
             <div class="inspector-grid geometry-fields">
               <div class="ui-field"><span>位置</span><div class="ui-field-pair">
@@ -605,16 +597,11 @@
               <label class="inspector-gesture" data-gesture="RIGHT"><span data-icon="arrow-right">右滑</span><input data-key-field="RIGHT" placeholder="+" /><small data-action-meaning="RIGHT"></small></label>
             </div>
             <p class="ui-field-note">点按任一卡片选择动作码，也可直接输入。</p>
-            <p id="ssf-gesture-note" class="ui-field-note" hidden>点击与滑动显示默认动作，长按优先读取皮肤配置。动作只读；可在「按键」中修改长按按键。</p>
           </section>
         </div>
         <div id="resource-inspector" class="ui-form" hidden>
           <div id="resource-list-view">
-            <header class="mobile-resource-heading">
-              <div><h1>资源</h1><p id="mobile-resource-summary" class="ui-field-note"></p></div>
-              <div class="mobile-resource-header-actions"></div>
-            </header>
-            <header class="ui-pane-header" id="resource-page-heading">
+            <header class="ui-pane-header mobile-resource-heading" id="resource-page-heading">
               <h2 id="resource-list-title">图片</h2>
               <span id="resource-count" class="ui-badge" data-variant="pill"></span>
               <p id="resource-page-description" class="ui-field-note"></p>
@@ -650,9 +637,21 @@
                 <button class="ui-button" type="button" data-mobile-resource-choice="sound" aria-pressed="false">音效 <small data-resource-count="sound"></small></button>
               </nav>
               <div id="resource-filter-options" class="resource-filter-options" data-collapsed>
-                <span class="ui-input ui-select mobile-resource-classification"><select id="mobile-resource-category" aria-label="资源分类"></select></span>
-                <span class="ui-input ui-select" hidden><select id="resource-usage-filter" aria-label="使用情况"><option value="all">全部状态</option><option value="used">使用中</option><option value="unused">未使用</option></select></span>
-                <span id="resource-sort-field" class="ui-input ui-select"><select id="resource-sort" aria-label="资源排序"><option value="name">名称升序</option><option value="descending">名称降序</option></select></span>
+                <div class="resource-filter-field mobile-resource-classification">
+                  <span class="resource-filter-label">细分类</span>
+                  <span class="ui-input ui-select"><select id="mobile-resource-category" aria-label="资源分类"></select></span>
+                </div>
+                <div class="resource-filter-field" data-filter-field="usage" hidden>
+                  <span class="resource-filter-label">引用状态</span>
+                  <span class="ui-input ui-select"><select id="resource-usage-filter" aria-label="使用情况"><option value="all">全部状态</option><option value="used">使用中</option><option value="unused">未使用</option></select></span>
+                </div>
+                <div id="resource-sort-field" class="resource-filter-field">
+                  <span class="resource-filter-label">排序</span>
+                  <span class="ui-input ui-select"><select id="resource-sort" aria-label="资源排序"><option value="name">名称升序</option><option value="descending">名称降序</option></select></span>
+                </div>
+                <div class="resource-filter-actions">
+                  <button id="resource-filters-reset" class="ui-button" data-variant="quiet" type="button" hidden>重置筛选</button>
+                </div>
               </div>
             </div>
             <div class="source-file-toolbar resource-actions">
@@ -667,7 +666,7 @@
           <div id="resource-detail" hidden>
             <div class="resource-detail-heading">
               <button id="resource-back" class="ui-icon-button" type="button" title="返回列表" aria-label="返回"><span class="system-symbol" data-icon="arrow-left" aria-hidden="true"></span></button>
-              <div><strong id="resource-name">图片</strong><small id="resource-meta"></small></div>
+              <div class="resource-detail-copy"><strong id="resource-name">图片</strong><small id="resource-meta"></small></div>
               <div id="resource-selection-actions" class="ui-list-toolbar">
                 <button id="resource-rename" class="ui-icon-button" type="button" title="重命名…" aria-label="重命名" disabled hidden><span class="system-symbol" data-icon="pencil-line" aria-hidden="true"></span></button>
                 <button id="resource-delete" class="ui-icon-button" type="button" data-list-action="remove" title="删除选中图片" aria-label="删除选中图片" disabled><span class="system-symbol" data-icon="trash-2" aria-hidden="true"></span></button>
@@ -725,8 +724,8 @@
             <div id="sound-resource-detail" hidden></div>
             <div id="style-resource-detail" hidden>
               <div id="style-detail-previews">
-                <button type="button" data-style-image-property="NM_IMG" title="正常图片（NM_IMG）" aria-label="选择正常图片"><canvas id="style-detail-normal" class="ui-checker" width="128" height="88" aria-label="正常状态预览"></canvas><span>正常</span></button>
-                <button type="button" data-style-image-property="HL_IMG" title="按下图片（HL_IMG）" aria-label="选择按下图片"><canvas id="style-detail-highlighted" class="ui-checker" width="128" height="88" aria-label="按下状态预览"></canvas><span>按下</span></button>
+                <button class="ui-button" data-variant="quiet" type="button" data-style-image-property="NM_IMG" title="正常图片（NM_IMG）" aria-label="选择正常图片"><canvas id="style-detail-normal" class="ui-checker" width="128" height="88" aria-label="正常状态预览"></canvas><span>正常</span></button>
+                <button class="ui-button" data-variant="quiet" type="button" data-style-image-property="HL_IMG" title="按下图片（HL_IMG）" aria-label="选择按下图片"><canvas id="style-detail-highlighted" class="ui-checker" width="128" height="88" aria-label="按下状态预览"></canvas><span>按下</span></button>
               </div>
               <div id="style-detail-fields"></div>
             </div>
@@ -1017,11 +1016,18 @@
       </section>
     </main>
 
+    <nav id="mobile-navigation" class="ui-mobile-navigation" aria-label="底部导航">
+      <button type="button" data-mobile-nav="home" aria-current="page"><span data-icon="house" aria-hidden="true"></span><span>首页</span></button>
+      <button type="button" data-mobile-nav="edit" disabled><span data-icon="panels-top-left" aria-hidden="true"></span><span>编辑</span></button>
+      <button type="button" data-mobile-nav="resources" disabled><span data-icon="box" aria-hidden="true"></span><span>资源</span></button>
+      <button type="button" data-mobile-nav="settings"><span data-icon="settings" aria-hidden="true"></span><span>设置</span></button>
+    </nav>
 
-    <dialog id="new-project-dialog" class="ui-dialog new-project-dialog" data-size="lg" data-dismiss="close" aria-labelledby="new-project-title">
+
+    <dialog id="new-project-dialog" class="ui-dialog ui-mobile-sheet new-project-dialog" data-size="lg" data-dismiss="close" aria-labelledby="new-project-title">
       <form id="new-project-form" method="dialog">
         <header>
-          <h2 id="new-project-title">新建皮肤</h2>
+          <h2 id="new-project-title">内置模板</h2>
         </header>
         <fieldset>
           <legend>默认模板</legend>
@@ -1045,7 +1051,7 @@
       </form>
     </dialog>
 
-    <dialog id="file-operation-dialog" class="ui-dialog" data-size="sm" data-variant="operation" aria-labelledby="file-operation-title" aria-describedby="file-operation-detail">
+    <dialog id="file-operation-dialog" class="ui-dialog" data-size="sm" data-variant="operation" data-dismiss="none" aria-labelledby="file-operation-title" aria-describedby="file-operation-detail">
       <form method="dialog">
         <nav class="ui-operation-navigation" aria-label="文件操作"><button class="ui-icon-button" data-operation-close type="button" aria-label="返回编辑"><span data-icon="arrow-left" aria-hidden="true"></span></button><div><h2 id="mobile-operation-title">文件操作</h2><small>KeySkin · 移动工作室</small></div><button class="ui-icon-button" data-operation-close type="button" aria-label="关闭"><span data-icon="x" aria-hidden="true"></span></button></nav>
         <div class="ui-operation-content">

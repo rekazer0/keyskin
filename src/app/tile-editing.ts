@@ -7,7 +7,7 @@ import { type TileSlice, type TileRect, nextTileIndex, tileSlices, tileCorners, 
 import { sourceName, workspaceImage, atlasCanvas, tilePreviewWrap, tileInspector, bdaTileUsage, tileSourceFieldsGroup, tileInnerTitle, newTileButton, duplicateTileButton, deleteTileButton, moveTileButton, tileTitle, tileSourceFields, tileInnerFields, resourceGallery } from "./dom"
 import { setSourceValue } from "./config-context"
 import { IniDocument } from "../ini.ts"
-import { isEditing, commitBytes, updateDirty, commitText, commitBatch } from "./edit-history"
+import { isEditing, commitBytes, updateDirty, commitText, commitBatch, groupUndoChanges } from "./edit-history"
 import { mobilePortraitQuery, source } from "./canvas-interaction"
 import { updateSourceHighlight } from "./source-panel"
 import { refreshPreview } from "./preview-render"
@@ -19,6 +19,9 @@ import { SXI_SKIN_PATH } from "./skin-path"
 import { prepareResourceImage, renderResourceInspector } from "./resource-entry"
 import { drawAtlasTilePreview } from "./atlas-tile-preview"
 import { pngSize } from "../png-size.ts"
+import { bdaImageTiles, drawSliceLabel } from "./atlas-draft"
+import { bdaImageResourceID } from "./tile-editing-entry"
+export { bdaImageResourceID, bdaImageTiles }
 
 function bdaTileUsageKey(usage: BdaTileUsage | undefined): string {
   return usage ? `${usage.ref.key}:${usage.highlighted ? "highlight" : "normal"}` : ""
@@ -28,59 +31,37 @@ function selectedBdaTileUsage(): BdaTileUsage | undefined {
   return appState.bdaTileUsages.find((usage) => usage.index === appState.selectedTileIndex)
 }
 
-export function bdaImageResourceID(path: string): string {
-  return (path.split("/").pop() ?? path).replace(/\.png$/i, "")
-}
-
-export function bdaImageTiles(path: string): { slices: TileSlice[]; usages: BdaTileUsage[] } {
-  const info = bdaEditor?.currentBdaAppearance()
-  const bytes = appState.archive?.getBytes(path)
-  const size = bytes ? pngSize(bytes) : undefined
-  if (!info || !size) return { slices: [], usages: [] }
-  const resourceID = bdaImageResourceID(path)
-  const draft = appState.atlasEdits?.get(info.path)
-  const appearance = draft?.kind === "bytes" && draft.after ? bdaEditor!.decodeBdaAppearance(draft.after) : info.appearance
-  const matches = [...appearance.imageStyles].flatMap(([key, style]) => [
-    { ref: { type: "image" as const, key }, highlighted: false, atom: style.normalImage },
-    { ref: { type: "image" as const, key }, highlighted: true, atom: style.highlightImage },
-  ]).filter(({ atom }) => atom?.resource?.resourceID.replace(/\.png$/i, "") === resourceID)
-    .sort((left, right) => left.ref.key - right.ref.key || Number(left.highlighted) - Number(right.highlighted))
-  const usages = matches.map(({ ref, highlighted }, index) => ({
-    index: index + 1,
-    ref,
-    highlighted,
-    label: `STYLE ${bdaEditor!.bdaStyleID(ref)} · ${highlighted ? "按下" : "正常"}`,
-  }))
-  const slices = matches.map(({ atom }, index) => ({
-    index: index + 1,
-    source: [0, 0, size[0], size[1]] as TileRect,
-    ...(atom?.innerRect ? {
-      inner: [atom.innerRect.x, atom.innerRect.y, atom.innerRect.width, atom.innerRect.height] as TileRect,
-    } : {}),
-  }))
-  return { slices, usages }
-}
-
 /**
  * Where the open document keeps an image's slices: Baidu BDI/BDS in the `.til` beside it, BDA in its
  * appearanceConfig, a Palm skin in skin.json's tile maps (`info.<image>`); a Sogou skin has none (its
  * styles use whole images and stretch them themselves).
  */
-function sliceStore(): "til" | "bda" | "palm" | "none" {
+function sliceStore(): "til" | "bda" | "palm" | "ssf" {
   const format = appState.archive?.format
-  return format === "bda" ? "bda" : format === "ssf" ? "none" : format === "sxi" ? "palm" : "til"
+  return format === "bda" ? "bda" : format === "ssf" ? "ssf" : format === "sxi" ? "palm" : "til"
 }
 
-/** Slices that can be drawn, moved and deleted. */
+/** Multi-slice atlases whose slices can be drawn, moved, duplicated and deleted. */
 export function slicesEditable(): boolean {
   return sliceStore() === "til" || sliceStore() === "palm"
+}
+
+/** Formats whose image rect (resize/crop/expand) and 9-slice guides can be edited in the atlas dialog. */
+export function tileGeometryEditable(): boolean {
+  return slicesEditable() || sliceStore() === "ssf"
+}
+
+function ssfSliceDirty(): boolean {
+  if (sliceStore() !== "ssf" || !atlasDraft) return false
+  const [width, height] = atlasImageSize()
+  return atlasDraft.isSsfSliceDirty(appState.selectedResourcePath, width, height)
 }
 
 /** 资源检查器只读取切片，不改变编辑中的图片或撤销历史。 */
 export function resourceImageSlices(path: string): TileSlice[] {
   if (sliceStore() === "bda") return bdaImageTiles(path).slices
   if (sliceStore() === "palm") return palmInspector!.palmTileSlices(palmInspector?.openPalmSkin(), path)
-  if (sliceStore() === "none") return []
+  if (sliceStore() === "ssf") return []
   const til = path.replace(/\.png$/i, ".til")
   return tileSlices(IniDocument.parse(appState.archive?.isText(til) ? appState.archive.getText(til) : ""))
 }
@@ -94,7 +75,7 @@ export function nextSliceIndex(): number {
   return index
 }
 
-export function finishAtlasEdits(save: boolean, back: () => void): void {
+export function finishAtlasEdits(save: boolean, back: () => void, saveReference?: () => boolean): void {
   const changes = appState.atlasEdits
   appState.selectedTileGroup = []
   appState.tileSelectionAnchor = undefined
@@ -106,12 +87,17 @@ export function finishAtlasEdits(save: boolean, back: () => void): void {
   appState.expandedAtlasImage = undefined
   appState.atlasFeedback = ""
   workspaceImage.style.visibility = ""
-  if (save && changes?.size) {
-    commitAtlasBatch([...changes.values()])
-    if (changes.get(appState.selectedResourcePath)?.kind === "bytes") renderResourceInspector()
-  }
+  const saved = save && groupUndoChanges(() => {
+    if (changes?.size) {
+      commitAtlasBatch([...changes.values()])
+      if (changes.get(appState.selectedResourcePath)?.kind === "bytes") renderResourceInspector()
+    }
+    return Boolean(saveReference?.()) || Boolean(changes?.size)
+  })
+  appState.ssfAtlasSlice = undefined
+  appState.ssfAtlasEdit = undefined
   back()
-  if (save && changes?.size) {
+  if (saved) {
     // Leaving the image workspace refreshes the keyboard from the saved archive.
     if (appState.resourceConfigActive && appState.resourceInspectorMode === "image") updateDirty()
     else if (sliceStore() === "palm") palmInspector!.refreshSxiDocument()
@@ -120,7 +106,7 @@ export function finishAtlasEdits(save: boolean, back: () => void): void {
       populateKeyInspector()
       updateDirty()
     }
-    showStatus("切片已更新，可撤销")
+    showStatus(sliceStore() === "ssf" ? "图片已更新，可撤销" : "切片已更新，可撤销")
   }
 }
 
@@ -200,25 +186,36 @@ function expandedAtlasCanvas(): HTMLCanvasElement | undefined {
 
 export async function uploadAtlasImage(file: File): Promise<string | undefined> {
   const { atlasEdits, archive, selectedResourcePath: path } = appState
-  if (!atlasEdits || !archive || !slicesEditable() || !/\.png$/i.test(path) || !isEditing()) return
+  if (!atlasEdits || !archive || !tileGeometryEditable() || !/\.png$/i.test(path) || !isEditing()) return
+  const ssf = sliceStore() === "ssf"
   let change: Awaited<ReturnType<typeof prepareResourceImage>>
   let canvas: HTMLCanvasElement
+  let width = 0, height = 0
   try {
     change = await prepareResourceImage(file, path)
     if (appState.archive !== archive || appState.atlasEdits !== atlasEdits || appState.selectedResourcePath !== path || !isEditing()) return
-    const [width, height] = (change.after ? pngSize(change.after) : undefined) ?? [0, 0]
+    ;[width, height] = (change.after ? pngSize(change.after) : undefined) ?? [0, 0]
     if (width > 8192 || height > 8192 || width * height > 16e6) return "图片不能超过 8192 像素（单边）或 1600 万像素（总计）"
-    if (appState.slices.some(({ source: [x, y, w, h] }) => x < 0 || y < 0 || x + w > width || y + h > height)) {
+    if (!ssf && appState.slices.some(({ source: [x, y, w, h] }) => x < 0 || y < 0 || x + w > width || y + h > height)) {
       return "图片太小，无法容纳现有切片"
     }
     canvas = atlasDraft!.decodeAtlasDraftCanvas(change.after)
   } catch (error) {
     return error instanceof Error && !(error instanceof DOMException) ? error.message : "无法读取 PNG 图片"
   }
-  atlasDraft!.stageAtlasChanges([{ ...change, before: tileImageBytes(path) }])
+  const imageChange = { ...change, before: tileImageBytes(path) }
+  if (ssf) {
+    const oldInner = appState.ssfAtlasSlice?.inner
+    const inner = oldInner && oldInner[0] >= 0 && oldInner[1] >= 0 && oldInner[0] + oldInner[2] <= width && oldInner[1] + oldInner[3] <= height ? oldInner : undefined
+    const slice: TileSlice = { index: 1, source: [0, 0, width, height], ...(inner ? { inner } : {}) }
+    atlasDraft!.stageSsfSlice(slice, imageChange)
+    appState.slices = [slice]
+    appState.selectedTileIndex = 1
+  } else atlasDraft!.stageAtlasChanges([imageChange])
   const draft = atlasEdits.get(path)
   if (draft?.kind !== "bytes") appState.expandedAtlasImage = undefined
   else if (draft.after === change.after) appState.expandedAtlasImage = { bytes: change.after, canvas }
+  populateTileInspector()
   drawAtlas()
 }
 
@@ -241,10 +238,11 @@ export function syncAtlasWorkspace(): void {
     path: appState.selectedResourcePath,
     width, height,
     slices: appState.slices, selected: slice, editable: isEditing(), bda: appState.archive?.format === "bda",
-    canUpload: slicesEditable() && /\.png$/i.test(appState.selectedResourcePath),
+    ssf: sliceStore() === "ssf", canStretch: Boolean(appState.ssfAtlasEdit?.canStretch),
+    canUpload: tileGeometryEditable() && /\.png$/i.test(appState.selectedResourcePath),
     artwork: expandedAtlasCanvas() ?? (workspaceImage.complete && workspaceImage.naturalWidth ? workspaceImage : undefined),
     selectSlice: appState.bdaSliceReturn ? undefined : selectAtlasSlice,
-    guides: appState.atlasGuidesVisible, dirty: Boolean(appState.atlasEdits?.size), feedback: appState.atlasFeedback,
+    guides: appState.atlasGuidesVisible, dirty: Boolean(appState.atlasEdits?.size) || ssfSliceDirty(), feedback: appState.atlasFeedback,
     canUndo: Boolean(appState.atlasHistory.undo.length), canRedo: Boolean(appState.atlasHistory.redo.length),
   })
 }
@@ -262,9 +260,18 @@ export function scheduleAtlasDraw(): void {
 export function drawAtlas(): void {
   if (appState.atlasDrawFrame) cancelAnimationFrame(appState.atlasDrawFrame)
   appState.atlasDrawFrame = 0
+  if (sliceStore() === "ssf" && !appState.slices.length && workspaceImage.complete && workspaceImage.naturalWidth > 0) {
+    const slice = atlasDraft?.ssfInitialSlice(appState.selectedResourcePath, workspaceImage.naturalWidth, workspaceImage.naturalHeight)
+    if (slice) {
+      appState.ssfAtlasSlice = slice
+      appState.slices = [slice]
+      appState.selectedTileIndex = 1
+      populateTileInspector()
+    }
+  }
   syncAtlasWorkspace()
   const image = expandedAtlasCanvas() ?? (workspaceImage.complete && workspaceImage.naturalWidth ? workspaceImage : undefined)
-  drawAtlasTilePreview(appState.selectedTileGroup.length ? undefined : primaryTile(), image, slicesEditable())
+  drawAtlasTilePreview(appState.selectedTileGroup.length ? undefined : primaryTile(), image, tileGeometryEditable())
   paintAtlas()
 }
 
@@ -339,7 +346,7 @@ function paintAtlas(): void {
   const labelInset = parseFloat(token("--space-xs")) / displayScale
   const handle = 8 / displayScale
   const selectedIndices = new Set([appState.selectedTileIndex, ...appState.selectedTileGroup])
-  const showHandles = isEditing() && slicesEditable()
+  const showHandles = isEditing() && tileGeometryEditable()
   const visibleLeft = bounds ? (bounds.left - imageBounds.left) / displayScale - handle : 0
   const visibleTop = bounds ? (bounds.top - imageBounds.top) / displayScale - handle : 0
   const visibleRight = bounds ? visibleLeft + bounds.width / displayScale + handle * 2 : naturalWidth
@@ -354,7 +361,7 @@ function paintAtlas(): void {
     context.strokeStyle = selected ? selection : secondary
     context.strokeRect(x + context.lineWidth / 2, y + context.lineWidth / 2, width - context.lineWidth, height - context.lineWidth)
     const usage = appState.bdaTileUsages.find((item) => item.index === slice.index)
-    drawSliceLabel(context, usage?.label ?? `IMG${slice.index}`, String(slice.index), slice.source, fontSize, labelInset, font, panel, text)
+    if (sliceStore() !== "ssf") drawSliceLabel(context, usage?.label ?? `IMG${slice.index}`, String(slice.index), slice.source, fontSize, labelInset, font, panel, text)
     if (slice.inner && (appState.archive?.format === "bda" || selected)) {
       const [innerX, innerY, innerWidth, innerHeight] = slice.inner
       if (innerWidth > 0 && innerHeight > 0) {
@@ -378,24 +385,6 @@ function paintAtlas(): void {
   }
 }
 
-// 优先显示完整名称，窄切片只显示序号；极小切片不覆盖原图。
-function drawSliceLabel(context: CanvasRenderingContext2D, label: string, shortLabel: string, source: TileRect, fontSize: number, inset: number, font: string, fill: string, text: string): void {
-  const [x, y, width, height] = source
-  const padding = fontSize / 5
-  const labelHeight = fontSize + padding * 2
-  if (labelHeight > height * 0.35) return
-  context.font = `${fontSize}px ${font}`
-  const labelWidth = (value: string) => context.measureText(value).width + padding * 2
-  const value = labelWidth(label) + inset <= width ? label : shortLabel
-  const w = labelWidth(value)
-  if (w + inset > width) return
-  const left = x + width - w - inset
-  context.fillStyle = fill
-  context.fillRect(left, y + inset, w, labelHeight)
-  context.fillStyle = text
-  context.fillText(value, left + padding, y + inset + padding)
-}
-
 function primaryTile(): TileSlice | undefined {
   return appState.movingTiles.find(slice => slice.index === appState.selectedTileIndex)
     ?? appState.slices.find(slice => slice.index === appState.selectedTileIndex)
@@ -405,11 +394,16 @@ export function populateTileInspector(): void {
   const count = appState.selectedTileGroup.length
   const slice = count ? undefined : primaryTile()
   const bdaSelected = appState.archive?.format === "bda"
+  const ssf = sliceStore() === "ssf"
   const fixed = !slicesEditable()
+  const canEditRect = tileGeometryEditable() && (!ssf || /\.png$/i.test(appState.selectedResourcePath))
   const usage = selectedBdaTileUsage()
   tileInspector.hidden = !appState.selectedResourcePath
   bdaTileUsage.hidden = !bdaSelected || !appState.bdaTileUsages.length
-  tileSourceFieldsGroup.hidden = fixed
+  tileSourceFieldsGroup.hidden = !canEditRect
+  const hideInner = ssf && !appState.ssfAtlasEdit?.canStretch
+  tileInnerTitle.hidden = hideInner
+  ;(tileInnerTitle.nextElementSibling as HTMLElement).hidden = hideInner
   tileInnerTitle.textContent = bdaSelected ? "切片区域" : "拉伸边距"
   tileInnerTitle.nextElementSibling!.querySelectorAll(".ui-field > span").forEach((label, index) => {
     label.textContent = (bdaSelected ? ["位置", "尺寸"] : ["左上", "右下"])[index]
@@ -421,21 +415,15 @@ export function populateTileInspector(): void {
     option.selected = item.index === appState.selectedTileIndex
     return option
   }))
-  newTileButton.hidden = fixed
-  duplicateTileButton.hidden = fixed
-  deleteTileButton.hidden = fixed
-  moveTileButton.hidden = fixed
+  newTileButton.hidden = duplicateTileButton.hidden = deleteTileButton.hidden = moveTileButton.hidden = fixed
   newTileButton.disabled = !appState.selectedResourcePath || !isEditing() || fixed
-  duplicateTileButton.disabled = !slice || !isEditing() || fixed
-  deleteTileButton.disabled = !slice || !isEditing() || fixed
-  tileTitle.textContent = count ? `已选择 ${count} 个切片` : usage ? "图片样式切片" : slice ? `切片 #${slice.index}`
-    : bdaSelected ? "未使用"
-    : sliceStore() === "none" ? "整张图片，没有切片"
-    : "未选择切片"
+  duplicateTileButton.disabled = deleteTileButton.disabled = !slice || !isEditing() || fixed
+  tileTitle.textContent = count ? `已选择 ${count} 个切片` : usage ? "图片样式切片" : ssf ? (appState.ssfAtlasEdit?.label ?? "图片") : slice ? `切片 #${slice.index}`
+    : bdaSelected ? "未使用" : "未选择切片"
   for (const field of tileSourceFields) {
     const index = Number(field.dataset.tileSource)
     field.value = slice ? String(slice.source[index]) : ""
-    field.disabled = !slice || !isEditing() || bdaSelected
+    field.disabled = !slice || !isEditing() || bdaSelected || !canEditRect
   }
   const margins = slice?.inner && tileStretchMargins(slice.source, slice.inner)
   for (const field of tileInnerFields) {
@@ -484,11 +472,16 @@ export function loadTiles(path: string, selected?: number): void {
     reloadPalmSlices(selected, path)
     return
   }
-  if (sliceStore() === "none") {
+  if (sliceStore() === "ssf") {
     appState.tilePath = ""
     appState.tileDocument = IniDocument.parse("")
-    appState.slices = []
-    appState.selectedTileIndex = undefined
+    const bytes = tileImageBytes(path)
+    const expanded = expandedAtlasCanvas()
+    const [width, height] = expanded ? [expanded.width, expanded.height] : (bytes && pngSize(bytes)) ?? (workspaceImage.complete ? [workspaceImage.naturalWidth, workspaceImage.naturalHeight] : [0, 0])
+    const slice = appState.ssfAtlasSlice ?? atlasDraft?.ssfInitialSlice(path, width, height)
+    appState.ssfAtlasSlice = slice
+    appState.slices = slice ? [slice] : []
+    appState.selectedTileIndex = slice ? 1 : undefined
     setSourceValue("")
     source.disabled = true
     populateTileInspector()
@@ -557,18 +550,32 @@ function showTileFeedback(message: string): void {
 
 export function commitTiles(slices: TileSlice[], keepSelection: boolean, coalesce = false): void {
   const path = appState.selectedResourcePath
-  if (!slices.length || !appState.archive || !slicesEditable() || !path || !isEditing()) return
+  if (!slices.length || !appState.archive || !tileGeometryEditable() || !path || !isEditing()) return
   if (slices.some(({ source }) => !validTileSource(source))) {
     return showTileFeedback("切片坐标必须为整数，宽高必须为正整数")
   }
   const [width, height] = atlasImageSize()
   if (!width || !height) return
+  if (sliceStore() === "ssf") {
+    const built = atlasDraft!.buildSsfTileCommit({ path, slice: slices[0], width, height, sourceImage: expandedAtlasCanvas() ?? workspaceImage, beforeBytes: tileImageBytes() })
+    if (built.error) return showTileFeedback(built.error)
+    if (!built.slice) return
+    appState.atlasFeedback = ""
+    if (built.expanded) appState.expandedAtlasImage = built.expanded
+    if (appState.atlasEdits) atlasDraft!.stageSsfSlice(built.slice, built.image, coalesce)
+    else if (built.image?.after) { commitBytes(path, built.image.before, built.image.after); showImage(path); renderResourceInspector() }
+    appState.ssfAtlasSlice = built.slice
+    appState.slices = [built.slice]
+    appState.selectedTileIndex = 1
+    populateTileInspector()
+    drawAtlas()
+    updateDirty()
+    return
+  }
   let left = 0, top = 0, right = width, bottom = height
   for (const { source: [x, y, w, h] } of slices) {
-    left = Math.min(left, x)
-    top = Math.min(top, y)
-    right = Math.max(right, x + w)
-    bottom = Math.max(bottom, y + h)
+    left = Math.min(left, x); top = Math.min(top, y)
+    right = Math.max(right, x + w); bottom = Math.max(bottom, y + h)
   }
   let expanded: typeof appState.expandedAtlasImage
   let image: Extract<Change, { kind: "bytes" }> | undefined
@@ -580,17 +587,8 @@ export function commitTiles(slices: TileSlice[], keepSelection: boolean, coalesc
     const before = tileImageBytes()
     if (!before) return
     try {
-      const canvas = document.createElement("canvas")
-      canvas.width = newWidth
-      canvas.height = newHeight
-      const context = canvas.getContext("2d")
-      if (!context) throw new Error("画布不可用")
-      context.drawImage(expandedAtlasCanvas() ?? workspaceImage, -left, -top)
-      const data = canvas.toDataURL("image/png")
-      if (!data.startsWith("data:image/png;base64,")) throw new Error("无法生成 PNG")
-      const bytes = Uint8Array.from(atob(data.slice("data:image/png;base64,".length)), char => char.charCodeAt(0))
-      expanded = { bytes, canvas }
-      image = { kind: "bytes", path, before, after: bytes }
+      expanded = atlasDraft!.renderCroppedAtlasPng(expandedAtlasCanvas() ?? workspaceImage, left, top, newWidth, newHeight)
+      image = { kind: "bytes", path, before, after: expanded.bytes }
     } catch {
       return showTileFeedback("无法扩展图片，原图和切片未修改")
     }

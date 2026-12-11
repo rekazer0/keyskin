@@ -22,7 +22,7 @@ export function pickableImagePaths(): string[] {
     && roots.some((root) => path.startsWith(root) && !path.slice(root.length).includes("/")))
 }
 
-async function ensurePickers(): Promise<{ imageMod: ImagePickersModule; styleMod: StylePickerModule }> {
+export async function ensurePickers(): Promise<{ imageMod: ImagePickersModule; styleMod: StylePickerModule }> {
   if (pickers) return pickers
   loadingPickers ??= Promise.all([
     import("./image-pickers"),

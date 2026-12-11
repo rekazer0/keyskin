@@ -19,8 +19,37 @@ test('SSF input selection shows composing view and text without candidate proper
     textBlock: (_path, section) => ({ section }), renderGroup: (label, blocks) => ({ label, blocks }),
   })
   const groups = context.boardGroups()
-  assert.deepEqual(Array.from(groups, group => group.label), ['输入码'])
+  assert.deepEqual(Array.from(groups, group => group.label), ['输入区'])
   assert.deepEqual(Array.from(groups[0].blocks, block => block.section), ['ComposingView', 'TextStyle_Composing'])
+})
+
+test('SSF key groups follow Baidu grouping (样式 / 文字 / 动画 / 音效 / 手势) without unsupported layout or TYPE', () => {
+  const skin = IniDocument.parse('[Key_Q]\nBG_IMAGES=SMA_Key26Bg_Q\n[SMA_Key26Bg_Q]\nNORMAL=26keyq.png\n')
+  const keys = IniDocument.parse('')
+  const binding = { sections: ['Key_Q'], defaults: ['KeyBg_Default_Latin'], keyClass: 'char' }
+  const context = run(declarations('keyGroups', 'styleGroup', 'backgroundBlocks', 'foregroundBlocks', 'textGroup', 'animationGroup', 'soundGroup', 'gestureGroup', 'textBlock', 'IMAGE_KEYS', 'FG_TEXT_LAYOUT_KEYS', 'KEY_TEXT_KEYS', 'KEY_GESTURE_KEYS', 'TEXT_KEYS'), {
+    ssfSkinPath: () => 'phoneSkin.ini', ssfKeysPath: () => 'keys.ini', SSF_SOUNDS_PATH: 'default/sound_android.ini',
+    ssfDocument: path => path === 'phoneSkin.ini' ? skin : keys,
+    ssfBackground: () => ({ owner: 'Key_Q', images: 'SMA_Key26Bg_Q' }),
+    ssfForeground: () => undefined,
+    ssfLabelStyle: () => undefined,
+    ssfForegroundLayout: () => undefined,
+    ssfTextSections: () => ['TextStyle_Qwerty'],
+    ssfQwertyBoard: () => true,
+    ssfSoundSection: () => undefined,
+    ownSection: () => 'Key_Q',
+    firstValue: value => value?.split(',')[0],
+    freeSectionName: (_doc, base) => base,
+    orientation: { value: 'port' },
+    layoutPath: 'light/skin/port/py_26.ini',
+    foregroundSlot: () => undefined,
+    ssfEntries: (path, section) => (path === 'phoneSkin.ini' ? skin : keys).entries(section),
+    renderGroup: (label, blocks) => ({ label, blocks }),
+  })
+  const groups = context.keyGroups(binding)
+  assert.deepEqual(Array.from(groups, group => group.label), ['样式', '文字', '动画', '音效', '手势'])
+  const gesture = groups.find(group => group.label === '手势')
+  assert.deepEqual(Array.from(gesture.blocks[0].expect), ['L_KEY'])
 })
 
 test('SSF multi-selection intersects properties and omits single-key actions', () => {

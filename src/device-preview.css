@@ -66,12 +66,6 @@
   backdrop-filter: none;
 }
 
-@media (max-width: 760px) and (orientation: portrait) {
-  :root[data-mobile-pane="inspector"] .canvas-wrap > .device-shell:not(.canvas-only)[data-orientation="port"] {
-    max-height: calc(var(--mobile-preview-height) - 2 * var(--space-md));
-  }
-}
-
 .device-shell[data-family="android"] {
   border-radius: 34px;
   background: #222326;

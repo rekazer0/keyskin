@@ -5,6 +5,7 @@
 import { IniDocument } from "../ini.ts"
 import type { SkinArchive } from "../skin.ts"
 import { documentPackage } from "../ssf/ssf-package.ts"
+import { parseSsfOpeningAnimation } from "../ssf/ssf-backlight.ts"
 import { ssfKeyBinding, ssfQwerty, type SsfKeyBinding } from "../ssf/ssf-keymap.ts"
 import { ssfResolutionTwins } from "../ssf/ssf-resolutions.ts"
 import { ssfForeground, ssfSoundSection } from "../ssf/ssf-parts.ts"
@@ -36,6 +37,11 @@ export function ssfPackage(): SsfPackage | undefined {
 
 export function ssfTheme(): SsfTheme {
   return theme.value === "dark" ? "dark" : "light"
+}
+
+export function ssfOpeningAnimation() {
+  const pkg = ssfPackage()
+  return pkg && parseSsfOpeningAnimation(pkg, ssfTheme())
 }
 
 /** Folder (with trailing slash) holding the current look's phoneSkin.ini / keys.ini / anim.ini. */
@@ -78,16 +84,17 @@ export function ssfBoardDocument(path: string): IniDocument | undefined {
 }
 
 /** The Sogou classes canvas key `section` of the open board is drawn from. */
-function ssfSectionBinding(section: string): { section: string; action: string; binding: SsfKeyBinding } | undefined {
+function ssfSectionBinding(section: string): { section: string; action: string; sourceSection?: string; binding: SsfKeyBinding } | undefined {
   const document = appState.layoutDocument
   if (!document || !isSsfBoardPath(appState.layoutPath)) return
   const action = document.get(section, "CENTER")?.trim()
+  const sourceSection = document.get(section, "SSF_SECTION")?.trim()
   const layout = appState.layoutPath.split("/").pop()!
-  return action ? { section, action, binding: ssfKeyBinding(layout, action, orientation.value === "land", document.get(section, "SSF_SECTION"), document.get(section, "SSF_BG"), document.get(section, "SSF_FG")) } : undefined
+  return action ? { section, action, sourceSection, binding: ssfKeyBinding(layout, action, orientation.value === "land", sourceSection, document.get(section, "SSF_BG"), document.get(section, "SSF_FG")) } : undefined
 }
 
 /** The Sogou classes the selected canvas key is drawn from. */
-export function ssfSelectedBindings(): Array<{ section: string; action: string; binding: SsfKeyBinding }> {
+export function ssfSelectedBindings(): Array<{ section: string; action: string; sourceSection?: string; binding: SsfKeyBinding }> {
   return appState.selectedKeySections.flatMap((section) => ssfSectionBinding(section) ?? [])
 }
 
@@ -131,4 +138,15 @@ export function ssfForegroundOffset(section: string, dx: number, dy: number): { 
     keys.set(foreground.owner, "FG_RECT", rect.map((value, i) => Number((value + (i % 2 ? dy : dx)).toFixed(8))).join(","))
     return [{ path: keysPath, before, after: keys.toString() }]
   })
+}
+
+/** 保留图片配置原拉伸参数，只替换文件名或样式段名。 */
+export function withFile(value: string | undefined, file: string): string {
+  const rest = value?.split(",").slice(1) ?? []
+  return [file, ...rest].join(",")
+}
+
+/** 按搜狗状态回退规则读取图片配置（PRESSED 回退 NORMAL，ICON_PRESSED 回退 ICON）。 */
+export function stateImage(document: IniDocument, section: string, key: string): string | undefined {
+  return document.get(section, key) ?? document.get(section, key === "ICON_PRESSED" ? "ICON" : "NORMAL")
 }

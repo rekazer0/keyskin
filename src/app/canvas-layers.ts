@@ -18,7 +18,8 @@ import { clearTransformDrafts, layerMoveSnap, place, previewTransforms, refreshL
 import { requestEditMode } from "./mobile-layout"
 import type { CanvasLayerScope as Scope } from "./canvas-layer-picker"
 
-const baseScopes = ["overall", "keyboard", "background"] as const
+import { baseScopes } from "./canvas-layers-entry"
+
 const scopeName = (scope: Scope) => scope === "overall" ? "整体" :
   `${foregroundSlot(scope) === undefined ? "" : "按键"}${previewLayerInfo(scope).label}`
 const contains = (rect: Rect, x: number, y: number) => x >= rect.x && y >= rect.y && x <= rect.x + rect.width && y <= rect.y + rect.height
@@ -39,7 +40,7 @@ function stage(layer?: PreviewLayer): HTMLElement | null {
   return preview.canvas.parentElement
 }
 
-export function initCanvasLayers(shell: { status: HTMLButtonElement; activeName: HTMLElement }): {
+export function initCanvasLayers(shell: { status: HTMLButtonElement; activeName: HTMLElement; showPosition: (current: number, total: number) => void }): {
   openPicker: () => Promise<void>
   stepScope: (direction: 1 | -1) => void
   selectAll: () => void
@@ -94,7 +95,7 @@ export function initCanvasLayers(shell: { status: HTMLButtonElement; activeName:
       padSync()
     }).catch(() => { padPromise = undefined })
   }
-  if (!mobileLayoutQuery.matches) mobileLayoutQuery.addEventListener("change", syncDirectionPad)
+  mobileLayoutQuery.addEventListener("change", syncDirectionPad)
   function refresh(): void {
     if (projectedMove && (!preview.planes || !projectedMove.surface.isConnected || !available())) finish()
     if (gesture) return
@@ -104,10 +105,12 @@ export function initCanvasLayers(shell: { status: HTMLButtonElement; activeName:
     }
     const layoutChanged = statusArchive !== appState.archive || statusPath !== appState.layoutPath
     if (layoutChanged || (!preview.planes && preview.foregroundCount > emptySlots)) emptySlots = 0
-    if (!scopes().includes(scope)) scope = foregroundCount() ? "foreground" : "overall"
+    const layers = scopes()
+    if (!layers.includes(scope)) scope = foregroundCount() ? "foreground" : "overall"
     const editing = isEditing()
     const visible = editing && available()
     status.hidden = !visible
+    if (visible) shell.showPosition(layers.indexOf(scope) + 1, layers.length)
     const name = scopeName(scope)
     if (name !== activeName.textContent) {
       activeName.textContent = name

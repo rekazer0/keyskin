@@ -21,7 +21,7 @@ function animationPath(path: string, key: string): string {
 function animationOptions(path: string, key: string): string[] {
   const document = ssfDocument(animationPath(path, key))
   return document.sections().filter(section => key === "ANIM_STYLE" ? /^Anim_Style(?:_|$)/i.test(section)
-    : /^Animation(?:_|$)/i.test(section) || document.get(section, "DOWN_ANIM_OBJ") !== undefined)
+    : /^Animation(?:_|$)/i.test(section) || document.get(section, "DOWN_ANIM_OBJ") !== undefined || document.get(section, "UP_ANIM_OBJ") !== undefined)
 }
 
 function animationStyles(path: string, key: string): SsfStyles | undefined {
@@ -39,7 +39,7 @@ export function editSsfAnimation(path: string, key: string, value: string): void
 }
 
 /** 引用卡和共用窗口都使用搜狗原始动画与真实按键，不经过百度格式转换。 */
-export function ssfAnimationPreview(path: string, key: string, value: string): HTMLElement {
+export function ssfAnimationPreview(path: string, key: string, value: string, thumbnail = true): HTMLElement {
   const document = ssfDocument(animationPath(path, key))
   const styles = animationStyles(path, key)
   if (!styles || !document.sections().includes(value)) {
@@ -47,7 +47,7 @@ export function ssfAnimationPreview(path: string, key: string, value: string): H
     host.title = `引用缺失：${value}`
     return host
   }
-  return animationPlayer({ clip: emptyClip(), key: `${path}|${key}|${value}`, thumbnail: true, native: async () => {
+  return animationPlayer({ clip: emptyClip(), key: `${path}|${key}|${value}|${thumbnail}`, thumbnail, native: async () => {
     const scene = await preview.sceneForState()
     const target = scene?.keys.find(item => item.section === appState.selectedKeySections[0]) ?? scene?.keys[0]
     if (!target) return

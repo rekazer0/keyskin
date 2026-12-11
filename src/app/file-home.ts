@@ -1,6 +1,6 @@
 import { loadBuiltInProjectTemplate } from "../operations"
 import { readAppearance } from "./appearance"
-import { $, newButton, openButton, browserOpen, workspaceNavigation, settingsEntryButtons, settingsWorkspace, appViewport } from "./dom"
+import { $, newButton, openButton, browserOpen, workspaceNavigation, mobileNavigation, settingsEntryButtons, settingsWorkspace, appViewport } from "./dom"
 import { isTauri, isAndroidWeb, isIOSWeb, mobileLayoutQuery, mobilePortraitQuery, nativeSettings } from "./platform"
 import { wireNewProjectChooser } from "./project-entry"
 import { ask } from "./ask"
@@ -38,8 +38,9 @@ export function wireFileHome(): void {
   const group = workspaceNavigation.querySelector<HTMLElement>(".ui-workspace-navigation-pages")!
   bindPageReorder(group, [...group.querySelectorAll<HTMLButtonElement>("[data-workspace-page]")])
   bindNavigationKeys(workspaceNavigation, "button.ui-icon-button")
+  bindNavigationKeys(mobileNavigation, "button", true)
   group.querySelector<HTMLButtonElement>('[data-workspace-page="overview"]')!.disabled = true
-  for (const root of [welcome, workspaceNavigation]) {
+  for (const root of [welcome, workspaceNavigation, mobileNavigation]) {
     hydrateIcons(root)
     hydrateShortcuts(root)
   }
@@ -116,6 +117,17 @@ export function wireFileHome(): void {
   for (const event of ["settings-enter", "settings-exit"]) settingsWorkspace.addEventListener(event, () => {
     if (!editorReady) syncHome()
   })
+  mobileNavigation.addEventListener("click", (event) => {
+    if (editorReady) return
+    const button = (event.target as Element).closest<HTMLButtonElement>("[data-mobile-nav]")
+    if (!button || button.disabled) return
+    const page = button.dataset.mobileNav
+    if (page === "settings" && settingsWorkspace.hidden) {
+      workspaceNavigation.querySelector<HTMLButtonElement>('[data-settings-entry="settings"]')?.click()
+    } else if (page === "home" && !settingsWorkspace.hidden) {
+      settingsWorkspace.dispatchEvent(new Event("settings-request-exit"))
+    }
+  })
   function dragOver(event: DragEvent) {
     if (event.dataTransfer?.types.includes("Files")) event.preventDefault()
   }
@@ -141,6 +153,12 @@ export function wireFileHome(): void {
     const current = settingsWorkspace.hidden ? "files" : "settings"
     for (const button of workspaceNavigation.querySelectorAll<HTMLButtonElement>("[data-workspace-page], [data-settings-entry]")) {
       button.ariaCurrent = (button.dataset.workspacePage ?? button.dataset.settingsEntry) === current ? "page" : null
+    }
+    const mobileCurrent = settingsWorkspace.hidden ? "home" : "settings"
+    for (const button of mobileNavigation.querySelectorAll<HTMLButtonElement>("[data-mobile-nav]")) {
+      const target = button.dataset.mobileNav
+      button.disabled = target === "edit" || target === "resources"
+      button.ariaCurrent = target === mobileCurrent ? "page" : null
     }
     if (settingsWorkspace.hidden && mobilePortraitQuery.matches) syncMobileHome()
   }

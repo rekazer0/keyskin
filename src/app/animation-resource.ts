@@ -1,4 +1,4 @@
-import { palmInspector } from "./format-modules"
+import { palmInspector, sogouDocuments } from "./format-modules"
 // Which animation the 动效设计 / 粒子设计 inspector shows. One choice per file and view, so switching
 // between motion and particles, or undoing an edit, comes back to the same animation.
 import type { AnimationKeyFilter, AnimationListItem, AnimationStyleFilter, AnimationStyleItem } from "../animation-inspector.ts"
@@ -189,11 +189,15 @@ export function animationSelectionContext(): string {
   return `${appState.animationDesignMode}|${appState.animationStyleEditing ? `style:${selectedAnimationStyle() ?? ""}` : appState.selectedAnimations[selectionKey()] ?? ""}`
 }
 
-/** Where 「自动创建」 puts the animation configuration of a skin that has none (BDI/BDS anim.ini, Palm ss_2). */
+/** Where 「自动创建」 puts the animation configuration of a skin that has none (BDI/BDS anim.ini, Palm ss_2, SSF anim.ini). */
 function newAnimationConfigLocation(): string | undefined {
   const format = appState.archive?.format
   if (format === "sxi") return `skin.json 的 ${palmInspector!.palmTheme()}.s_info.ss_2`
   if (format === "bdi" || format === "bds") return `${theme.value}/skin/res/anim.ini`
+  if (format === "ssf") {
+    const folder = sogouDocuments?.ssfThemeFolder()
+    return folder ? `${folder}anim.ini` : undefined
+  }
 }
 
 /** The overview offers 动效设计 / 粒子设计 even without a configuration; this one creates it. */
@@ -212,6 +216,9 @@ export async function askToCreateAnimationConfig(particle: boolean): Promise<voi
       if (!info) throw new Error("skin.json 中缺少当前主题")
       info.ss_2 = {}
     })
+  } else if (appState.archive.format === "ssf") {
+    commitBytes(location, undefined, strToU8("[Anim_Style_Key]\n"))
+    updateDirty()
   } else {
     commitBytes(location, undefined, strToU8("[GLOBAL]\nANIM_NUM=0\n"))
     updateDirty()

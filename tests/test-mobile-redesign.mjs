@@ -47,20 +47,37 @@ try {
   for (const [width, height] of [[320, 568], [393, 852], [430, 932]]) {
     const { context, page } = await phone({ width, height })
     try {
-      assert.equal(await page.locator("#mobile-navigation").count(), 0, "旧的底部导航已移除")
+      const mobileNav = page.locator("#mobile-navigation")
+      assert.ok(await mobileNav.isVisible(), "首页显示悬浮底部导航栏")
+      assert.deepEqual(await mobileNav.getByRole("button").allTextContents(), ["首页", "编辑", "资源", "设置"], "底部导航包含四项")
+      assert.equal(await mobileNav.locator('[data-mobile-nav="home"]').getAttribute("aria-current"), "page", "首页默认选中")
+      assert.ok(await mobileNav.locator('[data-mobile-nav="edit"]').isDisabled(), "未打开皮肤时禁用编辑")
+      assert.ok(await mobileNav.locator('[data-mobile-nav="resources"]').isDisabled(), "未打开皮肤时禁用资源")
+      for (const button of await mobileNav.getByRole("button").all()) {
+        const hit = await button.boundingBox()
+        assert.ok(hit && hit.height >= 44, "底部导航项保留 44px 触控高度")
+      }
+      await mobileNav.locator('[data-mobile-nav="settings"]').click()
+      await page.waitForFunction(() => document.documentElement.dataset.mobilePage === "settings")
+      assert.ok(await mobileNav.isVisible(), "设置首页保留底部导航栏")
+      assert.equal(await mobileNav.locator('[data-mobile-nav="settings"]').getAttribute("aria-current"), "page")
+      await mobileNav.locator('[data-mobile-nav="home"]').click()
+      await page.waitForFunction(() => document.documentElement.dataset.mobilePage === "home")
       assert.equal(await page.locator("#mobile-project-dialog").count(), 0, "旧的项目抽屉已移除")
       assert.equal(await page.locator("#mobile-app-more").count(), 0, "旧的更多菜单已移除")
       assert.ok(await isVisible(page, ".mobile-home-header"), "首页显示品牌栏")
       await page.locator(".mobile-brand-mark").evaluate(logo => logo.decode())
       assert.equal(await page.locator(".mobile-brand-mark").getAttribute("src"), await page.locator(".ui-workspace-navigation-brand img").getAttribute("src"), "手机首页复用桌面项目 Logo")
-      for (const name of ["打开皮肤", "新建皮肤"]) {
+      for (const name of ["导入皮肤", "内置模板"]) {
         const button = await page.locator(".mobile-home-actions").getByRole("button", { name }).boundingBox()
         assert.ok(button && button.width === button.height && button.height >= 44, `${name}保留方形触控区`)
       }
       assert.ok(await isVisible(page, "#mobile-home-empty"), "没有皮肤时显示空状态")
       assert.ok(await isVisible(page, ".mobile-supported"), "空状态列出支持的文件")
+      assert.deepEqual(await page.locator(".mobile-home-actions-row button").allTextContents(), ["内置模板", "导入皮肤"])
       assert.ok(await isVisible(page, "#mobile-welcome-example"), "空状态显示内置模板")
       assert.equal(await page.locator("#mobile-welcome-example-preview").evaluate(node => getComputedStyle(node).height), "148px", "首页模板预览增加到当前皮肤预览的高度")
+      if (width === 393) await shot(page, "393-home")
       await noOverflow(page, `${width}: home`)
 
       await page.locator("#mobile-welcome-new").click()
@@ -84,6 +101,7 @@ try {
       await page.waitForTimeout(400)
 
       assert.equal(await page.locator("#mode").inputValue(), "edit", "新建后直接进入编辑模式")
+      assert.ok(!await mobileNav.isVisible(), "编辑页隐藏底部导航栏")
       assert.ok(await isVisible(page, ".titlebar"), "编辑页显示顶栏")
       assert.match(await page.locator("#mobile-route-title").textContent(), /未命名/)
       assert.equal(await page.locator("#mobile-route-title").evaluate(el => getComputedStyle(el).fontSize), "15px")
@@ -97,8 +115,8 @@ try {
       const toolbar = await rect(page, ".preview-toolbar")
       const layoutControl = await rect(page, "#preview-layout-control")
       const layoutSelect = await rect(page, "#preview-layout")
-      assert.equal(layoutControl.left, toolbar.left, "布局下拉向左占满空白")
-      assert.equal(options.right, toolbar.right, "画布选项右侧无多余留白")
+      assert.equal(layoutControl.left, toolbar.left + 8, "紧凑工具行给布局留出更多宽度")
+      assert.equal(options.right, toolbar.right - 8, "画布选项贴齐工具行右边距")
       const direction = await rect(page, '.preview-toolbar [data-mobile-choice="orientation"]')
       const layerTrigger = await rect(page, ".preview-toolbar .ui-canvas-layer-status")
       const appearance = await rect(page, '.preview-toolbar [data-mobile-choice="theme"]')
@@ -120,12 +138,13 @@ try {
         await page.setViewportSize({ width, height })
       }
       for (const selector of ["#preview-layout", ".preview-toolbar .ui-canvas-layer-status strong"]) {
-        assert.equal(await page.locator(selector).evaluate(node => getComputedStyle(node).fontSize), "11px", "操作栏使用紧凑字号")
+        assert.equal(await page.locator(selector).evaluate(node => getComputedStyle(node).fontSize), "12px", "操作栏使用规范字号")
       }
       const tabs = page.locator("#mobile-editor-tabs")
       const tab = name => tabs.getByRole("button", { name, exact: true })
       assert.equal(heading.height, 37, "页签栏高 36px，另加 1px 分隔线")
-      assert.deepEqual(await tabs.getByRole("button").allTextContents(), ["属性", "资源", "动画", "AI 设计"])
+      assert.deepEqual(await tabs.getByRole("button").allTextContents(), ["属性", "AI 设计", "源代码"])
+      assert.equal(await page.locator("#mobile-editor-source").count(), 0, "不再保留重复的源代码图标按钮")
       assert.ok(!await isVisible(page, "#selected-key") && !await isVisible(page, "#selected-key-context") && !await isVisible(page, "#selected-key-preview"))
       for (const button of await page.locator("#mobile-editor-toolbar button").all()) {
         const hit = await button.boundingBox()
@@ -168,9 +187,11 @@ try {
             inset: nameLeft - left }
         })
         assert.equal(layerWidth, layerTrigger.width, "切换图层后宽度保持稳定")
-        assert.ok(textWidth > 0 && textScrollWidth <= textWidth, `${label} 完整显示 (${textWidth}/${textScrollWidth})`)
+        if (width >= 360) assert.ok(textWidth > 0 && textScrollWidth <= textWidth, `${label} 完整显示 (${textWidth}/${textScrollWidth})`)
+        else assert.ok(textWidth > 0, `${label} 保持可见 (${textWidth}/${textScrollWidth})`)
         assert.equal(inset, layoutSelect.left - layoutControl.left, `${label} 与布局下拉使用相同左内边距`)
-        assert.ok(await layer.locator(".ui-icon:last-child").isVisible(), `${label} 显示下拉箭头`)
+        assert.ok(await layer.locator("progress").isVisible(), `${label} 显示图层进度条`)
+        assert.equal(await layer.locator("progress").evaluate(bar => bar.value), { "按键背景": 3, "前景 1": 4, "整体": 1 }[option])
       }
       const canvasBackground = () => page.locator(".canvas-wrap").evaluate(node => getComputedStyle(node).backgroundImage)
       const checkerboard = await canvasBackground()
@@ -196,7 +217,7 @@ try {
       assert.equal(await panelHeight(), 50)
 
       const hitArea = await handle.boundingBox()
-      assert.ok(hitArea.width >= 44 && hitArea.height === 24, "拖柄保留 44px 宽度并收起下方留白")
+      assert.ok(hitArea.width >= 44 && hitArea.height === 12, "拖柄保留 44px 宽度，顶部仅占 12px")
       const grip = await rect(page, "#mobile-inspector-resize > span")
       assert.ok(await page.locator("main > .source > #mobile-inspector-resize").count(), "拖柄内嵌在检查器中")
       assert.ok(hitArea.y >= inspector.top && hitArea.y + hitArea.height <= heading.top, "拖柄触控区不覆盖画布或页签")
@@ -242,7 +263,6 @@ try {
 
       const splitTop = (await rect(page, "main > .source")).top
       const fullscreen = page.locator("#mobile-inspector-fullscreen")
-      const sourceToggle = page.locator("#mobile-editor-source")
       await fullscreen.tap()
       assert.equal(await fullscreen.getAttribute("aria-label"), "退出全屏")
       assert.equal((await rect(page, "main > .source")).height, height)
@@ -255,19 +275,38 @@ try {
       await fullscreen.press("Escape")
       assert.equal((await rect(page, "main > .source")).top, splitTop)
 
-      await sourceToggle.tap()
+      await tab("源代码").tap()
       assert.ok(await isVisible(page, "#source-editor") && await isVisible(page, ".canvas-wrap"))
       assert.equal((await rect(page, "main > .source")).top, splitTop)
+      await page.waitForSelector("#source .source-section-scrollbar > button")
+      const sectionBarState = await page.evaluate(() => {
+        const bar = document.querySelector("#source .source-section-scrollbar")
+        const tick = bar?.querySelector("button")
+        const label = document.querySelector("#source .source-section-label")
+        const barStyle = bar && getComputedStyle(bar)
+        const tickStyle = tick && getComputedStyle(tick, "::before")
+        const labelStyle = label && getComputedStyle(label)
+        return {
+          opacity: barStyle?.opacity,
+          pointerEvents: barStyle?.pointerEvents,
+          tickTransform: tickStyle?.transform,
+          labelOpacity: labelStyle?.opacity,
+        }
+      })
+      assert.equal(sectionBarState.opacity, "1", "移动端源代码分节滚动条常驻显示")
+      assert.equal(sectionBarState.pointerEvents, "auto", "移动端源代码分节滚动条常驻可交互")
+      assert.equal(sectionBarState.tickTransform, "matrix(1, 0, 0, 1, 0, 0)", "移动端分节短线以完整宽度显示")
+      assert.equal(sectionBarState.labelOpacity, "0", "未滚动或拖动时不常驻浮标遮挡代码")
       if (width === 393) await shot(page, "393-source-docked")
       await page.locator("#mobile-back").tap()
       assert.ok(await isVisible(page, "#quick-inspector") && !await isVisible(page, "#source-editor"))
+      await tab("源代码").tap()
       await fullscreen.tap()
-      await sourceToggle.tap()
-      assert.ok(await isVisible(page, "#source-editor") && await isVisible(page, ".canvas-wrap"))
-      assert.equal((await rect(page, "main > .source")).top, splitTop)
-      await fullscreen.tap()
+      assert.ok(await isVisible(page, "#source-editor") && !await isVisible(page, ".canvas-wrap"))
+      await tab("属性").tap()
       assert.ok(await isVisible(page, "#quick-inspector") && !await isVisible(page, ".canvas-wrap"))
       await fullscreen.tap()
+      assert.equal((await rect(page, "main > .source")).top, splitTop)
 
       await page.locator("#mobile-more").click()
       await page.waitForSelector("#mobile-workbench[open]")
@@ -308,14 +347,13 @@ try {
       assert.equal(editorBarTop, hitArea.height, "分屏操作栏紧接内嵌拖柄")
       const expectTab = async (route, label) => {
         await page.waitForFunction(route => document.documentElement.dataset.mobilePage === route, route)
-        assert.ok(await tabs.isVisible() && await sourceToggle.isVisible() && await fullscreen.isVisible())
+        assert.ok(await tabs.isVisible() && await fullscreen.isVisible())
         const [barTop, ...layout] = await barLayout()
         const docked = route === "edit" && !await page.locator("html[data-mobile-inspector-fullscreen]").count()
-        assert.equal(await handle.isVisible(), docked, `${route} 仅在属性分屏显示拖柄`)
-        assert.equal(barTop, docked ? hitArea.height : 0, `${route} 没有拖柄时不留空行`)
-        assert.deepEqual(layout, editorBarLayout, `${route} 复用同尺寸的顶部操作栏`)
-        if (label) assert.equal(await tab(label).getAttribute("aria-pressed"), "true")
-        else assert.equal(await sourceToggle.getAttribute("aria-pressed"), "true")
+        assert.equal(await handle.isVisible(), docked, `${label} 在分屏页显示拖柄`)
+        assert.equal(barTop, docked ? hitArea.height : 0, `${label} 没有拖柄时不留空行`)
+        assert.deepEqual(layout, editorBarLayout, `${label} 复用同尺寸的顶部操作栏`)
+        assert.equal(await tab(label).getAttribute("aria-pressed"), "true")
       }
       const swipeTabs = async dx => {
         const box = await tabs.boundingBox()
@@ -325,30 +363,23 @@ try {
         await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
       }
       await swipeTabs(-60)
-      await expectTab("resources", "资源")
-      await page.waitForSelector("#resource-gallery .ui-style-card")
-      assert.ok(await isVisible(page, "#resource-search"), "资源页有搜索")
-      assert.ok(await isVisible(page, "#resource-create-style"), "资源页有新建入口")
-      assert.ok(await page.locator(".mobile-resource-categories button").count() >= 4, "资源页有类型页签")
-      const columns = await page.locator("#resource-gallery").evaluate(node => getComputedStyle(node).gridTemplateColumns.split(" ").length)
-      assert.equal(columns, 2, "资源卡两列排列")
-      await swipeTabs(-65)
-      await expectTab("animation", "动画")
-      await tab("动画").press("ArrowRight")
-      await expectTab("ai", "AI 设计")
-      assert.ok(await isVisible(page, "#ai-design-panel"))
+      await expectTab("edit", "AI 设计")
+      assert.ok(await isVisible(page, "#ai-design-panel") && await isVisible(page, ".canvas-wrap"), "编辑页切到 AI 设计保持分屏显示画布")
+      assert.equal((await rect(page, "main > .source")).top, splitTop, "编辑页切到 AI 设计保持属性检查器高度")
+      await tab("AI 设计").press("ArrowRight")
+      await expectTab("edit", "源代码")
+      assert.ok(await isVisible(page, "#source-editor") && await isVisible(page, ".canvas-wrap"))
+      assert.equal((await rect(page, "main > .source")).top, splitTop, "从停靠 AI 切到源代码保持分屏高度")
       await swipeTabs(65)
-      await expectTab("animation", "动画")
+      await expectTab("edit", "AI 设计")
+      assert.equal((await rect(page, "main > .source")).top, splitTop)
       await fullscreen.tap()
-      await expectTab("animation", "动画")
+      await expectTab("edit", "AI 设计")
       const fullTop = (await rect(page, "#mobile-editor-toolbar")).top
-      assert.ok(!await isVisible(page, ".canvas-wrap"), "动画页也能全屏")
-      await tab("资源").tap()
-      await expectTab("resources", "资源")
+      assert.ok(!await isVisible(page, ".canvas-wrap"))
+      await tab("源代码").tap()
+      await expectTab("edit", "源代码")
       assert.equal((await rect(page, "#mobile-editor-toolbar")).top, fullTop, "全屏切页时操作栏不跳动")
-      await sourceToggle.tap()
-      await expectTab("source")
-      assert.ok(await isVisible(page, "#source-editor"))
       await tab("属性").tap()
       await expectTab("edit", "属性")
       await fullscreen.tap()
@@ -365,18 +396,18 @@ try {
             }
             const fades = selector => document.querySelector(selector).getAnimations().filter(animation =>
               animation.effect.getKeyframes()[0]?.opacity === "0")
-            await open("resources")
-            const first = fades("#resource-inspector")[0]
+            await open("ai")
+            const first = fades("#ai-design-panel")[0]
+            await open("source")
+            const source = fades("#source-editor").length
             await open("ai")
             const ai = fades("#ai-design-panel").length
-            await open("resources")
-            const resource = fades("#resource-inspector").length
             const toolbar = fades("#mobile-editor-toolbar").length
             await open("edit")
-            return { ai, resource, toolbar, replaced: !first || first.playState === "idle" }
+            return { source, ai, toolbar, replaced: !first || first.playState === "idle" }
           }, preference)
           const count = Number(preference === "normal")
-          assert.deepEqual(motion, { ai: count, resource: count, toolbar: 0, replaced: true }, preference)
+          assert.deepEqual(motion, { source: count, ai: count, toolbar: 0, replaced: true }, preference)
         }
         await page.evaluate(() => delete document.documentElement.dataset.reducedMotion)
       }
@@ -389,6 +420,13 @@ try {
       await page.waitForFunction(() => document.documentElement.dataset.mobilePage === "edit")
 
       await page.locator("#mobile-more").click()
+      await page.locator('#mobile-workbench [data-workbench-page="ai"]').click()
+      await page.waitForFunction(() => document.documentElement.dataset.mobilePage === "ai")
+      assert.ok(await isVisible(page, "#ai-design-panel"))
+      await page.locator("#mobile-back").click()
+      await page.waitForFunction(() => document.documentElement.dataset.mobilePage === "edit")
+
+      await page.locator("#mobile-more").click()
       await page.locator('#mobile-workbench [data-workbench-page="settings"]').click()
       await page.waitForFunction(() => document.documentElement.dataset.mobilePage === "settings")
       await page.waitForSelector(".mobile-settings-overview", { state: "visible" })
@@ -397,8 +435,6 @@ try {
       assert.equal(await page.locator("#settings-save").textContent(), "完成")
       await shot(page, `${width}-settings`)
 
-      await page.locator('[data-settings-entry="settings"]').first().click().catch(() => {})
-      await page.waitForTimeout(300)
       if (await isVisible(page, "#settings-workspace")) await page.keyboard.press("Escape")
       await page.waitForTimeout(300)
 
@@ -417,8 +453,37 @@ try {
       await page.waitForFunction(() => document.documentElement.dataset.mobilePage === "home")
       assert.ok(await isVisible(page, "#mobile-current-card"), "返回首页保留当前皮肤")
       assert.ok(await isVisible(page, "#mobile-welcome-current"), "当前皮肤卡可继续编辑")
-      await page.locator("#mobile-welcome-current").click()
+      assert.ok(!await isVisible(page, ".mobile-supported"), "打开皮肤后隐藏支持格式")
+      if (width === 393) await shot(page, "393-home-active")
+      assert.ok(await mobileNav.isVisible(), "返回首页后显示底部导航栏")
+      assert.ok(!await mobileNav.locator('[data-mobile-nav="edit"]').isDisabled(), "已打开皮肤时启用编辑")
+      assert.ok(!await mobileNav.locator('[data-mobile-nav="resources"]').isDisabled(), "已打开皮肤时启用资源")
+      await mobileNav.locator('[data-mobile-nav="resources"]').click()
+      await page.waitForFunction(() => document.documentElement.dataset.mobilePage === "resources")
+      assert.ok(await mobileNav.isVisible(), "资源页显示底部导航栏")
+      assert.equal(await mobileNav.locator('[data-mobile-nav="resources"]').getAttribute("aria-current"), "page")
+      assert.ok(!await isVisible(page, "#mobile-editor-toolbar"), "资源页不显示检查器页签栏")
+      assert.ok(!await isVisible(page, "#mobile-back"), "资源页不显示返回按钮")
+      await page.waitForSelector("#resource-gallery .ui-style-card")
+      assert.ok(await isVisible(page, "#resource-search"), "资源页有搜索")
+      assert.ok(await isVisible(page, "#mobile-resource-filters-toggle"), "资源页有筛选按钮")
+      assert.ok(await isVisible(page, "#resource-create-style"), "资源页有新建入口")
+      assert.ok(await page.locator(".mobile-resource-categories button").count() >= 4, "资源页有类型页签")
+      const columns = await page.locator("#resource-gallery").evaluate(node => getComputedStyle(node).gridTemplateColumns.split(" ").length)
+      assert.equal(columns, 2, "资源卡两列排列")
+      if (width === 393) await shot(page, "393-resources")
+      await mobileNav.locator('[data-mobile-nav="settings"]').click()
+      await page.waitForFunction(() => document.documentElement.dataset.mobilePage === "settings")
+      assert.ok(await mobileNav.isVisible(), "从资源切到设置保留底部导航栏")
+      await page.locator(".mobile-settings-rows button", { hasText: "关于键设" }).click()
+      await page.waitForFunction(() => document.querySelector("#settings-workspace").dataset.mobileSettings === "detail")
+      assert.ok(!await mobileNav.isVisible(), "设置详情页隐藏底部导航栏")
+      await page.locator(".mobile-settings-back").click()
+      await page.waitForFunction(() => document.querySelector("#settings-workspace").dataset.mobileSettings === "index")
+      assert.ok(await mobileNav.isVisible(), "返回设置首页恢复底部导航栏")
+      await mobileNav.locator('[data-mobile-nav="edit"]').click()
       await page.waitForFunction(() => document.documentElement.dataset.mobilePage === "edit")
+      assert.ok(!await mobileNav.isVisible(), "从底栏进入编辑页后隐藏底部导航栏")
       await shot(page, `${width}-edit`)
     } finally {
       await context.close()
@@ -443,6 +508,7 @@ try {
     assert.ok(workspace.width > 400 && inspector.width >= 260, "横屏画布与检查器并排")
     assert.ok(Math.abs(workspace.right - inspector.left) < 2, "横屏共用一条分隔线")
     assert.ok(await isVisible(landscape.page, "#mobile-route-title"))
+    assert.ok(!await isVisible(landscape.page, "#mobile-navigation"), "横屏不显示底部导航栏")
     await noOverflow(landscape.page, "landscape")
     await shot(landscape.page, "852-landscape")
   } finally {

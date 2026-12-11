@@ -1,4 +1,4 @@
-import { element } from "../dom-element"
+import { pickFiles } from "../dom-element"
 import { confirmDeletion } from "./ask"
 import { zipSync } from "fflate"
 import { decodeSound, isSoundPath, soundMimeType } from "../sounds"
@@ -63,15 +63,7 @@ export function chooseResourceReplacement(path: string): void {
   const extension = resourceReplacementExtension(path)
   if (!archive || !extension || !isEditing()) return
   const before = archive.getBytes(path)
-  const input = element("input")
-  input.type = "file"
-  input.accept = extension
-  input.hidden = true
-  resourceInspector.append(input)
-  input.addEventListener("cancel", () => input.remove(), { once: true })
-  input.addEventListener("change", () => {
-    const file = input.files?.[0]
-    input.remove()
+  void pickFiles({ accept: extension, host: resourceInspector }).then(([file]) => {
     if (!file || appState.archive !== archive || archive.getBytes(path) !== before || !isEditing()) return
     void runFileOperation("替换资源", async () => {
       try {
@@ -81,8 +73,7 @@ export function chooseResourceReplacement(path: string): void {
         throw error
       }
     })
-  }, { once: true })
-  input.click()
+  })
 }
 
 function selectedResourceFiles(): string[] {

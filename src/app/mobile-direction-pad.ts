@@ -1,10 +1,12 @@
 import type { Rect } from "../preview-items.ts"
 import { foregroundSlot } from "../preview-planes.ts"
 import { artworkGuard, artworkKeys } from "./canvas-layer-artwork"
-import { clearTransformDrafts, previewTransforms, renderOverlay, saveTransforms, transformFrames, type LayerEditFrame } from "./canvas-layer-transform"
-import { mobilePortraitQuery, preview } from "./canvas-interaction"
-import { mobileKeyNudge, mobileKeyNudgeHeading, quickInspector } from "./dom"
+import { clearTransformDrafts, layerStretchMargins, previewTransforms, renderOverlay, saveTransforms, stretchLayer, transformFrames, type LayerEditFrame } from "./canvas-layer-transform"
+import { inspectorPreviewLayer, mobileLayoutQuery, preview } from "./canvas-interaction"
+import { keyLayoutFieldsGroup, mobileKeyNudge, mobileKeyNudgeHeading } from "./dom"
 import { moveSelectedKeys } from "./key-editing"
+import { revealInspectorGroup, syncMobileInspectorGroups } from "./mobile-layout"
+import { field, section } from "./property-rows"
 import { appState } from "./state"
 
 type Move = {
@@ -61,30 +63,31 @@ export function wireMobileDirectionPad(
   editLayer: (action: () => Promise<unknown>) => void,
 ): () => void {
   const directions = { up: [0, -1], left: [-1, 0], right: [1, 0], down: [0, 1] } as const
-  const styleAnchor = quickInspector.querySelector(".inspector-filter-empty")!
-  const styleActions = document.createElement("div")
-  styleActions.id = "mobile-style-nudge"
+  const layerLayout = section("布局")
+  layerLayout.id = "mobile-layer-layout"
+  const layerNudge = document.createElement("div")
+  layerNudge.className = "ui-subsection"
+  layerLayout.append(layerNudge)
   const layoutCommands = mobileKeyNudgeHeading.nextElementSibling!
   const handle = mobileKeyNudge.querySelector<HTMLButtonElement>('[data-direction="center"]')!
   let drag: Drag | undefined
   let repeatTimer: number | undefined
   const canUsePad = () => !blocked() && !preview.editDrag && mobileKeyNudge.checkVisibility({ visibilityProperty: true })
-  const readyFrame = () => {
-    const frame = layerFrame()
-    if (!frame?.target || !frame.artwork || frame.artwork.empty) return
+  const canMoveLayer = (frame: LayerEditFrame) => {
+    if (!frame.target || !frame.artwork || frame.artwork.empty) return false
     const slot = foregroundSlot(frame.target.layer)
     if (slot !== undefined) {
       const format = appState.archive?.format
       const key = artworkKeys().find(({ section }) => section === frame.target?.section)
-      if (!key || key.foreRect || format === "bda" || format === "ssf" && slot !== 0) return
+      if (!key || key.foreRect || format === "bda" || format === "ssf" && slot !== 0) return false
     }
-    return frame
+    return true
   }
   const start = (): Move | undefined => {
     if (!canUsePad() || drag || preview.keyGeometryDraft || preview.layerDraft || preview.layerMoveDraft || preview.layerStretchDraft) return
     if (!preview.selectionLayer) return keyMove()
-    const frame = readyFrame()
-    if (!frame) return
+    const frame = layerFrame()
+    if (!frame || !canMoveLayer(frame)) return
     const check = artworkGuard()
     const transforms = (dx: number, dy: number) => transformFrames([frame], "move", dx, dy, false)
     const current = () => layerFrame() === frame
@@ -206,19 +209,82 @@ export function wireMobileDirectionPad(
     const step = event.shiftKey ? 10 : 1
     start()?.commit(x * step, y * step, event.repeat)
   })
+  let rendered: LayerEditFrame | undefined
+  let positionRow: HTMLElement | undefined
+  let stretchRow: HTMLElement | undefined
   const sync = () => {
     if (drag && (!drag.move.current() || !canUsePad())) reset()
-    const layer = mobilePortraitQuery.matches && Boolean(preview.selectionLayer)
-    if (layer && readyFrame()) {
-      if (styleActions.isConnected) return
-      styleActions.append(mobileKeyNudgeHeading, mobileKeyNudge)
-      styleAnchor.after(styleActions)
-    } else if (styleActions.isConnected) {
+    const layer = mobileLayoutQuery.matches && keyLayoutFieldsGroup.hidden && inspectorPreviewLayer()
+    const frame = layer ? layerFrame() : undefined
+    const sameTarget = frame && rendered && frame.target?.layer === rendered.target?.layer && frame.target?.section === rendered.target?.section
+    if (frame && (frame === rendered || sameTarget && !frame.artwork)) return
+
+    const movable = frame && canMoveLayer(frame)
+    const margins = frame && layerStretchMargins(frame)
+    if (movable && mobileKeyNudge.parentElement !== layerNudge) {
+      layerNudge.append(mobileKeyNudgeHeading, mobileKeyNudge)
+    } else if (!movable && mobileKeyNudge.parentElement === layerNudge) {
       layoutCommands.before(mobileKeyNudgeHeading)
       layoutCommands.after(mobileKeyNudge)
-      styleActions.remove()
+    }
+    if (!frame || !movable && !margins) {
+      rendered = undefined
+      if (layerLayout.isConnected) {
+        layerLayout.remove()
+        syncMobileInspectorGroups()
+      }
+      return
+    }
+
+    const focused = sameTarget && layerLayout.contains(document.activeElement) ? document.activeElement : undefined
+    const key = [frame.target?.layer, frame.target?.section]
+    positionRow?.remove()
+    stretchRow?.remove()
+    layerNudge.hidden = !movable
+    if (movable) {
+      const x = Math.round(frame.bounds.x), y = Math.round(frame.bounds.y)
+      positionRow = field({
+        key: "layer-position", label: "位置", rowKey: [...key, "position"],
+        spec: { kind: "parts", affixes: ["X", "Y"], values: [String(x), String(y)], step: 1 },
+        commit(values) {
+          if (frame !== layerFrame()) return
+          const dx = values[0] === "" ? 0 : Math.round(Number(values[0])) - x
+          const dy = values[1] === "" ? 0 : Math.round(Number(values[1])) - y
+          if (dx || dy) start()?.commit(dx, dy)
+        },
+      })
+      layerNudge.before(positionRow)
+    }
+    if (margins) {
+      stretchRow = field({
+        key: "layer-stretch", label: "拉伸边距", rowKey: [...key, "stretch"],
+        spec: { kind: "parts", affixes: ["左", "上", "右", "下"], values: margins.map(String), columns: 4, step: 1 },
+        commit(values, { index }) {
+          if (frame !== layerFrame() || blocked() || drag) return
+          const edit = stretchLayer(frame, margins.map((margin, side) =>
+            (index === undefined || index === side) && values[side] !== "" ? Number(values[side]) : margin))
+          if (!edit) {
+            if (index !== undefined) {
+              const input = stretchRow?.querySelectorAll("input")[index]
+              if (input) input.value = String(margins[index])
+            }
+            return
+          }
+          const check = artworkGuard()
+          editLayer(() => saveTransforms([edit], check))
+        },
+      })
+      layerNudge.before(stretchRow)
+    }
+    rendered = frame
+    if (!layerLayout.isConnected) {
+      keyLayoutFieldsGroup.before(layerLayout)
+      syncMobileInspectorGroups()
+      revealInspectorGroup("布局")
+    } else if (focused instanceof HTMLInputElement) {
+      const label = focused.getAttribute("aria-label")
+      Array.from(layerLayout.querySelectorAll("input")).find(input => input.getAttribute("aria-label") === label)?.focus({ preventScroll: true })
     }
   }
-  mobilePortraitQuery.addEventListener("change", sync)
   return sync
 }

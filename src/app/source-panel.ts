@@ -27,9 +27,15 @@ export function loadVisibleSourceEditor(): void {
   if (sourceEditor.hidden) return
   void source.load()
     .then(() => requestAnimationFrame(() => {
+      const scroller = sourceEditor.querySelector<HTMLElement>(".cm-scroller")
+      if (scroller) scroller.dataset.ignoreScrollActive = "true"
       source.requestMeasure()
       scrollSelectedSource()
       updateSourceHighlight()
+      if (scroller) requestAnimationFrame(() => {
+        delete scroller.dataset.ignoreScrollActive
+        scroller.classList.remove("scrollbar-active")
+      })
     }))
     .catch((error) => showError(error, "加载源码编辑器"))
 }

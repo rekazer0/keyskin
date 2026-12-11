@@ -3,7 +3,7 @@ import { foregroundSlot } from "../preview-planes.ts"
 // 修改时新建一个文字样式，追加到它的 foreStyles 末尾。
 import { type BdaPanel, type BdaStyleRef, bdaStyleRef } from "../bda.ts"
 import { addBdaStyle, updateBdaStyle } from "../bda-encode.ts"
-import { element } from "../dom-element.ts"
+import { segmentedControl } from "../dom-element.ts"
 import { appState } from "./state"
 import { inspectorPreviewLayer } from "./canvas-interaction"
 import { effectiveKeySection } from "./config-context"
@@ -55,17 +55,18 @@ export function renderBdaTextLayerSwitch(): void {
   keyTextLayerSwitch.hidden = !layers.hint.length
   if (!layers.hint.length) return
   const current = appState.bdaTextLayer === "hint" ? "hint" : "label"
-  for (const [layer, label] of [["label", "主文字"], ["hint", "提示文字"]] as const) {
-    const button = element("button")
-    button.type = "button"
-    button.textContent = label
-    button.setAttribute("aria-pressed", String(layer === current))
-    button.addEventListener("click", () => {
-      appState.bdaTextLayer = layer
-      populateKeyInspector()
-    })
-    keyTextLayerSwitch.append(button)
-  }
+  const group = segmentedControl(
+    [{ value: "label", label: "主文字" }, { value: "hint", label: "提示文字" }],
+    {
+      label: "文字层",
+      value: current,
+      onSelect: layer => {
+        appState.bdaTextLayer = layer as "label" | "hint"
+        populateKeyInspector()
+      },
+    },
+  )
+  keyTextLayerSwitch.append(...group.children)
 }
 
 /** The text a new layer shows: a letter or symbol key's own character; a function key starts empty. */

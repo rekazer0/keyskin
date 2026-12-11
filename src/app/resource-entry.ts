@@ -30,6 +30,7 @@ async function ensureResourceWorkspace(): Promise<ResourceBundles> {
     import("./resource-wiring"),
   ]).then(([inspector, page, navigation, transfer, grid, wiring]) => {
     wiring.wireResourceWorkspace()
+    inspector.wireResourceInspector()
     bundles = { inspector, page, navigation, transfer, grid }
     return bundles
   }).catch((error) => {

@@ -34,6 +34,7 @@ export type SsfLibraryAnimation = {
 }
 export type StyleLibraryPayload = {
   recentStyles?: string[]
+  rawLabels?: boolean
   ssfAnimation?: SsfLibraryAnimation
   session?: string
   sliceBack: boolean
@@ -413,7 +414,7 @@ function previewLibraryItem(card: HTMLElement, selected: LibraryTarget): void {
       libraryPreviewImage.append(canvas)
     }
   }
-  $("#style-library-preview-title").textContent = selected.imagePath?.split("/").pop() ?? (sound?.label ?? `样式 ${style?.label ?? selected.styleID}`)
+  $("#style-library-preview-title").textContent = selected.imagePath?.split("/").pop() ?? (sound?.label ?? (library.rawLabels ? (style?.label ?? selected.styleID ?? "") : `样式 ${style?.label ?? selected.styleID}`))
   $("#style-library-preview-meta").textContent = selected.imagePath ?? (style?.kind === "anim" ? style.summary ?? "" : sound?.filename ?? style?.sound ?? "")
   const compatible = selected.imagePath ? library.imagesCompatible : library.imageSelection ? style?.kind === "image" : Boolean(style?.compatible ?? sound)
   const replacing = Boolean(selected.styleID && library.replaceReferences)
@@ -518,7 +519,7 @@ function libraryCards(payload: StyleLibraryPayload | undefined, chooser: boolean
   }
   return payload.styles.filter(style => (libraryFilter !== "recent" || payload.recentStyles?.includes(style.styleID)) && styleMatches({ ...style, search: [style.styleID, style.label, style.info, style.summary, ...style.imagePaths].join(" ") }, libraryKind, libraryFilter === "recent" ? "all" : libraryFilter, query)).map((style) => ({ key: style.styleID, build: () => {
     const card = styleCard({
-      id: style.styleID, label: payload.ssfAnimation ? style.label : `STYLE${style.label}`, info: style.info, kind: style.kind,
+      id: style.styleID, label: payload.rawLabels || payload.ssfAnimation ? style.label : `STYLE${style.label}`, info: style.info, kind: style.kind,
       draw: (canvas, highlighted) => style.kind === "text"
         ? textStyleSample(canvas, libraryTextResolver(style), style.styleID, highlighted)
         : loadLibraryStyle(style).then(() => drawLibraryVisual(canvas, style.visuals[Number(highlighted)], Boolean(payload.foreground))),
@@ -553,7 +554,7 @@ function renderLibrary(): void {
     button.setAttribute("aria-pressed", String(button.dataset.libraryMode === libraryMode))
     button.disabled = (sound || animationOnly) && button.dataset.libraryMode === "images"
   }
-  libraryModes.hidden = chooser || sound || Boolean(payload?.initialImages)
+  libraryModes.hidden = chooser || sound || Boolean(payload?.initialImages) || Boolean(payload?.rawLabels && !payload.imagesCompatible)
   libraryKinds.replaceChildren(styleFilterButtons(styleTypeOptions, "libraryKind", libraryKind, value => {
     if (value === libraryKind) return
     libraryKind = value
@@ -562,8 +563,8 @@ function renderLibrary(): void {
   for (const button of libraryButtons("[data-library-kind]")) button.disabled = animationOnly && button.dataset.libraryKind !== "anim"
   const usageOptions = [...styleUsageOptions, ...(payload?.recentStyles?.length && !images ? [["recent", "最近使用"] as const] : [])]
   libraryFilters.replaceChildren(styleFilterButtons(usageOptions, "libraryFilter", libraryFilter, value => { libraryFilter = value; renderLibrary() }))
-  libraryKinds.hidden = images || sound
-  libraryFilters.hidden = sound
+  libraryKinds.hidden = images || sound || Boolean(payload?.rawLabels)
+  libraryFilters.hidden = sound || Boolean(payload?.rawLabels && !payload.styles.some(s => s.categories.length))
   const query = search.value.trim().toLowerCase().replace(/^#/, "")
   const cards = libraryCards(payload, chooser, images, query)
   libraryItems = payload && !chooser && !images && payload.canAdd && payload.editable
@@ -703,12 +704,6 @@ $("#style-library-preview-close").addEventListener("click", closeLibraryPreview)
 bindListboxKeys(libraryGrid, (card) => {
   card.click()
   card.focus()
-})
-// ⌘D 复制选中的样式（与侧栏样式列表一致）。
-libraryGrid.addEventListener("keydown", (event) => {
-  if (event.key.toLowerCase() !== "d" || !(event.metaKey || event.ctrlKey) || libraryDuplicate.disabled) return
-  event.preventDefault()
-  libraryDuplicate.click()
 })
 // 网页端没有原生标题栏，关闭按钮和 Esc 都交给主页面收起弹窗。
 const closeButton = $("#picker-close") as HTMLButtonElement

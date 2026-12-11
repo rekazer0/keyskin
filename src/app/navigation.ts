@@ -85,7 +85,7 @@ export function selectFile(
     }).catch(error => showError(error, "加载动画检查器"))
   }
   const enteringAnimation = (resourceMode === "motion" || resourceMode === "particle") && !preview.animationView &&
-    (appState.archive?.format === "bdi" || appState.archive?.format === "bds" || appState.archive?.format === "sxi")
+    (appState.archive?.format === "bdi" || appState.archive?.format === "bds" || appState.archive?.format === "sxi" || appState.archive?.format === "ssf")
   const pickedKeys = enteringAnimation && appState.selectedPath === appState.layoutPath ? [...appState.selectedKeySections] : []
   if (enteringAnimation && appState.selectedCandidate) canvasWrap.dataset.animationComponent = candidateComposition.hidden && appState.selectedCandidate !== "input" ? "SWITCH" : "CAND"
   else if (path !== appState.selectedPath) delete canvasWrap.dataset.animationComponent

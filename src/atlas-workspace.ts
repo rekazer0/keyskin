@@ -1,7 +1,7 @@
-import { bindListboxKeys, element, iconButton } from "./dom-element.ts"
+import { actionButton, bindListboxKeys, element, iconButton } from "./dom-element.ts"
 import { createIcon } from "./icons.ts"
 import { closeDialog } from "./motion.ts"
-import { bindDialog } from "./app/ask.ts"
+import { bindDialog, createDialog, syncMobileDialogActions } from "./dialog.ts"
 import { wheelZoomFactor } from "./wheel-zoom"
 import { tilePreviewDestination, type TileSlice } from "./tiles"
 import "./atlas-workspace.css"
@@ -9,7 +9,7 @@ import "./atlas-workspace.css"
 type AtlasState = {
   active: boolean
   preview: boolean
-  reference?: { saveAs(): string | undefined }
+  reference?: { allStyles?(): void; saveAs?(): string | undefined }
   styleActive: boolean
   soundActive: boolean
   styleSelected: boolean
@@ -27,6 +27,8 @@ type AtlasState = {
   editable: boolean
   canUpload: boolean
   bda: boolean
+  ssf?: boolean
+  canStretch?: boolean
   guides: boolean
 }
 
@@ -153,7 +155,7 @@ export function createAtlasWorkspace(actions: {
     if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
     if (save.disabled || state?.feedback) return event.preventDefault()
     if ((event.submitter as HTMLButtonElement | null)?.value !== "save-as") return
-    const error = state?.reference?.saveAs()
+    const error = state?.reference?.saveAs?.()
     if (!error) return
     event.preventDefault()
     status.classList.add("ui-field-error")
@@ -357,7 +359,8 @@ export function createAtlasWorkspace(actions: {
     desktopEditor = isDesktopEditor()
     const mobileEditor = portrait.matches && Boolean(next.selectSlice)
     editorActive = Boolean(next.path) && (Boolean(next.reference) || (desktopEditor || mobileEditor) && next.active)
-    allStyles.hidden = saveAs.hidden = !next.reference
+    allStyles.hidden = !next.reference?.allStyles
+    saveAs.hidden = !next.reference?.saveAs
     upload.hidden = !next.canUpload
     syncWriteActions()
     const mobileAtlas = portrait.matches && editorActive
@@ -365,23 +368,15 @@ export function createAtlasWorkspace(actions: {
       if (dialog.dataset.mobileAtlas !== "true") dialog.dataset.mobileAtlas = "true"
     } else delete dialog.dataset.mobileAtlas
     back.hidden = !mobileAtlas || Boolean(next.reference)
-    const actionHost = mobileAtlas ? headerActions : footer
-    if (cancel.parentElement !== actionHost) {
-      if (mobileAtlas) {
-        headerActions.append(cancel, save)
-        body.append(imageParameters)
-      } else {
-        saveAs.before(cancel)
-        footer.append(save)
-        headerActions.after(imageParameters)
-      }
-    }
+    syncMobileDialogActions({ mobile: mobileAtlas, headerHost: headerActions, footer, cancel, save, beforeCancel: saveAs })
+    if (mobileAtlas && imageParameters.parentElement !== body) body.append(imageParameters)
+    else if (!mobileAtlas && imageParameters.previousElementSibling !== headerActions) headerActions.after(imageParameters)
     if (mobileAtlas && tilePreview.parentElement !== result) result.append(tilePreview)
     else if (!mobileAtlas && tilePreview.parentElement === result) tilePreviewHome.after(tilePreview)
     result.hidden = !mobileAtlas || !next.selected
     if (mobileAtlas && next.selected) result.firstElementChild!.textContent = next.selected.inner ? "拉伸结果" : "切片预览"
 
-    sliceList.hidden = !editorActive || !next.selectSlice || !next.slices.length
+    sliceList.hidden = !editorActive || !next.selectSlice || !next.slices.length || Boolean(next.ssf)
     if (!sliceList.hidden) {
       const artwork = next.artwork
       const url = artwork instanceof HTMLImageElement ? artwork.src : next.path
@@ -412,8 +407,8 @@ export function createAtlasWorkspace(actions: {
       }
     }
     extras.hidden = !desktopEditor || !next.active || !next.preview
-    imageParameters.hidden = !next.selected || Boolean(next.reference) || next.dirty
-    const message = next.feedback || (next.dirty ? "有未保存的切片修改" : "")
+    imageParameters.hidden = !next.selected || Boolean(next.reference) || next.dirty || Boolean(next.ssf)
+    const message = next.feedback || (next.dirty ? (next.ssf ? "有未保存的图片修改" : "有未保存的切片修改") : "")
     status.classList.toggle("ui-field-error", Boolean(next.feedback))
     if (status.textContent !== message) status.textContent = message
     const libraryActive = desktopEditor && (next.active || next.styleActive || next.soundActive)
@@ -457,13 +452,18 @@ export function createAtlasWorkspace(actions: {
     sliceSize.textContent = slice ? `${slice.source[2]} × ${slice.source[3]}` : ""
     title.textContent = next.path.split("/").pop() || "图片"
     title.title = next.path
-    meta.textContent = next.path ? mobileAtlas ? `${next.slices.length} 个切片` : `${next.width} × ${next.height} · ${next.slices.length} 个切片` : ""
+    meta.textContent = next.path ? next.ssf ? `${next.width} × ${next.height}` : mobileAtlas ? `${next.slices.length} 个切片` : `${next.width} × ${next.height} · ${next.slices.length} 个切片` : ""
+    sourceHeading.textContent = next.ssf ? "图片区域" : "切片区域"
+    const modeControl = toolbar.querySelector<HTMLElement>(".tile-mode-control")
+    if (modeControl) modeControl.hidden = Boolean(next.ssf)
+    const canStretch = !next.bda && (!next.ssf || Boolean(next.canStretch))
     toggle.checked = Boolean(slice?.inner)
-    toggle.disabled = !slice || !next.editable || next.bda
-    stretch.hidden = next.bda
+    toggle.disabled = !slice || !next.editable || !canStretch
+    stretch.hidden = !canStretch
     copy.disabled = !next.editable
     create.disabled = folder.disabled = !next.editable
-    autoSlice.disabled = !next.path || !next.editable || next.bda
+    autoSlice.hidden = Boolean(next.ssf)
+    autoSlice.disabled = !next.path || !next.editable || next.bda || Boolean(next.ssf)
     const historyFocus = document.activeElement
     undo.hidden = redo.hidden = !editorActive
     undo.disabled = !next.editable || !next.canUndo
@@ -486,18 +486,16 @@ export function createAtlasWorkspace(actions: {
 
 /** 新建图片：.ui-dialog，校验错误显示在框内，通过前不关闭。 */
 function atlasCreateDialog(create: (name: string, width: number, height: number) => string | undefined): { open(): void } {
-  const dialog = element("dialog", "ui-dialog")
-  dialog.id = "atlas-create-dialog"
-  dialog.dataset.size = "sm"
-  dialog.setAttribute("aria-label", "新建图片")
-  const form = element("form", "ui-form")
-  form.method = "dialog"
-  const header = element("header", "ui-dialog-header")
-  const text = element("div")
-  text.append(Object.assign(element("h2"), { textContent: "新建图片" }), Object.assign(element("p"), { textContent: "透明 PNG" }))
-  header.append(text)
+  const { dialog, form, body, footer, focusDefault } = createDialog({
+    id: "atlas-create-dialog",
+    title: "新建图片",
+    subtitle: "透明 PNG",
+    size: "sm",
+    formClass: "ui-form",
+    ephemeral: false,
+  })
   const input = (name: string, label: string, value: string, type = "text") => {
-    const control = Object.assign(element("input"), { name, value, type, required: true })
+    const control = Object.assign(element("input", "ui-input"), { name, value, type, required: true })
     control.setAttribute("aria-label", label)
     if (type === "number") Object.assign(control, { min: "1", max: "8192" })
     return control
@@ -508,32 +506,34 @@ function atlasCreateDialog(create: (name: string, width: number, height: number)
     return row
   }
   const name = input("name", "图片名称", "image.png")
-  name.autofocus = true
   const width = input("width", "图片宽度", "512", "number")
   const height = input("height", "图片高度", "512", "number")
   const error = element("p", "ui-field-error")
   error.setAttribute("role", "alert")
   error.hidden = true
-  const body = element("div", "ui-dialog-body")
   body.append(field("名称", name), field("宽", width), field("高", height), error)
-  const footer = element("footer", "ui-dialog-footer")
-  const cancel = Object.assign(element("button", "ui-button"), { value: "cancel", formNoValidate: true, textContent: "取消" })
-  const confirm = Object.assign(element("button", "ui-button"), { value: "create", textContent: "新建" })
-  confirm.dataset.variant = "primary"
+  const cancel = actionButton("取消", { onClick: () => void closeDialog(dialog, "cancel") })
+  const confirm = Object.assign(actionButton("新建", { type: "submit", variant: "primary" }), { value: "create" })
   footer.append(cancel, confirm)
-  form.append(header, body, footer)
-  dialog.append(form)
   form.addEventListener("submit", (event) => {
     if (event.submitter !== confirm) return
     event.preventDefault()
     const message = create(name.value.trim(), Number(width.value), Number(height.value))
     error.textContent = message ?? ""
     error.hidden = !message
-    if (!message) closeDialog(dialog)
+    if (!message) void closeDialog(dialog)
   })
   form.addEventListener("input", () => { error.hidden = true })
-  bindDialog(dialog)
   document.body.append(dialog)
-  return { open: () => { error.hidden = true; dialog.showModal() } }
+  return {
+    open: () => {
+      name.value = "image.png"
+      width.value = "512"
+      height.value = "512"
+      error.hidden = true
+      dialog.showModal()
+      focusDefault()
+    },
+  }
 }
 

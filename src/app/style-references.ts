@@ -21,7 +21,7 @@ import { populateKeyInspector, updateBdaAppearanceStyleRef } from "./key-inspect
 import { keySoundSample, palmStyleAnimationStates } from "./style-card-preview"
 import { styleKindIcon, styleReferenceAddButton, styleReferenceCard, textStyleSample, type StyleReferenceState } from "../style-card"
 import { asObject, type Json } from "../json-value.ts"
-import { chooseReferenceValue } from "./ask"
+import { chooseSoundFile } from "./sound-field"
 import { commitBytes, commitTextChanges, isEditing, updateDirty } from "./edit-history"
 import { refreshPreview } from "./preview-render"
 import { showError } from "./file-operations"
@@ -461,7 +461,7 @@ function chooseStyleSoundFile(styleID: string): void {
   const mode = theme.value, direction = orientation.value
   const current = styleSoundFile(styleID) ?? ""
   const files = [...new Set(soundResourcePaths(archive.names(), mode, direction).map(path => path.split("/").pop()!))]
-  chooseReferenceValue("音效", current, files.map(file => [file, file]), value => {
+  chooseSoundFile(current, files, value => {
     if (appState.archive !== archive || theme.value !== mode || orientation.value !== direction || !isEditing()) return
     if (value === current || styleSoundFile(styleID) !== (current || undefined)) return
     if (archive.format === "sxi") palmInspector!.editSxi(skin => {

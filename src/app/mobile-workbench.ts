@@ -1,6 +1,6 @@
 import { closeDialog } from "../motion"
-import { element } from "../dom-element"
-import { bindDialog } from "./ask"
+import { element, selectControl, segmentedControl } from "../dom-element"
+import { bindDialog, createDialog } from "../dialog"
 import { appState } from "./state"
 import { $, device, mobileWorkbench, mobileWorkbenchContext, orientation, previewModes, previewLayerPress, previewLayout, theme, mode } from "./dom"
 import { loadShareDialog as openShareDialog } from "./export-entry"
@@ -57,31 +57,23 @@ function syncWorkbench(): void {
   sourceMeta.textContent = sourceName || appState.selectedPath?.split("/").pop() || "当前文件"
   const aiMeta = $("#workbench-ai-meta")
   const model = $("#ai-design-model") as HTMLSelectElement | null
-  aiMeta.textContent = model?.value ? "已连接模型" : "对话与草稿"
+  aiMeta.textContent = model?.value ? "已连接模型" : "对话设计"
   for (const button of mobileWorkbench.querySelectorAll<HTMLButtonElement>("[data-workbench-page]")) {
     const page = button.dataset.workbenchPage
     if (page === "settings") continue
     button.disabled = !loaded && page !== "resources"
   }
-  const animation = mobileWorkbench.querySelector<HTMLButtonElement>("[data-workbench-page='animation']")
-  if (animation) animation.disabled = !loaded
-  const source = mobileWorkbench.querySelector<HTMLButtonElement>("[data-workbench-page='source']")
-  if (source) source.disabled = !loaded
-  const ai = mobileWorkbench.querySelector<HTMLButtonElement>("[data-workbench-page='ai']")
-  if (ai) ai.disabled = !loaded
 }
 
 export function openCanvasOptions(): void {
-  const dialog = element("dialog", "ui-dialog ui-mobile-sheet ui-canvas-options")
-  dialog.dataset.variant = "canvas-options"
-  dialog.setAttribute("aria-label", "画布选项")
-  const form = element("form")
-  form.method = "dialog"
-  const header = element("header", "ui-dialog-header")
-  const copy = element("div")
-  copy.append(Object.assign(element("h2"), { textContent: "画布选项" }), Object.assign(element("p"), { textContent: "设备、外观与编辑辅助" }))
-  header.append(copy)
-  const body = element("div", "ui-dialog-body")
+  const { dialog, body, focusDefault } = createDialog({
+    title: "画布选项",
+    subtitle: "设备、外观与编辑辅助",
+    variant: "canvas-options",
+    mobileSheet: true,
+    className: "ui-canvas-options",
+    footer: false,
+  })
   const row = (label: string, control: HTMLElement) => {
     const field = element("div", "ui-field")
     field.append(Object.assign(element("span"), { textContent: label }), control)
@@ -89,22 +81,23 @@ export function openCanvasOptions(): void {
     return field
   }
   const segmented = (label: string, select: HTMLSelectElement, choices?: readonly [string, string][]) => {
-    const group = element("div", "ui-segmented")
-    group.setAttribute("role", "group")
-    group.setAttribute("aria-label", label)
-    const options = choices ?? Array.from(select.options).map(option => [option.value, option.textContent?.trim() ?? option.value] as const)
-    const buttons = options.map(([value, text]) => {
-      const button = element("button")
-      button.type = "button"
-      button.textContent = text
-      button.addEventListener("click", async () => {
-        await selectChoice(select, value)
-        for (const [index, sibling] of buttons.entries()) sibling.setAttribute("aria-pressed", String(options[index][0] === select.value))
-      })
-      group.append(button)
-      return button
+    const items = (choices ?? Array.from(select.options, option => [option.value, option.textContent?.trim() ?? option.value] as const))
+      .map(([value, text]) => ({ value, label: text }))
+    const group = segmentedControl(items, {
+      label,
+      value: select.value,
+      onSelect: value => {
+        const sync = () => {
+          const buttons = [...group.querySelectorAll<HTMLButtonElement>("button")]
+          for (const [index, button] of buttons.entries()) {
+            button.setAttribute("aria-pressed", String(items[index]?.value === select.value))
+          }
+        }
+        const pending = selectChoice(select, value)
+        sync()
+        void pending.finally(sync)
+      },
     })
-    for (const [index, button] of buttons.entries()) button.setAttribute("aria-pressed", String(options[index][0] === select.value))
     row(label, group)
     return group
   }
@@ -128,29 +121,28 @@ export function openCanvasOptions(): void {
   })
   pressObserver.observe(previewLayerPress, { attributes: true, attributeFilter: ["aria-pressed", "hidden"] })
 
-  const deviceField = element("span", "ui-input ui-select")
-  const deviceSelect = device.cloneNode(true) as HTMLSelectElement
-  deviceSelect.removeAttribute("id")
-  deviceSelect.value = device.value
-  deviceSelect.addEventListener("change", () => selectChoice(device, deviceSelect.value))
-  deviceField.append(deviceSelect)
+  const { root: deviceField } = selectControl(
+    Array.from(device.options, option => [option.value, option.textContent?.trim() ?? option.value] as const),
+    { label: device.getAttribute("aria-label") ?? "设备与画布背景", value: device.value, onChange: value => void selectChoice(device, value) },
+  )
   row("设备与背景", deviceField)
   segmented("方向", orientation)
   segmented("外观", theme)
 
   const modeItems = [...previewModes.querySelectorAll<HTMLButtonElement>("[data-preview-mode]")]
   const modeNames: Record<string, string> = { default: "默认", overview: "全局", flat: "图层", "3d": "3D" }
-  const modeChoices = element("div", "ui-segmented")
-  modeChoices.setAttribute("role", "group")
-  modeChoices.setAttribute("aria-label", "预览模式")
-  const modeButtons = modeItems.map(item => {
-    const button = element("button")
-    button.type = "button"
-    button.textContent = modeNames[item.dataset.previewMode ?? ""] ?? item.textContent?.trim() ?? ""
-    button.addEventListener("click", () => item.click())
-    modeChoices.append(button)
-    return button
-  })
+  const modeChoices = segmentedControl(
+    modeItems.map((item, index) => ({
+      value: item.dataset.previewMode ?? String(index),
+      label: modeNames[item.dataset.previewMode ?? ""] ?? item.textContent?.trim() ?? "",
+    })),
+    {
+      label: "预览模式",
+      value: modeItems.find(item => item.ariaChecked === "true")?.dataset.previewMode ?? "",
+      onSelect: value => { modeItems.find(item => item.dataset.previewMode === value)?.click() },
+    },
+  )
+  const modeButtons = [...modeChoices.querySelectorAll<HTMLButtonElement>("button")]
   const syncModes = () => modeButtons.forEach((button, index) => button.setAttribute("aria-pressed", String(modeItems[index]?.ariaChecked === "true")))
   const modeObserver = new MutationObserver(syncModes)
   for (const item of modeItems) modeObserver.observe(item, { attributes: true, attributeFilter: ["aria-checked"] })
@@ -159,28 +151,18 @@ export function openCanvasOptions(): void {
   toggle("辅助线与安全区", appState.guidesVisible, setGuidesVisible)
   toggle("单指拖动平移", !appState.previewPanLocked, value => setPreviewPanLocked(!value))
 
-  const zoom = element("div", "ui-segmented")
-  zoom.setAttribute("role", "group")
-  zoom.setAttribute("aria-label", "画布缩放")
-  for (const [label, fit] of [["恢复到 100%", false], ["适配画布", true]] as const) {
-    const button = element("button")
-    button.type = "button"
-    button.textContent = label
-    button.addEventListener("click", () => resetPreviewViewport(fit))
-    zoom.append(button)
-  }
+  const zoom = segmentedControl(
+    [{ value: "reset", label: "恢复到 100%" }, { value: "fit", label: "适配画布" }],
+    { label: "画布缩放", variant: "actions", onSelect: value => resetPreviewViewport(value === "fit") },
+  )
   row("缩放", zoom)
 
-  form.append(header, body)
-  dialog.append(form)
-  bindDialog(dialog)
   dialog.addEventListener("close", () => {
     modeObserver.disconnect()
     pressObserver.disconnect()
-    dialog.remove()
     $("#mobile-canvas-options")?.focus({ preventScroll: true })
   }, { once: true })
   document.body.append(dialog)
   dialog.showModal()
-  dialog.querySelector<HTMLButtonElement>(".ui-dialog-header > .ui-icon-button")?.focus()
+  focusDefault()
 }

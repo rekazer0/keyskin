@@ -8,25 +8,30 @@ import { exportTargets, isTauri, LARGE_SKIN_BYTES } from "./canvas-interaction"
 import { operationError, operationErrorDetail, operationErrorLog, operationLogText } from "../operations.ts"
 import { clientLog, flushClientLogs } from "../client-log.ts"
 import { ask } from "./ask.ts"
-import { animateProgress, closeDialog } from "../motion.ts"
+import { animateProgress, closeDialog, initDisclosureReveal } from "../motion.ts"
 import { writeNativePath } from "./archive-io"
 import { replaceImagePreviewURL } from "../image-preview.ts"
 import { createIcon } from "../icons.ts"
 import { type TileRect } from "../tiles.ts"
 import { atlasCanvas, workspaceImageEmpty, workspaceImageError } from "./dom"
-import { drawAtlas } from "./tile-editing-entry"
+import { ensureTileEditing } from "./tile-editing-entry"
 
-export async function resizePng(bytes: Uint8Array, xRatio: number, yRatio: number): Promise<Uint8Array> {
-  const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes).buffer], { type: "image/png" }))
-  const canvas = document.createElement("canvas")
-  canvas.width = Math.max(1, Math.round(bitmap.width * xRatio))
-  canvas.height = Math.max(1, Math.round(bitmap.height * yRatio))
-  canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-  bitmap.close()
+export async function canvasToPngBytes(canvas: HTMLCanvasElement, errorMessage = "PNG 导出失败"): Promise<Uint8Array> {
   const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((value) => value ? resolve(value) : reject(new Error("PNG 缩放失败")), "image/png")
+    canvas.toBlob((value) => value ? resolve(value) : reject(new Error(errorMessage)), "image/png")
   })
   return new Uint8Array(await blob.arrayBuffer())
+}
+
+export async function resizePng(bytes: Uint8Array, xRatio: number, yRatio: number): Promise<Uint8Array> {
+  const bitmap = await pngImage(bytes)
+  try {
+    const width = Math.max(1, Math.round(bitmap.width * xRatio))
+    const height = Math.max(1, Math.round(bitmap.height * yRatio))
+    return await composePng(width, height, [{ image: bitmap, rect: [0, 0, width, height] }])
+  } finally {
+    bitmap.close()
+  }
 }
 
 export function pngImage(bytes: Uint8Array): Promise<ImageBitmap> {
@@ -43,10 +48,7 @@ export async function composePng(width: number, height: number, layers: Readonly
     if (source) context?.drawImage(image, ...source, ...rect)
     else context?.drawImage(image, ...rect)
   }
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((value) => value ? resolve(value) : reject(new Error("PNG 缩放失败")), "image/png")
-  })
-  return new Uint8Array(await blob.arrayBuffer())
+  return canvasToPngBytes(canvas, "PNG 缩放失败")
 }
 
 // 按面板精确尺寸拉伸素材图
@@ -61,13 +63,16 @@ export async function fitPngTo(bytes: Uint8Array, width: number, height: number)
 
 // 复用 fitPngTo 的解码方式，读取像素后只保留 alpha 掩码用于按键网格检测
 export async function decodePngMask(bytes: Uint8Array): Promise<{ width: number; height: number; mask: Uint8Array; pixels: Uint8ClampedArray }> {
-  const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes).buffer], { type: "image/png" }))
+  const bitmap = await pngImage(bytes)
   const canvas = document.createElement("canvas")
-  canvas.width = bitmap.width
-  canvas.height = bitmap.height
   const context = canvas.getContext("2d", { willReadFrequently: true })
-  context?.drawImage(bitmap, 0, 0)
-  bitmap.close()
+  try {
+    canvas.width = bitmap.width
+    canvas.height = bitmap.height
+    context?.drawImage(bitmap, 0, 0)
+  } finally {
+    bitmap.close()
+  }
   if (!context) throw new Error("无法读取图片像素")
   const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
   return { width: canvas.width, height: canvas.height, mask: alphaMask(pixels, canvas.width, canvas.height), pixels }
@@ -117,6 +122,7 @@ let logWired = false
 function wireFileOperationLog(): void {
   if (logWired) return
   logWired = true
+  initDisclosureReveal(fileOperationLog)
   fileOperationLog.addEventListener("toggle", () => {
     if (fileOperationLog.open) scrollOperationLog()
   })
@@ -410,7 +416,8 @@ export function showWorkspaceImage(bytes: Uint8Array | undefined, label = "皮�
     appState.assetURL = replaceImagePreviewURL(appState.assetURL, bytes)
   }
   if (workspaceImage.src !== appState.assetURL) {
-    clearImagePreviewError()
+    atlasCanvas.hidden = true
+    workspaceImageError.hidden = true
     workspaceImage.src = appState.assetURL
     assetImage.src = appState.assetURL
   }
@@ -445,15 +452,15 @@ export function percentProgress(start: number, end: number, detail: string): (fr
   }
 }
 
-/**
- * Shows a button in the progress dialog and resolves once it is tapped (true) or the dialog is dismissed
- * (false). `onTap` runs inside the tap's click handler, while its user activation is still live.
- */
-export function clearImagePreviewError(): void {
-  atlasCanvas.hidden = false
-  assetImage.hidden = false
-  workspaceImageError.hidden = true
-  drawAtlas()
+export function showLoadedWorkspaceImage(): void {
+  const src = workspaceImage.src
+  void ensureTileEditing().then((mod) => {
+    if (workspaceImage.src !== src || !workspaceImage.complete || !workspaceImage.naturalWidth) return
+    atlasCanvas.hidden = false
+    assetImage.hidden = false
+    workspaceImageError.hidden = true
+    mod.drawAtlas()
+  }).catch((error) => showError(error, "加载图片预览"))
 }
 
 export function showImagePreviewError(): void {
@@ -467,6 +474,10 @@ export function hideImageWorkspace(): void {
   deviceShell.hidden = false
 }
 
+/**
+ * Shows a button in the progress dialog and resolves once it is tapped (true) or the dialog is dismissed
+ * (false). `onTap` runs inside the tap's click handler, while its user activation is still live.
+ */
 export function waitForTap(detail: string, action: string | HTMLAnchorElement, onTap?: () => void | Promise<boolean>): Promise<boolean> {
   return new Promise((resolve, reject) => {
     showFileOperationProgress()

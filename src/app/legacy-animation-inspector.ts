@@ -16,8 +16,8 @@ import {
 } from "../animation-inspector.ts"
 import { baiduConfigControl } from "../baidu-config-controls.ts"
 import { field, section, type FieldSpec } from "./property-rows"
-import { decodeFrames } from "../native-motion.ts"
-import { element } from "../dom-element.ts"
+import { animatedImageMimeType, decodeFrames } from "../native-motion.ts"
+import { pickFiles } from "../dom-element.ts"
 import { normalizeArchivePath } from "../font-files.ts"
 import { readLegacyAnimationFile } from "./legacy-animation-files"
 import { MAX_ARCHIVE_BYTES, safePath } from "../skin-zip.ts"
@@ -49,7 +49,7 @@ import {
 import { preview } from "./canvas-interaction"
 import { visualResolver } from "./document-context"
 import { legacyAnimationConfigPath, setSourceValue, styleConfigPath } from "./config-context"
-import { commitBytes, commitText, commitTextChanges, isEditing, updateDirty, updateHistoryButtons } from "./edit-history"
+import { commitBytes, commitText, commitTextChanges, groupUndoChanges, isEditing, updateDirty } from "./edit-history"
 import { runFileOperation, showFileOperationProgress, updateFileOperationProgress } from "./file-operations"
 import { renderFiles } from "./file-tree"
 import { addStyle, availableStyleIDs, editStyleConfig, openAnimationStylePicker, refreshStyleReferenceThumbnails, styleConfigDocument, styleKind } from "./style-picker"
@@ -158,15 +158,7 @@ function uploadMissingGif(path: string): void {
   if (!archive || !isEditing() || archive.getBytes(path)) return
   const revision = archive.revision
   const valid = () => appState.archive === archive && archive.revision === revision && isEditing()
-  const input = element("input")
-  input.type = "file"
-  input.accept = ".gif,image/gif"
-  input.hidden = true
-  document.body.append(input)
-  input.addEventListener("cancel", () => input.remove(), { once: true })
-  input.addEventListener("change", () => {
-    const file = input.files?.[0]
-    input.remove()
+  void pickFiles({ accept: ".gif,image/gif" }).then(([file]) => {
     if (!file || !valid()) return
     void runFileOperation("上传 GIF", async () => {
       showFileOperationProgress()
@@ -185,8 +177,7 @@ function uploadMissingGif(path: string): void {
       updateDirty()
       return true
     })
-  }, { once: true })
-  input.click()
+  })
 }
 
 /** ANIM_PATH 是 anim.ini 旁（或 res 里）的 gif / webp / png：图片卡片，名称可选现有文件。 */
@@ -200,7 +191,7 @@ function animPathSpec(value: string): FieldSpec {
     value,
     placeholder: "选择或输入文件",
     suggestions: (appState.archive?.names() ?? []).filter((path) => path.startsWith(folder) && /\.(gif|webp|png)$/i.test(path)).map((path) => path.slice(folder.length)),
-    load: () => bytes && decodeFrames(bytes, /\.gif$/i.test(value) ? "image/gif" : /\.png$/i.test(value) ? "image/png" : "image/webp").then((frames) => frames[0]?.visual),
+    load: () => bytes && decodeFrames(bytes, animatedImageMimeType(value)).then((frames) => frames[0]?.visual),
     pick: target?.startsWith(folder) && /\.gif$/i.test(target) ? () => uploadMissingGif(target) : undefined,
     pickLabel: "上传 GIF…",
   }
@@ -429,26 +420,24 @@ export function populateLegacyAnimationInspector(container: HTMLElement): boolea
       label: appState.animationKeys.length ? `应用到 ${appState.animationKeys.length} 个按键` : "应用",
       apply: preset => {
         const keys = [...appState.animationKeys]
-        const previous = appState.undoStack.at(-1)
-        let index: number | undefined
-        edit(current => {
-          const next = appendLegacyAnimation(current, preset.category === "particle" ? "particle" : "basic")
-          rememberAnimation(next.section)
-          index = Number(next.section.slice(4))
-          return writeLegacyAnimationFields(next.text, next.section, { ...preset.fields, INFO: preset.label })
-        })
-        if (keys.length && index !== undefined) {
-          const style = addStyle(index)
-          const document = appState.layoutDocument
-          if (style && document) {
-            const before = document.toString()
-            for (const key of keys) if (document.sections().includes(key)) document.set(key, "ANIM_STYLE", style)
-            commitTextChanges([{ path: appState.layoutPath, before, after: document.toString() }])
+        groupUndoChanges(() => {
+          let index: number | undefined
+          edit(current => {
+            const next = appendLegacyAnimation(current, preset.category === "particle" ? "particle" : "basic")
+            rememberAnimation(next.section)
+            index = Number(next.section.slice(4))
+            return writeLegacyAnimationFields(next.text, next.section, { ...preset.fields, INFO: preset.label })
+          })
+          if (keys.length && index !== undefined) {
+            const style = addStyle(index)
+            const document = appState.layoutDocument
+            if (style && document) {
+              const before = document.toString()
+              for (const key of keys) if (document.sections().includes(key)) document.set(key, "ANIM_STYLE", style)
+              commitTextChanges([{ path: appState.layoutPath, before, after: document.toString() }])
+            }
           }
-        }
-        const changes = appState.undoStack.splice(previous ? appState.undoStack.indexOf(previous) + 1 : 0)
-        if (changes.length) appState.undoStack.push(changes.length === 1 ? changes[0] : { kind: "batch", changes })
-        updateHistoryButtons()
+        })
       },
     },
     onSelect: selectAnimation,

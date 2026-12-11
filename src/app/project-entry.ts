@@ -1,5 +1,5 @@
 import { initializeProjectChooser, projectChoice } from "../project-chooser"
-import { bindDialog } from "./ask"
+import { bindDialog } from "../dialog.ts"
 import { closeDialog } from "../motion"
 import { newProjectDialog, newProjectForm, newButton, eventLog, $ } from "./dom"
 import { mobilePortraitQuery } from "./platform"
@@ -17,11 +17,10 @@ export function wireNewProjectChooser(create: (id: string) => void): void {
   })
   const host = $("#file-project-chooser")
   const placeForm = () => {
-    if (newProjectDialog.open) newProjectDialog.close("cancel")
+    if (newProjectDialog.open) void closeDialog(newProjectDialog, "cancel")
     const portrait = mobilePortraitQuery.matches
     const parent = portrait ? newProjectDialog : host
     parent.append(newProjectForm)
-    newProjectForm.querySelector("h2")!.textContent = portrait ? "新建皮肤" : "内置模板"
   }
   placeForm()
   mobilePortraitQuery.addEventListener("change", placeForm)

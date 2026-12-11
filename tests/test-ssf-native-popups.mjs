@@ -35,6 +35,54 @@ try {
   await page.waitForFunction(() => document.querySelector('#document-name').textContent === '气泡.ssf' && !document.querySelector('#open').disabled)
   const close = page.locator('#file-operation-dialog[open] #file-operation-close')
   if (await close.isVisible() && await close.isEnabled()) await close.click().catch(() => {})
+  await page.getByRole('button', { name: '交互预览', exact: true }).click()
+  const composingRow = () => page.evaluate(async () => {
+    const row = document.querySelector('#candidate-input').getBoundingClientRect()
+    const area = document.querySelector('#candidate-area').getBoundingClientRect()
+    const bar = document.querySelector('#toolbar-strip').getBoundingClientRect()
+    const scene = await window.__popupPreview.sceneForState()
+    return {
+      width: row.width, areaWidth: area.width, height: row.height, top: row.top, bottom: row.bottom, barTop: bar.top,
+      input: document.querySelector('#candidate-input-text').textContent,
+      first: document.querySelector('#candidate-words').firstElementChild?.textContent,
+      labels: scene.keys.filter(key => key.section.startsWith('LIST:')).map(key => key.layers(false).fore[0]?.text.text),
+    }
+  })
+  const tap = async (action) => {
+    const point = await page.evaluate(action => {
+      const preview = window.__popupPreview
+      const { rect } = preview.keys.find(key => key.center === action)
+      const box = preview.canvas.getBoundingClientRect()
+      return { x: box.left + (rect.x + rect.width / 2) / preview.panelWidth * box.width,
+        y: box.top + (rect.y + rect.height / 2) / preview.surfaceHeight * box.height }
+    }, action)
+    await page.mouse.click(point.x, point.y)
+    await page.waitForFunction(() => !window.__popupPreview.active)
+  }
+  const idle = await composingRow()
+  assert.ok(idle.height > 0 && idle.width === idle.areaWidth && Math.abs(idle.bottom - idle.barTop) <= 1)
+  assert.equal(idle.input, '')
+  assert.deepEqual(idle.labels, ['，', '。', '？', '！'])
+  await tap('k')
+  const jkl = await composingRow()
+  assert.equal(jkl.input, 'l')
+  assert.equal(jkl.first, '了')
+  assert.deepEqual(jkl.labels, ['j', 'k', 'l', 'J'])
+  await tap('F36')
+  await tap('h')
+  await tap('k')
+  await tap('h')
+  const typed = await composingRow()
+  assert.equal(typed.input, "g'ji")
+  assert.equal(typed.first, '高级')
+  assert.deepEqual(typed.labels, ['g', 'h', 'i', 'G'])
+  assert.deepEqual([typed.top, typed.barTop], [idle.top, idle.barTop], 'composing never repositions the keyboard rows')
+  if (process.env.SSF_POPUP_SHOT) {
+    await page.waitForFunction(() => !window.__popupPreview.nativePresses.length)
+    await page.locator('.keyboard-dock').screenshot({ path: process.env.SSF_POPUP_SHOT.replace('.png', '-nine-key.png') })
+  }
+  for (let index = 0; index < 3; index++) await tap('F36')
+  assert.deepEqual(await composingRow(), idle)
   for (const theme of ['light', 'dark']) for (const orientation of ['port', 'land']) for (const [board, action, expected] of [
     ['py_9', 'b', ['A', 'B', 'C', '2', 'a', 'b', 'c']],
     ['py_9', 'k', ['J', 'K', 'L', '5', 'j', 'k', 'l']],
@@ -88,10 +136,10 @@ try {
     const input = await page.evaluate(async () => {
       const { appState } = await import('/src/app/state.ts')
       const canvas = document.querySelector('#candidate-input-background')
-      return { textLeft: document.querySelector('#candidate-input-text').getBoundingClientRect().left - document.querySelector('#candidate-input-box').getBoundingClientRect().left, pixel: [...canvas.getContext('2d').getImageData(0, 0, 1, 1).data], visual: Boolean(appState.candidateInputBar?.visual), fullWidth: appState.candidateInputBar?.metrics.fullWidth }
+      return { textLeft: document.querySelector('#candidate-input-text').getBoundingClientRect().left - document.querySelector('#candidate-words > span').getBoundingClientRect().left, pixel: [...canvas.getContext('2d').getImageData(0, 0, 1, 1).data], visual: Boolean(appState.candidateInputBar?.visual), fullWidth: appState.candidateInputBar?.metrics.fullWidth }
     })
     assert.ok(input.visual && input.pixel[3] === 255, 'composing row preserves the skin background')
-    if (input.fullWidth) assert.ok(input.textLeft >= 0 && input.textLeft < 40, 'short Sogou input starts at the left of its full-width background')
+    if (input.fullWidth) assert.ok(Math.abs(input.textLeft) <= 1, 'the composing text aligns with the first candidate')
     if (checked === 1 && process.env.SSF_POPUP_SHOT) await page.screenshot({ path: process.env.SSF_POPUP_SHOT.replace('.png', '-input.png') })
     checked++
   }

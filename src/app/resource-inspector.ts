@@ -1,7 +1,7 @@
 import { confirmDeletion } from "./ask"
 import { type StyleImagePickerTarget, type SoundEntry } from "./types"
 import { appState } from "./state"
-import { source, mobilePortraitQuery, keySoundBuffers, releaseKeySound } from "./canvas-interaction"
+import { source, mobileLayoutQuery, mobilePortraitQuery, keySoundBuffers, releaseKeySound } from "./canvas-interaction"
 import { openImagePickerList, openImageSlicePicker, pickableImagePaths } from "./picker-entry"
 import { type BdaStyleRef } from "../bda.ts"
 import { updateBdaRefs } from "./key-inspector"
@@ -24,7 +24,8 @@ import { addStyle, duplicateStyle, removeStyleIDs, styleLibraryCategories } from
 import { styleUsages } from "./style-references"
 import { SXI_SKIN_PATH } from "./skin-path"
 import { asObject, type JsonObject } from "../json-value.ts"
-import { hideImageWorkspace, showImage, showError, showStatus } from "./file-operations"
+import { pngObjectURL } from "../image-preview"
+import { hideImageWorkspace, pngImage, showImage, showError, showStatus } from "./file-operations"
 import { updateInspectorView, updateSourceHighlight } from "./source-panel"
 import { previewStyleAnimation } from "./animation-entry"
 import { configField } from "./config-value-control"
@@ -266,6 +267,12 @@ export async function renderStyleResourceDetail(embedded?: {
     group.dataset.styleDetailGroup = id
     fieldsHost.append(group)
   }
+  if (!embedded && mobilePortraitQuery.matches && kind === "image" && !fieldsHost.childElementCount) {
+    const note = document.createElement("p")
+    note.className = "ui-field-note mobile-style-detail-hint"
+    note.textContent = "点按上方预览可更换正常或按下状态的图片切片"
+    fieldsHost.append(note)
+  }
 }
 
 export function selectStyleResource(styleID: string): void {
@@ -310,7 +317,7 @@ export function selectResourceImage(path: string): void {
   tileModeButtons.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.tileMode === appState.tileMode)))
   showImage(path)
   loadTiles(path)
-  if (appState.slices.length && (document.body.classList.contains("resource-workspace") || mobilePortraitQuery.matches)) {
+  if (appState.slices.length && (document.body.classList.contains("resource-workspace") || mobileLayoutQuery.matches)) {
     appState.selectedTileIndex = appState.slices[0].index
     populateTileInspector()
     drawAtlas()
@@ -339,7 +346,7 @@ function browsingResources(): boolean {
 }
 
 function usesResourceStyleCategories(): boolean {
-  return browsingResources() || mobilePortraitQuery.matches
+  return browsingResources() || mobileLayoutQuery.matches || appState.resourceConfigActive
 }
 
 function styleGalleryEmptyState(category: string, query: string): HTMLElement {
@@ -633,7 +640,7 @@ export function renderResourceInspector(): void | Promise<void> {
       load: async () => {
         const bytes = archive.getBytes(path)
         if (!bytes) return
-        return url ??= URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "image/png" }))
+        return url ??= pngObjectURL(bytes)
       },
       til: archive.isText(path.replace(/\.png$/i, ".til")),
       slices: archive.format === "sxi" ? palmInspector!.palmTileSlices(palmInspector?.openPalmSkin(), path).length : undefined,
@@ -666,9 +673,15 @@ function refreshImageBrowser(): void {
   }).catch(error => showError(error, "加载图片详情"))
 }
 
-resourceGallery.addEventListener("resource-selection-change", () => {
-  if (appState.resourceInspectorMode === "image" && browsingResources()) refreshImageBrowser()
-})
+let resourceInspectorWired = false
+
+export function wireResourceInspector(): void {
+  if (resourceInspectorWired) return
+  resourceInspectorWired = true
+  resourceGallery.addEventListener("resource-selection-change", () => {
+    if (appState.resourceInspectorMode === "image" && browsingResources()) refreshImageBrowser()
+  })
+}
 
 function focusSelectedResourceCard(): void {
   const path = appState.selectedResourceGalleryPath
@@ -681,14 +694,18 @@ export function showResourceList(): void {
   resourceListView.hidden = false
   resourceDetail.hidden = true
   resourceInspector.scrollTop = 0
+  if (appState.resourceCatalog) {
+    appState.selectedResourceCatalogItem = ""
+    return
+  }
   if (appState.resourceInspectorMode === "style") {
     appState.selectedStyleID = ""
     renderResourceInspector()
-    if (mobilePortraitQuery.matches) focusSelectedResourceCard()
+    if (mobileLayoutQuery.matches) focusSelectedResourceCard()
     return
   }
   setDrawingTile(false)
-  const restoreFocus = mobilePortraitQuery.matches && appState.resourceInspectorMode === "image" && Boolean(appState.selectedResourcePath)
+  const restoreFocus = mobileLayoutQuery.matches && appState.resourceInspectorMode === "image" && Boolean(appState.selectedResourcePath)
   appState.selectedResourcePath = ""
   hideImageWorkspace()
   appState.selectedTileGroup = []
@@ -730,8 +747,7 @@ export async function prepareResourceImage(file: File, path?: string): Promise<E
   }
   const bytes = new Uint8Array(await file.arrayBuffer())
   if (bytes[0] !== 137 || bytes[1] !== 80 || bytes[2] !== 78 || bytes[3] !== 71) throw new Error("图片不是有效的 PNG 文件")
-  const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }))
-  bitmap.close()
+  ;(await pngImage(bytes)).close()
   return { kind: "bytes", path, before: archive.getBytes(path)?.slice(), after: bytes }
 }
 

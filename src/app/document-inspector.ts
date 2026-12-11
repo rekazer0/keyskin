@@ -20,10 +20,9 @@ import { isStyleReferenceKey, openBdaStyleReferencePicker, layoutAnimationFields
 import { updateBdaRefs, updateSelectedBdaPanelProperty, updateBdaAppearanceStyleRef } from "./key-inspector"
 import { openImageResourceChooser, replaceBdaStyleImage } from "./resource-entry"
 import { configField } from "./config-value-control"
-import { field, section, type FieldSpec } from "./property-rows"
+import { field, mountToolbarIconSection, section, type FieldSpec } from "./property-rows"
 import { keySoundSample } from "./style-card-preview"
 import { soundResourcePaths, soundPathForFilename } from "../sound-paths.ts"
-import { nativeCandidateGeometrySection } from "./candidate-fields"
 import { syncMobileInspectorGroups } from "./mobile-layout"
 
 const documentFieldLabels: Record<string, string> = {
@@ -349,15 +348,8 @@ export function populateDocumentInspector(layer?: PreviewLayer): void {
   const document = appState.selectedDocument
   if (panelBackground && !document.hasSection("PANEL")) entries.unshift({ section: "PANEL", key: "BACK_STYLE", value: "" })
   if (!layer && (wholeToolbarSelected || [...toolbarSections].some((name) => /^ICON\d+$/i.test(name) && document.get(name, "KEY")?.trim().toUpperCase() === "F14"))) {
-    const placeholder = globalThis.document.createComment("toolbar-icons")
-    documentFields.append(placeholder)
     const archive = appState.archive, path = appState.selectedPath
-    void import("./toolbar-icon-inspector").then(({ toolbarIconSection }) => {
-      if (appState.archive === archive && appState.selectedPath === path && placeholder.isConnected) {
-        placeholder.replaceWith(toolbarIconSection())
-        syncMobileInspectorGroups()
-      }
-    })
+    mountToolbarIconSection(documentFields, () => appState.archive === archive && appState.selectedPath === path, syncMobileInspectorGroups)
     const existing = document.entries().filter((entry) => entry.section === "SWITCH" && !entries.some((item) => item.section === entry.section && item.key === entry.key))
     entries.push(...existing, ...SWITCH_STYLE_KEYS
       .filter((key) => !entries.some((entry) => entry.section === "SWITCH" && entry.key === key) && !existing.some((entry) => entry.key === key))
@@ -587,7 +579,6 @@ export function populateBdaConfigInspector(): void {
         else openBdaStyleReferencePicker(paths, ref, field, owner, highlighted, action === "edit")
       },
     })
-    if (!layer && appState.selectedCandidate === true) bdaConfigFields.prepend(nativeCandidateGeometrySection())
     const sound = !layer && !appState.selectedCandidate && !appState.selectedKeySections.some(isListCell) ? bdaEditor!.bdaKeySoundSection(selectedBdaKeyNames()) : undefined
     if (sound) bdaConfigFields.append(sound)
     return

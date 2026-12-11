@@ -21,7 +21,7 @@ import { initInspectorShell } from "../../inspector-shell.ts"
 import { collapseMobileInspector, exitMobileInspectorFullscreen } from "../mobile-inspector"
 import { closeLayoutOverview, refreshLayoutOverview } from "../layout-overview-entry"
 
-const isLayerImagePath = (path: string): boolean => /\.(png|psd)$/i.test(path)
+import { isLayerImagePath } from "../skin-path"
 
 /** 样式图片资源、面板缩放、模拟输入与启动时的初始状态。只在启动时由 main.ts 按顺序调用一次。 */
 export function wireResourcesAndStartup(): void {
@@ -128,7 +128,7 @@ export function wireResourcesAndStartup(): void {
         }
         if (root.dataset.mobilePage !== "home") {
           if (exitMobileInspectorFullscreen()) return
-          const returningToEditor = root.dataset.mobilePage !== "edit" || appState.inspectorTab === "source"
+          const returningToEditor = root.dataset.mobilePage !== "edit" || appState.inspectorTab !== "properties"
           if (returningToEditor) $("#mobile-back").click()
           else if (mode.value !== "edit" || !collapseMobileInspector()) $("#mobile-back").click()
           return

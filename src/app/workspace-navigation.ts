@@ -1,20 +1,19 @@
 import { openAnimationWorkspace } from "./animation-entry"
 import { bindNavigationKeys } from "./navigation-keys"
 import { loadShareDialog as openShareDialog } from "./export-entry"
-import { bindDialog } from "./ask"
+import { bindDialog } from "../dialog.ts"
 import { closeDialog } from "../motion"
 import { appState } from "./state"
 import { selectFile } from "./navigation"
 import { setSidebarView } from "./source-files"
 import { dismissLayoutOverview, openPreferredLayoutOverview } from "./layout-overview-entry"
 import { openResources, resourceNavigationPath } from "./resource-entry"
-import { $, canvasWrap, files, inspectorTabs, mobileExportOpen, workspaceExport, workspaceNavigation, workspaceToolsDialog, workspaceToolsContext, inspectorSourceToggle, shareDialog, resourcePageTabs, resourceTheme, mode, layout, settingsWorkspace } from "./dom"
+import { $, canvasWrap, files, inspectorTabs, mobileExportOpen, workspaceExport, workspaceNavigation, workspaceToolsDialog, workspaceToolsContext, inspectorSourceToggle, shareDialog, mode, layout, settingsWorkspace } from "./dom"
 
 /** 桌面导航复用原视图和操作，禁用状态随原入口同步。 */
 export function wireWorkspaceNavigation(): void {
   const pages = [...workspaceNavigation.querySelectorAll<HTMLButtonElement>("[data-workspace-page]")]
   const settingsEntry = workspaceNavigation.querySelector<HTMLButtonElement>('[data-settings-entry="settings"]')!
-  const resourcePages = [...resourcePageTabs.querySelectorAll<HTMLButtonElement>("[data-resource-page]")]
   const tools = [...workspaceToolsDialog.querySelectorAll<HTMLButtonElement>("[data-workspace-tool]")]
   const originals = new Map(tools.map(button => [button, $<HTMLButtonElement>(`#${button.dataset.workspaceTool}`)]))
   const originalAction = (button: HTMLButtonElement) => originals.get(button)!
@@ -41,10 +40,6 @@ export function wireWorkspaceNavigation(): void {
       if (page === current) button.setAttribute("aria-current", "page")
       else button.removeAttribute("aria-current")
       if (page === "tools") button.setAttribute("aria-expanded", String(workspaceToolsDialog.open))
-    }
-    for (const button of resourcePages) {
-      const kind = button.dataset.resourcePage as "style" | "image" | "sound"
-      button.disabled = !resourceNavigationPath(kind)
     }
     workspaceExport.disabled = !settingsWorkspace.hidden || !loaded || mobileExportOpen.disabled
     workspaceExport.setAttribute("aria-expanded", String(shareDialog.open))
@@ -93,15 +88,6 @@ export function wireWorkspaceNavigation(): void {
     sync()
     if (page === "tools") tools.find(tool => tool.getAttribute("aria-disabled") === "false")?.focus()
   })
-  for (const button of resourcePages) {
-    button.addEventListener("click", () => {
-      if (button.dataset.resourcePage === "style") appState.resourceStyleType = "all"
-      openResources(button.dataset.resourcePage as "style" | "image" | "sound")
-      sync()
-    })
-  }
-  bindNavigationKeys(resourcePageTabs, "button", true)
-  bindNavigationKeys(resourceTheme, "button", true)
   for (const button of tools) button.addEventListener("click", async () => {
     if (button.getAttribute("aria-disabled") === "true") return
     if (workspaceToolsDialog.open) await closeDialog(workspaceToolsDialog)

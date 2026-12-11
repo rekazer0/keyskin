@@ -5,16 +5,17 @@ import { wheelZoomFactor } from "../../wheel-zoom.ts"
 import { isMixedKeyGeometry, keyEventElement, nudgeMixedKeyGeometry, selectParentObject } from "../key-editing"
 import { closeLayoutOverview, dismissLayoutOverview, fitLayoutOverview, fitLiveKeyboard, openLayoutOverview, panLayoutOverview, stepLayout, zoomLayoutOverview } from "../layout-overview-entry"
 import { renderSourceValueThumbnail, updateSourceFindVisibility, syncInspectorSourceToggle, toggleInspectorSource, updateSourceHighlight } from "../source-panel"
-import { settingsWorkspace, sidebarProjectName, documentName, canvasWrap, deviceShell, toolbarStrip, previewCanvas, toolbarCanvas, editorCrosshair, previewCoordinates, previewCoordinateX, previewCoordinateY, mobileUndoButton, undoButton, mobileRedoButton, redoButton, quickInspector, mobileInspectorGroups, bdaInspectorStateButtons, bdaConfigFieldsGroup, files, previewLayout, previewZoomOut, previewZoomFit, previewZoomIn, layoutOverview, previewModeTrigger, previewModes, toolbarMenus, candidateArea, candidateInputText, styleDetailImageButtons, workspaceImage, sourceStyleProxy, toolbarFields, keyFields, mode } from "../dom"
+import { settingsWorkspace, sidebarProjectName, documentName, canvasWrap, deviceShell, toolbarStrip, previewCanvas, toolbarCanvas, editorCrosshair, previewCoordinates, previewCoordinateX, previewCoordinateY, mobileUndoButton, undoButton, mobileRedoButton, redoButton, quickInspector, mobileInspectorGroups, files, previewLayout, previewLayoutControl, previewZoomOut, previewZoomFit, previewZoomIn, layoutOverview, previewModeTrigger, previewModes, toolbarMenus, candidateArea, candidateInputText, styleDetailImageButtons, workspaceImage, sourceStyleProxy, toolbarFields, keyFields, mode } from "../dom"
 import { appState } from "../state"
 import { hydrateIcons } from "../../icons"
 import { bindListboxKeys, hydrateShortcuts } from "../../dom-element"
+import { bindNavigationKeys } from "../navigation-keys"
 import { layoutOverviewGrid } from "../dom"
 import { syncSinglePageInspectorGroup, setMobilePane, syncMobileInspectorGroups, syncMobileKeyPreview } from "../mobile-layout"
 import { fitCandidateInputBar, scrollSelectedSource } from "../config-context"
 import { measureCanvasWrapInnerSize, scheduleFitCanvasPreview, applyPreviewZoom, resetPreviewViewport, setPreviewPanLocked, finishPreviewPan, schedulePreviewPan, schedulePreviewGesture } from "../preview-render"
 import { isEditing } from "../edit-history"
-import { clearImagePreviewError, showImagePreviewError } from "../file-operations"
+import { showError, showImagePreviewError, showLoadedWorkspaceImage } from "../file-operations"
 import { chooseStyleImageSlice } from "../resource-entry"
 import { replacedSourceStyle } from "../../source-value-ranges.ts"
 import { decorateStyleReferenceInput } from "../style-references"
@@ -25,7 +26,7 @@ import { populateKeyInspector, renameDocumentTitle } from "../key-inspector"
 import { syncKeyGeometryLayout } from "../key-geometry"
 import { initDisclosureReveal, initSegmentSlide } from "../../motion"
 import { exitMobileInspectorFullscreen, wireMobileInspector } from "../mobile-inspector"
-import { previewLayoutRows, previewSkinInfoRow, selectLayoutFile, syncPreviewLayoutSelection } from "../sidebar-layouts"
+import { previewLayoutRows, selectLayoutFile, syncPreviewLayoutSelection } from "../sidebar-layouts"
 import { animationObjectHeading } from "../dom"
 
 /** 启动环境、全局指针、画布预览、检查器与缩放。只在启动时由 main.ts 按顺序调用一次。 */
@@ -63,24 +64,36 @@ export function wireCanvasAndInspector(): void {
     if (deviceShell.hidden && appState.layoutPath) selectFile(appState.layoutPath, appState.sidebarView)
     void playOpeningAnimation()
   }
+  const openOpening = () => {
+    if (appState.archive?.format === "ssf" && isEditing()) {
+      const archive = appState.archive
+      void import("../ssf-opening-editor").then(({ openSsfOpeningEditor }) => {
+        if (appState.archive === archive && isEditing()) openSsfOpeningEditor(playOpening)
+      }).catch(error => showError(error, "打开开场动画"))
+    } else playOpening()
+  }
+  mode.addEventListener("change", syncPreviewLayoutSelection)
   files.addEventListener("click", event => {
-    if ((event.target as Element).closest("[data-opening-animation]")) playOpening()
+    if ((event.target as Element).closest("[data-opening-animation]")) openOpening()
   })
+  // 原生下拉在点按时也可能匹配 :focus-visible。
+  previewLayoutControl.addEventListener("pointerdown", () => { previewLayout.dataset.pointerFocus = "" })
+  const clearPreviewPointerFocus = () => { delete previewLayout.dataset.pointerFocus }
+  previewLayout.addEventListener("keydown", clearPreviewPointerFocus)
+  previewLayout.addEventListener("blur", clearPreviewPointerFocus)
   previewLayout.addEventListener("change", () => {
     const path = previewLayout.value
     if (path === OPENING_ANIMATION) {
       syncPreviewLayoutSelection()
-      playOpening()
+      openOpening()
       return
     }
     stopOpeningAnimation()
     dismissLayoutOverview()
-    const skinInfo = previewSkinInfoRow()
-    if (skinInfo?.dataset.path === path) selectFile(path)
-    else if (previewLayoutRows().some(row => row.dataset.path === path)) {
+    if (previewLayoutRows().some(row => row.dataset.path === path)) {
       selectLayoutFile(path)
       previewLayout.focus()
-    }
+    } else if (path) selectFile(path)
     syncPreviewLayoutSelection()
   })
   preview.onAnimationKeys = pickAnimationKeys
@@ -88,6 +101,7 @@ export function wireCanvasAndInspector(): void {
   document.addEventListener("scroll", (event) => {
     if (!(event.target instanceof HTMLElement)) return
     const target = event.target
+    if (target.dataset.ignoreScrollActive === "true") return
     target.classList.add("scrollbar-active")
     window.clearTimeout(scrollbarIdleTimers.get(target))
     scrollbarIdleTimers.set(target, window.setTimeout(() => {
@@ -168,28 +182,11 @@ export function wireCanvasAndInspector(): void {
     })
   }
   quickInspector.addEventListener("scroll", syncSinglePageInspectorGroup, { passive: true })
-  mobileInspectorGroups.addEventListener("keydown", (event) => {
-    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return
-    const buttons = Array.from(mobileInspectorGroups.querySelectorAll<HTMLButtonElement>("button"))
-    const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
-    if (current < 0) return
-    event.preventDefault()
-    const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
-      : (current + (["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1) + buttons.length) % buttons.length
-    // 分组可随焦点定位；跳到其他文件的入口只在明确激活时打开。
-    if (buttons[next].hasAttribute("data-mobile-inspector-group")) buttons[next].click()
-    buttons[next].focus()
+  // 分组可随焦点定位；跳到其他文件的入口只在明确激活时打开。
+  bindNavigationKeys(mobileInspectorGroups, "button", {
+    horizontal: true,
+    selectOnMove: button => button.hasAttribute("data-mobile-inspector-group"),
   })
-  for (const button of bdaInspectorStateButtons) {
-    button.addEventListener("click", () => {
-      const state = button.dataset.bdaInspectorState === "pressed" ? "pressed" : "normal"
-      bdaConfigFieldsGroup.dataset.previewState = state
-      for (const item of bdaInspectorStateButtons) {
-        const active = item === button
-        item.setAttribute("aria-pressed", String(active))
-      }
-    })
-  }
   wireMobileInspector()
   setMobilePane("canvas")
   syncMobileKeyPreview()
@@ -261,9 +258,6 @@ export function wireCanvasAndInspector(): void {
   layoutOverview.addEventListener("pointerup", endOverviewPan)
   layoutOverview.addEventListener("pointercancel", endOverviewPan)
   layoutOverview.addEventListener("click", (event) => { if (!deviceShell.contains(event.target as Node)) event.stopPropagation() })
-  const canSpacePan = () => isEditing() && !appState.layoutOverview && !deviceShell.hidden &&
-    !canvasWrap.classList.contains("empty") && canvasWrap.offsetParent !== null
-  const clearSpacePan = () => canvasWrap.classList.remove("preview-space-pan")
   bindListboxKeys(layoutOverviewGrid, (option) => {
     const state = appState.layoutOverview
     if (state) stepLayout(Array.from(layoutOverviewGrid.children).indexOf(option) - state.index, 0)
@@ -274,6 +268,9 @@ export function wireCanvasAndInspector(): void {
       at: (index) => layoutOverviewGrid.children[index] as HTMLElement | undefined,
     }
   })
+  const canSpacePan = () => isEditing() && !appState.layoutOverview && !deviceShell.hidden &&
+    !canvasWrap.classList.contains("empty") && canvasWrap.offsetParent !== null
+  const clearSpacePan = () => canvasWrap.classList.remove("preview-space-pan")
   const showKeySpacing = (show: boolean) => {
     if (preview.showKeySpacing === show) return
     preview.showKeySpacing = show
@@ -512,7 +509,7 @@ export function wireCanvasAndInspector(): void {
   for (const button of styleDetailImageButtons) {
     button.addEventListener("click", () => chooseStyleImageSlice(button.dataset.styleImageProperty as "NM_IMG" | "HL_IMG"))
   }
-  workspaceImage.addEventListener("load", clearImagePreviewError)
+  workspaceImage.addEventListener("load", showLoadedWorkspaceImage)
   workspaceImage.addEventListener("error", showImagePreviewError)
   sourceStyleProxy.hidden = true
   document.body.append(sourceStyleProxy)

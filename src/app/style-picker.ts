@@ -8,7 +8,7 @@ import { IniDocument } from "../ini.ts"
 import { availableStyleIDs, canAddStyle, editStyleConfig, recentStyleScope, rememberStyle, styleConfigDocument, styleKind, stylePickerLabel, styleSoundFile } from "./style-document"
 import { type StyleKind } from "./types"
 import { isStyleReferenceKey, styleReferenceForeground, styleWriteTarget, styleReferenceKey, openStyleReferenceEditor, refreshStyleReferenceThumbnails, updateStylePreviews, layoutAnimationFields, styleUsages, replaceStyleReferences } from "./style-references"
-import { commitBytes, isEditing, updateHistoryButtons } from "./edit-history"
+import { commitBytes, groupUndoChanges, isEditing } from "./edit-history"
 import { updateBdaRefs } from "./key-inspector"
 import { bdaImageResourceID } from "./tile-editing-entry"
 import { theme, orientation } from "./dom"
@@ -124,6 +124,21 @@ export function applyStyleLibrarySelection(toStyle = false, replaceAll = false):
   if (animations && (!selected.styleID || !animations.has(selected.styleID) || replaceAll)) return
   if (layoutAnimationFields.has(styleReferenceKey(target)) && (!selected.styleID || styleKind(selected.styleID) !== "anim")) return
   if (target.dataset.ssfAnimationPath && !selected.styleID) return
+  if (target.dataset.ssfImagePath) {
+    if (!selected.styleID) return
+    const currentID = target.value.trim()
+    if (replaceAll) {
+      if (!currentID || currentID === selected.styleID) return
+      void sogouInspector?.replaceSsfImageStyleReferences(target, currentID, selected.styleID)
+        .then(ok => { if (ok) closeStylePicker() })
+      return
+    }
+    target.value = selected.styleID
+    target.dispatchEvent(new Event("input", { bubbles: true }))
+    target.dispatchEvent(new Event("change", { bubbles: true }))
+    closeStylePicker()
+    return
+  }
   if (selected.styleID) {
     const ref = bdaEditor?.bdaStyleRef(selected.styleID)
     if (target.dataset.bdaStyleType && ref?.type !== target.dataset.bdaStyleType) return
@@ -179,37 +194,35 @@ export function applyStyleLibrarySelection(toStyle = false, replaceAll = false):
 export function createImageStyleReference(target: HTMLInputElement, currentID: string, value: string, highlighted: boolean): boolean {
   if (!isEditing() || target.disabled) return false
   const property = highlighted ? "HL_IMG" : "NM_IMG"
-  const previous = appState.undoStack.at(-1)
-  let id: string | undefined
-  if (appState.archive?.format === "bda") {
-    const info = bdaEditor?.currentBdaAppearance()
-    if (!info) return false
-    const ref = bdaEditor?.bdaStyleRef(currentID)
-    const added = bdaEditor!.addBdaStyle(info.bytes, "image", ref?.type === "image" ? ref.key : undefined)
-    commitBytes(info.path, info.bytes, bdaEditor!.updateBdaStyle(added.bytes, added.ref, property, value))
-    id = bdaEditor!.bdaStyleID(added.ref)
-  } else if (appState.archive?.format === "sxi") {
-    palmInspector!.editSxi(skin => {
-      const model = cloneJson(palmInspector!.palmStyle(currentID, skin) ?? {}) as JsonObject
-      delete model.id
-      model.s_2 = { ...asObject(model.s_2), [property === "HL_IMG" ? "hl" : "normal"]: value }
-      id = palmInspector!.addPalmStyle(skin, palmInspector!.palmTheme(), model)
-    })
-  } else editStyleConfig(styles => {
-    id = String(nextStyleID(styles))
-    styles.appendSection(`STYLE${id}`, styles.entries(`STYLE${currentID}`).map(({ key, value }) => ({ key, value })))
-    styles.set(`STYLE${id}`, property, value)
-  })
-  if (!id) return false
-  rememberStyle(id)
-  target.value = id
-  target.dispatchEvent(new Event("input", { bubbles: true }))
-  target.dispatchEvent(new Event("change", { bubbles: true }))
   // 新建样式和替换引用是用户的一次操作，撤销时一起还原。
-  const changes = appState.undoStack.splice(previous ? appState.undoStack.indexOf(previous) + 1 : 0)
-  if (changes.length) appState.undoStack.push(changes.length === 1 ? changes[0] : { kind: "batch", changes })
-  updateHistoryButtons()
-  return true
+  return groupUndoChanges(() => {
+    let id: string | undefined
+    if (appState.archive?.format === "bda") {
+      const info = bdaEditor?.currentBdaAppearance()
+      if (!info) return false
+      const ref = bdaEditor?.bdaStyleRef(currentID)
+      const added = bdaEditor!.addBdaStyle(info.bytes, "image", ref?.type === "image" ? ref.key : undefined)
+      commitBytes(info.path, info.bytes, bdaEditor!.updateBdaStyle(added.bytes, added.ref, property, value))
+      id = bdaEditor!.bdaStyleID(added.ref)
+    } else if (appState.archive?.format === "sxi") {
+      palmInspector!.editSxi(skin => {
+        const model = cloneJson(palmInspector!.palmStyle(currentID, skin) ?? {}) as JsonObject
+        delete model.id
+        model.s_2 = { ...asObject(model.s_2), [property === "HL_IMG" ? "hl" : "normal"]: value }
+        id = palmInspector!.addPalmStyle(skin, palmInspector!.palmTheme(), model)
+      })
+    } else editStyleConfig(styles => {
+      id = String(nextStyleID(styles))
+      styles.appendSection(`STYLE${id}`, styles.entries(`STYLE${currentID}`).map(({ key, value }) => ({ key, value })))
+      styles.set(`STYLE${id}`, property, value)
+    })
+    if (!id) return false
+    rememberStyle(id)
+    target.value = id
+    target.dispatchEvent(new Event("input", { bubbles: true }))
+    target.dispatchEvent(new Event("change", { bubbles: true }))
+    return true
+  })
 }
 
 function closeStylePicker(): void {
@@ -298,6 +311,7 @@ function memo(make: () => string): () => string {
 async function nativeStyleLibraryPayload(sliceBack: boolean): Promise<StyleLibraryPayload | undefined> {
   const target = appState.stylePickerTarget
   if (target?.dataset.ssfAnimationPath) return (await import("./ssf-animation-picker")).ssfAnimationLibraryPayload(target)
+  if (target?.dataset.ssfImagePath) return sogouInspector?.ssfImageLibraryPayload(target)
   if (target?.dataset.ssfSound) return sogouInspector?.ssfSoundLibraryPayload(target)
   const imageSelection = Boolean(appState.pickerTarget?.selectImage)
   if (!appState.archive || !target && !imageSelection) return

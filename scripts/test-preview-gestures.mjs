@@ -15,6 +15,11 @@ try {
     await dismissStartupDisclaimer(target)
     await target.locator('#browser-open').setInputFiles({ name: 'gestures.bds', mimeType: 'application/octet-stream', buffer: Buffer.from(bdsFixture()) })
     await target.waitForFunction(() => document.querySelector('.canvas-wrap:not(.empty)') && !document.querySelector('#open').disabled && !document.querySelector('#file-operation-dialog').open)
+    await target.evaluate(async () => {
+      const { appState } = await import('/src/app/state.ts')
+      const { selectFile } = await import('/src/app/navigation.ts')
+      await selectFile(appState.archive.names().find(path => path.endsWith('/py_26.ini')))
+    })
   }
   await openSkin()
   const fit = page.locator('#preview-zoom-fit')
@@ -196,12 +201,6 @@ try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' })
     await page.addInitScript(() => localStorage.setItem('onboarding-tour-v1', 'done'))
     await openSkin(page)
-    await page.locator('.mobile-preview-return').tap()
-    await page.evaluate(async () => {
-      const { appState } = await import('/src/app/state.ts')
-      const { selectFile } = await import('/src/app/navigation.ts')
-      selectFile(appState.archive.names().find(path => path.endsWith('/py_26.ini')))
-    })
     await page.waitForFunction(async () => (await import('/src/app/canvas-interaction.ts')).preview.foregroundCount === 2)
     const touch = await page.context().newCDPSession(page)
     const state = () => page.evaluate(async () => {
@@ -218,6 +217,16 @@ try {
       const { x, y, width, height } = await page.locator('#preview').boundingBox()
       return { x: x + width / 2, y: y + height / 2 }
     }
+    const canvasMargin = dx => page.locator('.canvas-wrap').evaluate((wrap, dx) => {
+      const { left, top, right, bottom } = wrap.getBoundingClientRect()
+      const visibleBottom = Math.min(bottom, innerHeight)
+      const inset = parseFloat(getComputedStyle(wrap).paddingTop) / 2
+      const x = (left + right) / 2, y = (top + visibleBottom) / 2
+      const starts = [{ x, y: top + inset }, { x, y: visibleBottom - inset }, { x: right - inset, y }, { x: left + inset, y }]
+      const start = starts.find(({ x, y }) => x + dx > left && x + dx < right && document.elementFromPoint(x, y) === wrap)
+      if (!start) throw new Error('Expected empty canvas at the swipe start')
+      return start
+    }, dx)
     const swipe = async (dx, dy, start) => {
       start ??= await canvasCenter()
       await singleTouch('touchStart', start)
@@ -225,7 +234,7 @@ try {
       await singleTouch('touchEnd')
     }
     const [revision] = await state()
-    await swipe(60, 0)
+    await swipe(60, 0, await canvasMargin(60))
     await waitForLayer('按键前景 2')
     for (const name of ['整体', '键盘背景', '按键背景', '按键前景 1']) {
       await swipe(-60, 0)
@@ -248,22 +257,35 @@ try {
     assert.equal(await layerName.textContent(), '按键前景 1', 'interactive preview keeps its native key gestures')
     await page.locator('#mode').selectOption('edit', { force: true })
     const choosePreview = async mode => {
-      await page.locator('#preview-mode-trigger').tap()
-      await page.locator(`#preview-modes [data-preview-mode="${mode}"]`).tap()
+      await page.locator('#mobile-canvas-options').tap()
+      const dialog = page.getByRole('dialog', { name: '画布选项' })
+      if (mode === 'flat') await dialog.getByRole('button', { name: '适配画布' }).tap()
+      const name = { default: '默认', flat: '图层', '3d': '3D' }[mode]
+      await dialog.getByRole('group', { name: '预览模式' }).getByRole('button', { name, exact: true }).tap()
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
       await page.waitForFunction(mode => (document.querySelector('.canvas-wrap').dataset.explodedPreview ?? 'default') === mode, mode)
     }
     await choosePreview('flat')
     const flatKey = page.locator('#preview-layer-background button[data-section="KEY1"]')
     const flatBox = await flatKey.boundingBox()
-    await swipe(60, 0, { x: flatBox.x + flatBox.width / 2, y: flatBox.y + flatBox.height / 2 })
+    const flatStart = { x: flatBox.x + flatBox.width / 2, y: flatBox.y + flatBox.height / 2 }
+    assert.ok(await flatKey.evaluate((key, { x, y }) => key.contains(document.elementFromPoint(x, y)), flatStart), 'the swipe starts on the background layer key')
+    await swipe(60, 0, flatStart)
     await waitForLayer('按键背景')
     assert.deepEqual((await state())[1], [], 'a swipe starting on a layer key does not select that key')
     await flatKey.tap()
     assert.deepEqual((await state())[1], ['KEY1'], 'tapping still selects a key')
 
     await choosePreview('3d')
-    const { x: orbitX, y: orbitY, height: orbitHeight } = await page.locator('#preview-exploded').boundingBox()
-    const orbitStart = { x: orbitX + 40, y: orbitY + orbitHeight * 0.8 }
+    const orbitStart = await page.locator('#preview-exploded').evaluate(surface => {
+      const { left, top, width, height } = surface.getBoundingClientRect()
+      const y = top + height / 4
+      const x = [0.15, 0.5, 0.75].map(fraction => left + width * fraction)
+        .find(x => document.elementFromPoint(x, y) === surface)
+      if (x === undefined) throw new Error('Expected an empty area in the 3D preview')
+      return { x, y }
+    })
     const camera = () => page.locator('#preview-layer-background').evaluate(layer => getComputedStyle(layer).transform)
     const facing = await camera()
     await swipe(60, 0, orbitStart)
@@ -278,11 +300,7 @@ try {
     await choosePreview('default')
     await page.setViewportSize({ width: 844, height: 390 })
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    const landscapeStart = await page.locator('.canvas-wrap').evaluate(wrap => {
-      const { left, width, top, bottom } = wrap.getBoundingClientRect()
-      return { x: left + width / 2, y: (top + Math.min(bottom, innerHeight)) / 2 }
-    })
-    await swipe(-60, 0, landscapeStart)
+    await swipe(-60, 0, await canvasMargin(-60))
     await waitForLayer('按键背景')
     assert.equal((await state())[0], revision, 'layer swipes leave the document revision unchanged')
     await page.close()

@@ -2,7 +2,7 @@
  * 检查器的通用交互（结构规范见 DESIGN.md §10）：
  *   · 分组标题悬停时提示对应的配置字段；
  *   · 筛选框按标签、属性名过滤属性行，换选择对象后仍然生效（带 data-filter-keep 的对象列表不参与筛选）；
- *   · 本次选择后改过的属性行与分组标题带标记（只是标记），分类栏底部的「已改 n · 重置」一次恢复全部；
+ *   · 本次选择后改过的属性行与分组标题带标记（只是标记），分类栏底部的「重置」按钮一次恢复全部；
  *   · 数值的标签与单位前缀可以左右拖动调整（交互在 number-input-wheel.ts，这里只标出把手）；
  *   · 未选对象时的空状态、手势行的「已配置」状态。
  * 只负责呈现，不写配置：恢复也是把输入框改回基线再派发 input / change，由各模块写回。
@@ -189,8 +189,7 @@ function applyFilter(): void {
     return
   }
   let matches = 0
-  for (const heading of sectionHeadings(root)) {
-    const section = heading.parentElement!
+  for (const section of root.querySelectorAll<HTMLElement>(SECTION_SELECTOR)) {
     const sectionHit = sectionName(section).toLowerCase().includes(query)
     const sectionRows = Array.from(section.querySelectorAll<HTMLElement>(ROW_SELECTOR))
     // 分组内的子标题也是分组名（手心动画按「时间与曲线」「液体外观」等再分），命中时整块保留。
@@ -258,7 +257,7 @@ function bindFilter(root: HTMLElement): void {
   })
 }
 
-/* —— 改动标记与恢复：侧栏底部显示「已改 n · 重置」 —— */
+/* —— 改动标记与恢复：侧栏底部显示重置按钮与改动数量 —— */
 function resetButton(): HTMLButtonElement | null {
   const rail = document.querySelector<HTMLElement>(".inspector-rail")
   if (!rail) return null
@@ -266,7 +265,8 @@ function resetButton(): HTMLButtonElement | null {
   if (!reset) {
     reset = document.createElement("button")
     reset.type = "button"
-    reset.className = "inspector-reset"
+    reset.className = "ui-button inspector-reset"
+    reset.dataset.size = "sm"
     reset.hidden = true
     reset.addEventListener("click", resetAll)
     rail.append(reset)
@@ -326,10 +326,10 @@ function updateStatus(): void {
     reset.hidden = count === 0
     reset.setAttribute("aria-label", label)
     reset.title = `本次选择后改了 ${count} 项，点击全部恢复`
-    const badge = document.createElement("span")
-    badge.className = "inspector-changes"
-    badge.textContent = `已改 ${count}`
-    reset.replaceChildren(createIcon("undo-2"), badge, "重置")
+    const summary = document.createElement("span")
+    summary.className = "inspector-changes"
+    summary.textContent = `已改 ${count}`
+    reset.replaceChildren(createIcon("undo-2"), "重置", summary)
   }
   const root = inspector()
   if (!root) return

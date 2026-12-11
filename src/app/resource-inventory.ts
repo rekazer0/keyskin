@@ -1,5 +1,6 @@
-import { bindDialog, confirmDeletion } from "./ask"
-import { bindListboxKeys, element, emptyState, searchField } from "../dom-element.ts"
+import { confirmDeletion } from "./ask"
+import { createDialog } from "../dialog.ts"
+import { actionButton, bindListboxKeys, bindOptionActivation, element, emptyState, searchField, segmentedControl } from "../dom-element.ts"
 import { createIcon } from "../icons.ts"
 import { closeDialog } from "../motion.ts"
 import { pngSize } from "../png-size.ts"
@@ -81,33 +82,30 @@ export function resourcePreflight(): { missing: string[]; unused: number; suppor
 export function openResourceInventory(): void {
   const archive = appState.archive
   if (!archive) return
-  const dialog = element("dialog", "ui-dialog")
-  dialog.dataset.variant = "ask"
-  dialog.setAttribute("aria-label", "资源清单")
-  const form = element("form")
-  form.method = "dialog"
-  const header = element("header", "ui-dialog-header")
-  const heading = element("div")
-  heading.append(Object.assign(element("h2"), { textContent: "资源清单" }), Object.assign(element("p"), {
-    textContent: "图片与音效列出整个皮肤；样式使用状态与清理范围为当前样式表，包含适用的横竖屏布局。",
-  }))
-  header.append(heading)
-  const body = element("div", "ui-dialog-body")
-  const filters = element("div", "ui-segmented")
-  filters.dataset.fill = ""
-  filters.setAttribute("aria-label", "资源状态")
+  const { dialog, heading, body, footer } = createDialog({
+    title: "资源清单",
+    subtitle: "图片与音效列出整个皮肤；样式使用状态与清理范围为当前样式表，包含适用的横竖屏布局。",
+    scrollable: true,
+  })
+  let filter = "all"
+  const filters = segmentedControl(
+    [
+      { value: "all", label: "全部" },
+      { value: "used", label: "已用" },
+      { value: "unused", label: "未用" },
+      { value: "missing", label: "缺失" },
+    ],
+    { label: "资源状态", value: filter, fill: true, onSelect(value) { filter = value; render() } },
+  )
   const list = element("div", "ui-listbox")
   list.setAttribute("role", "listbox")
   list.setAttribute("aria-label", "资源清单")
   list.setAttribute("aria-orientation", "vertical")
   const summary = element("p", "ui-field-note")
-  const footer = element("footer", "ui-dialog-footer")
   const status = element("span", "ui-dialog-status")
-  const clean = Object.assign(element("button", "ui-button"), { type: "button", textContent: "清理未使用样式" })
-  const close = Object.assign(element("button", "ui-button"), { type: "button", textContent: "关闭" })
-  close.addEventListener("click", () => closeDialog(dialog))
+  const clean = actionButton("清理未使用样式")
+  const close = actionButton("关闭", { onClick: () => void closeDialog(dialog) })
   footer.append(status, clean, close)
-  let filter = "all"
   let query = ""
   let selected = ""
   let items: InventoryItem[] = []
@@ -168,19 +166,9 @@ export function openResourceInventory(): void {
     if (scope) heading.querySelector("p")!.textContent = `图片与音效列出整个皮肤；引用检查与可撤销清理范围：${scope}（含适用的横竖屏布局）。仅清理确认未使用的样式。`
     render()
   }
-  for (const [value, label] of [["all", "全部"], ["used", "已用"], ["unused", "未用"], ["missing", "缺失"]]) {
-    const button = Object.assign(element("button"), { type: "button", textContent: label })
-    button.setAttribute("aria-pressed", String(value === filter))
-    button.addEventListener("click", () => {
-      filter = value
-      for (const item of filters.children) item.setAttribute("aria-pressed", String(item === button))
-      render()
-    })
-    filters.append(button)
-  }
   clean.addEventListener("click", async () => {
     if (!isEditing()) { requestEditMode(); return }
-    if (appState.archive !== archive) { closeDialog(dialog); return }
+    if (appState.archive !== archive) { void closeDialog(dialog); return }
     const revision = archive.revision
     if (!await confirmDeletion("删除未使用的样式？") || appState.archive !== archive || archive.revision !== revision) return
     status.textContent = `已清理 ${removeUnusedStyles()} 个样式，可撤销恢复`
@@ -194,21 +182,17 @@ export function openResourceInventory(): void {
     event.preventDefault()
     const item = items.find(item => item.id === row.dataset.inventoryId)
     if (!item?.open || appState.archive !== archive) return
-    closeDialog(dialog)
+    void closeDialog(dialog)
     item.open()
   }
   list.addEventListener("click", event => {
     const row = inventoryRow(event)
     if (row) choose(row)
   })
-  list.addEventListener("dblclick", openRow)
-  list.addEventListener("keydown", event => { if (event.key === "Enter") openRow(event) })
+  bindOptionActivation(list, option => openRow({ target: option, preventDefault() {} } as unknown as Event))
   bindListboxKeys(list, choose)
   body.append(search, filters, summary, list)
-  form.append(header, body, footer)
-  dialog.append(form)
-  bindDialog(dialog)
-  dialog.addEventListener("close", () => { rowObserver.disconnect(); dialog.remove() }, { once: true })
+  dialog.addEventListener("close", () => { rowObserver.disconnect(); audioLoads.forEach(release => release()) }, { once: true })
   document.body.append(dialog)
   refresh()
   dialog.showModal()
@@ -247,5 +231,4 @@ export function openResourceInventory(): void {
     audio.addEventListener("error", release, { once: true })
     audio.src = url
   }
-  dialog.addEventListener("close", () => audioLoads.forEach(release => release()), { once: true })
 }

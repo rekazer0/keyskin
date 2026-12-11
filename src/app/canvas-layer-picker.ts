@@ -1,10 +1,12 @@
 import { bindListboxKeys, element, emptyState, iconButton } from "../dom-element.ts"
 import { closeDialog } from "../motion.ts"
+import { createDialog } from "../dialog.ts"
 import { constrainedCanvasSize } from "../preview-draw.ts"
 import { paintPreview } from "../preview-paint.ts"
 import { foregroundLayer, foregroundSlot, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
+import { styleAddCard } from "../style-card.ts"
 import { measurePreviewRegions } from "./canvas-interaction"
-import { bindDialog, confirmDeletion } from "./ask"
+import { confirmDeletion } from "./ask"
 import { openActionMenu } from "./context-menu"
 import { canDeleteLayer, deleteLayer } from "./canvas-layer-delete"
 import { orientation, theme } from "./dom"
@@ -17,17 +19,15 @@ export type CanvasLayerScope = "overall" | PreviewLayer
 
 export function openCanvasLayerPicker(trigger: HTMLButtonElement, scopes: readonly CanvasLayerScope[], current: CanvasLayerScope,
   pressed: boolean, nextSlot: number | undefined, apply: (scope: CanvasLayerScope, count?: number) => void): void {
-  const dialog = element("dialog", "ui-dialog ui-mobile-sheet")
-  dialog.dataset.variant = "canvas-layers"
-  dialog.ariaLabel = "图层"
-  const form = element("form")
-  form.method = "dialog"
-  const header = element("header", "ui-dialog-header")
-  const title = element("div", "ui-dialog-title")
-  const summary = element("p")
-  title.append(Object.assign(element("h2"), { textContent: "图层" }), summary)
-  header.append(title)
-  const body = element("div", "ui-dialog-body")
+  const { dialog, subtitleEl, body } = createDialog({
+    title: "图层",
+    subtitle: "",
+    headingClass: "ui-dialog-title",
+    variant: "canvas-layers",
+    mobileSheet: true,
+    footer: false,
+  })
+  const summary = subtitleEl!
   const strip = element("div", "ui-layer-strip")
   const list = element("div", "ui-listbox")
   list.setAttribute("role", "listbox")
@@ -35,8 +35,6 @@ export function openCanvasLayerPicker(trigger: HTMLButtonElement, scopes: readon
   list.ariaLabel = "选择图层"
   strip.append(list)
   body.append(strip)
-  form.append(header, body)
-  dialog.append(form)
 
   const label = (scope: CanvasLayerScope) => scope === "overall" ? "整体" : previewLayerInfo(scope).label
   const cards = new Map<CanvasLayerScope, { button: HTMLButtonElement; stage: HTMLElement }>()
@@ -101,18 +99,16 @@ export function openCanvasLayerPicker(trigger: HTMLButtonElement, scopes: readon
     list.append(button)
   }
   for (const scope of scopes) addCard(scope)
-  if (nextSlot !== undefined) strip.append(Object.assign(iconButton("plus", "新建图层", () => {
+  if (nextSlot !== undefined) strip.append(styleAddCard(() => {
     count = nextSlot + 1
     selected = foregroundLayer(nextSlot)
     confirm()
-  }), { className: "ui-style-add" }))
+  }, "新建图层"))
   select(current)
   bindListboxKeys(list, option => {
     for (const [scope, { button }] of cards) if (button === option) select(scope, true)
   })
-  bindDialog(dialog)
   dialog.addEventListener("close", () => {
-    dialog.remove()
     trigger.ariaExpanded = "false"
     if (currentDocument()) {
       if (dialog.returnValue === "apply") apply(selected, count)

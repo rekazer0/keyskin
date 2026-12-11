@@ -12,18 +12,28 @@ export function previewLayoutRows(): HTMLButtonElement[] {
   ))
 }
 
-export function previewSkinInfoRow(): HTMLButtonElement | undefined {
+function previewSkinInfoRow(): HTMLButtonElement | undefined {
   // SSF may also contain Info.txt; its native skin settings are added last.
   return files.querySelector<HTMLButtonElement>(".skin-card > .skin-card-info:last-child") ?? undefined
 }
 
 export function renderPreviewLayoutOptions(): void {
-  const options = previewLayoutRows().map(row => new Option(row.querySelector(".nav-label")?.textContent ?? row.title, row.dataset.path))
+  const optionFor = (row: HTMLButtonElement) => new Option(row.querySelector(".nav-label")?.textContent ?? row.title, row.dataset.path)
+  const options = previewLayoutRows().map(optionFor)
+  const general = files.querySelector<HTMLButtonElement>('.sidebar-overview [data-overview-group="键盘布局"] .nav-style[data-path]')
+  if (general) options.unshift(optionFor(general))
   const skinInfo = previewSkinInfoRow()
   if (skinInfo) options.unshift(new Option("皮肤信息", skinInfo.dataset.path))
   const placeholder = new Option("选择布局", "")
   placeholder.disabled = true
   previewLayout.replaceChildren(placeholder, ...options)
+  const components = files.querySelectorAll<HTMLButtonElement>('.sidebar-overview [data-overview-group="键盘组件"] .nav-item[data-path]')
+  if (components.length) {
+    const group = document.createElement("optgroup")
+    group.label = "键盘组件"
+    group.append(...Array.from(components, optionFor))
+    previewLayout.append(group)
+  }
   syncPreviewLayoutSelection()
 }
 
@@ -39,7 +49,7 @@ export function selectLayoutFile(path: string, view?: typeof appState.sidebarVie
 export function syncPreviewLayoutSelection(): void {
   const skinInfoPath = previewSkinInfoRow()?.dataset.path
   const option = previewLayout.querySelector(`option[value="${OPENING_ANIMATION}"]`)
-  const available = hasOpeningAnimation()
+  const available = appState.archive?.format === "ssf" && isEditing() || hasOpeningAnimation()
   if (available && !option) {
     const info = Array.from(previewLayout.options).find(item => item.value === skinInfoPath)
     const anchor = info ?? previewLayout.options[0]
@@ -48,7 +58,8 @@ export function syncPreviewLayoutSelection(): void {
   const command = files.querySelector<HTMLButtonElement>("[data-opening-animation]")
   if (command) command.hidden = !available
   previewLayoutControl.hidden = previewLayout.options.length <= 1
-  previewLayout.value = appState.selectedPath === skinInfoPath ? skinInfoPath : appState.layoutPath
+  const selected = Array.from(previewLayout.options).find(item => !item.disabled && item.value === appState.selectedPath)
+  previewLayout.value = selected?.value ?? appState.layoutPath
   if (previewLayout.selectedIndex < 0) previewLayout.value = ""
 }
 

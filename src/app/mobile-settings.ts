@@ -134,6 +134,8 @@ export function wireMobileSettings(): void {
   const sync = () => {
     const mobile = !settingsWorkspace.hidden && mobilePortraitQuery.matches
     const index = mobile && settingsWorkspace.dataset.mobileSettings === "index"
+    if (mobile && settingsWorkspace.dataset.mobileSettings === "detail") document.documentElement.dataset.mobileSettingsDetail = "true"
+    else delete document.documentElement.dataset.mobileSettingsDetail
     density.hidden = !index
     const actionHost = mobile ? header : footerHome
     if (actions.parentElement !== actionHost) actionHost.append(actions)

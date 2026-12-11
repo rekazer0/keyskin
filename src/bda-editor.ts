@@ -287,16 +287,6 @@ export function renderBdaLayoutEditor(container: HTMLElement, options: LayoutEdi
   if (!panel) return
   const scope = options.scope ?? "panel"
   container.dataset.bdaScope = options.keys.length ? "key" : scope
-  container.classList.toggle("bda-key-inspector", options.keys.length > 0)
-  container.classList.toggle("bda-panel-inspector", options.keys.length === 0 && scope === "panel")
-  container.classList.toggle("bda-candidate-inspector", options.keys.length === 0 && (scope === "candidate" || scope === "input"))
-  const context = element("div", "bda-inspector-context")
-  const badge = element("span", "ui-badge")
-  badge.textContent = options.keys.length ? "按键" : scope === "input" ? "拼音栏" : scope === "candidate" ? "候选栏" : scope === "list" ? "列表" : "面板"
-  const name = element("strong")
-  name.textContent = options.panelName
-  context.append(badge, name)
-  container.append(context)
   const groups = bdaLayoutStyleGroups(panel, options.keys, scope === "input" ? "candidate" : scope).filter(group => scope !== "input" || group.key === "input")
 
   const styleReferenceField = (item: BdaLayoutStyleItem): HTMLElement => {
@@ -457,7 +447,10 @@ export function renderBdaLayoutEditor(container: HTMLElement, options: LayoutEdi
       : slot !== undefined ? group.items.filter(item => item.field === `foreStyles[${slot}]` || slot === 0 && /fore|text/i.test(item.field) && !item.field.startsWith("foreStyles["))
       : options.layer === "background" ? group.items.filter(item => /back|^candBarStyle$/i.test(item.field)) : group.items
     if (!items.length) continue
-    const grid = section(candidateBackground ? "候选栏背景" : options.layer ? previewLayerInfo(options.layer).label : group.key === "candidate" ? "样式" : group.title, [], { className: "bda-inspector-section bda-panel-property-section" })
+    const label = candidateBackground ? "候选栏背景" : options.layer ? previewLayerInfo(options.layer).label : group.key === "candidate" ? "样式" : group.title
+    const grid = group.key === "selection" && !options.layer
+      ? inspectorSection(element("section"), label)
+      : section(label, [], { className: "bda-inspector-section" })
     // Panel switches and the swipe trail colour are proto3 values: absent means off / transparent.
     if (!options.layer && scope === "panel" && !options.keys.length && group.key === "panel") {
       grid.append(booleanField("背景模糊", panel.shouldBgBlur, !options.editable, (value) => options.onPanelPropertyChange("shouldBgBlur", value)))

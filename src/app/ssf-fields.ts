@@ -2,41 +2,43 @@
 // and plain values. Every row writes straight to its Sogou file and is one undo step.
 
 import { drawVisualPreview, skinImageBitmap, type Visual } from "../atlas.ts"
-import { createIcon } from "../icons"
-import { initDisclosureReveal } from "../motion"
+import { uniqueCopyBase } from "../bytes.ts"
 import { IniDocument } from "../ini.ts"
-import { ssfFieldLabel, ssfSectionLabel } from "../ssf/ssf-labels.ts"
+import { SSF_ANIM_CHOICES, ssfFieldLabel, ssfSectionLabel } from "../ssf/ssf-labels.ts"
 import { parseSsfImage, SsfPackage, type SsfStretch } from "../ssf/ssf-package.ts"
+import { freeSectionName } from "../ssf/ssf-parts.ts"
 import { strToU8 } from "fflate"
 import { mirrorSsfEdit, ssfResolutionOf, ssfResolutionTwins } from "../ssf/ssf-resolutions.ts"
+import type { TileSlice } from "../tiles.ts"
 import { setSourceValue } from "./config-context"
-import { commitBatch, commitText, isEditing, updateDirty } from "./edit-history"
+import { commitBatch, commitBytes, commitText, groupUndoChanges, isEditing, updateDirty } from "./edit-history"
 import { populateKeyInspector } from "./key-inspector"
 import { refreshPreview } from "./preview-render"
 import { openImageResourceChooser } from "./resource-entry"
 import { sourceEditPath } from "./format-modules"
-import { ssfDocument, ssfPackage, ssfTheme } from "./ssf-documents"
-import { chooseReferenceValue } from "./ask"
+import { ssfDocument, ssfPackage, ssfTheme, stateImage, withFile } from "./ssf-documents"
 import { appState } from "./state"
-import { styleCard, styleKindIcon, styleReferenceAddButton, styleReferenceCard } from "../style-card"
-import { element, iconButton } from "../dom-element.ts"
+import { ensurePngExtension } from "./skin-path"
+import { styleKindIcon, styleReferenceAddButton, styleReferenceCard } from "../style-card"
+import { actionButton, disclosure, element, iconButton, pickFiles } from "../dom-element.ts"
 import { sanitizeFontFileName, uniqueFontFileName } from "../font-files.ts"
 import { type Change } from "../history.ts"
 import { showError, showStatus } from "./file-operations"
 import { skinFontChoices } from "./font-choices"
 import { typographyRows } from "./typography"
 import { bindFieldReset, fieldCaption, fieldControl, numberParts, section } from "./property-rows"
-import { ssfMediaField } from "./ssf-media-fields"
-import { openSsfImageEditor } from "./ssf-image-editor"
+import { openSsfImageStylePicker, ssfMediaField } from "./ssf-media-fields"
+import { ssfBacklightClipChoices } from "./ssf-backlight-editor"
+import { ssfBacklightMapBoardKind } from "../ssf/ssf-backlight.ts"
 import { refreshNativeScenes } from "./native-preview"
-import { inspectorPreviewLayer, preview, previewDevicePixelWidth } from "./canvas-interaction"
+import { inspectorPreviewLayer, preview } from "./canvas-interaction"
 
 type SsfEntry = { key: string; value: string }
 
 /** State images follow NORMAL / PRESSED only when the whole image value, including its band, matches. */
 const LINKED_STATES: Record<string, string[]> = { NORMAL: ["DISABLED", "NORMAL_ON"], PRESSED: ["PRESSED_ON"] }
 const IMAGE_STATES = ["NORMAL", "PRESSED", "DISABLED", "NORMAL_ON", "PRESSED_ON", "FOCUSED"]
-const IMAGE_FIELDS = new Set([...IMAGE_STATES, "BG_IMAGE", "ICON", "ICON_PRESSED", "pic_path", "keyboard_bg", "preview_square", "preview_comp"])
+const IMAGE_FIELDS = new Set([...IMAGE_STATES, "BG_IMAGE", "ICON", "ICON_PRESSED", "IMG", "pic_path", "keyboard_bg", "preview_square", "preview_comp"])
 const QUADS: Record<string, string[]> = {
   FG_RECT: ["←", "↑", "→", "↓"],
   ICON_RECT: ["←", "↑", "→", "↓"],
@@ -46,7 +48,7 @@ const QUADS: Record<string, string[]> = {
   PADDINGS: ["←", "↑", "→", "↓"],
 }
 const COLOR_VALUE = /^(?:0x|#)?([0-9a-f]{6}|[0-9a-f]{8})$/i
-const NUMERIC_FIELDS = new Set(["TYPE", "LABEL_HORIZONTAL_OFFSET", "MINOR_LABEL_HORIZONTAL_OFFSET", "POPUP_OFFSET_VERTICAL", "LOOP_TYPE", "START", "END", "loop_count", "DECO_ANIM_NUMBER"])
+const NUMERIC_FIELDS = new Set(["TYPE", "LABEL_HORIZONTAL_OFFSET", "MINOR_LABEL_HORIZONTAL_OFFSET", "POPUP_OFFSET_VERTICAL", "LOOP_TYPE", "START", "END", "loop_count", "DECO_ANIM_NUMBER", "time_delay", "pop_start_times", "cands_delay", "scene_type", "theme_bg_type", "DURATION", "START_DELAY", "REPEAT_COUNT", "ALPHA", "RATE_W", "RATE_H", "RATE_KEY_W", "RATE_KEY_H"])
 
 /**
  * Applies `change` to one Sogou file as a single undo step, then redraws the canvas from the edited
@@ -56,14 +58,18 @@ export function editSsfFile(path: string, change: (document: IniDocument) => voi
   editTargets([{ path, section: "" }], change)
 }
 
+export function editSsfFiles(paths: string[], change: (document: IniDocument, path: string) => void): boolean {
+  return editTargets(paths.map(path => ({ path, section: "" })), (document, target) => change(document, target.path))
+}
+
 type TextChange = Extract<Change, { kind: "text" }>
 
 /** A section rows write to; `create` is what a missing section starts with (RootView needs BG_STYLE). */
 type SsfLocation = { path: string; section: string; create?: SsfEntry[]; bind?: { section: string; key: string } }
 
-function editTargets(targets: SsfLocation[], change: (document: IniDocument, target: SsfLocation) => void, refreshInspector = true, previewOnly = false): void {
+function editTargets(targets: SsfLocation[], change: (document: IniDocument, target: SsfLocation) => void, refreshInspector = true, previewOnly = false): boolean {
   const archive = appState.archive
-  if (!archive || archive.format !== "ssf" || !isEditing()) return
+  if (!archive || archive.format !== "ssf" || !isEditing()) return false
   const changes = [...new Set(targets.map((target) => target.path))].flatMap((path) => {
     const before = archive.isText(path) ? archive.getText(path) : ""
     const document = IniDocument.parse(before)
@@ -80,9 +86,9 @@ function editTargets(targets: SsfLocation[], change: (document: IniDocument, tar
   if (previewOnly) {
     const pkg = ssfPackage()
     if (pkg) refreshNativeScenes(SsfPackage.fromFiles(new Map([...pkg.files, ...changes.map(({ path, after }) => [path, strToU8(after)] as const)])))
-    return
+    return false
   }
-  if (!changes.length) return
+  if (!changes.length) return false
   const all: TextChange[] = [...changes, ...resolutionTwins(changes)]
   if (all.length === 1) commitText(all[0].path, all[0].before, all[0].after)
   else commitBatch(all)
@@ -92,6 +98,7 @@ function editTargets(targets: SsfLocation[], change: (document: IniDocument, tar
   refreshPreview()
   if (refreshInspector) populateKeyInspector()
   updateDirty()
+  return true
 }
 
 function writeValue(targets: SsfLocation[], key: string, value: string): void {
@@ -129,17 +136,6 @@ function caption(row: HTMLElement, key: string, label = ssfFieldLabel(key)): voi
   fieldCaption(row, key, label, key === "POPUP_OFFSET_VERTICAL" ? `气泡垂直偏移（${key}）` : undefined)
 }
 
-/** Replaces the file of an image value and keeps its stretch band. */
-function withFile(value: string | undefined, file: string): string {
-  const rest = value?.split(",").slice(1) ?? []
-  return [file, ...rest].join(",")
-}
-
-/** A state image as Sogou draws it: a missing pressed image shows the normal one. */
-function stateImage(document: IniDocument, section: string, key: string): string | undefined {
-  return document.get(section, key) ?? document.get(section, key === "ICON_PRESSED" ? "ICON" : "NORMAL")
-}
-
 /** Replace one state's file while preserving each target's own stretch band and linked states. */
 function replaceImage(targets: SsfLocation[], key: string, file: string): void {
   editTargets(targets, (document, { section, create }) => {
@@ -153,35 +149,113 @@ function replaceImage(targets: SsfLocation[], key: string, file: string): void {
 
 function chooseImage(targets: SsfLocation[], key: string): void {
   if (!isEditing()) return
-  openImageResourceChooser((resourceID) => replaceImage(targets, key, /\.\w+$/.test(resourceID) ? resourceID : `${resourceID}.png`))
+  openImageResourceChooser((resourceID) => replaceImage(targets, key, ensurePngExtension(resourceID)))
 }
 
-function editImage(targets: SsfLocation[], key: string): void {
+function bandOfSlice(slice: TileSlice | undefined): SsfStretch | undefined {
+  return slice?.inner && slice.inner[2] > 0 && slice.inner[3] > 0
+    ? [slice.inner[0], slice.inner[0] + slice.inner[2], slice.inner[1], slice.inner[1] + slice.inner[3]]
+    : undefined
+}
+
+function editImage(targets: SsfLocation[], key: string, reference?: CardReference, allStyles?: () => void): void {
   if (!isEditing()) return
+  const archive = appState.archive
   const { path, section } = targets[0]
-  openSsfImageEditor({
-    label: ssfFieldLabel(key),
-    value: () => stateImage(ssfDocument(path), section, key),
-    load: () => imageVisual(stateImage(ssfDocument(path), section, key)),
-    stretch: () => stretchField(targets, key),
-    size: () => preview.keys.find((item) => appState.selectedKeySections.includes(item.section))?.rect ?? { width: preview.panelWidth, height: preview.surfaceHeight },
-    pixelScale: () => (previewDevicePixelWidth() ?? preview.panelWidth) / preview.panelWidth,
-    replace: (refresh) => openImageResourceChooser((resourceID) => {
-      replaceImage(targets, key, /\.\w+$/.test(resourceID) ? resourceID : `${resourceID}.png`)
-      refresh()
-    }),
-    close: () => { refreshNativeScenes(); populateKeyInspector() },
-  })
+  const current = stateImage(ssfDocument(path), section, key)
+  const ref = parseSsfImage(current)
+  const imagePath = ref && ssfPackage()?.path(ssfTheme(), ref.file)
+  if (!archive || !imagePath || !archive.isImage(imagePath)) {
+    chooseImage(targets, key)
+    return
+  }
+  const label = `${ssfFieldLabel(key)}图片`
+  void import("./style-reference-editor").then(({ openSsfAtlasReferenceEditor }) => openSsfAtlasReferenceEditor({
+    label,
+    path: imagePath,
+    initialStretch: ref?.stretch,
+    allStyles: allStyles ?? (() => chooseImage(targets, key)),
+    commitStretch: (slice) => {
+      const band = bandOfSlice(slice)
+      let changed = false
+      editTargets(targets, (document, target) => {
+        const before = document.toString()
+        const old = stateImage(document, target.section, key)
+        const linked = (LINKED_STATES[key] ?? []).filter((state) => document.get(target.section, state) === old)
+        for (const state of [key, ...linked]) {
+          const file = parseSsfImage(stateImage(document, target.section, state))?.file
+          if (file) setSsfValue(document, target.section, state, band ? [file, ...band].join(",") : file, target.create)
+        }
+        if (document.toString() !== before) changed = true
+      }, false)
+      return changed
+    },
+    saveAs: reference && targets.length === 1 ? (slice, editedBytes) => {
+      if (appState.archive !== archive || !isEditing()) return "当前皮肤已切换"
+      try {
+        groupUndoChanges(() => {
+          let nextFile = ref!.file
+          if (editedBytes) {
+            const directory = imagePath.slice(0, imagePath.lastIndexOf("/") + 1)
+            const stem = imagePath.slice(directory.length).replace(/\.[^.]+$/, "")
+            nextFile = `${uniqueCopyBase(stem, candidate => Boolean(archive.getBytes(`${directory}${candidate}.png`)))}.png`
+            commitBytes(`${directory}${nextFile}`, undefined, editedBytes)
+          }
+          const band = bandOfSlice(slice)
+          const value = band ? [nextFile, ...band].join(",") : nextFile
+          const entries = ssfEntries(path, section)
+          const currentVal = stateImage(ssfDocument(path), section, key)
+          const nextSection = freeSectionName(ssfDocument(path), `${section}_copy`)
+          editTargets([{ path, section: nextSection }, { path: reference.path, section: reference.section }], (document, target) => {
+            if (target.path === path && target.section === nextSection) {
+              document.appendSection(nextSection, entries)
+              const linked = (LINKED_STATES[key] ?? []).filter((state) => document.get(nextSection, state) === currentVal)
+              for (const state of [key, ...linked]) setSsfValue(document, nextSection, state, value)
+            } else if (target.path === reference.path && target.section === reference.section) {
+              setSsfValue(document, reference.section, reference.key, withFile(document.get(reference.section, reference.key), nextSection))
+            }
+          })
+        })
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error)
+      }
+    } : undefined,
+  })).catch(error => showError(error, "加载切片编辑器"))
 }
 
 type CardReference = { path: string; section: string; key: string }
 
-/** A Sogou field that names another image section: show the reference as a card, not a text input. */
-function referenceCard(label: string, reference: CardReference, target: SsfLocation): HTMLElement {
+function stateCaptionInput(label: string, key: string, targets: SsfLocation[], stateLabel: string): HTMLInputElement {
+  const { path, section } = targets[0]
+  const document = ssfDocument(path)
+  const own = document.get(section, key)
+  const value = stateImage(document, section, key)
+  const file = parseSsfImage(value)?.file
+  const inherited = stateLabel === "按下" && !own
+  const name = element("input", "ui-style-ref-name")
+  name.dataset.stateKey = key
+  name.value = inherited ? "" : file ?? ""
+  name.placeholder = inherited && file ? "同正常" : "未设置"
+  name.disabled = !isEditing()
+  name.spellcheck = false
+  name.title = `${path} · [${section}] ${key}`
+  name.setAttribute("aria-label", `${stateLabel}${label}文件名`)
+  name.addEventListener("change", () => {
+    const image = parseSsfImage(name.value.trim())
+    if (image) replaceImage(targets, key, image.file)
+    else if (!name.value.trim() && stateLabel === "按下") editTargets(targets, (doc, target) => { doc.remove(target.section, key) })
+    else name.value = inherited ? "" : file ?? ""
+  })
+  return name
+}
+
+/** A Sogou field that names another image section: stacked full-width normal/pressed previews with filenames below. */
+function referenceCard(label: string, reference: CardReference, target: SsfLocation, targets: SsfLocation[] = [target]): HTMLElement {
   const pressed = appState.previewLayerPressed && Boolean(inspectorPreviewLayer())
   const owner = ssfDocument(reference.path)
   const section = owner.get(reference.section, reference.key)?.split(",")[0] ?? ""
   const name = element("input", "ui-style-ref-name")
+  name.dataset.referenceSection = "true"
   name.value = section
   name.placeholder = "未设置"
   name.disabled = !isEditing()
@@ -195,79 +269,63 @@ function referenceCard(label: string, reference: CardReference, target: SsfLocat
   name.addEventListener("change", () => commit(name.value.trim()))
   const choose = () => {
     const archive = appState.archive
-    const images = ssfDocument(target.path)
-    const choices = images.sections().filter(id => ["NORMAL", "PRESSED"].some(key => parseSsfImage(images.get(id, key))?.file))
-    chooseReferenceValue("样式", section, choices.map(id => [id, id, () => styleCard({
-      id, label: id, kind: "image",
-      draw: async (canvas, pressed) => drawVisualPreview(canvas, [await imageVisual(stateImage(images, id, pressed ? "PRESSED" : "NORMAL"))], false),
-    })]), id => {
-      if (row.isConnected && appState.archive === archive && id !== section) commit(id)
+    openSsfImageStylePicker(target.path, reference.key, section, id => {
+      if (appState.archive === archive && id !== section) commit(id)
     })
   }
   const image = ssfDocument(target.path)
-  const states = (pressed ? ["PRESSED"] : ["NORMAL", "PRESSED"]).map((key) => ({
-    label: `更换${key === "PRESSED" ? "按下" : "正常"}图片`,
-    draw: async (canvas: HTMLCanvasElement) => drawVisualPreview(canvas, [await imageVisual(stateImage(image, target.section, key))], false),
-    onClick: (edit: boolean) => edit ? editImage([target], key) : chooseImage([target], key),
-    editLabel: `编辑${key === "PRESSED" ? "按下" : "正常"}图片`,
-  }))
+  const stateKeys = pressed ? ["PRESSED"] : ["NORMAL", "PRESSED"]
+  const states = stateKeys.map((key) => {
+    const stateLabel = key === "PRESSED" ? "按下" : "正常"
+    return {
+      label: `编辑${stateLabel}图片`,
+      draw: async (canvas: HTMLCanvasElement) => drawVisualPreview(canvas, [await imageVisual(stateImage(image, target.section, key))], false),
+      onClick: (modifier: boolean) => modifier ? chooseImage(targets, key) : editImage(targets, key, reference, choose),
+      caption: stateCaptionInput(label, key, targets, stateLabel),
+    }
+  })
   const row = element("div", "ui-field style-reference-field")
   caption(row, reference.key, label)
-  row.append(styleReferenceCard({ name, kind: styleKindIcon("image"), reference: pressed ? undefined : { label: "更换样式", run: choose }, states, disabled: !isEditing(),
-    previewActions: [...pressed ? [] : [{ label: "更换样式", run: choose }], ...states.flatMap(state => [
-      { label: state.label, run: () => state.onClick(false) }, { label: state.editLabel, run: () => state.onClick(true) },
+  row.append(styleReferenceCard({
+    name, kind: styleKindIcon("image"), layout: "stacked", metaHost: row.firstElementChild as HTMLElement,
+    reference: pressed ? undefined : { label: "更换样式", run: choose }, states, disabled: !isEditing(),
+    previewActions: [...pressed ? [] : [{ label: "更换样式", run: choose }], ...stateKeys.flatMap((key, index) => [
+      { label: `编辑${key === "PRESSED" ? "按下" : "正常"}图片`, run: () => states[index].onClick(false) },
+      { label: `更换${key === "PRESSED" ? "按下" : "正常"}图片`, run: () => states[index].onClick(true) },
     ])], remove: pressed ? undefined : {
-    label: `移除${label}`,
-    run: () => editTargets([{ path: reference.path, section: reference.section }], (document, target) => document.remove(target.section, reference.key)),
-  } }))
+      label: `移除${label}`,
+      run: () => editTargets([{ path: reference.path, section: reference.section }], (document, target) => document.remove(target.section, reference.key)),
+    },
+  }))
   return row
 }
 
 /**
- * The style card (DESIGN.md §10): file names and type on the left, one preview per state on the right.
- * A section's normal and pressed images share one card, like Baidu's; a lone image gets a card of its own.
- * Each state's file name and preview edit that state independently.
+ * Stacked SSF image card: normal and pressed previews fill the card width with each image filename underneath.
  */
 function imageCard(label: string, keys: readonly string[], targets: SsfLocation[]): HTMLElement {
   const { path, section } = targets[0]
   const document = ssfDocument(path)
   const row = element("div", "ui-field style-reference-field")
   caption(row, keys.join(" "), label)
-  const names: HTMLInputElement[] = []
   const states = keys.map((key) => {
     const own = document.get(section, key)
     const value = stateImage(document, section, key)
     const file = parseSsfImage(value)?.file
     const stateLabel = /PRESSED/.test(key) ? "按下" : keys.length > 1 ? "正常" : ""
-    // A pressed image the section leaves out is drawn from the normal one: its name stays empty.
-    const inherited = stateLabel === "按下" && !own
-    const name = element("input", "ui-style-ref-name")
-    name.value = inherited ? "" : file ?? ""
-    name.placeholder = inherited && file ? "同正常" : "未设置"
-    name.disabled = !isEditing()
-    name.title = `${path} · [${section}] ${key}`
-    name.setAttribute("aria-label", `${stateLabel}${label}文件名`)
-    name.addEventListener("change", () => {
-      const image = parseSsfImage(name.value.trim())
-      if (image) replaceImage(targets, key, image.file)
-      // Emptying the pressed name goes back to drawing the normal image.
-      else if (!name.value.trim() && stateLabel === "按下") editTargets(targets, (document, target) => { document.remove(target.section, key) })
-      else name.value = inherited ? "" : file ?? ""
-    })
-    names.push(name)
     return {
-      label: `更换${stateLabel}${label}：${file ?? "未设置"}${own ? "" : "（沿用正常图片）"}`,
-      // Thumbnails decode images; a whole phoneSkin.ini has hundreds, so only visible ones are drawn.
+      label: `编辑${stateLabel}${label}：${file ?? "未设置"}${own ? "" : "（沿用正常图片）"}`,
       draw: async (canvas: HTMLCanvasElement) => drawVisualPreview(canvas, [await imageVisual(value)], false),
-      onClick: (edit: boolean) => edit ? editImage(targets, key) : chooseImage(targets, key),
-      editLabel: `编辑${stateLabel}${label}`,
+      onClick: (modifier: boolean) => modifier ? chooseImage(targets, key) : editImage(targets, key),
+      caption: stateCaptionInput(label, key, targets, stateLabel),
     }
   })
   const configured = targets.some(target => keys.some(key => parseSsfImage(stateImage(ssfDocument(target.path), target.section, key))?.file))
-  if (configured) row.append(styleReferenceCard({ name: names, kind: styleKindIcon("image"), reference: { label: `更换${keys.length > 1 ? "正常" : ""}${label}`, run: states[0].onClick }, states, disabled: !isEditing(),
+  if (configured) row.append(styleReferenceCard({
+    name: [], kind: styleKindIcon("image"), layout: "stacked", states, disabled: !isEditing(),
     previewActions: states.flatMap((state, index) => [
-      { label: `更换${keys.length > 1 ? index === 0 ? "正常" : "按下" : ""}${label}`, run: () => state.onClick(false) },
-      { label: state.editLabel, run: () => state.onClick(true) },
+      { label: `编辑${keys.length > 1 ? index === 0 ? "正常" : "按下" : ""}${label}`, run: () => state.onClick(false) },
+      { label: `更换${keys.length > 1 ? index === 0 ? "正常" : "按下" : ""}${label}`, run: () => state.onClick(true) },
     ]),
   }))
   else row.firstElementChild?.append(styleReferenceAddButton(`添加${label}`, () => chooseImage(targets, keys[0]), !isEditing()))
@@ -276,92 +334,6 @@ function imageCard(label: string, keys: readonly string[], targets: SsfLocation[
 
 function ssfNumberParts(row: HTMLElement, key: string, affixes: string[], values: string[], onChange: (values: string[]) => void): void {
   numberParts(row, ssfFieldLabel(key), affixes, values, onChange, affixes.length === 4 && key !== "FG_RECT" ? 4 : undefined)
-}
-
-/** One state's stretch band in the image editor: Sogou's order is left, right, top, bottom. */
-function stretchField(targets: SsfLocation[], key: string): HTMLElement {
-  const { path, section } = targets[0]
-  const stretch = parseSsfImage(stateImage(ssfDocument(path), section, key))?.stretch
-  const row = element("div", "ui-field")
-  row.dataset.stack = ""
-  caption(row, "STRETCH", "拉伸区域")
-  row.title = "原图中的像素坐标：0 ≤ 左 < 右 ≤ 图片宽度，0 ≤ 上 < 下 ≤ 图片高度"
-  let width = Infinity
-  let height = Infinity
-  const bands = () => targets.map((target) => parseSsfImage(stateImage(ssfDocument(target.path), target.section, key))?.stretch ?? [0, width, 0, height])
-  const updateBounds = () => {
-    const current = bands()
-    const minimum = [0, Math.min(width, Math.max(...current.map((band) => band[0] + 1))), 0, Math.min(height, Math.max(...current.map((band) => band[2] + 1)))]
-    const maximum = [Math.min(width - 1, ...current.map((band) => band[1] - 1)), width, Math.min(height - 1, ...current.map((band) => band[3] - 1)), height]
-    for (const [index, input] of inputs.entries()) {
-      input.min = String(minimum[index])
-      input.max = Number.isFinite(maximum[index]) ? String(maximum[index]) : ""
-      input.step = "1"
-    }
-  }
-  const update = (values: string[], previewOnly = false) => {
-    const next = bands().map((current) => {
-      const band = values.map((value, index) => value === "" ? current[index] : Number(value)) as SsfStretch
-      band[1] = Math.max(1, Math.min(width, band[1]))
-      band[3] = Math.max(1, Math.min(height, band[3]))
-      band[0] = Math.max(0, Math.min(band[1] - 1, band[0]))
-      band[2] = Math.max(0, Math.min(band[3] - 1, band[2]))
-      return band
-    })
-    if (next.some((band) => band.some((value) => !Number.isInteger(value)))) return
-    editTargets(targets, (document, target) => {
-      const band = next[targets.findIndex((item) => item.path === target.path && item.section === target.section)]
-      const current = stateImage(document, target.section, key)
-      const linked = (LINKED_STATES[key] ?? []).filter((state) => document.get(target.section, state) === current)
-      for (const state of [key, ...linked]) {
-        const file = parseSsfImage(stateImage(document, target.section, state))?.file
-        if (file) setSsfValue(document, target.section, state, [file, ...band].join(","), target.create)
-      }
-    }, false, previewOnly)
-    if (previewOnly) return
-    updateBounds()
-    row.dispatchEvent(new Event("input", { bubbles: true }))
-  }
-  ssfNumberParts(row, "STRETCH", ["左", "右", "上", "下"], stretch?.map(String) ?? ["", "", "", ""], (values) => update(values))
-  const inputs = [...row.querySelectorAll<HTMLInputElement>('input:not([type="range"])')]
-  row.addEventListener("ssf-stretch-preview", () => update(inputs.map((input) => input.value), true))
-  for (const input of inputs) {
-    input.disabled = true
-  }
-  // Decode before editing, so commits stay synchronous and retain the numeric gesture's undo token.
-  void Promise.all(targets.map((target) => imageVisual(stateImage(ssfDocument(target.path), target.section, key)))).then((images) => {
-    if (!row.isConnected) return
-    for (const image of images) if (image?.source) {
-      width = Math.min(width, image.source[2])
-      height = Math.min(height, image.source[3])
-    }
-    updateBounds()
-    const currentBands = bands()
-    for (const [index, input] of inputs.entries()) {
-      if (Number.isFinite(width) && Number.isFinite(height)) {
-        const mixed = currentBands.some((band) => band[index] !== currentBands[0][index])
-        input.value = mixed ? "" : String(currentBands[0][index])
-        if (mixed) input.placeholder = "混合"
-      }
-      input.disabled = !isEditing() || !Number.isFinite(width) || !Number.isFinite(height)
-    }
-  })
-  const constrain = (event: Event) => {
-    const input = event.target
-    if (!(input instanceof HTMLInputElement) || input.type === "range" || !input.value.trim()) return
-    const value = Number(input.value)
-    if (!Number.isFinite(value)) return
-    // A leading digit can be below min while the user is still typing a valid multi-digit value.
-    if (event.type === "input" && value >= 0 && value < Number(input.min)) return
-    input.value = String(Math.min(input.max === "" ? Infinity : Number(input.max), Math.max(Number(input.min), Math.round(value))))
-    if (event.type === "input") {
-      // Reuse the normal commit on every keystroke without replacing the focused control.
-      input.dispatchEvent(new Event("change", { bubbles: true }))
-    }
-  }
-  row.addEventListener("input", constrain, true)
-  row.addEventListener("change", constrain, true)
-  return row
 }
 
 /**
@@ -409,14 +381,26 @@ function ssfConfigField(key: string, value: string, targets: SsfLocation[]): HTM
   const values = targets.map(({ path, section }) => ssfDocument(path).get(section, key) ?? "")
   const mixed = values.some(item => item !== values[0])
   const row = element("div", "ui-field")
-  caption(row, key)
+  const boardKind = targets[0]?.path === "op.ini" ? ssfBacklightMapBoardKind(ssfDocument(targets[0].path), targets[0].section) : undefined
+  caption(row, key, ssfFieldLabel(key, boardKind))
+  if (targets[0]?.path === "op.ini" && /^animation_key_-?\d+$/.test(key)) {
+    const document = ssfDocument("op.ini")
+    const options = ssfBacklightClipChoices(document, targets[0].section)
+    row.append(fieldControl({ kind: "choice", value, options, layout: "select", unset: true }, ssfFieldLabel(key, boardKind),
+      next => {
+        if (next) writeValue(targets, key, next)
+        else editTargets(targets, (doc, target) => doc.remove(target.section, key))
+      }, { editable: isEditing(), mixed }))
+    return row
+  }
   if (["LABEL_VISIBLE", "MINOR_LABEL_VISIBLE"].includes(key) && values.every(item => ["", "0", "1"].includes(item.trim()))) {
     row.append(fieldControl({ kind: "switch", checked: value.trim() !== "0" }, ssfFieldLabel(key),
       checked => writeValue(targets, key, checked ? "1" : "0"), { editable: isEditing(), mixed }))
     return row
   }
   const choices = key === "BG_STYLE" ? [["1", "图片"], ["2", "纯色"]] as const
-    : key === "LABEL_ORIENTATION" ? [["0", "竖排"], ["1", "横排"]] as const : undefined
+    : key === "LABEL_ORIENTATION" ? [["0", "竖排"], ["1", "横排"]] as const
+    : /(?:^|\/)anim\.ini$/i.test(targets[0]?.path ?? "") ? SSF_ANIM_CHOICES[key] : undefined
   const reference = ["LABEL_STYLE", "MINOR_LABEL_STYLE", "TEXT_STYLE", "TEXT_HIGHLIGHT_STYLE"].includes(key)
   if (!choices && !reference) return
   const document = ssfDocument(targets[0].path)
@@ -451,7 +435,7 @@ function ssfField(entry: SsfEntry, targets: SsfLocation[]): HTMLElement {
     }))
     return row
   }
-  if (key === "SET_PRESSED") return switchField(key, value, targets)
+  if (key === "SET_PRESSED" || key === "ANIM_FLAG") return switchField(key, value, targets)
   const config = ssfConfigField(key, value, targets)
   if (config) return config
   if (/COLOR/i.test(key) && (COLOR_VALUE.test(value.trim()) || !value)) return colorField(key, value, targets)
@@ -474,6 +458,8 @@ export type SsfBlock = {
   actions?: HTMLElement[]
   /** The field naming this block's image section, editable in its card. */
   reference?: CardReference
+  /** Standard Baidu-style unconfigured style reference row (`label` + right-aligned `plus` button). */
+  emptyAdd?: { key: string; label: string; run(): void }
   /** Keys offered even when the section (or the key) is missing; the first write creates them. */
   expect?: string[]
   /** Entries a missing section starts with when one of its rows is first written. */
@@ -487,14 +473,9 @@ export type SsfBlock = {
 /** Imports a .ttf / .otf into default/ and points every target's TYPEFACE at it, as one undo step. */
 function ssfFontImportButton(targets: SsfLocation[]): HTMLButtonElement {
   const button = iconButton("upload", "导入字体文件", () => {
-    const picker = element("input")
-    picker.type = "file"
-    picker.accept = ".ttf,.otf"
-    picker.addEventListener("change", () => {
-      const file = picker.files?.[0]
+    void pickFiles({ accept: ".ttf,.otf" }).then(([file]) => {
       if (file) void importSsfFont(file, targets)
     })
-    picker.click()
   })
   button.disabled = !isEditing()
   return button
@@ -554,16 +535,6 @@ async function importSsfFont(file: File, targets: SsfLocation[]): Promise<void> 
   }
 }
 
-export function ssfButton(label: string, icon: string, onClick: () => void): HTMLButtonElement {
-  const button = element("button", "ui-button")
-  button.type = "button"
-  button.dataset.size = "sm"
-  button.append(createIcon(icon, 14), label)
-  button.disabled = !isEditing()
-  button.addEventListener("click", onClick)
-  return button
-}
-
 function blockHeading(block: SsfBlock): HTMLElement {
   const heading = element("h4", "inspector-block-heading")
   const title = element("span")
@@ -576,23 +547,31 @@ function blockHeading(block: SsfBlock): HTMLElement {
 function markMixed(row: HTMLElement, targets: SsfLocation[], keys: string[]): void {
   const values = targets.map(({ path, section }) => ssfDocument(path).get(section, keys[0]) ?? "")
   if (row.classList.contains("style-reference-field")) {
-    const names = row.querySelectorAll<HTMLInputElement>(".ui-style-ref-name")
+    const refInput = row.querySelector<HTMLInputElement>('.ui-style-ref-meta .ui-style-ref-name')
+    const stateNames = row.querySelectorAll<HTMLInputElement>(".ui-style-ref-captions .ui-style-ref-name")
     const states = row.querySelectorAll<HTMLElement>(".ui-style-ref .ui-style-state")
     if (["sound", "ANIM_STYLE", "BG_ANIM", "FG_ANIM", "DECO_ANIM"].includes(keys[0])) {
       if (values.some(value => value !== values[0])) {
-        if (names[0]) { names[0].value = ""; names[0].placeholder = "混合" }
+        const name = row.querySelector<HTMLInputElement>(".ui-style-ref-name")
+        if (name) { name.value = ""; name.placeholder = "混合" }
         for (const state of states) state.replaceChildren("混合")
       }
       return
     }
-    for (const [index, key] of keys.entries()) {
+    if (refInput && values.some(value => value !== values[0])) {
+      refInput.value = ""
+      refInput.placeholder = "混合"
+    }
+    const stateKeys = stateNames.length ? Array.from(stateNames, input => input.dataset.stateKey ?? keys[0]) : keys
+    for (const [index, key] of stateKeys.entries()) {
       const files = targets.map(({ path, section }) => parseSsfImage(stateImage(ssfDocument(path), section, key))?.file)
       if (files.every((file) => file === files[0])) continue
-      names[index].value = ""
-      names[index].placeholder = "混合"
-      states[index].replaceChildren("混合")
-      states[index].title = `${ssfFieldLabel(key)}：混合`
-      states[index].setAttribute("aria-label", states[index].title)
+      if (stateNames[index]) { stateNames[index].value = ""; stateNames[index].placeholder = "混合" }
+      if (states[index]) {
+        states[index].replaceChildren("混合")
+        states[index].title = `${ssfFieldLabel(key)}：混合`
+        states[index].setAttribute("aria-label", states[index].title)
+      }
     }
     return
   }
@@ -615,9 +594,17 @@ function markMixed(row: HTMLElement, targets: SsfLocation[], keys: string[]): vo
 function renderBlock(block: SsfBlock, showHeading: boolean): HTMLElement[] {
   const pressedOnly = appState.previewLayerPressed && Boolean(inspectorPreviewLayer())
   const nodes: HTMLElement[] = []
+  if (block.emptyAdd) {
+    const row = element("div", "ui-field style-reference-field")
+    caption(row, block.emptyAdd.key, block.emptyAdd.label)
+    row.firstElementChild?.append(styleReferenceAddButton(`添加${block.emptyAdd.label}`, block.emptyAdd.run, !isEditing()))
+    nodes.push(row)
+    return nodes
+  }
   const exists = ssfDocument(block.path).sections().includes(block.section)
   if (!exists && !block.template && !block.expect) return nodes
-  if (showHeading) nodes.push(blockHeading(block))
+  const heading = showHeading ? blockHeading(block) : undefined
+  if (heading) nodes.push(heading)
   if (block.note) {
     const note = element("p", "inspector-group-subtitle")
     note.textContent = block.note
@@ -626,7 +613,7 @@ function renderBlock(block: SsfBlock, showHeading: boolean): HTMLElement[] {
   const actions = [...block.actions ?? []]
   const template = block.template
   if (!exists && template?.length && !block.expect) {
-    actions.unshift(ssfButton("添加", "plus", () => editSsfFile(block.path, (document) => document.appendSection(block.section, template))))
+    actions.unshift(actionButton("添加", { icon: "plus", size: "sm", disabled: !isEditing(), onClick: () => editSsfFile(block.path, (document) => document.appendSection(block.section, template)) }))
   }
   if (actions.length) {
     const row = element("div", "inspector-block-actions")
@@ -643,7 +630,7 @@ function renderBlock(block: SsfBlock, showHeading: boolean): HTMLElement[] {
   if (block.reference) {
     const ref = block.reference
     const locations = [{ path: ref.path, section: ref.section }]
-    const row = referenceCard(ssfFieldLabel(ref.key), ref, block)
+    const row = referenceCard(ssfFieldLabel(ref.key), ref, block, targets)
     rowTargets.set(row, locations)
     grid.append(row)
     used.add("NORMAL").add("PRESSED")
@@ -713,17 +700,15 @@ function renderBlock(block: SsfBlock, showHeading: boolean): HTMLElement[] {
   }
   const extended = Array.from(grid.children).filter((row) => ["DISABLED", "NORMAL_ON", "PRESSED_ON"].includes((row as HTMLElement).dataset.documentKey ?? ""))
   if (extended.length) {
-    const disclosure = element("details", "ui-disclosure")
-    disclosure.dataset.ssfStates = JSON.stringify([block.path, block.section])
-    const summary = element("summary", "ui-button")
-    summary.dataset.variant = "quiet"
-    summary.dataset.size = "sm"
-    summary.append(createIcon("chevron-right", 14), "扩展配置")
     const content = element("div", "ui-subsection")
     content.append(...extended)
-    disclosure.append(summary, content)
-    initDisclosureReveal(disclosure)
-    grid.append(disclosure)
+    const states = disclosure("扩展配置", content, { size: "sm" })
+    states.dataset.ssfStates = JSON.stringify([block.path, block.section])
+    grid.append(states)
+  }
+  if (heading && !block.note && !actions.length && grid.children.length === 1
+    && grid.firstElementChild?.querySelector(".document-field-name")?.textContent?.trim() === heading.textContent?.trim()) {
+    nodes.splice(nodes.indexOf(heading), 1)
   }
   nodes.push(...Array.from(grid.children) as HTMLElement[])
   return nodes
@@ -731,7 +716,7 @@ function renderBlock(block: SsfBlock, showHeading: boolean): HTMLElement[] {
 
 /** One inspector group; subheadings only distinguish content the group or card does not already name. */
 export function renderGroup(label: string, blocks: SsfBlock[], code?: string, key = label): HTMLElement | undefined {
-  const shown = blocks.filter((block) => block.template || block.expect || ssfDocument(block.path).sections().includes(block.section))
+  const shown = blocks.filter((block) => block.emptyAdd || block.template || block.expect || ssfDocument(block.path).sections().includes(block.section))
   if (!shown.length) return
   const group = section(label, [], { code })
   const many = shown.length > 1
@@ -739,7 +724,7 @@ export function renderGroup(label: string, blocks: SsfBlock[], code?: string, ke
     const subsection = element("div", "ui-subsection")
     const references = shown.flatMap(({ reference }) => reference?.path === block.path && reference.section === block.section ? [reference.key] : [])
     const title = block.title ?? ssfSectionLabel(block.section)
-    const showHeading = title !== label && !block.reference && block.only?.length !== 0 && (many || Boolean(block.title))
+    const showHeading = !block.emptyAdd && title !== label && !block.reference && block.only?.length !== 0 && (many || Boolean(block.title))
     subsection.append(...renderBlock({ ...block, omit: [...block.omit ?? [], ...references] }, showHeading))
     for (const row of Array.from(subsection.querySelectorAll<HTMLElement>("[data-inspector-row-key]"))) {
       row.dataset.inspectorRowKey = JSON.stringify([key, index, row.dataset.documentKey])

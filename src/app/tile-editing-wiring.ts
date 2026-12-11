@@ -5,7 +5,7 @@ import { bindAtlasStretchGuides } from "./atlas-tile-preview"
 import { scrollSelectedSource } from "./config-context"
 import { atlasCanvas, bdaTileUsage, deleteTileButton, duplicateTileButton, newTileButton, resourceBackButton, tileInnerFields, tileModeButtons, tileSourceFields } from "./dom"
 import { commitBatch, isEditing, updateDirty } from "./edit-history"
-import { runFileOperation, showError } from "./file-operations"
+import { canvasToPngBytes, pngImage, runFileOperation, showError } from "./file-operations"
 import { renderResourceInspector, selectResourceImage } from "./resource-entry"
 import { resourceRootPath } from "./config-context"
 import { updateSourceHighlight } from "./source-panel"
@@ -27,6 +27,7 @@ import {
   setDrawingTile,
   slicesEditable,
   stepAtlasHistory,
+  tileGeometryEditable,
   toggleAtlasGuides,
   updateSelectedTile,
   uploadAtlasImage,
@@ -40,7 +41,7 @@ export async function mountAtlasWorkspace(): Promise<ReturnType<typeof createAtl
     begin: () => { appState.atlasEdits = new Map() },
     finish: (action) => {
       const reference = appState.atlasStyleEdit
-      const { selectedResourcePath, selectedTileIndex, bdaTileUsages } = appState
+      const { selectedResourcePath, selectedTileIndex, selectedTileGroup, bdaTileUsages } = appState
       appState.atlasStyleEdit = undefined
       finishAtlasEdits(action === "save", () => {
         if (action === "source" && selectedTileIndex !== undefined) {
@@ -52,8 +53,8 @@ export async function mountAtlasWorkspace(): Promise<ReturnType<typeof createAtl
           }).catch(error => showError(error, "加载图片参数"))
         } else if (reference) reference.restore()
         else if (appState.selectedResourcePath) resourceBackButton.click()
-      })
-      if (action === "styles") reference?.allStyles()
+      }, reference && (() => reference.save(selectedTileGroup.length ? undefined : selectedTileIndex)))
+      if (action === "styles") reference?.allStyles?.()
     },
     autoSlice: () => { void autoSliceSelectedImage() },
     upload: uploadAtlasImage,
@@ -93,18 +94,14 @@ export async function mountAtlasWorkspace(): Promise<ReturnType<typeof createAtl
       const targetArchive = appState.archive
       const canvas = document.createElement("canvas")
       canvas.width = size[0]; canvas.height = size[1]
-      canvas.toBlob(blob => {
-        if (!blob) return
-        void runFileOperation("新建图片", async () => {
-          const bytes = new Uint8Array(await blob.arrayBuffer())
-          if (appState.archive !== targetArchive || !isEditing()) return false
-          commitBatch([{ kind: "bytes", path, after: bytes }])
-          renderResourceInspector()
-          selectResourceImage(path)
-          updateDirty()
-          return true
-        })
-      }, "image/png")
+      void canvasToPngBytes(canvas).then(bytes => runFileOperation("新建图片", async () => {
+        if (appState.archive !== targetArchive || !isEditing()) return false
+        commitBatch([{ kind: "bytes", path, after: bytes }])
+        renderResourceInspector()
+        selectResourceImage(path)
+        updateDirty()
+        return true
+      })).catch(error => showError(error, "新建图片"))
     },
     import: (files) => {
       if (!appState.archive || !isEditing() || !files.length) return
@@ -121,7 +118,7 @@ export async function mountAtlasWorkspace(): Promise<ReturnType<typeof createAtl
           paths.add(path)
           const bytes = new Uint8Array(await file.arrayBuffer())
           if (/\.png$/i.test(file.name)) {
-            const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }))
+            const bitmap = await pngImage(bytes)
             bitmap.close()
           }
           changes.push({ kind: "bytes", path, before: targetArchive.getBytes(path)?.slice(), after: bytes })
@@ -169,6 +166,7 @@ export function wireTileEditing(): void {
     drawAtlas()
   }
   const canTransformTiles = () => isEditing() && slicesEditable()
+  const canResizeTiles = () => isEditing() && tileGeometryEditable() && (appState.archive?.format !== "ssf" || /\.png$/i.test(appState.selectedResourcePath))
   const chooseTile = (index: number | undefined, event: PointerEvent) => {
     const { selectedTileIndex, selectedTileGroup, slices } = appState
     const additive = event.ctrlKey || event.metaKey
@@ -208,7 +206,7 @@ export function wireTileEditing(): void {
     }
     const modified = event.ctrlKey || event.metaKey || event.shiftKey
     const selected = appState.slices.find(slice => slice.index === appState.selectedTileIndex)
-    if (!modified && selected && canTransformTiles() && appState.atlasGuidesVisible && !appState.drawingTile) {
+    if (!modified && selected && canResizeTiles() && appState.atlasGuidesVisible && !appState.drawingTile) {
       const scale = atlasImageSize()[0] / atlasCanvas.getBoundingClientRect().width
       const [, , width, height] = selected.source
       const radius = event.pointerType === "touch" ? 22 : 6
@@ -232,7 +230,7 @@ export function wireTileEditing(): void {
   })
   atlasCanvas.addEventListener("contextmenu", event => { if (event.ctrlKey) event.preventDefault() })
   const updateTileDrag = (event: PointerEvent) => {
-    if (!atlasCanvas.hasPointerCapture(event.pointerId) || !canTransformTiles()) return
+    if (!atlasCanvas.hasPointerCapture(event.pointerId) || !canResizeTiles()) return
     const point = atlasPoint(event)
     const [width, height] = atlasImageSize()
     if (appState.tileDragStart && appState.drawingTile) {

@@ -14,7 +14,7 @@ try {
   page.on('pageerror', error => errors.push(error.message))
   await page.route('**/src/ai-design.ts', route => route.fulfill({
     contentType: 'application/javascript',
-    body: `export { generateAiImagePreview } from '/src/ai-design.ts?image-test-real';
+    body: `export { aiDesignAttachments, generateAiImagePreview } from '/src/ai-design.ts?image-test-real';
     export async function runAiSkinDesign(config, project, prompt, options) {
       if (window.sessionMode) {
         await options.onStatus('reading', '读取测试文件');
@@ -107,13 +107,15 @@ try {
   assert.ok(await send.isDisabled(), 'empty composer must not advertise an active send action')
   await composer.screenshot({ path: '/tmp/keyskin-ai-composer-empty.png' })
 
-  // The welcome starts at the top even in a tall inspector; choosing a sample only fills the composer.
+  // The welcome is visible without style-inspiration cards; choosing a quick adjustment only fills the composer.
   const welcome = page.locator('#ai-design-chat .ai-welcome')
   const heading = await welcome.locator('h2').boundingBox()
   const bar = await page.locator('#ai-design-panel .ai-bar').boundingBox()
-  assert.ok(heading.y >= bar.y + bar.height && heading.y < bar.y + bar.height + 48)
-  const samples = welcome.locator('button[data-palette]')
-  assert.equal(await samples.count(), 6)
+  const composerBox = await composer.boundingBox()
+  assert.ok(heading.y >= bar.y + bar.height && heading.y + heading.height <= composerBox.y)
+  assert.equal(await welcome.locator('button[data-palette]').count(), 0)
+  const samples = welcome.locator('button[data-ai-prompt]')
+  assert.equal(await samples.count(), 3)
   await samples.first().click()
   assert.equal(await page.locator('#ai-design-chat #text-input').innerText(), await samples.first().getAttribute('data-ai-prompt'))
   assert.equal(await page.locator('#ai-design-chat .ai-run').count(), 0)
@@ -182,7 +184,7 @@ try {
   ])
   await page.evaluate(async () => {
     const { appState } = await import('/src/app/state.ts')
-    if (appState.aiDesignDraft || appState.aiDesignConversation.length) throw new Error('A model test must not change the skin or the design conversation')
+    if (appState.aiDesignVariants || appState.aiDesignConversation.length) throw new Error('A model test must not change the skin or the design conversation')
     appState.savedImageModel = undefined
   })
   await page.locator('#ai-design-chat #text-input').fill('试试生图模型')
@@ -200,9 +202,9 @@ try {
   }), archiveBefore)
   assert.equal(await page.evaluate(async () => {
     const { appState } = await import('/src/app/state.ts')
-    return !appState.aiDesignDraft && !appState.aiDraftPreview && appState.aiDesignConversation[0].content === '分析当前设计'
+    return !appState.aiDesignVariants && appState.aiDesignConversation[0].content === '分析当前设计'
   }), true)
-  assert.equal(await page.locator('#ai-draft-apply').isDisabled(), true)
+  assert.equal(await page.locator('#ai-draft-panel').isVisible(), false)
   await page.evaluate(async () => {
     const { appState } = await import('/src/app/state.ts')
     appState.aiChatController.clear()
@@ -220,7 +222,7 @@ try {
   await page.waitForFunction(() => document.querySelector('#ai-design-panel').dataset.state === 'error')
   assert.equal(await page.evaluate(async () => {
     const { appState } = await import('/src/app/state.ts')
-    return !appState.aiDesignDraft && !appState.aiDraftPreview
+    return !appState.aiDesignVariants
   }), true)
 
   await page.waitForFunction(() => document.querySelector('#ai-design-send').getAttribute('aria-label') === '发送消息')
@@ -304,56 +306,67 @@ try {
   })
   assert.equal(await page.getByRole('button', { name: '会话', exact: true }).isDisabled(), true)
 
-  // Select files independently: preview, deselection, partial apply and undo share the real archive.
+  // Direct apply in edit mode: no confirmation panel, immediately written and undoable.
   await page.evaluate(async () => {
     const { appState } = await import('/src/app/state.ts')
     const panel = await import('/src/app/ai-panel.ts')
     appState.aiDesignBusy = false
+    window.sessionMode = false
+    window.delayDesign = false
     document.querySelector('#mode').value = 'edit'
-    const { IniDocument } = await import('/src/ini.ts')
-    const drafts = panel.aiEditableProjectFiles(appState.archive).filter(file => file.syntax === 'ini').slice(0, 2)
-      .map((file, index) => {
-        const document = IniDocument.parse(file.text)
-        if (index === 0) {
-          window.reviewSection = document.sections()[0]
-          document.set(window.reviewSection, 'MOBILE_REVIEW_ROUND', '14')
-          document.set(window.reviewSection, 'MOBILE_REVIEW_SIZE', '18')
-        }
-        return { path: file.path, syntax: file.syntax, before: file.text, after: index === 0 ? document.toString() : file.text + '\n; selected AI review\n' }
-      })
-    window.reviewDrafts = drafts
-    window.reviewUndoLength = appState.undoStack.length
-    panel.setAiDesignDraft({ target: appState.archive, drafts, changes: panel.validatedAiChanges(appState.archive, drafts), sections: [], conversation: [], response: '移动端审阅' })
+    const file = panel.aiEditableProjectFiles(appState.archive, 'panel').find(entry => entry.syntax === 'ini')
+    window.directTargetPath = file.path
+    window.directBefore = file.text
+    window.directUndoLength = appState.undoStack.length
+    panel.syncAiDesignControls()
   })
-  const boxes = page.locator('#ai-draft-files > li > details > summary input[type="checkbox"]')
-  assert.equal(await boxes.count(), 2)
-  await boxes.nth(1).uncheck()
-  assert.deepEqual(await page.evaluate(async () => {
-    const { appState } = await import('/src/app/state.ts')
-    return window.reviewDrafts.map(file => appState.archive.getText(file.path) === file.after)
-  }), [true, false])
-  const field = page.getByRole('checkbox', { name: /MOBILE_REVIEW_SIZE 的修改$/ })
-  await field.uncheck()
-  assert.deepEqual(await page.evaluate(async () => {
-    const { appState } = await import('/src/app/state.ts')
-    const { IniDocument } = await import('/src/ini.ts')
-    const document = IniDocument.parse(appState.archive.getText(window.reviewDrafts[0].path))
-    return [document.get(window.reviewSection, 'MOBILE_REVIEW_ROUND'), document.get(window.reviewSection, 'MOBILE_REVIEW_SIZE')]
-  }), ['14', undefined], 'field selection restores only the excluded property')
-  await field.check()
-  await boxes.nth(0).uncheck()
-  assert.equal(await page.locator('#ai-draft-apply').isDisabled(), true)
-  await boxes.nth(0).check()
-  await page.locator('#ai-draft-compare').click()
+  await chat.locator('#text-input').fill('直接修改配色')
+  await chat.locator('#text-input').press('Enter')
+  await page.waitForFunction(() => document.querySelector('#ai-design-status').textContent.includes('撤销'))
+  assert.equal(await page.locator('#ai-draft-panel').isVisible(), false, 'direct edit does not open confirmation panel')
   assert.equal(await page.evaluate(async () => {
     const { appState } = await import('/src/app/state.ts')
-    return window.reviewDrafts.every(file => appState.archive.getText(file.path) === file.before)
+    return appState.archive.getText(window.directTargetPath) === window.directBefore + '\n; AI draft\n'
+      && appState.undoStack.length === window.directUndoLength + 1
   }), true)
-  await page.locator('#ai-draft-compare').click()
-  assert.deepEqual(await page.evaluate(async () => {
+  await page.evaluate(async () => { (await import('/src/app/edit-history.ts')).undo() })
+  assert.equal(await page.evaluate(async () => {
     const { appState } = await import('/src/app/state.ts')
-    return window.reviewDrafts.map(file => appState.archive.getText(file.path) === file.after)
-  }), [true, false])
+    return appState.archive.getText(window.directTargetPath) === window.directBefore
+  }), true, 'undo reverts direct AI edit cleanly')
+  await page.evaluate(async () => { (await import('/src/app/edit-history.ts')).redo() })
+  assert.equal(await page.evaluate(async () => {
+    const { appState } = await import('/src/app/state.ts')
+    return appState.archive.getText(window.directTargetPath) === window.directBefore + '\n; AI draft\n'
+  }), true, 'redo restores direct AI edit cleanly')
+  await page.evaluate(async () => { (await import('/src/app/edit-history.ts')).undo() })
+
+  // Picking one of multiple directions also applies directly and supports undo.
+  await page.evaluate(async () => {
+    const { appState } = await import('/src/app/state.ts')
+    const panel = await import('/src/app/ai-panel.ts')
+    const before = appState.archive.getText(window.directTargetPath)
+    const drafts = [{ path: window.directTargetPath, syntax: 'ini', before, after: before + '\n; variant 1\n' }]
+    panel.setAiDesignVariants({
+      target: appState.archive,
+      variants: [
+        { id: 'bright', title: '明快高对比', drafts, changes: panel.validatedAiChanges(appState.archive, drafts), conversation: [], response: '方向 1 说明' },
+      ],
+    })
+  })
+  assert.equal(await page.locator('#ai-draft-panel').isVisible(), true)
+  await page.locator('.ai-variant-select').first().click()
+  assert.equal(await page.locator('#ai-draft-panel').isVisible(), false)
+  assert.equal(await page.evaluate(async () => {
+    const { appState } = await import('/src/app/state.ts')
+    return appState.archive.getText(window.directTargetPath) === window.directBefore + '\n; variant 1\n'
+  }), true)
+  await page.evaluate(async () => { (await import('/src/app/edit-history.ts')).undo() })
+  assert.equal(await page.evaluate(async () => {
+    const { appState } = await import('/src/app/state.ts')
+    return appState.archive.getText(window.directTargetPath) === window.directBefore
+  }), true)
+
   mkdirSync('.ui-current/mobile-visual', { recursive: true })
   for (const width of [320, 393, 430]) for (const theme of ['light', 'dark']) {
     await page.setViewportSize({ width, height: width === 320 ? 568 : width === 430 ? 932 : 852 })
@@ -369,42 +382,57 @@ try {
     await page.evaluate(async () => {
       await (await import('/src/app/canvas-interaction.ts')).preview.whenDrawn()
     })
-    await page.locator('#ai-draft-files > li details').first().evaluate(node => { node.open = true })
-    for (const selector of ['#ai-draft-apply', '#ai-draft-cancel', '#ai-draft-compare']) {
-      const box = await page.locator(selector).boundingBox()
-      assert.ok(box && box.y >= 0 && box.y + box.height <= (width === 320 ? 568 : width === 430 ? 932 : 852), `${width}-${theme}: draft action clipped`)
-    }
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}-${theme}: AI overflow`)
-    await page.screenshot({ path: `.ui-current/mobile-visual/${width}-${theme}-ai-review.png` })
-    const reviewSpace = await page.locator('#ai-draft-files').evaluate(node => node.clientHeight)
-    assert.ok(reviewSpace >= 44, `${width}-${theme}: review leaves only ${reviewSpace}px for a field`)
-    await field.scrollIntoViewIfNeeded()
-    await page.screenshot({ path: `.ui-current/mobile-visual/${width}-${theme}-ai-fields.png` })
+    assert.equal(await page.locator('#ai-design-panel').isVisible(), true)
+    assert.equal(await page.locator('.canvas-wrap').isVisible(), true, `${width}-${theme}: canvas stays visible above docked AI`)
   }
-  await page.locator('#ai-draft-apply').click()
-  assert.equal(await page.evaluate(async () => (await import('/src/app/state.ts')).appState.undoStack.length === window.reviewUndoLength + 1), true)
-  await page.evaluate(async () => { (await import('/src/app/edit-history.ts')).undo() })
-  assert.equal(await page.evaluate(async () => {
-    const { appState } = await import('/src/app/state.ts')
-    return window.reviewDrafts.every(file => appState.archive.getText(file.path) === file.before)
-  }), true)
   await page.getByRole('button', { name: '会话', exact: true }).click()
   await page.locator('[data-session-filter="applied"]').click()
   assert.equal(await page.locator('#ai-session-list [role="option"]').count(), 1)
-  assert.match(await page.locator('#ai-session-list').innerText(), /已应用 1 个文件/)
+  assert.match(await page.locator('#ai-session-list').innerText(), /已应用 2 个文件/)
   await page.screenshot({ path: '.ui-current/mobile-visual/430-dark-ai-history.png' })
   await page.getByRole('button', { name: '清理记录', exact: true }).click()
   await page.getByRole('dialog', { name: '清理 AI 历史？' }).getByRole('button', { name: '清理记录', exact: true }).click()
   await page.waitForFunction(async () => (await import('/src/app/state.ts')).appState.aiSessions.length === 1)
   if (await page.locator('#ai-sessions').isVisible()) await page.locator('#ai-sessions-close').click()
   await page.setViewportSize({ width: 320, height: 568 })
-  await chat.locator('#text-input').fill('调整配色')
+  const mobileInput = chat.locator('#text-input')
+  await mobileInput.fill('调整配色')
   const touch = await send.boundingBox()
   const input = await composer.boundingBox()
-  const model = await page.locator('#ai-design-model').boundingBox()
+  const options = page.getByRole('button', { name: '设计选项', exact: true })
+  const optionsTarget = await options.boundingBox()
   assert.ok(touch.width >= 44 && touch.height >= 44)
-  assert.ok(touch.x >= model.x + model.width && touch.x + touch.width < input.x + input.width)
+  assert.ok(optionsTarget.width >= 44 && optionsTarget.height >= 44)
+  assert.ok(input.height <= 58 && touch.y === optionsTarget.y, 'one-line composer shares a row with both actions')
+  assert.ok(touch.x + touch.width <= input.x + input.width)
+  assert.equal(await page.locator('#ai-design-model').isVisible(), false)
+  await options.click()
+  const optionsSheet = page.getByRole('dialog', { name: '设计选项' })
+  await optionsSheet.waitFor()
+  await optionsSheet.locator('#ai-design-model').selectOption('1')
+  await optionsSheet.locator('#ai-design-intensity').selectOption('bold')
+  await page.keyboard.press('Escape')
+  await optionsSheet.waitFor({ state: 'hidden' })
+  assert.equal(await page.locator('#ai-design-model').inputValue(), '1')
+  assert.equal(await page.locator('#ai-design-intensity').inputValue(), 'bold')
+  assert.equal(await mobileInput.innerText(), '调整配色')
+  await mobileInput.fill('调整配色\n让回车键更明显\n保留其余按键')
+  assert.ok((await composer.boundingBox()).height > input.height, 'multiline input grows upward')
+  assert.equal((await send.boundingBox()).y, touch.y, 'send remains anchored at the bottom')
+  await mobileInput.fill('调整配色')
   await composer.screenshot({ path: '/tmp/keyskin-ai-composer-mobile-dark.png' })
+  await page.evaluate(async () => (await import('/src/app/state.ts')).appState.aiChatController.clear())
+  const mobileSuggestions = chat.locator('.ai-suggestions')
+  await mobileSuggestions.waitFor()
+  assert.equal(await mobileSuggestions.evaluate(el => el.scrollWidth > el.clientWidth), true, 'suggestions scroll horizontally on narrow phones')
+  const lastSuggestion = mobileSuggestions.getByRole('button', { name: '优化当前按键' })
+  await lastSuggestion.click()
+  assert.equal(await mobileInput.innerText(), await lastSuggestion.getAttribute('data-ai-prompt'))
+  await page.locator('#mobile-inspector-fullscreen').click()
+  assert.equal(await page.locator('#ai-design-scope').isVisible(), true)
+  assert.equal(await page.getByRole('button', { name: '会话', exact: true }).isVisible(), true)
+  await page.locator('#mobile-inspector-fullscreen').click()
   await page.setViewportSize({ width: 1440, height: 1000 })
 
   // A desktop settings instance uses API results for subscriptions as well as API-key providers.
@@ -416,8 +444,14 @@ try {
     const { initializeModelSettings } = await import('/src/model-settings.ts')
     window.desktopModelSettings = initializeModelSettings(section, { desktop: true, icon: () => document.createElement('span'), onSaved() {} })
     document.querySelector('#workspace-navigation [data-settings-entry=settings]').click()
-    document.querySelector('#settings-model-nav').hidden = false
-    ;(await import('/src/app/preferences.ts')).showSettingsPage('model')
+  })
+  await page.locator('#settings-workspace').waitFor({ state: 'visible' })
+  await page.evaluate(() => {
+    const nav = document.querySelector('#settings-model-nav')
+    const section = document.querySelector('#settings-model-section')
+    nav.hidden = false
+    section.removeAttribute('data-platform-hidden')
+    nav.click()
     section.hidden = false
   })
   await page.waitForFunction(() => document.querySelector('#image-model-name').value === 'gpt-image-test')

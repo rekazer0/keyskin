@@ -4,7 +4,7 @@ import { appState } from "./state"
 import { visualResolver } from "./document-context"
 import { commitBatch, isEditing, updateDirty } from "./edit-history"
 import { refreshPreview } from "./preview-render"
-import { runFileOperation } from "./file-operations"
+import { canvasToPngBytes, pngImage, runFileOperation } from "./file-operations"
 import { section } from "./property-rows"
 import { showPickerWindow } from "./picker-entry"
 import { tileSlices, updateTileSlice, type TileRect } from "../tiles.ts"
@@ -63,11 +63,11 @@ async function replaceIcon(visual: ToolbarVisual, imagePath: string, source?: Ti
   if (!archive || !path || !isEditing()) return false
   const bytes = archive.getBytes(imagePath)
   if (!bytes) throw new Error("所选图片已不存在")
-  const replacement = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }))
+  const replacement = await pngImage(bytes)
   try {
     if (appState.archive !== archive || !isEditing()) return false
     const before = archive.getBytes(path)
-    const original = before && await createImageBitmap(new Blob([new Uint8Array(before)], { type: "image/png" })).catch(() => {
+    const original = before && await pngImage(before).catch(() => {
       if (visual.atlas) throw new Error("工具栏图集无法读取，请先修复图片")
       return undefined
     })
@@ -91,8 +91,7 @@ async function replaceIcon(visual: ToolbarVisual, imagePath: string, source?: Ti
       if (original) context.drawImage(original, 0, 0)
       context.clearRect(...rect)
       context.drawImage(replacement, ...(source ?? [0, 0, replacement.width, replacement.height] as TileRect), ...rect)
-      const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("无法生成图标图片")), "image/png"))
-      const after = new Uint8Array(await blob.arrayBuffer())
+      const after = await canvasToPngBytes(canvas, "无法生成图标图片")
       if (appState.archive !== archive || !isEditing()) return false
       if (archive.getBytes(path) !== before) throw new Error("图标图片已改变，请重新选择后替换")
       const binding = toolbarIconBinding(visual)

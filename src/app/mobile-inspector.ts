@@ -2,7 +2,7 @@ import { createIcon } from "../icons"
 import { playEnter, playReveal } from "../motion"
 import { mobilePortraitQuery } from "./canvas-interaction"
 import { appState } from "./state"
-import { mobileInspectorResize, mobileInspectorFullscreen, inspectorSourceToggle, quickInspector, inspectorPane, canvasWrap } from "./dom"
+import { mobileInspectorResize, mobileInspectorFullscreen, quickInspector, inspectorPane, canvasWrap } from "./dom"
 import { isEditing } from "./edit-history"
 import { requestEditMode } from "./mobile-layout"
 import { showError } from "./file-operations"
@@ -68,7 +68,6 @@ export function wireMobileInspector(): void {
   })
   mobileInspectorFullscreen.addEventListener("click", () => {
     if (exitMobileInspectorFullscreen(true)) return
-    if (appState.inspectorTab === "source" && !inspectorSourceToggle.hidden) inspectorSourceToggle.click()
     setFullscreen(true, true)
   })
 

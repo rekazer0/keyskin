@@ -35,7 +35,7 @@ function uniqueStyleItems(items: BdaLayoutStyleItem[]): BdaLayoutStyleItem[] {
 /** The slot after a key's last foreground layer: picking a style there adds a layer (`foreStyles[+]`). */
 export const NEW_FORE_LAYER = "foreStyles[+]"
 
-function keyStyleItems(name: string, key: BdaKey | undefined, path: string[]): BdaLayoutStyleItem[] {
+function keyStyleItems(name: string | undefined, key: BdaKey | undefined, path: string[]): BdaLayoutStyleItem[] {
   return [
     { ...slot(key?.backStyle, "背景样式", "backStyle", [...path, "backStyle"]), owner: name },
     ...(key?.foreStyles ?? []).map((ref, index) => ({ ...slot(ref, `前景样式 ${index + 1}`, `foreStyles[${index}]`, [...path, "foreStyles", String(index)]), owner: name })),
@@ -56,7 +56,7 @@ export function bdaLayoutStyleGroups(
     return unique.length ? { key, title, items: unique } : undefined
   }
   if (keys.length) {
-    const items = keys.flatMap(({ name, key }) => keyStyleItems(name, key, ["keys", name]))
+    const items = keys.flatMap(({ name, key }) => keyStyleItems(undefined, key, ["keys", name]))
     const merged = keys.length === 1 ? items : [...items.reduce((result, item) => {
       const current = result.get(item.field)
       if (current) {

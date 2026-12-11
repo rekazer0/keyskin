@@ -7,7 +7,8 @@ import { styleConfigPath, effectiveKeyValue, currentSkinState, setSourceValue } 
 import { isListCell } from "../layout.ts"
 import { type StyleImagePickerTarget, type NativeResourcePickerPayload } from "./types"
 import { setStyleField } from "../keyboard.ts"
-import { commitBytes, commitText, updateDirty, updateHistoryButtons, isEditing } from "./edit-history"
+import { bytesToBase64 } from "../bytes.ts"
+import { commitBytes, commitText, groupUndoChanges, updateDirty, isEditing } from "./edit-history"
 import { pngImage, runFileOperation, showError } from "./file-operations"
 import { refreshPreview } from "./preview-render"
 import { renderStyleResourceDetail, uploadResourceImage } from "./resource-entry"
@@ -16,10 +17,9 @@ import { stylePickerLabel } from "./style-document"
 import { emitStyleLibrary, emitStyleLibraryPreview, emitStyleLibraryImage, applyStyleLibrarySelection, editStyleLibrarySelection, addStyleFromLibrary, duplicateStyle } from "./style-picker"
 import { playSoundPath } from "./canvas-interaction"
 import { soundPathForFilename } from "../sound-paths.ts"
-import { bindDialog } from "./ask"
+import { bindDialog } from "../dialog.ts"
 import { clearMobilePickerPreview, previewMobilePickerSelection } from "./mobile-picker-preview"
 import { pickableImagePaths } from "./picker-entry"
-import { resourceImagePaths } from "../resources.ts"
 import { theme, orientation, pickerDialog, pickerFrame } from "./dom"
 import { nativePickerWindow, pickerEmitter, pickerListener } from "../picker-channel.ts"
 import { type TileRect, nextTileIndex, WHOLE_IMAGE_INDEX, tileSlices, updateTileSlice, withTileHeader } from "../tiles.ts"
@@ -138,11 +138,7 @@ export function imagePickerStyleName(target: StyleImagePickerTarget): string {
 }
 
 export function imageDataURL(bytes: Uint8Array): string {
-  let binary = ""
-  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
-  }
-  return `data:image/png;base64,${btoa(binary)}`
+  return `data:image/png;base64,${bytesToBase64(bytes)}`
 }
 
 export const emitToPicker = pickerEmitter("image-picker", () => pickerFrame.contentWindow)
@@ -201,12 +197,6 @@ export function openImagePickerList(): void {
   if (!appState.archive || (!appState.pickerTarget && !appState.resourcePickerSelect)) return
   void showPickerWindow("list", "全部图片", 960, 680)
 }
-
-/** Images a style can use: Baidu res/ folders, or the folders a Sogou look looks images up in. */
-function unusedPickerImagePathsFallback(): string[] {
-  return resourceImagePaths([], theme.value, orientation.value)
-}
-void unusedPickerImagePathsFallback
 
 export function resourcePickerPayload(): NativeResourcePickerPayload {
   return pickableImagePaths().flatMap((path) => {
@@ -321,34 +311,33 @@ export async function applyImageSliceSelection(index: number, newStyle = false):
       const source: TileRect = [0, 0, bitmap.width, bitmap.height]
       bitmap.close()
       if (appState.archive !== archive || archive.revision !== revision || appState.pickerTarget !== target || appState.pickerPath !== path || !isEditing()) return
-      const previous = appState.undoStack.at(-1)
-      if (archive.format === "sxi") {
-        index = 1
-        palmInspector!.editSxi(skin => palmInspector!.setPalmTile(skin, path, { index, source }))
-        if (!palmInspector!.palmTileSlices(palmInspector?.openPalmSkin(), path).some(slice => slice.index === index)) return
-      } else {
-        const tilePath = path.replace(/\.png$/i, ".til")
-        const before = archive.getBytes(tilePath)
-        const tiles = IniDocument.parse(before ? archive.getText(tilePath) : "")
-        index = nextTileIndex(tiles)
-        updateTileSlice(tiles, { index, source })
-        const after = withTileHeader(tiles).toString()
-        if (before) commitText(tilePath, archive.getText(tilePath), after)
-        else commitBytes(tilePath, undefined, new TextEncoder().encode(after))
-      }
-      appState.pickerSlices = [{ index, source }]
-      appState.pickerSelectedIndex = index
-      if (appState.nativeImagePickerPayload) {
-        appState.nativeImagePickerPayload.slices = appState.pickerSlices
-        appState.nativeImagePickerPayload.selectedIndex = index
-      }
-      const applied = apply(pickerImageReference(index))
       // 自动补切片与应用图片是一笔操作，撤销时同时恢复。
-      const changes = appState.undoStack.splice(previous ? appState.undoStack.indexOf(previous) + 1 : 0)
-      if (changes.length) appState.undoStack.push(changes.length === 1 ? changes[0] : { kind: "batch", changes })
-      updateHistoryButtons()
+      const outcome = groupUndoChanges(() => {
+        if (archive.format === "sxi") {
+          index = 1
+          palmInspector!.editSxi(skin => palmInspector!.setPalmTile(skin, path, { index, source }))
+          if (!palmInspector!.palmTileSlices(palmInspector?.openPalmSkin(), path).some(slice => slice.index === index)) return { ok: false as const, applied: false }
+        } else {
+          const tilePath = path.replace(/\.png$/i, ".til")
+          const before = archive.getBytes(tilePath)
+          const tiles = IniDocument.parse(before ? archive.getText(tilePath) : "")
+          index = nextTileIndex(tiles)
+          updateTileSlice(tiles, { index, source })
+          const after = withTileHeader(tiles).toString()
+          if (before) commitText(tilePath, archive.getText(tilePath), after)
+          else commitBytes(tilePath, undefined, new TextEncoder().encode(after))
+        }
+        appState.pickerSlices = [{ index, source }]
+        appState.pickerSelectedIndex = index
+        if (appState.nativeImagePickerPayload) {
+          appState.nativeImagePickerPayload.slices = appState.pickerSlices
+          appState.nativeImagePickerPayload.selectedIndex = index
+        }
+        return { ok: true as const, applied: apply(pickerImageReference(index)) }
+      })
+      if (!outcome.ok) return
       if (appState.pickerTarget === target) {
-        if (applied) clearImageSlicePicker()
+        if (outcome.applied) clearImageSlicePicker()
         else await emitPickerView("image")
       }
       return

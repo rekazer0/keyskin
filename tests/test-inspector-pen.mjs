@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync, mkdirSync } from "node:fs"
 import { chromium } from "playwright"
 import { createServer } from "vite"
-import { dismissStartupDisclaimer } from "./helpers/open-editor-template.mjs"
+import { dismissStartupDisclaimer, expandMobileInspector } from "./helpers/open-editor-template.mjs"
 import { mobilePenFixture } from "../tests/helpers/mobile-pen-fixture.mjs"
 import { ssfFixture, wav } from "../tests/helpers/ssf-fixture.mjs"
 import { SkinArchive } from "../src/skin.ts"
@@ -50,6 +50,12 @@ try {
       for (const name of ["first.wav", "second.wav"]) appState.archive.setBytes(`light/skin/res/${name}`, Uint8Array.from(sound))
       ;(await import("/src/app/key-inspector.ts")).populateKeyInspector()
     }, { path, format, sound: [...wav()] })
+    const openGroup = async (label) => {
+      const button = page.locator("#mobile-inspector-groups button").filter({ hasText: new RegExp(`^${label}$`) })
+      if (await button.count()) await button.first().click()
+    }
+    const textGroupLabel = ["bds", "bdi"].includes(format) ? "样式" : "文字"
+    await openGroup(textGroupLabel)
     const text = page.locator('#quick-inspector .ui-section:has(.ui-typography-preview)').filter({ visible: true }).first()
     await text.waitFor()
     const before = await snapshot(page)
@@ -67,18 +73,32 @@ try {
     assert.equal(await size.inputValue(), format === "ssf" ? "0.052" : "43")
     await undo(page)
     assert.deepEqual(await snapshot(page), before, `${format}: text size undo restores exact bytes`)
-    const canvas = page.locator('#quick-inspector .ui-geometry-preview canvas').filter({ visible: true }).first()
-    assert.match(await canvas.getAttribute("aria-label"), /尺寸/)
-    const gesture = page.locator('#quick-inspector .inspector-gesture[data-gesture="UP"]').filter({ visible: true }).first()
-    const gestureInput = gesture.locator("input")
-    assert.equal(await page.locator(".inspector-gesture input[list]").count(), 0, `${format}: gesture inputs have no native dropdown`)
-    const assertBdaGesturesHidden = async () => {
-      assert.equal(await page.locator("#quick-inspector .key-gesture-fields").getAttribute("hidden"), "")
-      assert.equal(await page.locator("#mobile-inspector-groups button").filter({ hasText: /^手势$/ }).count(), 0)
+    const unsupportedKeyGeometry = ["bda", "ssf"].includes(format)
+    if (unsupportedKeyGeometry) {
+      assert.equal(await page.locator("#quick-inspector .key-layout-fields").getAttribute("hidden"), "", `${format}: hides unsupported key layout`)
+      assert.equal(await page.locator("#mobile-inspector-groups button").filter({ hasText: /^布局$/ }).count(), 0, `${format}: no 布局 rail group`)
+    } else {
+      await openGroup("布局")
+      const canvas = page.locator('#quick-inspector .ui-geometry-preview canvas').filter({ visible: true }).first()
+      await canvas.waitFor()
+      await page.waitForFunction(() => {
+        const node = [...document.querySelectorAll('#quick-inspector .ui-geometry-preview canvas')].find(el => el.clientWidth > 0)
+        return Boolean(node?.getAttribute("aria-label"))
+      })
+      assert.match(await canvas.getAttribute("aria-label"), /尺寸/)
     }
-    if (format === "bda") await assertBdaGesturesHidden()
-    else if (format === "ssf") assert.equal(await gestureInput.getAttribute("readonly"), "")
+    assert.equal(await page.locator(".inspector-gesture input[list]").count(), 0, `${format}: gesture inputs have no native dropdown`)
+    const assertNativeGesturesHidden = async () => {
+      assert.equal(await page.locator("#quick-inspector .key-gesture-fields").getAttribute("hidden"), "")
+      if (format === "bda") assert.equal(await page.locator("#mobile-inspector-groups button").filter({ hasText: /^手势$/ }).count(), 0)
+    }
+    let gesture
+    if (["bda", "ssf"].includes(format)) await assertNativeGesturesHidden()
     else {
+      await openGroup("手势")
+      gesture = page.locator('#quick-inspector .inspector-gesture[data-gesture="UP"]').filter({ visible: true }).first()
+      await gesture.waitFor()
+      const gestureInput = gesture.locator("input")
       const originalAction = await gestureInput.inputValue()
       const open = () => gesture.locator(':scope > [role="button"]').click()
       await open()
@@ -111,6 +131,7 @@ try {
       await undo(page)
       assert.deepEqual(await snapshot(page), before, `${format}: gesture undo restores exact bytes`)
     }
+    await openGroup(textGroupLabel)
     await text.locator('.ui-typography-preview').scrollIntoViewIfNeeded()
     await page.screenshot({ path: `${output}${format}-desktop.png` })
     const paneWidths = () => page.evaluate(() => ["--sidebar-width", "--inspector-width"].map(name => document.documentElement.style.getPropertyValue(name)))
@@ -118,28 +139,30 @@ try {
     for (const [width, theme] of [[320, "light"], [390, "dark"]]) {
       await page.setViewportSize({ width, height: 844 })
       await page.evaluate(theme => document.documentElement.dataset.appTheme = theme, theme)
+      await expandMobileInspector(page)
+      await openGroup(textGroupLabel)
       await text.locator('[data-typography="font"]').first().scrollIntoViewIfNeeded()
       assert.equal(await text.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true, `${format}/${width}: typography fits`)
-      if (format === "bda") {
-        await assertBdaGesturesHidden()
+      if (["bda", "ssf"].includes(format)) {
+        await assertNativeGesturesHidden()
         continue
       }
+      await openGroup("手势")
       await gesture.scrollIntoViewIfNeeded()
       assert.equal(await gesture.locator("..").evaluate(node => node.scrollWidth <= node.clientWidth + 1), true, `${format}/${width}: gesture cross fits`)
       await page.screenshot({ path: `${output}${format}-${width}-gestures.png` })
-      if (format !== "ssf") {
-        await gesture.locator(':scope > [role="button"]').click()
-        const picker = page.getByRole("dialog", { name: "选择动作码", exact: true })
-        assert.equal(await picker.evaluate(node => node.scrollWidth <= node.clientWidth + 1 && node.getBoundingClientRect().bottom <= innerHeight), true, `${format}/${width}: action picker fits`)
-        await page.screenshot({ path: `${output}${format}-${width}-action-picker.png` })
-        await picker.getByRole("button", { name: "取消", exact: true }).click()
-        await picker.waitFor({ state: "hidden" })
-      }
+      await gesture.locator(':scope > [role="button"]').click()
+      const picker = page.getByRole("dialog", { name: "选择动作码", exact: true })
+      assert.equal(await picker.evaluate(node => node.scrollWidth <= node.clientWidth + 1 && node.getBoundingClientRect().bottom <= innerHeight), true, `${format}/${width}: action picker fits`)
+      await page.screenshot({ path: `${output}${format}-${width}-action-picker.png` })
+      await picker.getByRole("button", { name: "取消", exact: true }).click()
+      await picker.waitFor({ state: "hidden" })
     }
     await page.setViewportSize({ width: 1440, height: 1100 })
     await page.waitForFunction(expected => ["--sidebar-width", "--inspector-width"].every((name, index) => document.documentElement.style.getPropertyValue(name) === expected[index]), desktopWidths)
     await page.evaluate(() => document.documentElement.dataset.appTheme = "light")
     if (format === "bda") {
+      await openGroup("音效")
       const sound = page.locator('#bda-config-fields [data-document-key="keySounds"]')
       const soundBefore = await snapshot(page)
       const addSound = sound.getByRole("button", { name: "添加文件", exact: true })
@@ -210,6 +233,7 @@ try {
       await sound.scrollIntoViewIfNeeded()
       await page.screenshot({ path: `${output}bda-sound.png` })
     }
+    await openGroup(textGroupLabel)
     await page.getByRole("button", { name: "交互预览", exact: true }).click()
     assert.equal(await size.isDisabled(), true)
     await page.getByRole("button", { name: "编辑模式", exact: true }).click()
@@ -223,36 +247,45 @@ try {
       appState.selectedCandidate = ["bda", "ssf", "sxi"].includes(format)
       ;(await import("/src/app/key-inspector.ts")).populateKeyInspector()
     }, format)
-    const candidateGeometry = page.locator('#quick-inspector .ui-section[data-inspector-group-label="布局"]').filter({ visible: true })
-    await candidateGeometry.waitFor()
-    assert.equal(await page.locator('#quick-inspector .ui-section[data-inspector-group-label="样式"]').filter({ visible: true }).count(), 1)
-    const candidateGroups = page.locator('#quick-inspector .mobile-inspector-managed').filter({ visible: true })
-    assert.deepEqual((await candidateGroups.evaluateAll(groups => groups.map(group => group.dataset.inspectorGroupLabel))).slice(0, 2), ["布局", "样式"])
+    const candidateRailLabels = await page.locator("#mobile-inspector-groups .inspector-group-label").allTextContents()
     const candidateBefore = await snapshot(page)
-    const candidateX = candidateGeometry.locator('input').first()
-    if (["bda", "ssf"].includes(format)) assert.equal(await candidateX.isDisabled(), true)
-    else {
+    if (["bda", "ssf"].includes(format)) {
+      assert.equal(candidateRailLabels.includes("布局"), false, `${format}: hides unsupported candidate 布局 group`)
+      assert.equal(candidateRailLabels[0], "样式", `${format}: candidate starts with 样式`)
+      const candidateStyle = page.locator('#quick-inspector .ui-section[data-inspector-group-label="样式"]').filter({ visible: true })
+      await candidateStyle.waitFor()
+      await page.screenshot({ path: `${output}${format}-candidate.png` })
+      await page.setViewportSize({ width: 320, height: 844 })
+      assert.equal(await candidateStyle.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true)
+      await page.screenshot({ path: `${output}${format}-candidate-320.png` })
+    } else {
+      assert.deepEqual(candidateRailLabels.slice(0, 2), ["布局", "样式"])
+      await openGroup("布局")
+      const candidateGeometry = page.locator('#quick-inspector .ui-section[data-inspector-group-label="布局"]').filter({ visible: true })
+      await candidateGeometry.waitFor()
+      const candidateX = candidateGeometry.locator('input').first()
       await candidateX.fill("8")
       await candidateX.press("Enter")
       assert.equal((await snapshot(page)).undo, candidateBefore.undo + 1)
       assert.equal(await candidateX.inputValue(), "8")
       await undo(page)
+      assert.deepEqual(await snapshot(page), candidateBefore, `${format}: candidate geometry grouping preserves source and exact undo`)
+      await candidateGeometry.scrollIntoViewIfNeeded()
+      await page.screenshot({ path: `${output}${format}-candidate.png` })
+      await page.setViewportSize({ width: 320, height: 844 })
+      assert.equal(await candidateGeometry.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true)
+      await page.screenshot({ path: `${output}${format}-candidate-320.png` })
     }
-    assert.deepEqual(await snapshot(page), candidateBefore, `${format}: candidate geometry grouping preserves source and exact undo`)
-    await candidateGeometry.scrollIntoViewIfNeeded()
-    await page.screenshot({ path: `${output}${format}-candidate.png` })
-    await page.setViewportSize({ width: 320, height: 844 })
-    assert.equal(await candidateGeometry.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true)
-    await page.screenshot({ path: `${output}${format}-candidate-320.png` })
     await page.setViewportSize({ width: 1440, height: 1100 })
     await page.evaluate(async format => {
       const { appState } = await import("/src/app/state.ts")
       const path = format === "ssf" ? "phoneTheme.ini" : format === "sxi" ? "skin.json/info" : appState.archive.names().find(path => /(^|\/)Info\.txt$/i.test(path))
       await (await import("/src/app/navigation.ts")).selectFile(path, "overview")
     }, format)
+    await openGroup("基本")
     const metadata = page.locator('#quick-inspector .ui-section[data-inspector-group-label="基本"]').filter({ visible: true })
     await metadata.waitFor()
-    assert.equal(await page.locator('#quick-inspector .ui-section[data-inspector-group-label="兼容"]').filter({ visible: true }).count(), 1)
+    assert.equal(await page.locator("#mobile-inspector-groups button").filter({ hasText: /^兼容$/ }).count(), 1)
     const metadataBefore = await snapshot(page)
     const name = metadata.locator('.ui-field input:not([type=range])').first()
     await name.fill("Pen 皮肤信息")

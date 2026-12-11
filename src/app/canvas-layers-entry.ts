@@ -4,9 +4,10 @@ import { mobileLayoutQuery, preview, toolbarPreview } from "./canvas-interaction
 import { canvasWrap, deviceShell, mode, quickInspector, settingsWorkspace, workspaceNavigation } from "./dom"
 import { isEditing } from "./edit-history"
 import { isTextEditingTarget, keyEventElement } from "./key-editing"
+import { isLayerImagePath } from "./skin-path"
 import { appState } from "./state"
 
-const isLayerImagePath = (path: string): boolean => /\.(png|psd)$/i.test(path)
+export const baseScopes = ["overall", "keyboard", "background"] as const
 
 type LayerScope = "overall" | PreviewLayer
 type CanvasLayersHandle = {
@@ -42,7 +43,19 @@ export function wireCanvasLayers(): void {
   activeName.ariaLive = "polite"
   activeName.textContent = "整体"
   status.ariaLabel = "图层 整体"
-  status.append(createIcon("layers", 16), caption, activeName, createIcon("chevron-down", 14))
+  const position = document.createElement("span")
+  position.className = "ui-canvas-layer-position"
+  const progress = document.createElement("progress")
+  progress.setAttribute("aria-hidden", "true")
+  function showPosition(current: number, total: number): void {
+    if (progress.max !== total) progress.max = total
+    if (progress.value !== current) progress.value = current
+    status.ariaDescription = `第 ${current} 项，共 ${total} 项`
+  }
+  const chevron = createIcon("chevron-down", 14)
+  chevron.classList.add("ui-canvas-layer-chevron")
+  position.append(activeName, progress)
+  status.append(createIcon("layers", 14), caption, position, chevron)
   deviceShell.before(status)
 
   let loaded: CanvasLayersHandle | undefined
@@ -52,6 +65,7 @@ export function wireCanvasLayers(): void {
   function syncShellStatus(): void {
     const active = isEditing() && available()
     status.hidden = !active
+    if (active) showPosition(1, baseScopes.length + (preview.planes?.foregroundCount ?? preview.foregroundCount))
     if (active && (appState.selectedKeySections.length || appState.selectedToolbarSections.length || appState.selectedCandidate)) {
       void loadCanvasLayers()
     }
@@ -62,7 +76,7 @@ export function wireCanvasLayers(): void {
     loading ??= import("./canvas-layers").then(({ initCanvasLayers }) => {
       ac.abort()
       observer.disconnect()
-      loaded = initCanvasLayers({ status, activeName })
+      loaded = initCanvasLayers({ status, activeName, showPosition })
       return loaded
     }).catch((error) => {
       loading = undefined

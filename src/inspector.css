@@ -52,7 +52,7 @@
 /* 就地查看源码时保留对象头，编辑器占满剩余空间。 */
 .source:has(> #source-editor:not([hidden])) #quick-inspector { display: none; }
 
-/* —— 右侧分类栏：顶部筛选，中间分组，底部「已改 n · 重置」 —— */
+/* —— 右侧分类栏：顶部筛选，中间分组，底部重置 —— */
 .source .inspector-rail {
   position: sticky;
   top: 0;
@@ -87,7 +87,7 @@
   border-top: 1px solid transparent;
 }
 .source #mobile-inspector-groups[hidden] { display: none; }
-.source :is(#mobile-inspector-groups > button, .inspector-reset) {
+.source #mobile-inspector-groups > button {
   display: grid;
   grid-auto-flow: row;
   justify-items: center;
@@ -105,15 +105,35 @@
   transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 .source #mobile-inspector-groups .inspector-group-label { min-width: 0; max-width: 100%; text-align: center; white-space: normal; overflow-wrap: anywhere; }
-.source :is(#mobile-inspector-groups > button, .inspector-reset):focus-visible { outline: 0; box-shadow: var(--focus-ring); }
-@media (hover: hover) { .source :is(#mobile-inspector-groups > button, .inspector-reset):hover { background: var(--hover); color: var(--text); } }
-.source :is(#mobile-inspector-groups > button, .inspector-reset):active { background: color-mix(in srgb, var(--text) 10%, transparent); }
+@media (hover: hover) { .source #mobile-inspector-groups > button:hover { background: var(--hover); color: var(--text); } }
+.source #mobile-inspector-groups > button:active { background: color-mix(in srgb, var(--text) 10%, transparent); }
 .source #mobile-inspector-groups > button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: var(--font-weight-medium); }
 .source #mobile-inspector-groups > button > .ui-icon { transition: transform var(--duration-fast) var(--ease-standard); }
 .source #mobile-inspector-groups > button:active > .ui-icon { transform: scale(0.9); }
-.source .inspector-reset { flex: none; margin-top: auto; }
-.source :is(#mobile-inspector-groups > button, .inspector-reset)[hidden] { display: none; }
-.source .inspector-changes { padding: 0 var(--space-xs); border-radius: var(--radius-full); background: var(--accent-soft); color: var(--accent); font-weight: var(--font-weight-medium); white-space: nowrap; }
+.source #mobile-inspector-groups > button[hidden] { display: none; }
+.source .inspector-reset {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-content: center;
+  gap: var(--space-2xs);
+  flex: none;
+  width: 100%;
+  height: auto;
+  min-height: var(--mobile-control-height, var(--control-height-lg));
+  margin-top: auto;
+  padding: var(--space-xs) var(--space-2xs);
+  border-color: var(--line-soft);
+  line-height: 1.2;
+}
+.inspector-reset:focus-visible { background: var(--hover); }
+.source .inspector-reset[hidden] { display: none; }
+.inspector-changes {
+  grid-column: 1 / -1;
+  justify-self: center;
+  color: var(--secondary);
+  font-weight: var(--font-weight-regular);
+  font-variant-numeric: tabular-nums;
+}
 
 /* 筛选：点侧栏的放大镜后，输入框吸在内容顶部 */
 .source .inspector-filter {
@@ -130,10 +150,7 @@
 /* 筛选时折叠的分组也展开（见分组折叠规则），说明文字收起，只留命中的属性行 */
 .source #quick-inspector[data-filtering] :is(.inspector-group-subtitle, .bda-advanced-note) { display: none; }
 
-:root[data-inspector-grouped-display] .source #quick-inspector:not([data-filtering]) :is(
-  .mobile-inspector-managed:not([data-inspector-group-active]),
-  .bda-config-fields:not(:has(.bda-panel-property-section[data-inspector-group-active])) > .bda-selected-style-heading
-) { display: none; }
+:root[data-inspector-grouped-display] .source #quick-inspector:not([data-filtering]) .mobile-inspector-managed:not([data-inspector-group-active]) { display: none; }
 
 /* —— 分组 —— */
 .source .ui-section {
@@ -153,7 +170,7 @@
 /* 文档与 BDA 分组是外层容器里的多个分区：外层不画边和留白。 */
 .source :is(.document-fields, .bda-config-fields) { display: block; padding: 0; border: 0; }
 .source :is(.document-fields, .bda-config-fields)[hidden] { display: none; }
-.source :is(.ui-section > h3, .tile-heading > h3, .bda-selected-style-heading > h3) {
+.source :is(.ui-section > h3, .tile-heading > h3) {
   display: flex;
   align-items: center;
   gap: var(--space-xs);
@@ -175,7 +192,6 @@
 .source .inspector-heading-note[hidden] { display: none; }
 .source #text-style-note { display: flex; align-items: center; gap: var(--space-xs); width: fit-content; max-width: 100%; font-size: var(--font-size-xs); color: var(--secondary); border-radius: var(--radius-sm); }
 .source #text-style-note[hidden] { display: none; }
-.source #text-style-note:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
 .source #text-style-note > .ui-icon { flex: none; color: var(--tertiary); }
 .source .inspector-grid,
 .source .appearance-typography-fields,
@@ -185,6 +201,7 @@
 /* 分组内的小标题（显示区域、触控区域、方向微调）：与 .ui-subsection 的小标题同一层级。 */
 .source .inspector-block-heading { margin: 0; color: var(--tertiary); font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); }
 .source .inspector-block-heading[hidden] { display: none; }
+.source .inspector-block-actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
 
 .source .ui-section:is(:has(.ui-typography-preview), [data-style-detail-group="typography"]) { --_label: var(--inspector-typography-label-width); }
 .source .typography-content-fields { padding-bottom: var(--space-lg); }
@@ -249,7 +266,7 @@
 .source .ui-field.style-reference-field > :first-child { display: flex; align-items: center; color: var(--tertiary); font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); }
 
 .source .ui-field[data-config-pending] { grid-template-columns: minmax(0, 1fr); }
-.source .ui-field[data-config-pending] > :first-child { display: flex; align-items: center; }
+.source .ui-field[data-config-pending] > :first-child { grid-column: 1 / -1; display: flex; align-items: center; }
 .source .ui-field[data-config-pending] > :not(:first-child):not(.inspector-modified) { display: none; }
 .source .ui-section[data-config-section-pending] > :not(h3) { display: none; }
 .source #quick-inspector[data-filtering] .ui-section[data-config-section-pending] > :not(h3):not([data-filter-miss]) { display: grid; }
@@ -299,14 +316,11 @@
 .source .inspector-gesture > small:empty { display: none; }
 @media (hover: hover) { .source .inspector-gesture:has(input:enabled):where(:not(:focus-within)):hover { border-color: var(--line-strong); background: var(--hover); } }
 .source .inspector-gesture:has(input:enabled):where(:not(:focus-within)):active { background: color-mix(in srgb, var(--text) 10%, transparent); }
-.source .inspector-gesture:has(> [role="button"]:focus-visible) { box-shadow: var(--focus-ring); }
 .source .inspector-gesture > .inspector-modified { top: var(--space-2xs); left: var(--space-2xs); margin-top: 0; }
 .source .inspector-gesture[data-gesture="HOLD"] { min-height: var(--mobile-control-height); margin-top: var(--space-xs); }
 .source .inspector-gesture[data-gesture="HOLD"] > input { width: calc(var(--control-height-lg) * 2); text-align: right; }
 
-/* —— BDA：样式标题行、卡片压平为分区 —— */
-.source .bda-selected-style-heading { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-md) var(--_gutter) 0; }
-.source .bda-selected-style-heading[hidden] { display: none; }
+/* —— BDA：卡片压平为分区 —— */
 .source :is(.bda-style-card, .bda-key-style-block) {
   display: grid;
   gap: var(--_field-gap);
@@ -321,7 +335,6 @@
 .source .bda-card-heading { display: flex; align-items: center; gap: var(--space-sm); color: var(--text); font-weight: var(--font-weight-medium); }
 .source :is(.bda-style-controls, .bda-fore-styles-grid, .bda-sound-list, .bda-panel-list) { display: grid; gap: var(--_field-gap); min-width: 0; }
 
-.source .bda-inspector-context { display: flex; align-items: center; gap: var(--space-sm); color: var(--secondary); }
 .source .bda-style-preview {
   min-height: 48px;
   padding: 0;
@@ -335,15 +348,15 @@
 .source :is(#resource-inspector, #resource-list-view, #resource-detail) { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .source :is(#resource-inspector, #resource-list-view, #resource-detail)[hidden] { display: none; }
 /* 资源列表头：第一行标题 · 数量，第二行搜索框占满剩余宽度、操作按钮紧跟其后。 */
-.source #resource-list-view > :is(.ui-pane-header, .resource-filters) { padding: 0 var(--_gutter); }
-.source #resource-list-view > .resource-filters { padding-block: var(--space-xs); }
+:where(.source #resource-list-view) > :is(.ui-pane-header, .resource-filters) { padding: 0 var(--_gutter); }
+:where(.source #resource-list-view) > .resource-filters { padding-block: var(--space-xs); }
 .source #resource-list-view > .resource-actions { margin: 0 var(--_gutter) var(--space-sm); }
 .source #resource-list-view > .resource-actions:not(:has(> :not([hidden]))) { display: none; }
 .source .resource-gallery { display: grid; flex: 1; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--style-card-width)), 1fr)); align-content: start; gap: var(--space-sm); min-height: 0; overflow: auto; padding: var(--space-md) var(--_gutter); }
 .source .resource-gallery[data-kind="sound"] { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 
 .source .resource-detail-heading { display: flex; flex: none; top: 0; margin: 0; align-items: center; gap: var(--space-sm); padding: var(--space-lg) var(--_gutter); position: relative; border-bottom: 1px solid transparent; background: var(--panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
-.source .resource-detail-heading > div:has(#resource-name) { display: grid; flex: 1; min-width: 0; gap: var(--space-xs); }
+.source .resource-detail-heading > .resource-detail-copy { display: grid; flex: 1; min-width: 0; gap: var(--space-xs); }
 .source #resource-name { overflow: hidden; font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
 .source #resource-meta { margin: 0; color: var(--tertiary); font-family: var(--font-mono); font-size: var(--font-size-xs); }
 .source :is(#image-resource-detail, #style-resource-detail) { display: grid; flex: 1; align-content: start; min-height: 0; overflow: auto; }
@@ -351,26 +364,24 @@
 .source .tile-toolbar { display: flex; align-items: center; gap: var(--space-2xs); padding: var(--space-sm) var(--_gutter); position: relative; border-bottom: 1px solid transparent; }
 
 .source .tile-heading { display: flex; align-items: center; gap: var(--space-sm); }
-.source :is(.tile-heading, .bda-selected-style-heading) > h3 { flex: 1; }
+.source .tile-heading > h3 { flex: 1; }
 .source #tile-preview-wrap { display: grid; place-items: center; padding: var(--space-sm); border-radius: var(--radius-md); }
 .source #tile-preview-wrap[hidden] { display: none; }
 .source #tile-preview { max-width: 100%; height: auto; }
 .source #style-detail-previews { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-md); padding: var(--space-lg) var(--_gutter); }
 .source #style-detail-previews > button {
   display: grid;
+  justify-content: stretch;
   gap: var(--space-sm);
   min-width: 0;
+  height: auto;
   padding: 0;
-  border: 0;
   border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--secondary);
   font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
 }
 .source #style-detail-previews canvas { display: block; box-sizing: border-box; width: 100%; height: auto; border: 1px solid var(--line-soft); border-radius: var(--radius-md); }
 .source #style-detail-previews > button:disabled { opacity: 1; }
-.source #style-detail-previews > button:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
-@media (hover: hover) { .source #style-detail-previews > button:hover:not(:disabled) { color: var(--text); } }
 .source #style-detail-previews[hidden] { display: none; }
 .source #style-detail-fields > .ui-style-preview[data-variant="joined"] {
   aspect-ratio: auto;
@@ -382,7 +393,7 @@
 
 /* ================================ 空状态 ================================ */
 .source .inspector-empty { display: none; }
-.source:not(:has(#quick-inspector:not([hidden]), #resource-inspector:not([hidden]), #source-editor:not([hidden]), #ai-design-panel:not([hidden]), .asset:not([hidden]))) .inspector-empty {
+.source:not(:has(#quick-inspector:not([hidden]), #resource-inspector:not([hidden]), #source-editor:not([hidden]), #ai-design-panel:not([hidden]), #asset:not([hidden]))) .inspector-empty {
   display: grid;
   flex: 1;
   place-content: center;
@@ -398,8 +409,7 @@
 .source .inspector-empty dt { text-align: right; }
 .source .inspector-empty dd { margin: 0; color: var(--secondary); font-family: var(--font-mono); text-align: left; }
 
-/* —— BDA 按键：上下文行、按键子块、主 / 辅前景样式 —— */
-.source .bda-inspector-context { padding: var(--space-md) var(--_gutter) 0; font-size: var(--font-size-xs); }
+/* —— BDA 按键：按键子块、主 / 辅前景样式 —— */
 .source .bda-key-style-block > h4 { margin: 0; color: var(--tertiary); font-family: var(--font-mono); font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); }
 .source .bda-fore-styles-grid { width: 100%; }
 .source .fore-style-reference-field { display: grid; grid-template-columns: var(--_label) minmax(0, 1fr); align-items: center; gap: var(--space-sm); }
@@ -415,7 +425,7 @@
   .source .mobile-key-layout-actions { display: none; }
 }
 
-.mobile-resource-heading, .mobile-resource-classification, .mobile-resource-categories.ui-style-filters,
+.mobile-resource-classification, .mobile-resource-categories.ui-style-filters,
 .mobile-resource-theme-icon, #mobile-resource-filters-toggle, [data-resource-more] { display: none; }
 @media (max-width: 760px) and (orientation: portrait), (max-width: 950px) and (max-height: 600px) and (pointer: coarse) {
   [data-resource-more]:not([hidden]) { display: inline-flex; --_height: var(--mobile-control-height); }
@@ -432,8 +442,157 @@
   content: ""; position: absolute; bottom: -1px; inset-inline: var(--space-xs); height: 1px; background: var(--line-soft); border-radius: var(--radius-full); pointer-events: none;
 }
 
-@media (max-width: 760px) and (orientation: portrait) {
+@media (max-width: 760px) and (orientation: portrait), (max-width: 950px) and (max-height: 600px) and (orientation: landscape) {
+  :root[data-mobile-page="resources"] .source .resource-detail-heading {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 0 var(--space-xs);
+    min-height: var(--mobile-header-height);
+    padding: calc(var(--safe-area-top) + var(--space-xs)) var(--mobile-page-right) var(--space-sm) var(--mobile-page-left);
+    background: var(--panel);
+    border-bottom: 1px solid var(--line-soft);
+  }
+  :root[data-mobile-page="resources"] .source .resource-detail-heading::after { display: none; }
+  :root[data-mobile-page="resources"] .source .resource-detail-heading > #resource-back {
+    margin-inline-start: calc((var(--mobile-control-height) - var(--icon-size-md)) / -2);
+  }
+  :root[data-mobile-page="resources"] .source .resource-detail-heading > .resource-detail-copy { display: grid; gap: 0; min-width: 0; }
+  :root[data-mobile-page="resources"] .source .resource-detail-heading .ui-icon-button { --_height: var(--mobile-control-height); }
+  :root[data-mobile-page="resources"] .source #resource-name { font-size: var(--font-size-title); line-height: 1.25; }
+  :root[data-mobile-page="resources"] .source #resource-meta { line-height: 1.25; }
+  :root[data-mobile-page="resources"] .source #style-resource-detail {
+    --_gutter: 0;
+    gap: var(--space-md);
+    padding: var(--space-md) var(--mobile-page-right) var(--_mobile-page-bottom) var(--mobile-page-left);
+    background: var(--window);
+  }
+  :root[data-mobile-page="resources"] .source #style-detail-previews { padding: 0; gap: var(--space-md); }
+  :root[data-mobile-page="resources"] .source #style-detail-fields { display: grid; gap: var(--space-md); align-content: start; min-width: 0; }
+  :root[data-mobile-page="resources"] .source #style-detail-fields > .ui-style-preview[data-variant="joined"] {
+    margin: 0;
+    border: 1px solid var(--line);
+    border-color: var(--mobile-control-border);
+    border-radius: var(--radius-xl);
+    box-shadow: none;
+    overflow: hidden;
+  }
+  :root[data-mobile-page="resources"] .source #style-detail-fields > .ui-section {
+    padding: var(--space-lg);
+    border: 1px solid var(--line);
+    border-color: var(--mobile-control-border);
+    border-radius: var(--radius-xl);
+    background: var(--panel);
+    box-shadow: none;
+  }
+  :root[data-mobile-page="resources"] .source #style-detail-fields > .ui-section::before { display: none; }
+  :root[data-mobile-page="resources"] .source #style-detail-fields .ui-field:where(:not(.style-reference-field)) {
+    grid-template-columns: var(--inspector-typography-label-width) minmax(0, 1fr);
+    gap: var(--space-sm);
+    min-height: var(--mobile-toolbar-height);
+    align-items: center;
+  }
+  :root[data-mobile-page="resources"] .source #style-detail-fields :is(.ui-input, input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"], .ui-style-ref-number), select) {
+    min-height: var(--control-height-md);
+    height: var(--control-height-md);
+    padding-inline: var(--space-sm);
+    border: 1px solid var(--line);
+    border-color: var(--mobile-control-border);
+    border-radius: var(--radius-md);
+    background: var(--content);
+    transition: border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
+  }
+  :root[data-mobile-page="resources"] .source #style-detail-fields .ui-input > :is(input, select) { height: 100%; min-height: 0; padding: 0; border: 0; background: transparent; }
+  :root[data-mobile-page="resources"] .source #style-detail-fields :is(.ui-input:focus-within, input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"], .ui-style-ref-number):focus, select:focus) {
+    border-color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+    background: var(--accent-soft);
+    background: color-mix(in srgb, var(--accent) 6%, var(--content));
+  }
+  :root[data-mobile-page="resources"] .source #style-detail-fields .ui-input:focus-within > :is(input, select) { background: transparent; }
+  :root[data-mobile-page="resources"] .source #style-detail-fields .ui-swatch {
+    width: var(--control-height-md);
+    height: var(--control-height-md);
+    overflow: hidden;
+    border-color: var(--mobile-control-border);
+    background-clip: padding-box;
+  }
+  :root[data-mobile-page="resources"] .source #style-detail-fields .ui-number-stepper { min-width: 0; --_step-height: var(--control-height-md); }
+  :root[data-mobile-page="resources"] .source #style-detail-fields .ui-number-stepper > .ui-icon-button {
+    --_height: var(--control-height-md);
+    border: 1px solid var(--line);
+    border-color: var(--mobile-control-border);
+    border-radius: var(--radius-md);
+    background: var(--content);
+  }
+  :root[data-mobile-page="resources"] .source #style-detail-fields .ui-field:has(> .ui-field-pair[data-variant="colors"]),
+  :root[data-mobile-page="resources"] .source #style-detail-fields .ui-field:has(> .ui-segmented[data-layout="wrap"]) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-sm);
+  }
+  :root[data-mobile-page="resources"] .source #style-detail-fields .ui-segmented[data-layout="wrap"] {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-xs);
+  }
+  :root[data-mobile-page="resources"] .source #style-detail-fields .ui-segmented[data-layout="wrap"] > button {
+    min-height: var(--control-height-md);
+    height: var(--control-height-md);
+    border: 1px solid var(--line);
+    border-color: var(--mobile-control-border);
+    border-radius: var(--radius-md);
+    background: var(--content);
+    color: var(--secondary);
+    font-weight: var(--font-weight-medium);
+  }
+  :root[data-mobile-page="resources"] .source #style-detail-fields .ui-segmented[data-layout="wrap"] > button[aria-pressed="true"] {
+    border-color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 36%, transparent);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: var(--font-weight-semibold);
+  }
+  :root[data-mobile-page="resources"] .source #style-detail-fields .ui-color-field[data-variant="labeled"] { min-width: 0; gap: var(--space-sm); }
+  :root[data-mobile-page="resources"] .source #style-detail-fields .ui-color-field[data-variant="labeled"] > .ui-color-caption {
+    min-width: var(--inspector-typography-label-width);
+    color: var(--secondary);
+    font-size: var(--font-size-sm);
+  }
+  :root[data-mobile-page="resources"] .source #style-detail-fields .ui-color-field[data-variant="labeled"] > .ui-input:has(> input[type="number"]) { width: calc(var(--control-height-md) * 2 - var(--space-xs)); }
+  :root[data-mobile-page="resources"] .source .mobile-style-detail-hint {
+    padding: var(--space-md);
+    border: 1px solid var(--line);
+    border-color: var(--mobile-control-border);
+    border-radius: var(--radius-lg);
+    background: var(--panel);
+    color: var(--secondary);
+    text-align: center;
+  }
+  .source #style-detail-previews > button {
+    grid-template-rows: auto var(--control-height-md);
+    gap: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-color: var(--mobile-control-border);
+    border-radius: var(--radius-xl);
+    background: var(--panel);
+    box-shadow: none;
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+  }
+  .source #style-detail-previews canvas { height: var(--style-reference-height); padding: var(--space-md); border: 0; border-radius: 0; object-fit: contain; }
+  .source #style-detail-previews > button > span { display: grid; height: 100%; place-items: center; border-top: 1px solid var(--line-soft); background: var(--panel); color: var(--secondary); }
   .source .inspector-gesture { background: var(--content); border-color: var(--mobile-control-border); transition: transform var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard); }
   .source .inspector-gesture[data-configured="false"] { background: transparent; border-color: var(--line); }
   .source .inspector-gesture:has(input:enabled):where(:not(:focus-within)):active { transform: scale(0.97); }
+}
+@media (max-width: 359px) and (orientation: portrait) {
+  :root[data-mobile-page="resources"] .source #style-detail-fields > .ui-section { padding: var(--space-md); }
+  :root[data-mobile-page="resources"] .source #style-detail-fields .ui-field:where(:not(.style-reference-field)) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-xs);
+  }
 }

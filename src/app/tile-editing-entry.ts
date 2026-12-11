@@ -82,7 +82,7 @@ export function initAtlasWorkspaceProxy(): void {
 }
 
 export function handleTileShortcut(event: KeyboardEvent, deleting: boolean): boolean {
-  if (!tileMod) return false
+  if (!tileMod || !tileMod.slicesEditable()) return false
   const direction = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[event.key]
   if (direction) {
     if (appState.selectedTileGroup.length || appState.selectedTileIndex === undefined || !isEditing()) return false

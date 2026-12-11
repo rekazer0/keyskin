@@ -1,4 +1,4 @@
-import { element } from "./dom-element.ts"
+import { element, selectControl } from "./dom-element.ts"
 import { animationEasing } from "./preview-animation.ts"
 import { animationHandlePoint, animationHandleValue, type AnimationHandle } from "./animation-direct-model.ts"
 import { LEGACY_ANIMATION_INTPOL_OPTIONS } from "./legacy-animation.ts"
@@ -37,14 +37,9 @@ export function animationDirectControls(edit: AnimationDirectEdit, api: StageAPI
     curve = element("canvas", "ui-animation-curve")
     curve.width = 320; curve.height = 96
     curve.setAttribute("aria-label", "插值曲线")
-    const wrap = element("label", "ui-input ui-select")
-    const select = element("select")
-    select.setAttribute("aria-label", "运动曲线")
-    select.append(...LEGACY_ANIMATION_INTPOL_OPTIONS.map(([value, label]) => new Option(label, value)))
-    if (curveCodes.includes(",") || !LEGACY_ANIMATION_INTPOL_OPTIONS.some(([value]) => value === curveCodes)) select.append(new Option(`当前 ${curveCodes}`, curveCodes))
-    select.value = curveCodes
-    select.addEventListener("change", () => curveEdit.commit(select.value))
-    wrap.append(select)
+    const options: Array<readonly [string, string]> = [...LEGACY_ANIMATION_INTPOL_OPTIONS]
+    if (curveCodes.includes(",") || !options.some(([value]) => value === curveCodes)) options.push([curveCodes, `当前 ${curveCodes}`])
+    const { root: wrap } = selectControl(options, { label: "运动曲线", value: curveCodes, onChange: value => curveEdit.commit(value) })
     fields.append(curve, wrap)
   }
   const drawCurve = () => {

@@ -25,6 +25,7 @@ import { previewStateFromAction, previewToggleStateFromAction, previewStateTrans
 import { stateStyleValue, stateTipSection } from "../panel-tools.ts"
 
 import { createIcon } from "../icons"
+import { pngImage } from "./file-operations"
 
 export const scrollbarIdleTimers = new WeakMap<HTMLElement, number>()
 
@@ -256,7 +257,7 @@ export function scheduleSelectionInspectorSync(canvasPreview: Preview): void {
     appState.selectionInspectorSyncPending = false
     populateKeyInspector()
     canvasWrap.dispatchEvent(new Event("canvas-layer-refresh"))
-    if (appState.selectedCandidate === "input") revealInspectorGroup(appState.archive?.format === "ssf" ? "输入码" : appState.archive?.format === "bda" ? "输入区" : "INPUT")
+    if (appState.selectedCandidate === "input") revealInspectorGroup(["ssf", "bda"].includes(appState.archive?.format ?? "") ? "输入区" : "INPUT")
     updateSourceHighlight()
     scrollSelectedSource()
   }))
@@ -697,7 +698,7 @@ const sourceThumbnails = new WeakMap<Uint8Array, Promise<string | undefined>>()
 export function sourceThumbnail(bytes: Uint8Array): Promise<string | undefined> {
   let thumbnail = sourceThumbnails.get(bytes)
   if (!thumbnail) {
-    thumbnail = createImageBitmap(new Blob([bytes as BlobPart], { type: "image/png" })).then((bitmap) => {
+    thumbnail = pngImage(bytes).then((bitmap) => {
       const scale = Math.min(1, 16 * (window.devicePixelRatio || 1) / Math.max(bitmap.width, bitmap.height))
       const canvas = document.createElement("canvas")
       canvas.width = Math.max(1, Math.round(bitmap.width * scale))

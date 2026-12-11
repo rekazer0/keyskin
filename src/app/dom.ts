@@ -140,6 +140,7 @@ export const resetSourceDirectory = $("#reset-source-directory") as HTMLButtonEl
 
 export const sourceDirectoryStatus = $("#source-directory-status")
 
+export const mobileNavigation = $("#mobile-navigation")
 export const mobileBack = $("#mobile-back") as HTMLButtonElement
 export const mobileMore = $("#mobile-more") as HTMLButtonElement
 export const mobileRouteTitle = $("#mobile-route-title")
@@ -377,15 +378,9 @@ export const bdaConfigFieldsGroup = $(".bda-config-fields")
 
 export const bdaConfigFields = $("#bda-config-fields")
 
-export const bdaSelectedStyleHeading = $("#bda-selected-style-heading")
-
-export const bdaInspectorStateButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-bda-inspector-state]"))
-
 export const keyOnlyGroups = Array.from(document.querySelectorAll<HTMLElement>(".key-only"))
 
 export const keyGestureFieldsGroup = $(".key-gesture-fields")
-
-export const ssfGestureNote = $("#ssf-gesture-note")
 
 export const keyLayoutFieldsGroup = $(".key-layout-fields")
 

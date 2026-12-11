@@ -93,6 +93,7 @@ export const appState = {
   assetURL: "",
   assetReturnPath: "",
   inspectorTab: "properties" as "properties" | "source" | "ai",
+  mobileStandaloneAi: false,
   sourceFindVisible: false,
   sourceSearchIndex: -1,
   sourceInputHighlightTimer: undefined as number | undefined,
@@ -188,7 +189,15 @@ export const appState = {
   tileMode: "select" as "select" | "move",
   movingTiles: [] as TileSlice[],
   tileTransform: undefined as { pointerId: number; start: TilePoint; slices: TileSlice[]; corner?: number } | undefined,
-  atlasStyleEdit: undefined as { restore(): void; allStyles(): void; saveAs(): string | undefined } | undefined,
+  atlasStyleEdit: undefined as { restore(): void; allStyles?(): void; save(selected?: number): boolean; saveAs?(): string | undefined } | undefined,
+  ssfAtlasEdit: undefined as {
+    label: string
+    imagePath: string
+    initialStretch?: [number, number, number, number]
+    canStretch: boolean
+    commitStretch(slice: TileSlice | undefined): boolean
+  } | undefined,
+  ssfAtlasSlice: undefined as TileSlice | undefined,
   atlasWorkspace: undefined as ReturnType<typeof createAtlasWorkspace> | undefined,
   animationWorkspace: undefined as ReturnType<typeof createAnimationWorkspace> | undefined,
   copiedTile: undefined as TileSlice | undefined,
@@ -235,8 +244,8 @@ export const appState = {
   previewZoom: 1,
   /** 全局预览：网格的缩放与平移、当前格子（放着真正的画布）、打开前的模式与画布位置。 */
   layoutOverview: undefined as {
-    path: string
     index: number
+    path: string
     columns: number
     /** 网格 transform 的倍率；显示倍率是 zoom × scale。 */
     zoom: number

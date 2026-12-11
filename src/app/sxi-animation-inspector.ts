@@ -14,8 +14,9 @@ import {
   animationWarning, comboList, renderAnimationResource,
   type AnimationListItem,
 } from "../animation-inspector.ts"
-import { decodeFrames } from "../native-motion.ts"
+import { animatedImageMimeType, decodeFrames } from "../native-motion.ts"
 import { palmPreviewClip } from "../palm/palm-preview-clip.ts"
+import { palmSpecialNativePreview } from "../palm/palm-special-motion.ts"
 import { sxiDirectEdit } from "../palm/sxi-animation-direct.ts"
 import { PalmStyles } from "../palm/palm-styles.ts"
 import { visualResolver } from "./document-context"
@@ -48,7 +49,7 @@ import { compactPalmJSON } from "../palm/palm-json.ts"
 import { SXI_SKIN_PATH } from "../palm/sxi-json.ts"
 import { isEditing } from "./edit-history"
 import { showError } from "./file-operations"
-import { bindFieldReset, field as propertyField, section, type FieldSpec } from "./property-rows"
+import { bindFieldReset, field as propertyField, section, subsection, type FieldSpec } from "./property-rows"
 import { editSxi, sxiValue, writeSxiValue, type SxiPointer } from "./sxi-fields"
 import { keyAnimationItems, keyPlaysStyle, keyboardPlayback, rememberAnimation, selectAnimation, selectedAnimation, selectAnimationStyle, selectedAnimationStyle, shownInAnimationView, styleAnimationItems } from "./animation-resource"
 import type { PreviewItem } from "../preview-items.ts"
@@ -197,15 +198,18 @@ function fieldRows(target: SxiPointer, field: AnimationField, value: Json): HTML
     const ids = text.split(",").map((part) => part.trim()).filter(Boolean)
     write(ids.length ? ids.map((id) => /^\d+$/.test(id) ? Number(id) : id) : undefined)
   })]
-  if (field.key === "file" && ["af2", "a11"].includes(String(target.at(-1)))) {
-    // An image sequence file (af2, a11) as a picture card.
+  const kind = String(target.at(-1))
+  const isImageField = (field.key === "file" && (["af2", "a11"].includes(kind) || target.includes("floaters")))
+    || (kind === "a14" && ["backgroundPath", "backgroundAnimationPath", "idleRabbitPath", "runningRabbitPath", "crazyRabbitPath", "brakingRabbitPath"].includes(field.key))
+  if (isImageField) {
+    // An image/animated asset field (af2, a11, a12 floater, a14) as a picture card.
     const file = typeof value === "string" ? value : ""
     const resolver = visualResolver()
     return [row(field, value, target, path, {
       kind: "image", value: file,
       load: () => {
         const bytes = file && resolver instanceof PalmStyles ? resolver.bytes(file) : undefined
-        return bytes && decodeFrames(bytes, /\.gif$/i.test(file) ? "image/gif" : /\.png$/i.test(file) ? "image/png" : "image/webp").then((frames) => frames[0]?.visual)
+        return bytes && decodeFrames(bytes, animatedImageMimeType(file)).then((frames) => frames[0]?.visual)
       },
     }, (next: string) => write(next || undefined))]
   }
@@ -304,13 +308,6 @@ function trackedControl(identity: unknown[], value: Json, restore: (baseline: Js
 }
 
 
-function editButton(icon: string, label: string, onClick: () => void): HTMLButtonElement {
-  const button = iconButton(icon, label, onClick)
-  button.dataset.size = "sm"
-  button.disabled = !isEditing()
-  return button
-}
-
 /* —— a3: combination tracks —— */
 function comboSection(pointer: SxiPointer, entry: AnimationEntry, table: JsonObject): HTMLElement {
   const target = [...pointer, entry.id, "a3"]
@@ -375,9 +372,12 @@ function floatersSection(pointer: SxiPointer, entry: AnimationEntry): HTMLElemen
     if (!model) throw new Error("skin.json 中缺少液体动画")
     change(model)
   })
-  const node = section("浮动物体", [], { count: String(floaters.length), actions: [editButton("plus", "添加浮动物体", () => edit((model) => {
+  const add = iconButton("plus", "添加浮动物体", () => edit((model) => {
     model.floaters = [...Array.isArray(model.floaters) ? model.floaters : [], floaterDefaults()]
-  }))] })
+  }))
+  add.dataset.size = "sm"
+  add.disabled = !isEditing()
+  const node = section("浮动物体", [], { count: String(floaters.length), actions: [add] })
   node.append(trackedControl([...target, "floaters"], entry.model.floaters, (baseline) => edit((model) => {
     if (baseline === undefined) delete model.floaters
     else model.floaters = baseline
@@ -392,16 +392,18 @@ function floatersSection(pointer: SxiPointer, entry: AnimationEntry): HTMLElemen
   for (const [index, value] of floaters.entries()) {
     const floater = asObject(value)
     if (!floater) continue
-    const block = element("div", "ui-subsection animation-floater")
-    const heading = element("h4")
-    heading.textContent = `物体 ${index + 1}`
-    heading.append(editButton("trash-2", `删除物体 ${index + 1}`, async () => {
+    const remove = iconButton("trash-2", `删除物体 ${index + 1}`, async () => {
       if (await confirmDeletion(`删除物体 ${index + 1}？`) && block.isConnected) edit((model) => {
         model.floaters = (Array.isArray(model.floaters) ? model.floaters : []).filter((_, position) => position !== index)
       })
-    }))
-    block.append(heading)
-    for (const field of fields) block.append(...fieldRows([...target, "floaters", index], field, floater[field.key]))
+    })
+    remove.dataset.size = "sm"
+    remove.disabled = !isEditing()
+    const block = subsection(
+      `物体 ${index + 1}`,
+      fields.flatMap(field => fieldRows([...target, "floaters", index], field, floater[field.key])),
+      { className: "animation-floater", actions: [remove] },
+    )
     node.append(block)
   }
   return node
@@ -508,7 +510,18 @@ export function populateSxiAnimationInspector(container: HTMLElement): boolean {
   const references = entry && animationReferences(skin, pointer, entry.id)
   const family = entry && animationFamilyInfo(entry.kind)
   const readFile = resolver instanceof PalmStyles ? (file: string) => resolver.bytes(file) : undefined
-  const clip = entry && palmPreviewClip(table, entry.id, { readFile })
+  const isLiveSpecial = (candidate: AnimationEntry | undefined) => Boolean(candidate && ["a12", "a13", "a14"].includes(candidate.kind))
+  const liveSpecialClip = (candidate: AnimationEntry, baseClip: ReturnType<typeof palmPreviewClip>) => {
+    const label = animationFamilyInfo(candidate.kind)?.label ?? candidate.kind
+    return {
+      ...baseClip,
+      duration: 3600,
+      lanes: [{ label, start: 0, duration: 3600, passes: 1, unbounded: true }],
+      notes: ["实时交互预览（模拟按键触发波浪 / 跳跃 / 节奏状态，完整重力倾角与触摸细节以真机为准）"],
+    }
+  }
+  const baseClip = entry && palmPreviewClip(table, entry.id, { readFile })
+  const clip = entry && baseClip ? (isLiveSpecial(entry) ? liveSpecialClip(entry, baseClip) : baseClip) : undefined
   renderAnimationResource(container, {
     listSource: appState.archive,
     mode: appState.animationDesignMode,
@@ -521,7 +534,13 @@ export function populateSxiAnimationInspector(container: HTMLElement): boolean {
     selected,
     keyFilter,
     styles: { noun: "样式", icon: "paintbrush", items: styleItems, selected: selectedAnimationStyle(), onSelect: selectAnimationStyle, card: animationStyleCard, ...animationStyleActions(entry && /^\d+$/.test(entry.id) ? Number(entry.id) : undefined) },
-    thumbnail: id => ({ clip: palmPreviewClip(table, id, { readFile }), key: `${appState.selectedPath}|${id}`, resolver, readFile }),
+    thumbnail: id => {
+      const candidate = entries.find((item) => item.id === id)
+      const thumbBase = palmPreviewClip(table, id, { readFile })
+      return isLiveSpecial(candidate)
+        ? { clip: liveSpecialClip(candidate!, thumbBase), key: `${appState.selectedPath}|${id}`, resolver, readFile, native: () => palmSpecialNativePreview(candidate!.wrap, readFile) }
+        : { clip: thumbBase, key: `${appState.selectedPath}|${id}`, resolver, readFile }
+    },
     styleFilter,
     editable: isEditing(),
     presets: {
@@ -570,6 +589,7 @@ export function populateSxiAnimationInspector(container: HTMLElement): boolean {
       key: `${SXI_SKIN_PATH}|${pointer.join(".")}|${entry.id}`,
       resolver,
       readFile,
+      ...isLiveSpecial(entry) ? { native: () => palmSpecialNativePreview(entry.wrap, readFile) } : {},
       keyboard: keyboardPlayback((key) => keyPlaysStyle(key, pressStyleCache.get(entry.id) ?? pressStyles(skin, pointer, entry.id, pressStyleCache))),
     },
     warnings: entry && baseNeedsFix(entry.kind, entry.model)

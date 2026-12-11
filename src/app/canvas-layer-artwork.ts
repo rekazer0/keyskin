@@ -3,7 +3,7 @@ import { alphaMask, detectGridCells } from "../layout-scan.ts"
 import { isPng } from "../png-size.ts"
 import { paintPreview, inkExtent } from "../preview-paint.ts"
 import { constrainedCanvasSize, nineSliceRegion } from "../preview-draw.ts"
-import { foregroundSlot, type PreviewLayer } from "../preview-planes.ts"
+import { foregroundSlot, layerImageTarget, type PreviewLayer } from "../preview-planes.ts"
 import { privatePanelStateSection } from "../panel-tools.ts"
 import { effectivePreviewItem, foregroundOffset, paddedRect, visiblePreviewItems, type Rect } from "../preview-items.ts"
 import type { LayerMultiSelect } from "../preview.ts"
@@ -413,7 +413,7 @@ export async function saveLayerArtworkBatch(layer: PreviewLayer,
   const images = edits.map(({ section, image, stretch, geometry }) => ({ section,
     ...positionLayerImage({ layer, section }, image, stretch, geometry),
   }))
-  await (await import("./layout-image-replace")).replaceLayoutImage({ target: layerImageTarget(layer), bytes: new Uint8Array(), width: 0, height: 0,
+  await (await import("./layout-image-replace")).replaceLayoutImage({ target: layerImageTarget(layer, appState.previewLayerPressed), bytes: new Uint8Array(), width: 0, height: 0,
     sections: [...edits, ...stretches].map(({ section }) => section), images, stretches, textResizes,
     layer: { check, foregroundSlot: foregroundSlot(layer), keepEmpty: true },
   })
@@ -421,11 +421,6 @@ export async function saveLayerArtworkBatch(layer: PreviewLayer,
 
 function scaleStretch(stretch: TileRect, x: number, y: number): TileRect {
   return stretch.map((n, i) => Math.round(n * (i % 2 ? y : x))) as TileRect
-}
-
-function layerImageTarget(layer: PreviewLayer, pressed = appState.previewLayerPressed): LayoutImageInput["target"] {
-  return layer === "keyboard" ? "panel" : foregroundSlot(layer) !== undefined ?
-    (pressed ? "fore-highlight" : "fore-normal") : (pressed ? "key-highlight" : "key-normal")
 }
 
 export async function writeLayerArtwork(layer: PreviewLayer, image: HTMLCanvasElement | ImageBitmap, sections: readonly string[], options: LayoutImageInput["layer"]): Promise<void> {

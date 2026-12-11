@@ -8,7 +8,7 @@ import { loadModelPreferences, modelSettingsDraft } from "./ai-workspace"
 import { wireCanvasPreferences } from "./canvas-preferences"
 import { wireWindowMaterial } from "./window-material"
 import { hydrateIcons } from "../icons"
-import { checkUpdateButton, updateStatus, downloadUpdate, aboutUpdate, settingsWorkspace, settingsModelNav, settingsStorageSection, settingsModelSection, toolbarMenus, aboutDiagnostics, exportLogsButton, exportLogsStatus, copyQqGroupButton, $ } from "./dom"
+import { checkUpdateButton, updateStatus, downloadUpdate, aboutUpdate, settingsWorkspace, settingsModelNav, settingsStorageSection, settingsModelSection, toolbarMenus, aboutDiagnostics, exportLogsButton, exportLogsStatus, copyQqGroupButton, mobileNavigation, $ } from "./dom"
 
 const settingsNavItems = Array.from(settingsWorkspace.querySelectorAll<HTMLButtonElement>("[data-settings-page]"))
 const settingsPages = Array.from(settingsWorkspace.querySelectorAll<HTMLElement>("[data-settings-panel]"))
@@ -183,6 +183,13 @@ export function wireSettingsPage() {
     if (settingsWorkspace.hidden) return
     const button = (event.target as Element).closest<HTMLButtonElement>("[data-workspace-page]")
     if (!button) return
+    event.stopImmediatePropagation()
+    void leaveSettings(button)
+  }, true)
+  mobileNavigation.addEventListener("click", (event) => {
+    if (settingsWorkspace.hidden) return
+    const button = (event.target as Element).closest<HTMLButtonElement>("[data-mobile-nav]")
+    if (!button || button.dataset.mobileNav === "settings" || button.disabled) return
     event.stopImmediatePropagation()
     void leaveSettings(button)
   }, true)

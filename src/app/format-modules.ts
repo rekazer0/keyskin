@@ -3,6 +3,7 @@ import { appState } from "./state"
 
 export let bdaAnimationInspector: typeof import("../bda-animation-editor") | undefined
 export let sxiAnimationInspector: typeof import("./sxi-animation-inspector") | undefined
+export let ssfAnimationInspector: typeof import("./ssf-animation-inspector") | undefined
 export let animationStyleInspector: typeof import("./animation-style-inspector") | undefined
 export let legacyInspector: typeof import("./legacy-animation-inspector") | undefined
 export let bdaEditor: typeof import("../bda-editor") | undefined
@@ -39,6 +40,7 @@ export function animationInspectorReady(format: ExportFormat | undefined): boole
   if (format === "bdi" || format === "bds") return Boolean(legacyInspector)
   if (format === "bda") return Boolean(bdaAnimationInspector)
   if (format === "sxi") return Boolean(sxiAnimationInspector)
+  if (format === "ssf") return Boolean(ssfAnimationInspector)
   return true
 }
 
@@ -48,6 +50,10 @@ export async function loadAnimationInspector(format: ExportFormat | undefined): 
   if (animationInspectorReady(format)) return
   if (format === "bda") {
     ;[bdaAnimationInspector] = await Promise.all([import("../bda-animation-editor"), import("../bda-animation.css")])
+    return
+  }
+  if (format === "ssf") {
+    ssfAnimationInspector = await import("./ssf-animation-inspector")
     return
   }
   const [styleInspector, drop, inspector] = await Promise.all([

@@ -6,7 +6,7 @@ import { $, resourceDetail, resourceGallery, resourceMoreButton, resourceSelecti
 import { updateResourceActionButtons } from "./resource-inspector"
 import { chooseResourceReplacement, resourceReplacementExtension, startResourceDrag } from "./resource-transfer"
 import { isEditing } from "./edit-history"
-import { mobilePortraitQuery, releaseKeySound } from "./canvas-interaction"
+import { mobileLayoutQuery, releaseKeySound } from "./canvas-interaction"
 
 function resourceCards(): HTMLElement[] {
   return [...resourceGallery.querySelectorAll<HTMLElement>('.resource-item[role="option"]')]
@@ -108,7 +108,7 @@ export function bindResourceCard(card: HTMLElement, path: string, open: () => vo
   card.dataset.path = path
   card.addEventListener("click", event => {
     chooseResourceCard(card, event)
-    if (mobilePortraitQuery.matches && appState.resourceInspectorMode !== "sound" && event.detail
+    if (mobileLayoutQuery.matches && appState.resourceInspectorMode !== "sound" && event.detail
       && !event.metaKey && !event.ctrlKey && !event.shiftKey
       && !(event.target instanceof Element && event.target.closest("button, input, audio") && event.target !== card)) open()
   })

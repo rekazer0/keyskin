@@ -79,6 +79,7 @@
   --content-max-width: 1100px;  /* 欢迎页等整页内容的最大宽度 */
   --editor-dialog-width: 1100px;
   --editor-dialog-height: 855px;
+  --typography-dialog-width: 760px;
   --font-dialog-width: 520px;
   --font-dialog-list-height: 430px;
   --atlas-inspector-width: 320px;
@@ -138,7 +139,6 @@
   --ease-in-out: cubic-bezier(0.45, 0, 0.55, 1);
 
   /* 交互状态 */
-  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
   --disabled-opacity: 0.4;
   /* —— 以下为颜色与材质 —— */
   font-family: var(--font-ui);
@@ -331,6 +331,8 @@
       --safe-area-bottom: var(--android-overlap-bottom, var(--browser-occlusion-bottom, 0px));
       --safe-area-left: var(--android-overlap-left, env(safe-area-inset-left, 0px));
       --safe-area-right: var(--android-overlap-right, env(safe-area-inset-right, 0px));
+      --mobile-page-left: var(--mobile-page-padding);
+      --mobile-page-right: var(--mobile-page-padding);
       --mobile-inspector-split: calc(var(--mobile-workspace-height) / 2);
     }
   }
@@ -503,17 +505,22 @@
     --font-mono: "IBM Plex Mono", "Noto Sans SC Variable", ui-monospace, monospace;
     --font-size-title: 17px;
     --font-size-homesection: 15px;
-    --font-size-homeaction: 14px;
     --font-size-page: 22px;
     --radius-sm: 6px;
     --radius-md: 10px;
     --radius-lg: 14px;
     --radius-xl: 18px;
     --radius-home: 18px;
-    --radius-homepreview: 10px;
     --mobile-sheet-radius: 22px;
     --mobile-home-preview-height: 148px;
     --mobile-header-height: 48px;
+    --mobile-nav-capsule-height: calc(var(--mobile-control-height) + var(--space-xs) * 2);
+    --mobile-navigation-edge-gap: calc(var(--space-md) + var(--safe-area-bottom));
+    --mobile-navigation-footprint: calc(var(--mobile-nav-capsule-height) + var(--mobile-navigation-edge-gap));
+    --mobile-navigation-height: calc(var(--mobile-navigation-footprint) + var(--space-md));
+    --mobile-navigation-surface: var(--panel);
+    --mobile-navigation-filter: saturate(180%) blur(20px);
+    --mobile-navigation-shadow: 0 6px 24px rgb(18 24 40 / 12%), 0 1px 3px rgb(18 24 40 / 6%);
     --mobile-toolbar-height: 44px;
     --mobile-editor-rail-width: 56px;
     --mobile-rail-item-height: 56px;
@@ -552,7 +559,7 @@
     --material-control: #E6E9F0;
     --canvas: #E9E9EC;
     --canvas-surface: #E9E9EC;
-    --mobile-control-border: color-mix(in srgb, var(--line-strong) 55%, transparent);
+    --mobile-control-border: var(--line);
     --mobile-sheet-shadow: 0 -4px 24px rgb(18 24 40 / 8%), 0 -1px 0 rgb(18 24 40 / 5%);
     --mobile-card-shadow: 0 1px 2px rgb(18 24 40 / 4%), 0 4px 12px rgb(18 24 40 / 3%);
     --mobile-sheet-backdrop: rgb(14 16 22 / 36%);
@@ -560,6 +567,11 @@
     --mobile-switch-width: 42px;
     --mobile-switch-height: 24px;
     --mobile-switch-thumb: 20px;
+  }
+  @supports (color: color-mix(in srgb, currentColor, transparent)) {
+    :root {
+      --mobile-control-border: color-mix(in srgb, var(--line-strong) 55%, transparent);
+    }
   }
   :root[data-app-theme="dark"] {
     --line: #2C313C;
@@ -584,6 +596,7 @@
     --canvas: #0A0B0D;
     --canvas-surface: #0A0B0D;
     --mobile-control-border: rgb(255 255 255 / 7%);
+    --mobile-navigation-shadow: 0 8px 28px rgb(0 0 0 / 48%), inset 0 1px 0 rgb(255 255 255 / 8%);
     --mobile-sheet-shadow: 0 -8px 28px rgb(0 0 0 / 48%), inset 0 1px 0 rgb(255 255 255 / 6%);
     --mobile-card-shadow: 0 2px 10px rgb(0 0 0 / 32%), inset 0 1px 0 rgb(255 255 255 / 5%);
     --mobile-sheet-backdrop: rgb(0 0 0 / 56%);
@@ -593,9 +606,28 @@
 
 @media (max-width: 950px) and (max-height: 600px) and (orientation: landscape) {
   :root {
-    --mobile-control-border: color-mix(in srgb, var(--line-strong) 55%, transparent);
+    --font-size-title: 17px;
+    --mobile-header-height: 44px;
+    --mobile-toolbar-height: 44px;
+    --mobile-editor-rail-width: 56px;
+    --mobile-rail-item-height: 56px;
+    --mobile-page-padding: 16px;
+    --mobile-page-left: max(var(--mobile-page-padding), var(--safe-area-left));
+    --mobile-page-right: max(var(--mobile-page-padding), var(--safe-area-right));
+    --mobile-control-height: 44px;
+    --control-height-sm: 28px;
+    --control-height-md: 36px;
+    --control-height-lg: 44px;
+    --mobile-segment-active: #FFFFFF;
+    --mobile-control-border: var(--line);
+  }
+  @supports (color: color-mix(in srgb, currentColor, transparent)) {
+    :root {
+      --mobile-control-border: color-mix(in srgb, var(--line-strong) 55%, transparent);
+    }
   }
   :root[data-app-theme="dark"] {
+    --mobile-segment-active: #2E3340;
     --mobile-control-border: rgb(255 255 255 / 7%);
   }
 }
@@ -605,9 +637,15 @@
     --mobile-editor-rail-width: 48px;
     --mobile-toolbar-height: 40px;
   }
-  :root[data-keyboard-open="true"] { --viewport-height: var(--keyboard-viewport-height, 100vh); }
+  @supports (width: max(1px, 2px)) {
+    :root { --mobile-navigation-edge-gap: max(var(--space-md), var(--safe-area-bottom)); }
+  }
+  @supports (color: color-mix(in srgb, currentColor, transparent)) {
+    :root { --mobile-navigation-surface: color-mix(in srgb, var(--panel) 84%, transparent); }
+  }
+  :root[data-keyboard-open="true"] { --mobile-navigation-height: 0px; --viewport-height: var(--keyboard-viewport-height, 100vh); }
   @supports not (background: color-mix(in srgb, currentColor, transparent)) {
-    :root { --focus-ring: 0 0 0 3px var(--accent); }
+    :root { --mobile-navigation-surface: var(--panel); --mobile-navigation-filter: none; }
   }
 }
 

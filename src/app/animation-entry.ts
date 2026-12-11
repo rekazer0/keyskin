@@ -20,7 +20,7 @@ export function animationSelectionContext(): string {
 
 export function canCreateAnimationConfig(): boolean {
   const format = appState.archive?.format
-  return format === "sxi" || format === "bdi" || format === "bds"
+  return format === "sxi" || format === "bdi" || format === "bds" || format === "ssf"
 }
 
 export function pickAnimationKeys(sections: readonly string[]): void {

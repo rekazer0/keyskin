@@ -266,6 +266,24 @@ try {
     assert.equal(await margin.inputValue(), cancel ? '2' : '4')
     if (cancel) assert.equal(await previewCanvas.evaluate(canvas => canvas.toDataURL()), sampleBefore)
   }
+  const corner = atlas.getByRole('button', {name: '调整切片右下角'})
+  for (const cancel of [true, false]) {
+    const box = await corner.boundingBox()
+    const sample = await atlas.locator('#tile-preview-guides').boundingBox()
+    const before = Number(await width.inputValue())
+    const x = box.x + box.width / 2, y = box.y + box.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x - sample.width / before, y, {steps: 3})
+    assert.equal(Number(await width.inputValue()), before - 1)
+    if (cancel) await page.keyboard.press('Escape')
+    await page.mouse.up()
+    assert.equal(Number(await width.inputValue()), cancel ? before : before - 1)
+    if (!cancel) {
+      await button(atlas, '撤销').click()
+      assert.equal(Number(await width.inputValue()), before)
+    }
+  }
   const footerFits = await atlas.evaluate(dialog => dialog.querySelector('.ui-dialog-footer').getBoundingClientRect().bottom <= dialog.getBoundingClientRect().bottom)
   assert.ok(footerFits, 'footer stays visible below the stage')
   if (process.env.KEYSKIN_PREVIEW_CAPTURE) await atlas.screenshot({ path: `${process.env.KEYSKIN_PREVIEW_CAPTURE}/atlas.png`, animations: 'disabled' })
@@ -300,6 +318,38 @@ try {
       assert.equal(saved.styles, start.styles)
       assert.equal(saved.layout, start.layout)
       assert.match(saved.tiles, /\[IMG1\]\s+SOURCE_RECT=10,0,8,10[^[]*\nINNER_RECT=13,2,3,6/)
+    }
+    await undo()
+    assert.deepEqual(await state(), start)
+  }
+  for (const action of ['cancel', 'save', 'save-edit', 'save-as']) {
+    await selectKey()
+    await card('编辑按下图片').click()
+    await sliceZero.click()
+    if (action === 'save-edit') {
+      await width.fill('8')
+      await width.press('Tab')
+    }
+    assert.deepEqual(await state(), start, 'selecting a different slice stays a draft')
+    await button(atlas, action === 'cancel' ? '取消' : action === 'save-as' ? '另存为新样式' : '保存').click()
+    await atlas.waitFor({state: 'hidden'})
+    const saved = await state()
+    if (action === 'cancel') {
+      assert.deepEqual(saved, start, 'cancel discards the selected slice')
+      continue
+    }
+    assert.equal(saved.undo, start.undo + 1)
+    if (action === 'save-as') {
+      assert.equal(saved.tiles, start.tiles)
+      assert.equal(saved.copy, null, 'reuses the shared atlas when only the slice selection changed')
+      assert.match(saved.styles, /\[STYLE2\]\s+NM_IMG=btn,0\s+HL_IMG=btn,1/)
+      assert.match(saved.styles, /\[STYLE121\]\s+NM_IMG=btn,0\s+HL_IMG=btn,0/)
+      assert.match(saved.layout, /\[KEY1\]\s+BACK_STYLE=121[\s\S]+\[KEY2\]\s+BACK_STYLE=2/)
+    } else {
+      assert.equal(saved.layout, start.layout)
+      assert.match(saved.styles, /\[STYLE2\]\s+NM_IMG=btn,0\s+HL_IMG=btn,0/)
+      if (action === 'save-edit') assert.match(saved.tiles, /\[IMG0\]\s+SOURCE_RECT=0,0,8,10/)
+      else assert.equal(saved.tiles, start.tiles)
     }
     await undo()
     assert.deepEqual(await state(), start)

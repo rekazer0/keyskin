@@ -3,7 +3,7 @@ import { createDragSnap } from "../layout.ts"
 import { paintGuides } from "../preview-drag-guides.ts"
 import { foregroundSlot, type PreviewLayer } from "../preview-planes.ts"
 import type { PreviewItem, Rect } from "../preview-items.ts"
-import { offsetTileStretchGuide, type TileRect } from "../tiles.ts"
+import { offsetTileStretchGuide, tileStretchMargins, type TileRect } from "../tiles.ts"
 import { artworkCanvas, artworkFrame, captureArtwork, resizeArtworkBounds, saveBaiduArtworkMove, saveLayerArtwork, saveLayerArtworkBatch, type LayerArtwork, type LayerArtworkTarget } from "./canvas-layer-artwork"
 import { preview } from "./canvas-interaction"
 import { selectedRects } from "./key-editing"
@@ -64,7 +64,7 @@ export function transformFrames(frames: readonly LayerEditFrame[], grip: string,
       if (artwork?.text && !textResizeSource(selection)) return []
       return [{ selection, bounds: resizeArtworkBounds(bounds, grip, dx, dy, preserveRatio) }]
     }
-    if (!artwork?.hasImage || artwork.text) return []
+    if (!canStretchLayer(selection)) return []
     return [{ selection, bounds, stretch: adjustedStretch(selection, grip, grip === "left" || grip === "right" ? dx : dy, pointer) }]
   })
 }
@@ -219,14 +219,43 @@ function stretchRegion(current: LayerEditFrame, stretch?: TileRect): TileRect {
   if (!stretch && source) return projectedBand(source, sourceBand(source), source.rect, frame, sampleSource(current, source))
   return stretch ?? artwork?.stretch ?? [bounds.x - frame.x + bounds.width / 4, bounds.y - frame.y + bounds.height / 4, bounds.width / 2, bounds.height / 2]
 }
+
+function canStretchLayer({ artwork }: LayerEditFrame): boolean {
+  return Boolean(artwork?.hasImage && !artwork.text)
+}
+
+function stretchGeometry(current: LayerEditFrame) {
+  const source = current.artwork?.source
+  const [,, width, height] = source?.visual.source ?? tuple(current.frame)
+  const image: TileRect = [0, 0, width, height]
+  const inner = source ? sourceBand(source) : stretchRegion(current)
+  return { image, inner }
+}
+
+export function layerStretchMargins(current: LayerEditFrame): TileRect | undefined {
+  if (!canStretchLayer(current)) return
+  const { image, inner } = stretchGeometry(current)
+  return tileStretchMargins(image, inner)
+}
+
+export function stretchLayer(current: LayerEditFrame, margins: readonly number[]): Transform | undefined {
+  const { image, inner } = stretchGeometry(current)
+  let stretch = inner
+  margins.forEach((value, side) => {
+    const delta = value - tileStretchMargins(image, stretch)[side]
+    if (delta) stretch = offsetTileStretchGuide(image, stretch, side, side < 2 ? delta : -delta)
+  })
+  if (stretch.some((value, side) => value !== inner[side])) return { selection: current, bounds: current.bounds, stretch }
+}
+
 function adjustedStretch(current: LayerEditFrame, grip: string, delta: number, pointer = false): TileRect {
   const side = ["left", "top", "right", "bottom"].indexOf(grip)
   const source = current.artwork?.source
-  const [,, width, height] = source?.visual.source ?? tuple(current.frame)
+  const { image, inner } = stretchGeometry(current)
   const scale = pointer && source && sampleSource(current, source)
     ? 1 / nineSliceSampleScale(source.visual.source, source.rect)[side % 2]
     : pointer ? source?.visual.nineSlicePixelScale ?? 1 : 1
-  return offsetTileStretchGuide([0, 0, width, height], source ? sourceBand(source) : stretchRegion(current), side, delta * scale)
+  return offsetTileStretchGuide(image, inner, side, delta * scale)
 }
 
 export function renderOverlay(current: LayerEditFrame, bounds = current.bounds, stretch?: TileRect): void {
@@ -242,7 +271,7 @@ export function renderOverlay(current: LayerEditFrame, bounds = current.bounds, 
   overlay.style.setProperty("--_guide-bottom", coord(frame.y + y + height, bounds.y, bounds.height))
   overlay.toggleAttribute("data-fixed", current.artwork?.text ? !textResizeSource(current) :
     !current.target && ["bda", "ssf"].includes(appState.archive?.format ?? ""))
-  for (const button of overlay.querySelectorAll("button")) button.hidden = button.hasAttribute("data-guide") ? !current.artwork?.hasImage || Boolean(current.artwork.text) : overlay.hasAttribute("data-fixed")
+  for (const button of overlay.querySelectorAll("button")) button.hidden = button.hasAttribute("data-guide") ? !canStretchLayer(current) : overlay.hasAttribute("data-fixed")
 }
 
 function transformedRect({ selection: current, bounds }: Transform, rect: Rect): Rect {

@@ -49,7 +49,7 @@ export function animationStyleActions(pressAnimation: number | undefined): Pick<
 
 /** Replaces only the parameter inspector, never the workspace lists or keyboard. */
 export function populateAnimationStyleInspector(syncRows: () => void): void {
-  if (!appState.animationStyleEditing || appState.animationDesignMode === "all" || appState.archive?.format === "bda") return
+  if (!appState.animationStyleEditing || appState.animationDesignMode === "all" || appState.archive?.format === "bda" || appState.archive?.format === "ssf") return
   const id = selectedAnimationStyle()
   if (!id) return
   const container = documentFields

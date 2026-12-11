@@ -1,3 +1,12 @@
+export function pngObjectURL(
+  bytes: Uint8Array,
+  createURL: (blob: Blob) => string = URL.createObjectURL,
+): string {
+  const copy = new Uint8Array(bytes.byteLength)
+  copy.set(bytes)
+  return createURL(new Blob([copy.buffer], { type: "image/png" }))
+}
+
 export function replaceImagePreviewURL(
   previous: string,
   bytes: Uint8Array,
@@ -5,9 +14,7 @@ export function replaceImagePreviewURL(
   revokeURL: (url: string) => void = URL.revokeObjectURL,
 ): string {
   if (previous) revokeURL(previous)
-  const copy = new Uint8Array(bytes.byteLength)
-  copy.set(bytes)
-  return createURL(new Blob([copy.buffer], { type: "image/png" }))
+  return pngObjectURL(bytes, createURL)
 }
 
 export function releaseImagePreviewURL(

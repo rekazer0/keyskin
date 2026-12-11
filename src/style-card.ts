@@ -3,7 +3,7 @@ import { element, emptyState, iconButton, mobileLayoutMedia } from "./dom-elemen
 import { releaseOnRemove } from "./dom-lifecycle.ts"
 import { createIcon } from "./icons.ts"
 import { playEnter } from "./motion.ts"
-import { bindDialog } from "./app/ask.ts"
+import { createDialog } from "./dialog.ts"
 
 /** 样式类型的名称与图标：样式列表、全部样式、检查器引用卡共用，同一类型处处同一图标。 */
 const styleKinds: Record<string, { label: string; icon: string }> = {
@@ -283,8 +283,8 @@ function removeStrip(label: string, run: () => void): HTMLButtonElement {
 }
 
 /** 网格末尾新建样式的虚线卡：只放 plus 图标。 */
-export function styleAddCard(onAdd: () => void): HTMLButtonElement {
-  const card = iconButton("plus", "新建样式", onAdd)
+export function styleAddCard(onAdd: () => void, label = "新建样式"): HTMLButtonElement {
+  const card = iconButton("plus", label, onAdd)
   card.className = "ui-style-add"
   card.replaceChildren(createIcon("plus", 20))
   playEnter(card)
@@ -300,6 +300,8 @@ export type StyleReferenceState = {
   /** `edit` is a Command/Ctrl click: go to the referenced style or animation. */
   onClick?(edit: boolean): void
   editLabel?: string
+  /** Editable filename or label rendered directly below this state's preview (stacked card layout). */
+  caption?: HTMLInputElement
 }
 
 /** 引用字段标题右侧的添加入口，选择后才写入配置。 */
@@ -314,29 +316,23 @@ export function styleReferenceAddButton(label: string, run: () => void, disabled
 type StyleReferenceAction = { label: string; run(): void }
 
 function openStyleReferencePreview(card: HTMLElement, states: HTMLElement, title: string, detail: string, actions: StyleReferenceAction[], sync: () => void): void {
-  const dialog = element("dialog", "ui-dialog ui-mobile-sheet")
-  dialog.dataset.variant = "style-reference"
-  dialog.setAttribute("aria-label", title)
-  const form = element("form")
-  form.method = "dialog"
-  const header = element("header", "ui-dialog-header")
-  const heading = element("div")
-  heading.append(Object.assign(element("h2"), { textContent: title }))
-  if (detail) heading.append(Object.assign(element("p", "ui-field-note"), { textContent: detail }))
-  header.append(heading)
-  const body = element("div", "ui-dialog-body")
-  body.dataset.layout = "stack"
+  const { dialog, subtitleEl, body, focusDefault } = createDialog({
+    title,
+    subtitle: detail || undefined,
+    variant: "style-reference",
+    mobileSheet: true,
+    bodyLayout: "stack",
+    footer: false,
+  })
+  if (subtitleEl) subtitleEl.className = "ui-field-note"
   const preview = element("div", "ui-style-ref")
-  preview.dataset.variant = card.dataset.variant ?? "preview"
+  preview.dataset.variant = card.dataset.variant === "sound" ? "sound" : "preview"
   body.append(preview)
   actions.forEach(({ label }, index) => {
     const button = Object.assign(element("button", "ui-button"), { type: "submit", textContent: label, value: String(index) })
     if (index === 0) button.dataset.variant = "primary"
     body.append(button)
   })
-  form.append(header, body)
-  dialog.append(form)
-  bindDialog(dialog)
   const next = states.nextSibling
   const labels = states.dataset.variant === "joined" ? [...states.querySelectorAll<HTMLElement>(".ui-style-state")].map(state => {
     const label = element("span", "ui-style-state-label")
@@ -349,7 +345,6 @@ function openStyleReferencePreview(card: HTMLElement, states: HTMLElement, title
     labels.forEach(label => label.remove())
     card.insertBefore(states, next?.parentNode === card ? next : null)
     sync()
-    dialog.remove()
     if (card.isConnected && /^\d+$/.test(dialog.returnValue)) actions[Number(dialog.returnValue)]?.run()
   }, { once: true })
   document.body.append(dialog)
@@ -357,12 +352,16 @@ function openStyleReferencePreview(card: HTMLElement, states: HTMLElement, title
   preview.append(states)
   sync()
   dialog.showModal()
+  ;(body.querySelector<HTMLButtonElement>('button[data-variant="primary"]') ?? body.querySelector<HTMLButtonElement>("button"))?.focus({ preventScroll: true })
+    || focusDefault()
 }
 
 /**
  * 检查器里的样式引用卡（.ui-style-ref，DESIGN.md §10）：左侧可直接输入的编号与类型图标，右侧并排的状态预览
  * 或单格内容。未配置时从字段标题添加；每张已绑定的卡都可移除。
  */
+const mobileLayoutQuery = typeof matchMedia === "function" ? matchMedia(mobileLayoutMedia) : { matches: false, addEventListener() {}, removeEventListener() {} }
+
 export function styleReferenceCard(options: {
   /** The editable number; Sogou cards have one file name per state. */
   name: HTMLInputElement | HTMLInputElement[]
@@ -372,8 +371,10 @@ export function styleReferenceCard(options: {
   remove?: StyleReferenceAction
   previewActions?: StyleReferenceAction[]
   disabled?: boolean
+  layout?: "stacked"
+  /** Optional caption row host where `meta` is placed inline (e.g. SSF section reference). */
+  metaHost?: HTMLElement | null
 }): HTMLElement {
-  const mobileLayoutQuery = matchMedia(mobileLayoutMedia)
   const card = element("div", "ui-style-ref")
   const meta = element("span", "ui-style-ref-meta")
   for (const name of [options.name].flat()) {
@@ -411,6 +412,8 @@ export function styleReferenceCard(options: {
   }
   const canvases: HTMLCanvasElement[] = []
   const draws: Array<(canvas: HTMLCanvasElement) => void | Promise<void>> = []
+  const stacked = options.layout === "stacked" || options.states.some(state => Boolean(state.caption))
+  const captions = stacked ? element("span", "ui-style-ref-captions") : undefined
   for (const [index, item] of options.states.entries()) {
     const state = element("span", "ui-style-state")
     state.dataset.state = options.states.length === 1 ? "single" : index ? "pressed" : "normal"
@@ -431,6 +434,11 @@ export function styleReferenceCard(options: {
       slot.append(state, edit)
       states.append(slot)
     } else states.append(state)
+    if (captions) {
+      const cell = element("span", "ui-style-ref-caption")
+      if (item.caption) cell.append(item.caption)
+      captions.append(cell)
+    }
   }
   if (options.states.length === 1) states.dataset.variant = "single"
   else if (options.states.length === 2 && canvases.length === 2) {
@@ -446,6 +454,13 @@ export function styleReferenceCard(options: {
     meta.addEventListener("click", event => event.stopPropagation())
     soundInfo.prepend(meta)
     card.append(states)
+  } else if (stacked) {
+    card.dataset.variant = "stacked"
+    if (options.metaHost && meta.childElementCount) {
+      meta.dataset.variant = "inline"
+      options.metaHost.append(meta)
+    }
+    card.append(states, captions!)
   } else card.append(meta, states)
   if (options.remove && !options.disabled) {
     card.append(soundInfo ? iconButton("trash-2", options.remove.label, event => {
@@ -459,7 +474,8 @@ export function styleReferenceCard(options: {
   trigger.setAttribute("aria-haspopup", "dialog")
   const kind = soundInfo ? "sound" : styleCategory(options.kind?.dataset.styleKind ?? "")
   const title = kind !== "empty" && styleKinds[kind] ? `${styleKinds[kind].label}样式` : "样式预览"
-  const detail = () => [options.name].flat().map(input => input.value.trim() || input.placeholder).filter(Boolean).join(" / ")
+  const captionInputs = options.states.flatMap(state => state.caption ? [state.caption] : [])
+  const detail = () => ([...[options.name].flat(), ...captionInputs]).map(input => input.value.trim() || input.placeholder).filter(Boolean).join(" / ")
   const fallback = options.states.find(state => state.onClick)
   const actions = options.disabled ? [] : options.previewActions ?? (options.reference
     ? [{ label: options.reference.label, run: () => options.reference!.run(false) }]
@@ -472,6 +488,10 @@ export function styleReferenceCard(options: {
     trigger.setAttribute("aria-label", [title, detail()].filter(Boolean).join("："))
     meta.inert = mobile
     states.inert = mobile && states.parentElement === card
+    if (captions) {
+      captions.inert = mobile
+      captions.setAttribute("aria-hidden", String(mobile))
+    }
     meta.setAttribute("aria-hidden", String(mobile))
     states.setAttribute("aria-hidden", String(states.inert))
     for (const item of stateActions) {

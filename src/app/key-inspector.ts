@@ -12,7 +12,7 @@ import { refreshPreview } from "./preview-render"
 import { showError, showStatus } from "./file-operations"
 import { actionFieldNames, inspectorPreviewLayer, preview, keyboardFields, layoutActionButtons, actionMeaningNodes } from "./canvas-interaction"
 import { actionDescription } from "../actions.ts"
-import { keyFields, documentFieldsGroup, skinFieldsGroup, toolbarFieldsGroup, bdaConfigFieldsGroup, keyboardFieldsGroup, keyOnlyGroups, textStyleGroup, keyGestureFieldsGroup, ssfGestureNote, keyTypographyFieldsGroup, selectedKeyName, selectedKeyPreview, selectedKeyContext, animationObjectHeading, quickInspector, skinFields, toolbarFields, keyTextLayerSwitch, $, keyLayoutFieldsGroup, gapFields, mode, theme, mobileKeyCopy, mobileKeyDelete } from "./dom"
+import { keyFields, documentFieldsGroup, skinFieldsGroup, toolbarFieldsGroup, bdaConfigFieldsGroup, keyboardFieldsGroup, keyOnlyGroups, textStyleGroup, keyGestureFieldsGroup, keyTypographyFieldsGroup, selectedKeyName, selectedKeyPreview, selectedKeyContext, animationObjectHeading, quickInspector, skinFields, toolbarFields, keyTextLayerSwitch, $, keyLayoutFieldsGroup, gapFields, mode, theme, mobileKeyCopy, mobileKeyDelete } from "./dom"
 import { deferNumberInputRefresh } from "../number-input-wheel.ts"
 import { effectivePanelSection } from "../panel-tools.ts"
 import { createIcon } from "../icons"
@@ -255,24 +255,24 @@ export function populateKeyInspector(): void {
     : toolbarSection
   const bdaConfigSelected = Boolean(appState.archive?.isBdaConfig(appState.selectedPath))
   const bdaSelected = appState.archive?.format === "bda"
-  // Native properties have their own inspectors; SSF also shows the skeleton's resolved gestures.
+  // Native properties have their own inspectors; formats without editable key geometry/gestures hide those groups.
   const ssfSelected = appState.archive?.format === "ssf"
   const sxiSelected = appState.archive?.format === "sxi"
-  const nativeSelected = ssfSelected || sxiSelected
+  const xunfeiSelected = appState.archive?.format === "it" || appState.archive?.format === "itx"
+  const nativeSelected = ssfSelected || sxiSelected || xunfeiSelected
   const candidateSelected = Boolean(bdaSelected && appState.selectedCandidate && appState.selectedPath === appState.layoutPath)
-  skinFieldsGroup.hidden = !skinSelected || bdaSelected || sxiSelected
-  toolbarFieldsGroup.hidden = Boolean(layer) || !toolbarSelected || bdaSelected || sxiSelected || toolbarHasSelection || appState.selectedCandidate === "input"
+  skinFieldsGroup.hidden = !skinSelected || bdaSelected || sxiSelected || xunfeiSelected
+  toolbarFieldsGroup.hidden = Boolean(layer) || !toolbarSelected || bdaSelected || sxiSelected || xunfeiSelected || toolbarHasSelection || appState.selectedCandidate === "input"
   keyboardFieldsGroup.hidden = Boolean(layer) || bdaSelected || nativeSelected || skinSelected || toolbarSelected || bdaConfigSelected || candidateSelected || appState.selectedPath !== appState.layoutPath || hasSelection
   for (const group of keyOnlyGroups) {
-    const availableForBda = group === keyTypographyFieldsGroup || group === keyLayoutFieldsGroup
-    const availableForList = availableForBda || group === keyGestureFieldsGroup
-    const nativeHidden = nativeSelected && !(ssfSelected && (group === keyGestureFieldsGroup || group === keyLayoutFieldsGroup))
+    // BDA protobuf has no key geometry or gestures; only BDI/BDS use Baidu's static key groups.
+    const availableForBda = group === keyTypographyFieldsGroup
+    const availableForList = group === keyLayoutFieldsGroup || group === keyGestureFieldsGroup
     const matchesLayer = !layer || (foregroundOnly || backgroundOnly) && group === appearance ||
       foregroundOnly && group === keyTypographyFieldsGroup
-    group.hidden = group === keyTypographyFieldsGroup && !bdaSelected || !matchesLayer || skinSelected || bdaConfigSelected || !hasSelection || nativeHidden ||
+    group.hidden = group === keyTypographyFieldsGroup && !bdaSelected || !matchesLayer || skinSelected || bdaConfigSelected || !hasSelection || nativeSelected ||
       (bdaSelected ? !availableForBda : listSelected && !availableForList)
   }
-  ssfGestureNote.hidden = !ssfSelected
   selectedKeyName.textContent = styles ? `已选 ${styles.size} 个样式` : hasSelection
     ? listSelected ? "符号列表" : sections.length > 1 ? `已选 ${sections.length} 个按键` : `按键 ${sections[0]?.match(/\d+$/)?.[0] ?? ""}`.trim()
     : skinSelected
@@ -362,18 +362,11 @@ export function populateKeyInspector(): void {
   const soundGeneral = general
   for (const field of keyFields) {
     const name = field.dataset.keyField ?? ""
-    // BDA 样式引用由源码结构控件编辑，旧格式按键字段只负责非 BDA 皮肤。
-    field.disabled = !hasSelection || bdaSelected || ssfSelected && !actionFieldNames.has(name)
-    field.readOnly = ssfSelected && actionFieldNames.has(name)
+    // BDA / SSF / SXI use their own inspectors; Baidu key fields only serve BDI / BDS.
+    field.disabled = !hasSelection || bdaSelected || nativeSelected
+    field.readOnly = false
     field.placeholder = actionFieldNames.has(name) ? "+" : hasSelection ? "未设置" : ""
-    // A Palm key's fields are skin.json's own (sxi-inspector.ts); these Baidu fields stay empty.
-    if (hasSelection && (bdaSelected || ssfSelected) && ["x", "y", "width", "height"].includes(name)) {
-      const values = sections.map(section => preview.keys.find(key => key.section === section)?.rect[name as keyof import("../preview-items.ts").Rect])
-      field.value = values.every(value => value === values[0]) ? String(values[0] ?? "") : ""
-      if (new Set(values).size > 1) field.placeholder = "混合"
-      continue
-    }
-    if (!hasSelection || bdaSelected || sxiSelected) {
+    if (!hasSelection || bdaSelected || nativeSelected) {
       field.value = ""
       continue
     }
@@ -437,16 +430,12 @@ export function populateKeyInspector(): void {
   textNote.setAttribute("aria-label", textNote.title)
   textNote.hidden = !textNote.title
   const multiLayout = $("#inspector-multi-layout")
-  const multiAvailable = !layer && sections.length > 1 && !bdaSelected && !ssfSelected && !sections.some(isListCell)
+  const multiAvailable = !layer && sections.length > 1 && !bdaSelected && !ssfSelected && !xunfeiSelected && !sections.some(isListCell)
   multiLayout.dataset.available = String(multiAvailable)
   multiLayout.hidden = !multiAvailable
   multiLayout.querySelector("[role=status]")!.textContent = `将修改 ${sections.length} 个按键`
   multiLayout.querySelector<HTMLElement>("[data-layout-pair]")!.hidden = sections.length !== 2
-  const layoutNote = keyLayoutFieldsGroup.querySelector<HTMLElement>(".inspector-heading-note")!
-  layoutNote.hidden = !bdaSelected && !ssfSelected
-  layoutNote.title = "此格式的按键几何由输入法定义，仅供查看"
-  layoutNote.setAttribute("aria-label", layoutNote.title)
-  const keyToolsAvailable = !layer && hasSelection && isEditing() && !bdaSelected && !ssfSelected && !listSelected
+  const keyToolsAvailable = !layer && hasSelection && isEditing() && !bdaSelected && !nativeSelected && !listSelected
   const mobileLayoutActions = keyLayoutFieldsGroup.querySelector<HTMLElement>(".mobile-key-layout-actions")!
   const listMoveAvailable = !layer && sections.length === 1 && listSelected && canEditKeyGeometry() &&
     preview.keys.some(key => key.section === sections[0])

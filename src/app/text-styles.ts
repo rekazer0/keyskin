@@ -10,7 +10,7 @@ import { IniDocument } from "../ini.ts"
 import { textStyleValue, writeTextStyleProperty, type TextStyleRef } from "../style-properties.ts"
 import { candidateFirstForeground, candidateInputForegroundStyle, candidateInputSizeForeground, candidateWordsForeground } from "../candidate-style.ts"
 import { type BdaStyleRef } from "../bda.ts"
-import { element } from "../dom-element.ts"
+import { segmentedControl } from "../dom-element.ts"
 import { styleConfigPath, genConfigPath, isToolbarPath, effectiveToolbarSections } from "./config-context"
 import { commitTextChanges, isEditing } from "./edit-history"
 import { bdaStyleValue, createBdaPanelTextStyle, updateBdaRefs } from "./key-inspector"
@@ -227,16 +227,17 @@ export function populateTextStyleGroup(): void {
   textStyleNote.hidden = !target.note
   if (target.note) textStyleNote.append(createIcon("info"), "跟随用户字体")
   textStyleTargetSwitch.hidden = context.targets.length < 2
-  for (const item of context.targets) {
-    const button = element("button")
-    button.type = "button"
-    button.textContent = item.label
-    button.setAttribute("aria-pressed", String(item === target))
-    button.addEventListener("click", () => {
-      appState.textStyleTarget = item.id
-      populateTextStyleGroup()
-    })
-    textStyleTargetSwitch.append(button)
-  }
+  const group = segmentedControl(
+    context.targets.map(item => ({ value: item.id, label: item.label })),
+    {
+      label: "文字对象",
+      value: target.id,
+      onSelect: id => {
+        appState.textStyleTarget = id
+        populateTextStyleGroup()
+      },
+    },
+  )
+  textStyleTargetSwitch.append(...group.children)
   textStyleRows.append(...baiduTypographyRows(key => targetValues(target, key as TextProperty), (key, value) => writeTarget(target, key as TextProperty, value), target.properties, isEditing() && writable(target), target.label))
 }

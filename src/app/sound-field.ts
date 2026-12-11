@@ -2,6 +2,11 @@ import { chooseReferenceValue } from "./ask.ts"
 import { element } from "../dom-element.ts"
 import { styleReferenceCard, soundStyleSample } from "../style-card.ts"
 
+/** 弹出音效文件选择框，选中并确认后再提交，取消不改配置。 */
+export function chooseSoundFile(current: string, files: readonly string[], commit: (value: string) => void): void {
+  chooseReferenceValue("音效", current, files.map(file => [file, file]), commit)
+}
+
 /** 音效文件、引用、试听与移除共用卡片；选择和取消不改配置。 */
 export function soundControl(spec: { value: string; files: readonly string[]; sample?: HTMLElement }, label: string, disabled: boolean, commit: (value: string) => void): HTMLElement {
   const files = [...new Set([spec.value, ...spec.files].filter(Boolean))]
@@ -18,7 +23,7 @@ export function soundControl(spec: { value: string; files: readonly string[]; sa
   })
   const choose = () => {
     if (disabled) return
-    chooseReferenceValue("音效", spec.value, files.map(file => [file, file]), value => {
+    chooseSoundFile(spec.value, files, value => {
       if (card.isConnected) commit(value)
     })
   }

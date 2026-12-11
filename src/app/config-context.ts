@@ -22,6 +22,7 @@ import { canvasEditable } from "./edit-history"
 
 import type { SkinArchive } from "../skin.ts"
 import { pngSize } from "../png-size.ts"
+import { parseRect } from "../preview-items.ts"
 
 export function selectedSourceSections(): string[] {
   if (appState.resourceConfigActive && appState.selectedResourcePath) {
@@ -157,6 +158,13 @@ export function styleConfigPath(): string {
 
 export function legacyAnimationConfigPath(): string | undefined {
   if (appState.archive?.format === "sxi") return palmInspector?.palmAnimationTableAddress()
+  if (appState.archive?.format === "ssf") {
+    const pkg = sogouDocuments?.ssfPackage()
+    const anim = pkg?.path(sogouDocuments!.ssfTheme(), "anim.ini")
+    if (anim) return anim
+    if (appState.archive.isText("op.ini")) return "op.ini"
+    return undefined
+  }
   return [
     `${theme.value}/skin/${orientation.value}/anim.ini`,
     `${theme.value}/skin/${orientation.value}/res/anim.ini`,
@@ -284,7 +292,7 @@ export function fitCandidateInputBar(): void {
   const areaWidth = candidateArea.clientWidth
   if (!bar || !areaWidth) return
   const textWidth = (candidateInputText.offsetWidth / areaWidth) * bar.candidateWidth
-  // The box and its insets are Baidu Android's; iOS fills the whole keyboard row (see device-preview.css).
+  // A keyboard row fills the panel; a floating Baidu Android popup fits the typed code.
   const box = inputBarInKeyboard()
     ? { width: bar.candidateWidth, paddingStart: 0, paddingEnd: 0 }
     : inputBarBox(textWidth, bar.metrics, bar.candidateWidth)
@@ -385,8 +393,8 @@ export function refreshToolbarPreview(
     ? sogouPreview!.ssfCandidateLook(appState.archive, width) : undefined
   const ssfInput = ssfLook?.inputBar()
   const ssfInputSize = ssfInput && pngSize(ssfInput.bytes)
-  // The inline iOS input row keeps its height even when the input code is empty.
-  const inputHeight = ssfInputSize?.[1] ?? inputStyle.height * scale
+  // The Android Sogou row measures 64 skin units on a 1080-wide layout with a placeholder image.
+  const inputHeight = ssfInputSize?.[1] ?? (ssfLook ? Math.round(width * 64 / 1080) : inputStyle.height * scale)
   const sharedInput = sharesCandidate && inputHeight > 0
   candidateBackgroundCanvas.hidden = false
   candidateBackgroundPreview.setResolver(resolver)
@@ -401,7 +409,7 @@ export function refreshToolbarPreview(
   const inputBackground = ssfLook
     ? { color: parseColor(ssfLook.color("ComposingView", "BG_COLOR") ?? ssfLook.color("VPA_Bar", "BG_COLOR")) }
     : inputBackgroundStyle
-  showCandidateInputBar(resolver, { ...inputStyle, height: inputHeight, fullWidth: Boolean(ssfInput) }, width, inputBackground, sharedInput)
+  showCandidateInputBar(resolver, { ...inputStyle, height: inputHeight, fullWidth: Boolean(ssfLook) }, width, inputBackground, sharedInput)
   const inputBar = appState.candidateInputBar
   if (ssfInput) void skinImageBitmap(ssfInput.bytes).then((image) => {
     if (!inputBar || appState.candidateInputBar !== inputBar || !image) return
@@ -414,6 +422,20 @@ export function refreshToolbarPreview(
   applyCandidateGeometry(document, width)
   const toolbarDocument = IniDocument.parse(document.toString())
   toolbarDocument.set("CAND", "BACK_STYLE", "")
+  if (ssfLook) {
+    const hide = toolbarDocument.sections().find((section) => toolbarDocument.get(section, "KEY") === "F8")
+    const rect = hide && parseRect(toolbarDocument.get(hide, "VIEW_RECT"))
+    if (rect) {
+      // 搜狗有候选词时，右端由收起键盘切换为展开候选词。
+      const more = `ICON${Number(toolbarDocument.get("CAND", "ICON_NUM")) + 1}`
+      toolbarDocument.appendSection(more, [
+        { key: "VIEW_RECT", value: `${rect.x},${rect.y},${rect.width},${rect.height}` },
+        { key: "KEY", value: "F9" },
+        { key: "PERSIST", value: "2" },
+      ])
+      candidateArea.style.setProperty("--candidate-more-width", `${(width - rect.x) / width * 100}cqw`)
+    }
+  }
   toolbarPreview.setPanel("", width, height)
   toolbarPreview.setDocument(toolbarDocument)
   toolbarPreview.setMode(canvasEditable() ? "edit" : "preview")

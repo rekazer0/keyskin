@@ -176,6 +176,16 @@ export function section(title: string, rows: HTMLElement[] = [], options: { clas
   return node
 }
 
+/** 子分组（`.ui-subsection` + `h4` 标题与可选标题尾操作）。 */
+export function subsection(title: string, rows: Node[] = [], options: { className?: string; actions?: HTMLElement[] } = {}): HTMLElement {
+  const node = element("div", options.className ? `ui-subsection ${options.className}` : "ui-subsection")
+  const heading = element("h4")
+  heading.textContent = title
+  heading.append(...options.actions ?? [])
+  node.append(heading, ...rows)
+  return node
+}
+
 let fontPickerMod: typeof import("./font-picker.ts") | undefined
 
 function lazyFontControl(spec: { value: string; choices: FontChoice[]; placeholder?: string }, label: string, commit: (value: string) => void, state: { editable: boolean; mixed?: boolean }): HTMLElement {
@@ -671,4 +681,16 @@ function imageControl(spec: Extract<FieldSpec, { kind: "image" }>, label: string
   })
   if (spec.suggestions?.length) card.append(suggestions(name, spec.suggestions))
   return card
+}
+
+/** 按需加载并挂载候选栏工具图标区块（仅在宿主仍连接且文档未切换时替换占位符）。 */
+export function mountToolbarIconSection(host: HTMLElement, isCurrent: () => boolean, onMount?: () => void): void {
+  const placeholder = document.createComment("toolbar-icons")
+  host.append(placeholder)
+  void import("./toolbar-icon-inspector").then(({ toolbarIconSection }) => {
+    if (placeholder.isConnected && isCurrent()) {
+      placeholder.replaceWith(toolbarIconSection())
+      onMount?.()
+    }
+  })
 }

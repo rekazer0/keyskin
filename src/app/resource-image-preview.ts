@@ -1,6 +1,7 @@
 import { bdaEditor, palmInspector } from "./format-modules"
 import { bindListboxKeys, element, emptyState } from "../dom-element"
 import { releaseOnRemove } from "../dom-lifecycle"
+import { pngObjectURL } from "../image-preview.ts"
 import { retinaThumbnail } from "../atlas"
 import { tilePreviewDestination, type TileRect } from "../tiles"
 import { appState } from "./state"
@@ -45,7 +46,7 @@ export function showImageBrowser(path: string): void {
   imageResourcePreviewFrame.replaceChildren()
   imageResourcePreviewNote.textContent = ""
   if (!bytes) { imageResourcePreviewFrame.append(emptyState("image-off")); return }
-  const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "image/png" }))
+  const url = pngObjectURL(bytes)
   const image = Object.assign(element("img"), { alt: path.split("/").pop() ?? path })
   const current = () => image.isConnected && appState.archive?.getBytes(path) === bytes
   image.addEventListener("load", () => {

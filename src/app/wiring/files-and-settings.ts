@@ -1,15 +1,16 @@
 import { loadShareDialog as openShareDialog } from "../export-entry"
+import { bindDialog } from "../../dialog.ts"
+import { closeDialog } from "../../motion.ts"
 import { bdaEditor, palmInspector, sourceEditPath } from "../format-modules"
 import { requestEditMode, setMobilePane } from "../mobile-layout"
 import { $, files, sourceFileToolbar, mobileExportOpen, sourcePasteButton, sourceMoveButton, toolbarMenus, saveButton, mobileShareButton, settingsWorkspace, sidebarViewButtons, undoButton, redoButton, fileOperationDialog, canvasWrap, replaceAssetButton, imageOpen, assetBackButton, sourceColorPicker } from "../dom"
-
-const isLayerImagePath = (path: string): boolean => /\.(png|psd)$/i.test(path)
+import { isLayerImagePath } from "../skin-path"
 import { appState } from "../state"
 import { isEditing, commitBatch, undo, redo, commitBytes, updateDirty, commitText } from "../edit-history"
 import { wireSourceFileSearch, sourceTargetFolder, sourceCopyPath, refreshAfterSourceMutation, setSourceTransfer, setSidebarView, revealSourceFile, setSourceDropTarget } from "../source-files"
 import { type Change } from "../../history.ts"
 import { preview, source, scheduleSelectionInspectorSync } from "../canvas-interaction"
-import { runFileOperation, showImage, showError } from "../file-operations"
+import { pngImage, runFileOperation, showImage, showError } from "../file-operations"
 import { saveArchive, currentExportFormat, isSupportedSkinPath, loadDroppedFile } from "../archive-io"
 import { renderRecentFiles } from "../recent-files"
 import { dismissLayoutOverview } from "../layout-overview-entry"
@@ -174,8 +175,8 @@ export function wireFilesAndSettings(): void {
   }
   undoButton.addEventListener("click", undo)
   redoButton.addEventListener("click", redo)
-  fileOperationDialog.addEventListener("cancel", (event) => {
-    if (appState.fileOperationRunning) event.preventDefault()
+  bindDialog(fileOperationDialog, () => {
+    if (!appState.fileOperationRunning) void closeDialog(fileOperationDialog)
   })
   document.addEventListener("dragover", (event) => {
     if (event.dataTransfer?.types.includes("Files")) event.preventDefault()
@@ -211,10 +212,11 @@ export function wireFilesAndSettings(): void {
       const path = appState.selectedPath
       await runFileOperation("替换图片", async () => {
         const bytes = new Uint8Array(await file.arrayBuffer())
-        const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }))
+        const bitmap = await pngImage(bytes)
         bitmap.close()
         if (appState.archive !== targetArchive || !isEditing()) return false
         commitBytes(path, appState.archive.getBytes(path)?.slice(), bytes)
+        if (appState.ssfAtlasEdit?.imagePath === path) appState.ssfAtlasSlice = undefined
         if (appState.selectedPath === path) showImage(path)
         refreshPreview()
         updateDirty()

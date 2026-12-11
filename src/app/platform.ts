@@ -1,7 +1,7 @@
-import { mobileLayoutMedia } from "../dom-element.ts"
+import { mobileLayoutMedia, mobilePortraitMedia } from "../dom-element.ts"
 
 export const mobileLayoutQuery = matchMedia(mobileLayoutMedia)
-export const mobilePortraitQuery = matchMedia("(max-width: 760px) and (orientation: portrait)")
+export const mobilePortraitQuery = matchMedia(mobilePortraitMedia)
 
 export function isTauri(): boolean {
   return "__TAURI_INTERNALS__" in window

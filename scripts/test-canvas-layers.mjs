@@ -9,7 +9,11 @@ const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.
 await server.listen()
 const browser = await chromium.launch()
 async function run() {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
+  const mobileInspector = process.argv.includes('--mobile-inspector')
+  const page = await browser.newPage({
+    viewport: mobileInspector ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+    isMobile: mobileInspector, hasTouch: mobileInspector, reducedMotion: 'reduce',
+  })
   await page.addInitScript(() => {
     localStorage.setItem('onboarding-tour-v1', 'done')
     localStorage.setItem('keyskin-disclaimer-shown', '1')
@@ -106,7 +110,7 @@ async function run() {
   }, [x, y, rgba, matches, tolerance])
   const tab = async label => {
     await page.keyboard.press('Tab')
-    assert.equal(await layerName.textContent(), label)
+    await layerName.filter({ hasText: new RegExp(`^${label}$`) }).waitFor()
     assert.ok(await status.isVisible())
   }
   const sliceFiles = name => page.evaluate(async name => {
@@ -118,6 +122,63 @@ async function run() {
     return { names, tiles: archive.getText(path), png: [...archive.getBytes(path.replace(/\.til$/, '.png'))],
       styles: archive.getText(styleConfigPath()) }
   }, name)
+  if (mobileInspector) {
+    const picker = page.getByRole('dialog', { name: '图层' })
+    const pick = async name => {
+      await status.tap()
+      await picker.getByRole('option', { name, exact: true }).tap()
+    }
+    await pick('前景 2')
+    const inspector = page.locator('#mobile-layer-layout')
+    const pad = inspector.getByRole('group', { name: '方向微调' })
+    const x = inspector.getByRole('spinbutton', { name: '位置X' })
+    const left = inspector.getByRole('spinbutton', { name: '拉伸边距左' })
+    const undo = page.locator('#mobile-undo')
+    const layout = page.locator('#mobile-inspector-groups').getByRole('button', { name: '布局', exact: true })
+    await left.waitFor()
+    assert.equal(await layout.getAttribute('aria-pressed'), 'true', 'layer layout is visible on selection')
+    assert.equal(await left.inputValue(), '4')
+    assert.equal(await page.locator('dialog[open]').count(), 0, 'stretch is editable in the inspector itself')
+    const padBox = await pad.boundingBox()
+    assert.ok(Math.abs(padBox.width - padBox.height) < 1, 'the shared pad stays square')
+    const before = await state(), source = await sliceFiles('marker')
+    const startX = Number(await x.inputValue())
+    await pad.getByRole('button', { name: '向右移动 1 像素' }).tap()
+    await nextChange(before)
+    await page.waitForFunction(value => document.querySelector('#mobile-layer-layout [aria-label="位置X"]').value === value, String(startX + 1))
+    const nudged = await state()
+    await x.fill(String(startX + 5))
+    await x.press('Tab')
+    await nextChange(nudged)
+    await undo.tap()
+    await page.waitForFunction(value => document.querySelector('#mobile-layer-layout [aria-label="位置X"]').value === value, String(startX + 1))
+    await undo.tap()
+    await page.waitForFunction(value => document.querySelector('#mobile-layer-layout [aria-label="位置X"]').value === value, String(startX))
+    assert.equal((await state()).layout, before.layout)
+
+    const restored = await state()
+    await left.fill('7')
+    await left.press('Tab')
+    await nextChange(restored)
+    await page.waitForFunction(async () => {
+      const { appState } = await import('/src/app/state.ts')
+      const { archive } = appState
+      return archive.names().some(path => path.endsWith('/marker.til') && archive.getText(path).includes('INNER_RECT=9,7,5,8'))
+    })
+    const stretched = await sliceFiles('marker')
+    assert.deepEqual(stretched.png, source.png, 'stretch keeps the source pixels')
+    assert.equal(await x.inputValue(), String(startX), 'stretch keeps the layer position')
+    await undo.tap()
+    await page.waitForFunction(() => document.querySelector('#mobile-layer-layout [aria-label="拉伸边距左"]').value === '4')
+    assert.deepEqual(await sliceFiles('marker'), source)
+    await pick('前景 1')
+    await left.waitFor({ state: 'detached' })
+    await pad.waitFor()
+    await pick('整体')
+    await inspector.waitFor({ state: 'detached' })
+    console.log(`PASS ${format}: mobile layer layout, position, direction pad, inline stretch and undo`)
+    return
+  }
   if (styleClipboard) {
     await preview.focus()
     for (const label of ['键盘背景', '按键背景', '按键前景 1']) await tab(label)

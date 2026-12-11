@@ -1,7 +1,6 @@
 import { paintPreview } from "../preview-paint.ts"
-import { iconButton } from "../dom-element.ts"
-import type { LayoutImageTarget } from "../layout-image.ts"
-import { foregroundSlot, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
+import { iconButton, pickFiles } from "../dom-element.ts"
+import { foregroundSlot, layerImageTarget, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
 import { writeToChosenFile } from "./archive-io"
 import { candidateBackgroundPreview, preview, source } from "./canvas-interaction"
 import { openActionMenu } from "./context-menu"
@@ -9,9 +8,10 @@ import { canvasWrap, documentName, orientation, previewExploded, theme } from ".
 import { isEditing } from "./edit-history"
 import { pngImage, runFileOperation, showFileOperationProgress, showStatus } from "./file-operations"
 import { requestEditMode } from "./mobile-layout"
+import { isLayerImagePath } from "./skin-path"
 import { appState } from "./state"
 
-export const isLayerImagePath = (path: string): boolean => /\.(png|psd)$/i.test(path)
+export { isLayerImagePath }
 
 type LayerTarget = { plane: HTMLElement; layer: PreviewLayer; region?: HTMLElement }
 
@@ -33,11 +33,6 @@ function material(target: LayerTarget) {
     return
   }
   return { layer, preview, label: previewLayerInfo(layer).label, target: layerImageTarget(layer, appState.previewLayerPressed) }
-}
-
-function layerImageTarget(layer: PreviewLayer, pressed: boolean): LayoutImageTarget {
-  return layer === "keyboard" ? "panel" : foregroundSlot(layer) !== undefined ?
-    (pressed ? "fore-highlight" : "fore-normal") : (pressed ? "key-highlight" : "key-normal")
 }
 
 export function highlightPreviewLayer(target?: LayerTarget): void {
@@ -128,21 +123,12 @@ export function wirePreviewLayerFiles(): void {
       if (!isEditing()) { requestEditMode(); return }
       const archive = appState.archive, path = appState.layoutPath, pressed = appState.previewLayerPressed
       const appearance = theme.value, direction = orientation.value, skinState = preview.skinState
-      const input = document.createElement("input")
-      input.type = "file"
-      input.accept = ".png,.psd"
-      input.hidden = true
-      document.body.append(input)
-      input.addEventListener("cancel", () => input.remove(), { once: true })
-      input.addEventListener("change", () => {
-        const file = input.files?.[0]
-        input.remove()
+      void pickFiles({ accept: ".png,.psd" }).then(([file]) => {
         if (file && target && archive === appState.archive && path === appState.layoutPath && pressed === appState.previewLayerPressed &&
           theme.value === appearance && orientation.value === direction && preview.skinState === skinState && previewLayerTarget(anchor)) {
           replacePreviewLayer(target, file.name, async () => new Uint8Array(await file.arrayBuffer()))
         }
-      }, { once: true })
-      input.click()
+      })
     })
     openActionMenu(anchor, x, y, `${destination.label}操作`, [...actions, replace])
   }

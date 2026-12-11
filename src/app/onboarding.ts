@@ -23,7 +23,7 @@ function onboardingSteps(compact: boolean): TourStep[] {
   if (welcome) steps.push(
     {
       target: compact ? ["#mobile-welcome-open"] : ["#welcome-recent-open"],
-      title: "打开已有皮肤",
+      title: compact ? "导入皮肤" : "打开已有皮肤",
       body: compact
         ? "已经有皮肤文件（.bdi / .bds / .bda / .ssf / .sxi / .it / .itx）时点这里导入；也可以在其他应用里把皮肤文件分享给键设。"
         : "已经有皮肤文件（.bdi / .bds / .bda / .ssf / .sxi / .it / .itx）时点这里导入，也可以直接把文件拖进窗口。打开过的皮肤会列在「我的皮肤」里。",
@@ -33,7 +33,7 @@ function onboardingSteps(compact: boolean): TourStep[] {
       target: compact ? ["#mobile-welcome-new"] : ["#new-project-form .project-template-grid"],
       title: "从模板新建皮肤",
       body: "第一次使用建议从模板开始：模板保留了官方的基础布局和资源，改起来不容易出错。",
-      action: { hint: compact ? "轻点「从模板新建」，再轻点模板" : "单击模板即可新建", done: hasSkin },
+      action: { hint: compact ? "轻点「内置模板」，选择模板后轻点「创建并编辑」" : "单击模板即可新建", done: hasSkin },
     },
   )
   steps.push(
