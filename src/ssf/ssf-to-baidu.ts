@@ -345,14 +345,10 @@ class ThemeConverter {
       const barHeight = numbers(gen.get("CAND", "VIEW_RECT"))[3]
       const { panel, cand, panelColor } = this.look.keyboard(this.panelWidth && height > 0 && barHeight > 0
         ? barHeight / (height + barHeight) : undefined)
-      const input = this.inlineInput || !this.look.color("ComposingView", "BG_COLOR") ? this.look.inputBar() : undefined
-      // A transparent VPA placeholder still leaves the bar's colour, as a row above the candidate artwork
-      // (iOS stretches CAND over its input row). Only authored artwork becomes SCAND.
-      const row = this.inlineInput ? input ?? this.look.inputRow() : undefined
-      const bar = row && cand ? this.look.stackedCandidate(row, cand) ?? cand : cand
+      const input = this.inlineInput ? this.look.inputBar() ?? this.look.inputRow() : this.look.inputBar()
       this.keyboardStyles = {
         panel: panel ? this.resources.imageStyle({ normal: panel, pressed: panel }) : panelColor ? this.resources.colorStyle(panelColor) : undefined,
-        cand: bar ? this.resources.imageStyle({ normal: bar, pressed: bar }) : undefined,
+        cand: cand ? this.resources.imageStyle({ normal: cand, pressed: cand }) : undefined,
         input: input ? this.resources.imageStyle({ normal: input, pressed: input }) : undefined,
       }
     }
@@ -374,7 +370,7 @@ class ThemeConverter {
 
     const composing = this.look.color("ComposingView", "BG_COLOR")
     const vpaColor = this.look.color("VPA_Bar", "BG_COLOR")
-    const inputBack = composing ? this.resources.colorStyle(composing) : input ?? (vpaColor ? this.resources.colorStyle(vpaColor) : undefined)
+    const inputBack = input ?? (composing || vpaColor ? this.resources.colorStyle((composing ?? vpaColor)!) : undefined)
     if (inputBack) {
       if (!gen.hasSection("INPUT")) gen.appendSection("INPUT", [])
       gen.set("INPUT", "BACK_STYLE", inputBack)

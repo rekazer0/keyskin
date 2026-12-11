@@ -387,7 +387,7 @@ export class SsfLook {
 
   /**
    * A plain row in the pinyin bar's colour, for skins whose `VPA_Bar` image is only a transparent
-   * placeholder. Without it iOS stretches the candidate artwork over its input row too. The row is
+   * placeholder. A separate SCAND background keeps the candidate artwork at its own height. The row is
    * 70/1080 of the panel, the height of a full-width iPhone input row in a calibrated sample.
    */
   inputRow(): LookImage | undefined {
@@ -413,18 +413,6 @@ export class SsfLook {
   sized(file: string, width: number, height: number): LookImage | undefined {
     const bytes = this.file(file)
     return bytes && this.resized({ id: `${file}|`, bytes }, Math.max(1, Math.round(width)), Math.max(1, Math.round(height)))
-  }
-
-  /** `cand` with `input` stacked above it: iOS stretches the candidate background over both rows. */
-  stackedCandidate(input: LookImage, cand: LookImage): LookImage | undefined {
-    return this.derive("stacked-cand", [input.bytes, cand.bytes], () => {
-      const bar = this.decode(cand.id, cand.bytes)
-      const top = this.decode(input.id, input.bytes)
-      if (!bar || !top) return
-      const height = Math.max(1, Math.round(top.height * bar.width / top.width))
-      const total = height + bar.height
-      return compositeImage(placeImage(resizeImage(top, bar.width, height), bar.width, total, 0, 0), placeImage(bar, bar.width, total, 0, height))
-    })
   }
 
   /** The skin's replacement for one of Sogou's built-in toolbar icons, if it ships that file. */
