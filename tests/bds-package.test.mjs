@@ -52,6 +52,32 @@ test('GLOBAL 段挪到 css 开头，其余内容不变', () => {
   assert.equal(globalFirst(already), already)
 })
 
+test('重新导出 BDS 时先整理配置编码，并让损坏的工具栏图集回退到内置图标', async () => {
+  const css = '\uFFFD[GLOBAL]\nSTYLE_NUM=1\n[STYLE1]\nNM_COLOR=ff000000\n'
+  const gen = '[PANEL]\nSIZE=2,1\n'
+  const tile = '[GLOBAL]\nTILE_NUM=1\n[IMG1]\nSOURCE_RECT=0,0,1,1\n'
+  const brokenPath = 'light/res/logo/pop_input_icons'
+  const validPath = 'light/res/logo/pop_menu_icons'
+  const padded = (text) => new Uint8Array([0xff, 0xfe, ...strToU8(text), 0])
+  const files = {
+    'light/res/default.css': strToU8(css),
+    'light/port/gen.ini': padded(gen),
+    'light/res/ordinary.til': padded(tile),
+    [`${brokenPath}.til`]: padded('[GLOBAL]\nTILE_NUM=1[IMG1]SOURCE_RECT=0,0,1,1'),
+    [`${brokenPath}.png`]: new Uint8Array([1]),
+    [`${validPath}.til`]: padded(tile),
+    [`${validPath}.png`]: new Uint8Array([2]),
+  }
+  const output = unzipSync(await completeBdsBytes(zipSync(files), () => assert.fail('无需合图')))
+  assert.equal(strFromU8(output['light/res/default.css']), css.slice(1))
+  assert.equal(strFromU8(output['light/port/gen.ini']), '[INPUT]\n[CAND]\n[MORE]\n' + gen)
+  assert.equal(strFromU8(output['light/res/ordinary.til']), tile)
+  assert.equal(strFromU8(output[`${validPath}.til`]), tile)
+  assert.deepEqual(output[`${validPath}.png`], files[`${validPath}.png`])
+  assert.equal(output[`${brokenPath}.til`], undefined)
+  assert.equal(output[`${brokenPath}.png`], undefined)
+})
+
 test('布局缺的 INPUT/CAND/MORE 空段补在开头', () => {
   assert.equal(withInheritedSections('[CAND]\n[PANEL]\nKEY_NUM=0\n'), '[INPUT]\n[MORE]\n[CAND]\n[PANEL]\nKEY_NUM=0\n')
 })

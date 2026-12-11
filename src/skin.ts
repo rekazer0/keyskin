@@ -4,6 +4,7 @@ import type { ExportFormat } from "./export.ts"
 import { IniDocument } from "./ini.ts"
 import { parseZip, patchZip, zipArchiveAsync, validateArchiveLimits, MAX_FILES, safePath, MAX_UNPACKED_BYTES, unpackArchive, isZipEntryEncrypted, hasEncryptedCentralEntries, addZipEntry } from "./skin-zip.ts"
 import { normalizeArchive } from "./skin-zip-repair.ts"
+import { strictUtf8, withoutTextNoise } from "./skin-text.ts"
 
 const SXI_SKIN_PATH = "skin.json"
 const SXI_INFO_PATH = "info.json"
@@ -216,27 +217,11 @@ function sortIosTiles(files: Map<string, Uint8Array>): void {
   }
 }
 
-const tileTextDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
-
-/**
- * 有的 BDI 把 UTF-8 文本写成了「UTF-16LE BOM + 正文 + 结尾 NUL」；BOM 和结尾 NUL 都不是内容，
- * Android 按 UTF-8 读只会把它们当成坏字符。只有去掉后正文仍是有效 UTF-8 时才这样处理。
- */
-function withoutTextNoise(bytes: Uint8Array): Uint8Array | undefined {
-  let end = bytes.length
-  while (end > 0 && bytes[end - 1] === 0) end--
-  const start = bytes[0] === 0xff && bytes[1] === 0xfe ? 2 : 0
-  if (start === 0 && end === bytes.length) return
-  const body = bytes.subarray(start, end)
-  try { tileTextDecoder.decode(body) } catch { return }
-  return body
-}
-
 /** Give each slice its iOS ordinal as the Android section name, without moving its contents. */
 function bdiTilesForAndroid(path: string, bytes: Uint8Array): Uint8Array {
   const clean = withoutTextNoise(bytes) ?? bytes
   let text: string
-  try { text = tileTextDecoder.decode(clean) }
+  try { text = strictUtf8.decode(clean) }
   catch { throw new Error(`无法转换 ${path}：切片表不是有效的 UTF-8 文本`) }
   if (text.includes("\0")) throw new Error(`无法转换 ${path}：切片表含有无效字符`)
   const document = IniDocument.parse(text)

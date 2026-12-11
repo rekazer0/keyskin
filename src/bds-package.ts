@@ -1,4 +1,5 @@
 // 以下 BDS 兼容性规则在 MuMu 上用可正常启用的官方样本逐项验证。
+import { strToU8 } from "fflate"
 import { baiduOffsetWriter } from "./baidu-offsets.ts"
 import { parseOffset } from "./preview-items.ts"
 import { IniDocument } from "./ini.ts"
@@ -8,6 +9,7 @@ import { BAKED_IMAGE, packTiles } from "./font-bake.ts"
 import { type TileRect } from "./tiles.ts"
 import { normalizeBdsStyles } from "./bds-styles.ts"
 import { isLegacyAnimationConfig, normalizeLegacyAnimationCounts } from "./legacy-animation.ts"
+import { strictUtf8, withoutTextNoise } from "./skin-text.ts"
 
 /** 百度只加载 css 里先出现的这么多张图片，之后的图片整张不画。 */
 export const MAX_IMAGE_FILES = 128
@@ -27,6 +29,9 @@ const rectOf = (value: string | undefined): TileRect | undefined => {
 
 /** 在导出副本上补齐百度安卓要求的 BDS 结构，交给调用方统一打包。 */
 export async function completeBdsPackage(archive: SkinArchive, compose: ComposeAtlas): Promise<void> {
+  for (const path of archive.names()) {
+    if (/\.(?:ini|css|til|cnd|pop)$/i.test(path)) normalizeBdsConfig(archive, path)
+  }
   normalizeBdsStyles(archive)
   const update = (path: string, text: string) => {
     if (archive.getBytes(path) && text === archive.getText(path)) return
@@ -66,6 +71,23 @@ export async function completeBdsPackage(archive: SkinArchive, compose: ComposeA
     }
     await packImages(archive, theme, compose)
   }
+}
+
+function normalizeBdsConfig(archive: SkinArchive, path: string): void {
+  const bytes = archive.getBytes(path)!
+  const clean = withoutTextNoise(bytes)
+  let text: string
+  try { text = strictUtf8.decode(clean ?? bytes) } catch { return }
+  const normalized = text.replace(/^\uFEFF?\uFFFD+(?=\[)/, "").replace(/^\0+(?=\r?$)/gm, "")
+  if (normalized.includes("\0")) return
+  // An unreadable optional toolbar atlas can use Baidu's built-in icons.
+  if (/\/logo\/pop_(?:input|menu)_icons\.til$/i.test(path) && /^\s*TILE_NUM\s*=\s*\d+[^\S\r\n]*\[IMG\d+\]/im.test(normalized)) {
+    archive.delete(path)
+    archive.delete(path.replace(/\.til$/i, ".png"))
+    return
+  }
+  if (normalized !== text) archive.setBytes(path, strToU8(normalized))
+  else if (clean) archive.setBytes(path, clean)
 }
 
 function withoutRedundantNinePatches(text: string): string {
