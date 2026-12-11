@@ -1,5 +1,7 @@
 // Chinese names for Sogou skin sections and fields, for the inspector and the overview.
 
+import { ssfBacklightKeyLabel, type SsfBacklightBoard } from "./ssf-backlight.ts"
+
 const FIELD_LABELS: Record<string, string> = {
   NORMAL: "正常",
   PRESSED: "按下",
@@ -83,6 +85,94 @@ const FIELD_LABELS: Record<string, string> = {
   time_status: "外观",
   keyboard_bg: "键盘背景",
   loop_count: "循环次数",
+  theme_bg_type: "背景动效类型",
+  dog_head_special: "特殊浮层",
+  pop_start_times: "开屏播放次数",
+  pop_start_item: "开屏动画项",
+  pop_related: "关联浮层",
+  cands_delay: "候选栏延迟",
+  video_item: "动态背景项",
+  scene_type: "场景类型",
+  key_bg_animation_item: "背光配置项",
+  key_bg_animation_data: "背光动效列表",
+  pop_anim_item: "浮层动画",
+  key_info_9key: "九键背光映射",
+  key_info_14key: "14 键背光映射",
+  key_info_26key: "全键背光映射",
+  time_delay: "帧间隔",
+  image_list: "帧序列",
+  video_path: "动态背景视频",
+  DOWN_ANIM_OBJ: "按下动画对象",
+  UP_ANIM_OBJ: "抬起动画对象",
+  ANIM: "动画轨道",
+  ANIM_SET: "组合动画",
+  PLAY_METHOD: "播放方式",
+  DURATION: "时长",
+  START_DELAY: "延迟",
+  INTERPOLATOR: "缓动曲线",
+  REPEAT_COUNT: "重复次数",
+  REPEAT_MODE: "重复模式",
+  KEYFRAME: "关键帧组",
+  TIME: "时间点",
+  VALUE: "关键值",
+  VELOCITY: "初速度",
+  ACCELERATION: "加速度",
+  START_VALUE: "起始偏移",
+  ANCHOR: "变换锚点",
+  POS_ANCHOR: "定位锚点",
+  POS_X: "水平位置",
+  POS_Y: "垂直位置",
+  NEW_POS_X: "锚点水平偏移",
+  NEW_POS_Y: "锚点垂直偏移",
+  RELATETO: "参考基准",
+  RATE_W: "宽度占比（键盘）",
+  RATE_H: "高度占比（键盘）",
+  RATE_KEY_W: "宽度占比（按键）",
+  RATE_KEY_H: "高度占比（按键）",
+  IMG: "贴图",
+  ALPHA: "初始不透明度",
+  ANIM_FLAG: "启用动画标记",
+}
+
+/** Structured enum options for Sogou `anim.ini` fields. */
+export const SSF_ANIM_CHOICES: Record<string, ReadonlyArray<readonly [string, string]>> = {
+  TYPE: [["1", "平移"], ["2", "缩放"], ["3", "旋转"], ["4", "透明度"]],
+  PLAY_METHOD: [["0", "同时播放"], ["1", "顺序播放"]],
+  REPEAT_MODE: [["1", "重新开始"], ["2", "往返反向"]],
+  INTERPOLATOR: [
+    ["0", "线性"],
+    ["1", "加速"],
+    ["2", "减速"],
+    ["3", "先加速后减速"],
+    ["4", "回弹起步"],
+    ["5", "冲过回落"],
+    ["6", "起止回弹"],
+    ["7", "弹跳"],
+    ["8", "正弦往复"],
+  ],
+  ANCHOR: [
+    ["0", "中心"],
+    ["1", "左中"],
+    ["2", "上中"],
+    ["3", "右中"],
+    ["4", "下中"],
+    ["5", "左上"],
+    ["6", "右上"],
+    ["7", "左下"],
+    ["8", "右下"],
+  ],
+  POS_ANCHOR: [
+    ["-1", "默认（左上偏移）"],
+    ["0", "中心"],
+    ["1", "左中"],
+    ["2", "上中"],
+    ["3", "右中"],
+    ["4", "下中"],
+    ["5", "左上"],
+    ["6", "右上"],
+    ["7", "左下"],
+    ["8", "右下"],
+  ],
 }
 
 const SECTION_LABELS: Record<string, string> = {
@@ -133,6 +223,17 @@ const SECTION_LABELS: Record<string, string> = {
   Key: "默认按键",
   "720": "720 分辨率",
   "1080": "1080 分辨率",
+  OpInfo: "开屏与浮层",
+  VideoInfo: "动态背景",
+  KeyBackgroundAnimationInfo: "按键背光动效",
+  KeyBgAnimationDay: "浅色背光配置",
+  KeyBgAnimationNight: "深色背光配置",
+  Day9KeyBgAnimationInfo: "浅色九键背光映射",
+  Day14KeyBgAnimationInfo: "浅色 14 键背光映射",
+  Day26KeyBgAnimationInfo: "浅色全键背光映射",
+  Night9KeyBgAnimationInfo: "深色九键背光映射",
+  Night14KeyBgAnimationInfo: "深色 14 键背光映射",
+  Night26KeyBgAnimationInfo: "深色全键背光映射",
 }
 
 const KEY_NAMES: Record<string, string> = {
@@ -170,7 +271,9 @@ const KEY_NAMES: Record<string, string> = {
   Five: "折",
 }
 
-export function ssfFieldLabel(key: string): string {
+export function ssfFieldLabel(key: string, boardKind?: SsfBacklightBoard): string {
+  const keyMatch = key.match(/^animation_key_(-?\d+)$/)
+  if (keyMatch) return ssfBacklightKeyLabel(Number(keyMatch[1]), boardKind)
   return FIELD_LABELS[key] ?? key
 }
 
@@ -194,5 +297,15 @@ export function ssfSectionLabel(section: string): string {
   match = section.match(/^TextStyle_(.+)$/)
   if (match) return `文字 ${match[1].replaceAll("_", " ")}`
   if (/^Anim/i.test(section)) return `动画 ${section.replace(/^Anim(?:ation)?_?/i, "").replaceAll("_", " ")}`.trim()
+  match = section.match(/^StartItem(\d+)$/i)
+  if (match) return `开屏动画 ${match[1]}`
+  match = section.match(/^PopAnimItem(\d+)$/i)
+  if (match) return `浮层动画 ${match[1]}`
+  match = section.match(/^VideoItem(\d+)$/i)
+  if (match) return `动态背景 ${match[1]}`
+  match = section.match(/^(Day|Night)KeyBgAnimi?ation(\d+)$/i)
+  if (match) return `${match[1].toLowerCase() === "night" ? "深色" : "浅色"}背光动效 ${match[2]}`
+  match = section.match(/^(Day|Night)(9|14|26)KeyBgAnimationInfo$/i)
+  if (match) return `${match[1].toLowerCase() === "night" ? "深色" : "浅色"}${match[2] === "9" ? "九键" : match[2] === "26" ? "全键" : " 14 键"}背光映射`
   return section
 }

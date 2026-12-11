@@ -13,21 +13,60 @@
 //   anchor of the key (ranges pick at random; shares of the key with RELATETO 1, else of the keyboard);
 // - only a long press shows the character bar; tapping keeps the key's press animation and decorations.
 
-import type { Visual } from "../atlas.ts"
-import type { IniDocument } from "../ini.ts"
-import { androidInterpolation, motionAt, seededShare, trackEnd, type KeyMotion, type Pair, type SceneEffects, type SceneSprite, type Track } from "../native-motion.ts"
+import { skinImageBitmap, type Visual } from "../atlas.ts"
+import { IniDocument } from "../ini.ts"
+import { androidInterpolation, animatedImageMimeType, decodeFrames, frameAt, motionAt, seededShare, trackEnd, type Frame, type KeyMotion, type Pair, type SceneEffects, type SceneSprite, type Track } from "../native-motion.ts"
 import type { NativeScene, SceneKey, SceneLayer } from "../native-scene.ts"
 import { parseRect, type Rect } from "../preview-items.ts"
 import { legacyHintCandidates, legacyHintSelectedIndex } from "../preview-hints.ts"
 import { argbColor } from "../native-scene.ts"
+import { parseSsfBacklight, parseSsfBacklightClip, parseSsfVideoBackground, SSF_BACKLIGHT_FRAME_SCALE, ssfBacklightBoardKind, ssfBacklightKeyCode, type SsfBacklightClip, type SsfBacklightThemeConfig } from "./ssf-backlight.ts"
 import { ssfKeyActions, ssfKeyBinding, ssfQwerty, type SsfKeyBinding } from "./ssf-keymap.ts"
 import { firstValue, ssfAnimStyle } from "./ssf-parts.ts"
 import { ssfColor } from "./ssf-package.ts"
 import type { SsfStyles } from "./ssf-scene.ts"
 
 type Size = { width: number; height: number }
-type Part = { image?: Visual; object: string; tracks: Track[] }
-type MotionStyles = Pick<SsfStyles, "sogouWidth" | "skin" | "keys" | "file">
+type Part = { image?: Visual; frames?: Frame[]; object: string; tracks: Track[] }
+type MotionStyles = Pick<SsfStyles, "sogouWidth" | "skin" | "keys" | "file"> & Partial<Pick<SsfStyles, "pkg" | "theme">>
+type LoadedBacklightClip = { clip: SsfBacklightClip; visuals: Visual[] }
+type VideoBgAsset = { bytes: Uint8Array; mime: string }
+
+function backlightFrame({ clip, visuals }: LoadedBacklightClip, elapsed: number, key: Rect, unit: number): SceneSprite[] {
+  if (elapsed < 0) return []
+  const visual = visuals[Math.floor(elapsed / clip.timeDelay)]
+  if (!visual?.source) return []
+  const [, , w, h] = visual.source
+  const width = w * SSF_BACKLIGHT_FRAME_SCALE * unit
+  const height = h * SSF_BACKLIGHT_FRAME_SCALE * unit
+  return [{
+    visual,
+    rect: { x: key.x + (key.width - width) / 2, y: key.y + (key.height - height) / 2, width, height },
+    underlay: true,
+  }]
+}
+
+const videoElements = new WeakMap<Uint8Array, HTMLVideoElement>()
+
+function ssfBackgroundVideo(asset: VideoBgAsset): HTMLVideoElement | undefined {
+  if (typeof document === "undefined" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return undefined
+  let video = videoElements.get(asset.bytes)
+  if (!video) {
+    video = document.createElement("video")
+    video.muted = true
+    video.loop = true
+    video.playsInline = true
+    video.preload = "auto"
+    const copy = new Uint8Array(asset.bytes.byteLength)
+    copy.set(asset.bytes)
+    video.src = URL.createObjectURL(new Blob([copy], { type: asset.mime }))
+    videoElements.set(asset.bytes, video)
+  }
+  if (video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+    void video.play().catch(() => {})
+  }
+  return video
+}
 
 // AnimationTarget's anchors, as shares of the target: 0 (and none) the centre, 1–4 the left, top,
 // right and bottom middles, 5–8 the corners.
@@ -53,34 +92,99 @@ export class SsfMotion {
   private readonly anim: IniDocument
   private readonly styles: MotionStyles
   private readonly images = new Map<string, Visual>()
+  private readonly animatedImages = new Map<string, Frame[]>()
+  private readonly backlight?: SsfBacklightThemeConfig
+  private readonly backlightClips = new Map<string, LoadedBacklightClip>()
+  private readonly videoBg?: VideoBgAsset
   /** Layout units per Sogou pixel, and the keyboard the shares refer to. */
   private readonly unit: number
   private readonly board: Size
   private readonly pixelUnit: number
 
-  private constructor(anim: IniDocument, styles: MotionStyles, board: Size, screenWidth: number) {
+  private constructor(anim: IniDocument, styles: MotionStyles, board: Size, screenWidth: number, backlight?: SsfBacklightThemeConfig, videoBg?: VideoBgAsset) {
     this.anim = anim
     this.styles = styles
     this.board = board
     this.unit = board.width / styles.sogouWidth
     this.pixelUnit = board.width / screenWidth
+    this.backlight = backlight
+    this.videoBg = videoBg
   }
 
-  /** The theme's anim.ini with every decoration image decoded; none without the file. */
-  static async load(styles: SsfStyles, board: Size, document?: IniDocument, screenWidth = board.width): Promise<SsfMotion | undefined> {
+  /** The theme's anim.ini, op.ini backlight frames, and video background decoded; none when none exist. */
+  static async load(styles: SsfStyles, board: Size, document?: IniDocument, screenWidth = board.width, opDocument?: IniDocument): Promise<SsfMotion | undefined> {
     const path = styles.pkg.path(styles.theme, "anim.ini")
-    if (!path && !document) return
-    return SsfMotion.fromDocument(styles, board, document ?? styles.pkg.ini(path!), screenWidth)
+    const backlight = parseSsfBacklight(styles.pkg, styles.theme, opDocument)
+    const videoConfig = parseSsfVideoBackground(styles.pkg, styles.theme, opDocument)
+    const videoBytes = videoConfig?.resolvedPath ? styles.pkg.files.get(videoConfig.resolvedPath) : undefined
+    const videoBg = videoBytes && videoConfig?.resolvedPath
+      ? { bytes: videoBytes, mime: /\.webm$/i.test(videoConfig.resolvedPath) ? "video/webm" : "video/mp4" }
+      : undefined
+    if (!path && !document && !backlight && !videoBg) return
+    const animDoc = document ?? (path ? styles.pkg.ini(path) : IniDocument.parse(""))
+    return SsfMotion.fromDocument(styles, board, animDoc, screenWidth, backlight, videoBg)
+  }
+
+  /** Builds a standalone preview `SceneEffects` for a single `op.ini` backlight clip over a sample key. */
+  static async loadBacklightPreview(styles: SsfStyles, board: Size, clipSection: string, opDocument?: IniDocument): Promise<((key: { section: string; rect: Rect }) => SceneEffects) | undefined> {
+    const op = opDocument ?? (styles.pkg.files.has("op.ini") ? styles.pkg.ini("op.ini") : undefined)
+    if (!op || !op.hasSection(clipSection)) return
+    const backlight = parseSsfBacklight(styles.pkg, styles.theme, op)
+    const clip = backlight?.clips.get(clipSection) ?? { ...parseSsfBacklightClip(op, clipSection, styles.pkg, styles.theme), noop: false }
+    const visuals = await SsfMotion.decodeBacklightFrames(styles, clip)
+    if (!visuals.length) return
+    const unit = board.width / styles.sogouWidth
+    const duration = visuals.length * clip.timeDelay
+    return (key) => ({
+      pressDuration: (section) => section === key.section ? duration : 0,
+      press: (section, elapsed): KeyMotion => ({
+        fore: [], sprites: section === key.section ? backlightFrame({ clip, visuals }, elapsed, key.rect, unit) : [],
+      }),
+    })
+  }
+
+  private static async decodeBacklightFrames(styles: MotionStyles, clip: SsfBacklightClip, cache?: Map<string, Promise<Visual | undefined>>): Promise<Visual[]> {
+    if (clip.noop || !clip.framePaths.length || !styles.pkg) return []
+    const load = (path: string): Promise<Visual | undefined> => {
+      if (cache?.has(path)) return cache.get(path)!
+      const promise = (async () => {
+        const bytes = styles.pkg!.files.get(path)
+        const bitmap = bytes && await skinImageBitmap(bytes)
+        return bitmap ? { image: bitmap, source: [0, 0, bitmap.width, bitmap.height] as [number, number, number, number] } : undefined
+      })()
+      cache?.set(path, promise)
+      return promise
+    }
+    const decoded = await Promise.all(clip.framePaths.map(load))
+    return decoded.filter((visual): visual is Visual => Boolean(visual))
   }
 
   /** 原生预览与独立选择窗口共用解析，只需文档和已解析的图片。 */
-  static async fromDocument(styles: MotionStyles, board: Size, document: IniDocument, screenWidth: number): Promise<SsfMotion> {
-    const motion = new SsfMotion(document, styles, board, screenWidth)
+  static async fromDocument(styles: MotionStyles, board: Size, document: IniDocument, screenWidth: number, backlight?: SsfBacklightThemeConfig, videoBg?: VideoBgAsset): Promise<SsfMotion> {
+    const motion = new SsfMotion(document, styles, board, screenWidth, backlight, videoBg)
     const files = new Set(motion.anim.sections().map((section) => firstValue(motion.anim.get(section, "IMG"))).filter((file): file is string => Boolean(file)))
     await Promise.all([...files].map(async (file) => {
+      if (/\.(?:webp|gif)$/i.test(file) && styles.pkg && styles.theme) {
+        const bytes = styles.pkg.file(styles.theme, file)
+        if (bytes) {
+          const frames = await decodeFrames(bytes, animatedImageMimeType(file))
+          if (frames.length) {
+            motion.animatedImages.set(file, frames)
+            motion.images.set(file, frames[0].visual)
+            return
+          }
+        }
+      }
       const visual = await styles.file(file)
       if (visual) motion.images.set(file, visual)
     }))
+    if (backlight && styles.pkg) {
+      const frameCache = new Map<string, Promise<Visual | undefined>>()
+      await Promise.all([...backlight.clips.values()].map(async (clip) => {
+        const visuals = await SsfMotion.decodeBacklightFrames(styles, clip, frameCache)
+        if (visuals.length) motion.backlightClips.set(clip.section, { clip, visuals })
+      }))
+    }
     return motion
   }
 
@@ -163,17 +267,22 @@ export class SsfMotion {
     return [{ ...base, kind: type === 3 ? "rotate" : "opacity", value: (progress) => [curve(progress), curve(progress)] }]
   }
 
-  /** The DOWN_ANIM_OBJ objects of an `Animation_*`; `count` of them at random (-1 all). */
-  private parts(animation: string | undefined, seed: number, count = -1): Part[] {
+  /** The DOWN_ANIM_OBJ or UP_ANIM_OBJ objects of an `Animation_*`; `count` of them at random (-1 all). */
+  private parts(animation: string | undefined, seed: number, count = -1, objectKey: "DOWN_ANIM_OBJ" | "UP_ANIM_OBJ" = "DOWN_ANIM_OBJ"): Part[] {
     if (!animation) return []
     const pivot = ANCHORS[Number(this.value(animation, "ANCHOR"))] ?? undefined
-    let objects = list(this.value(animation, "DOWN_ANIM_OBJ"))
+    let objects = list(this.value(animation, objectKey))
     if (count >= 0 && count < objects.length) {
       objects = objects.map((object, index) => ({ object, order: seededShare(seed, index) })).sort((left, right) => left.order - right.order).slice(0, count).map(({ object }) => object)
     }
     return objects.map((object) => {
       const file = firstValue(this.value(object, "IMG"))
-      return { object, image: file ? this.images.get(file) : undefined, tracks: this.tracks(this.value(object, "ANIM"), pivot) }
+      return {
+        object,
+        image: file ? this.images.get(file) : undefined,
+        frames: file ? this.animatedImages.get(file) : undefined,
+        tracks: this.tracks(this.value(object, "ANIM"), pivot),
+      }
     })
   }
 
@@ -201,42 +310,118 @@ export class SsfMotion {
     return { x: key.x + (key.width - width) * shareX + x, y: key.y + (key.height - height) * shareY + y, width, height }
   }
 
-  /** The press animations of a board's `keys`. */
-  effects(keys: Array<{ section: string; rect: Rect; binding: SsfKeyBinding }>, override?: { section: string; field?: string }): SceneEffects | undefined {
+  /** The press animations (anim.ini + op.ini backlight) of a board's `keys`. */
+  effects(
+    keys: Array<{ section: string; rect: Rect; binding: SsfKeyBinding; action?: string; sourceSection?: string }>,
+    override?: { section: string; field?: string },
+    layoutName?: string,
+  ): SceneEffects | undefined {
     const styleOf = (binding: SsfKeyBinding) => override?.section ?? ssfAnimStyle(this.anim, this.styles.skin, this.styles.keys, binding)
     const animation = (style: string, field: string) => override?.field ? field === override.field ? override.section : undefined : this.value(style, field)
     const bySection = new Map(keys.map((key) => [key.section, key]))
-    const press = (section: string, seed: number) => {
-      const key = bySection.get(section)
-      const style = key && styleOf(key.binding)
-      if (!key || !style) return
-      const deco = override?.field ? -1 : Number(this.value(style, "DECO_ANIM_NUMBER"))
-      return {
-        key,
-        back: this.parts(animation(style, "BG_ANIM"), seed),
-        fore: this.parts(animation(style, "FG_ANIM"), seed),
-        deco: this.parts(animation(style, "DECO_ANIM"), seed, Number.isFinite(deco) ? deco : -1),
-      }
+    const boardKind = !override && layoutName ? ssfBacklightBoardKind(layoutName) : undefined
+    const backlightMap = boardKind ? this.backlight?.keyMaps[boardKind] : undefined
+    const backlightFor = (key: { action?: string; sourceSection?: string } | undefined): LoadedBacklightClip | undefined => {
+      if (!key || !backlightMap || !layoutName || !key.action) return undefined
+      const code = ssfBacklightKeyCode(layoutName, key.action, key.sourceSection)
+      const clipName = code !== undefined ? backlightMap.get(code) : undefined
+      return clipName ? this.backlightClips.get(clipName) : undefined
     }
-    if (!keys.some((key) => styleOf(key.binding))) return
+    const partEnd = (part: Part): number => {
+      const tracksEnd = Math.max(0, ...part.tracks.map(trackEnd))
+      const framesEnd = part.frames && part.frames.length > 1 ? part.frames.reduce((sum, frame) => sum + frame.duration, 0) : 0
+      return tracksEnd > 0 ? tracksEnd : framesEnd
+    }
+    const resolvePhase = (section: string, seed: number, objectKey: "DOWN_ANIM_OBJ" | "UP_ANIM_OBJ") => {
+      const key = bySection.get(section)
+      if (!key) return
+      const style = styleOf(key.binding)
+      const backlight = objectKey === "DOWN_ANIM_OBJ" ? backlightFor(key) : undefined
+      if (!style && !backlight) return
+      const deco = override?.field ? -1 : style ? Number(this.value(style, "DECO_ANIM_NUMBER")) : -1
+      const readParts = (objKey: "DOWN_ANIM_OBJ" | "UP_ANIM_OBJ") => ({
+        back: style ? this.parts(animation(style, "BG_ANIM"), seed, -1, objKey) : [],
+        fore: style ? this.parts(animation(style, "FG_ANIM"), seed, -1, objKey) : [],
+        deco: style ? this.parts(animation(style, "DECO_ANIM"), seed, Number.isFinite(deco) ? deco : -1, objKey) : [],
+      })
+      let resolved = readParts(objectKey)
+      // In standalone override previews of release-only animations, fall back to UP_ANIM_OBJ so the player renders them.
+      if (override && objectKey === "DOWN_ANIM_OBJ" && ![...resolved.back, ...resolved.fore, ...resolved.deco].some((part) => partEnd(part) > 0)) {
+        const up = readParts("UP_ANIM_OBJ")
+        if ([...up.back, ...up.fore, ...up.deco].some((part) => partEnd(part) > 0)) resolved = up
+      }
+      return { key, backlight, ...resolved }
+    }
+    const evalMotion = (found: NonNullable<ReturnType<typeof resolvePhase>>, elapsed: number, seed: number): KeyMotion => {
+      const own = (parts: Part[]) => motionAt(parts.filter((part) => !part.image).flatMap((part) => part.tracks), elapsed, found.key.rect)
+      const sprites = found.backlight ? backlightFrame(found.backlight, elapsed, found.key.rect, this.unit) : []
+      sprites.push(...[...found.back, ...found.fore, ...found.deco].flatMap((part, index): SceneSprite[] => {
+        const end = partEnd(part)
+        if (!part.image || end <= 0 || elapsed < 0 || elapsed >= end) return []
+        const visual = part.frames && part.frames.length > 1
+          ? (frameAt(part.frames, elapsed, Infinity) ?? part.image)
+          : part.image
+        const rect = this.placed({ ...part, image: visual }, found.key.rect, seed, index + 1)
+        const motion = part.tracks.length ? motionAt(part.tracks, elapsed, rect) : undefined
+        const alpha = Number(this.value(part.object, "ALPHA"))
+        return [{ visual, rect, overlay: found.deco.includes(part), motion: { ...motion, opacity: motion?.opacity ?? (Number.isFinite(alpha) && this.value(part.object, "ALPHA") ? alpha / 255 : 1) } }]
+      }))
+      // The backlight can outlive the pressed image; only the key's own animation keeps it down.
+      const pressedArtwork = !found.backlight || [...found.back, ...found.fore, ...found.deco].some((part) => partEnd(part) > elapsed)
+      return { back: own(found.back), fore: [own(found.fore)], sprites, pressedArtwork }
+    }
+    const hasKeyEffects = keys.some((key) => styleOf(key.binding) || backlightFor(key))
+    const hasVideoBg = Boolean(!override && this.videoBg)
+    if (!hasKeyEffects && !hasVideoBg) return
+    const hasRelease = !override && keys.some((key) => {
+      const found = resolvePhase(key.section, 1, "UP_ANIM_OBJ")
+      return Boolean(found && [...found.back, ...found.fore, ...found.deco].some((part) => partEnd(part) > 0))
+    })
+    const videoBg = !override ? this.videoBg : undefined
     return {
       pressDuration: (section, seed) => {
-        const found = press(section, seed)
-        return found ? Math.max(0, ...[...found.back, ...found.fore, ...found.deco].flatMap((part) => part.tracks.map(trackEnd))) : 0
+        const found = resolvePhase(section, seed, "DOWN_ANIM_OBJ")
+        if (!found) return 0
+        const animDuration = Math.max(0, ...[...found.back, ...found.fore, ...found.deco].map(partEnd))
+        const backlightDuration = found.backlight ? found.backlight.visuals.length * found.backlight.clip.timeDelay : 0
+        return Math.max(animDuration, backlightDuration)
       },
       press: (section, elapsed, seed): KeyMotion => {
-        const found = press(section, seed)
-        if (!found) return { fore: [], sprites: [] }
-        const own = (parts: Part[]) => motionAt(parts.filter((part) => !part.image).flatMap((part) => part.tracks), elapsed, found.key.rect)
-        const sprites = [...found.back, ...found.fore, ...found.deco].flatMap((part, index): SceneSprite[] => {
-          if (!part.image || !part.tracks.length || elapsed >= Math.max(...part.tracks.map(trackEnd))) return []
-          const rect = this.placed({ ...part, image: part.image }, found.key.rect, seed, index + 1)
-          const motion = motionAt(part.tracks, elapsed, rect)
-          const alpha = Number(this.value(part.object, "ALPHA"))
-          return [{ visual: part.image, rect, overlay: found.deco.includes(part), motion: { ...motion, opacity: motion?.opacity ?? (Number.isFinite(alpha) && this.value(part.object, "ALPHA") ? alpha / 255 : 1) } }]
-        })
-        return { back: own(found.back), fore: [own(found.fore)], sprites }
+        const found = resolvePhase(section, seed, "DOWN_ANIM_OBJ")
+        return found ? evalMotion(found, elapsed, seed) : { fore: [], sprites: [] }
       },
+      ...hasRelease ? {
+        releaseDuration: (section: string, seed: number) => {
+          const found = resolvePhase(section, seed, "UP_ANIM_OBJ")
+          return found ? Math.max(0, ...[...found.back, ...found.fore, ...found.deco].map(partEnd)) : 0
+        },
+        release: (section: string, elapsed: number, seed: number): KeyMotion => {
+          const found = resolvePhase(section, seed, "UP_ANIM_OBJ")
+          return found ? evalMotion(found, elapsed, seed) : { fore: [], sprites: [] }
+        },
+      } : {},
+      ...videoBg ? {
+        panel: (): SceneSprite[] => {
+          const rect: Rect = { x: 0, y: 0, width: this.board.width, height: this.board.height }
+          const video = ssfBackgroundVideo(videoBg)
+          return [{
+            rect,
+            underlay: true,
+            paint: (context, target) => {
+              if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight) return
+              const scale = Math.max(target.width / video.videoWidth, target.height / video.videoHeight)
+              const drawWidth = video.videoWidth * scale
+              const drawHeight = video.videoHeight * scale
+              context.save()
+              context.beginPath()
+              context.rect(target.x, target.y, target.width, target.height)
+              context.clip()
+              context.drawImage(video, target.x + (target.width - drawWidth) / 2, target.y + (target.height - drawHeight) / 2, drawWidth, drawHeight)
+              context.restore()
+            },
+          }]
+        },
+      } : {},
     }
   }
 }
@@ -280,15 +465,16 @@ export async function animateSsfScene(scene: NativeScene, styles: SsfStyles, lay
   const qwerty = ssfQwerty(layoutName)
   const keys = scene.keys.flatMap((key) => {
     const action = layout.get(key.section, "CENTER")?.trim()
+    const sourceSection = layout.get(key.section, "SSF_SECTION")?.trim()
     const rect = parseRect(layout.get(key.section, "VIEW_RECT"))
-    return action && rect ? [{ key, action, section: key.section, rect, binding: ssfKeyBinding(layoutName, action, landscape, layout.get(key.section, "SSF_SECTION"), layout.get(key.section, "SSF_BG")) }] : []
+    return action && rect ? [{ key, action, sourceSection, section: key.section, rect, binding: ssfKeyBinding(layoutName, action, landscape, sourceSection, layout.get(key.section, "SSF_BG")) }] : []
   })
   if (popups) {
     for (const { key, binding } of keys) {
       if (binding.keyClass === "char") key.holdPopup = holdPopup(styles, key, layout, layoutName, qwerty, unit, board.width)
     }
   }
-  const effects = (await SsfMotion.load(styles, board, undefined, screenWidth))?.effects(keys)
+  const effects = (await SsfMotion.load(styles, board, undefined, screenWidth))?.effects(keys, undefined, layoutName)
   await styles.ready()
   return effects ? { ...scene, effects } : scene
 }

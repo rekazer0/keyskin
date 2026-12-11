@@ -65,9 +65,17 @@ class ThemeResources {
     return this.addStyle([{ key: "NM_COLOR", value: normal }, { key: "HL_COLOR", value: pressed }])
   }
 
-  /** A style that plays anim.ini's `animation` on press, for a key's BACK_ANIM_STYLE / FORE_ANIM_STYLE. */
-  animationStyle(animation: number): string {
-    return this.addStyle([{ key: "PRESS_ANIM", value: String(animation) }])
+  /** A style that plays anim.ini's press and/or release animations, for a key's BACK_ANIM_STYLE / FORE_ANIM_STYLE. */
+  animationStyle(press?: number, release?: number): string {
+    const entries: Array<{ key: string; value: string }> = []
+    if (press !== undefined) entries.push({ key: "PRESS_ANIM", value: String(press) })
+    if (release !== undefined) entries.push({ key: "RELEASE_ANIM", value: String(release) })
+    return this.addStyle(entries)
+  }
+
+  /** A style that plays anim.ini's `animation` on panel show, for `[PANEL] ANIM_STYLE`. */
+  showAnimationStyle(animation: number): string {
+    return this.addStyle([{ key: "SHOW_ANIM", value: String(animation) }])
   }
 
   soundStyle(filename: string): string {
@@ -112,7 +120,17 @@ class ThemeConverter {
   /** Style of the Sogou keyboard background for the orientation being written, if the skin has one. */
   private panelStyle?: string
 
-  constructor(pkg: SsfPackage, base: SkinArchive, theme: SsfTheme, output: Map<string, Uint8Array>, warnings: string[], panelWidth?: number, inlineInput = false, packKeys = false) {
+  constructor(
+    pkg: SsfPackage,
+    base: SkinArchive,
+    theme: SsfTheme,
+    output: Map<string, Uint8Array>,
+    warnings: string[],
+    panelWidth?: number,
+    inlineInput = false,
+    packKeys = false,
+    motionOptions: { backlight?: boolean; opening?: boolean } = {},
+  ) {
     this.panelWidth = panelWidth
     this.inlineInput = inlineInput
     this.packKeys = packKeys
@@ -125,7 +143,15 @@ class ThemeConverter {
     this.output = output
     this.warnings = warnings
     this.resources = new ThemeResources(theme, output, base.getText("light/skin/res/default.css"), ssfSkeletonScale(base, panelWidth).text)
-    this.motion = SsfBaiduMotion.of(pkg, theme, this.look, width / (Number(pkg.resolution) || 1080), (image) => this.resources.imageStyle({ normal: image, pressed: image }))
+    this.motion = SsfBaiduMotion.of(
+      pkg,
+      theme,
+      this.look,
+      width / (Number(pkg.resolution) || 1080),
+      (image) => this.resources.imageStyle({ normal: image, pressed: image }),
+      (filename, bytes) => this.output.set(`${theme}/skin/res/${filename}`, bytes),
+      motionOptions,
+    )
   }
 
   /**
@@ -240,9 +266,15 @@ class ThemeConverter {
       }
       const sound = this.soundStyle(this.look.sound(look.binding))
       if (sound) layout.set(section, "SOUND_STYLE", sound)
-      const press = this.motion && width > 0 && height > 0 && boardWidth > 0 && boardHeight > 0 ? this.motion.press(look.binding, { width, height }, board) : {}
-      if (press.back) layout.set(section, "BACK_ANIM_STYLE", this.resources.animationStyle(press.back))
-      if (press.fore) layout.set(section, "FORE_ANIM_STYLE", this.resources.animationStyle(press.fore))
+      const press = this.motion && width > 0 && height > 0 && boardWidth > 0 && boardHeight > 0
+        ? this.motion.press(look.binding, { width, height }, board, layoutName, action, layout.get(section, "SSF_SECTION"))
+        : {}
+      if (press.back !== undefined || press.backRelease !== undefined) {
+        layout.set(section, "BACK_ANIM_STYLE", this.resources.animationStyle(press.back, press.backRelease))
+      }
+      if (press.fore !== undefined || press.foreRelease !== undefined) {
+        layout.set(section, "FORE_ANIM_STYLE", this.resources.animationStyle(press.fore, press.foreRelease))
+      }
     }
   }
 
@@ -314,7 +346,10 @@ class ThemeConverter {
       const { panel, cand, panelColor } = this.look.keyboard(this.panelWidth && height > 0 && barHeight > 0
         ? barHeight / (height + barHeight) : undefined)
       const input = this.inlineInput || !this.look.color("ComposingView", "BG_COLOR") ? this.look.inputBar() : undefined
-      const bar = this.inlineInput && input && cand ? this.look.stackedCandidate(input, cand) ?? cand : cand
+      // A transparent VPA placeholder still leaves the bar's colour, as a row above the candidate artwork
+      // (iOS stretches CAND over its input row). Only authored artwork becomes SCAND.
+      const row = this.inlineInput ? input ?? this.look.inputRow() : undefined
+      const bar = row && cand ? this.look.stackedCandidate(row, cand) ?? cand : cand
       this.keyboardStyles = {
         panel: panel ? this.resources.imageStyle({ normal: panel, pressed: panel }) : panelColor ? this.resources.colorStyle(panelColor) : undefined,
         cand: bar ? this.resources.imageStyle({ normal: bar, pressed: bar }) : undefined,
@@ -334,6 +369,8 @@ class ThemeConverter {
     }
     const defaultSound = this.soundStyle(this.look.sound(undefined))
     if (defaultSound) gen.set("PANEL", "SOUND_STYLE", defaultSound)
+    const opening = this.motion?.openingAnimation()
+    if (opening !== undefined) gen.set("PANEL", "ANIM_STYLE", this.resources.showAnimationStyle(opening))
 
     const composing = this.look.color("ComposingView", "BG_COLOR")
     const vpaColor = this.look.color("VPA_Bar", "BG_COLOR")
@@ -367,6 +404,9 @@ class ThemeConverter {
       const fore = candidates.get(section, "FORE_STYLE")?.trim()
       if (fore && Object.keys(candidateFields).length) candidates.set(section, "FORE_STYLE", this.resources.derivedStyle(fore, candidateFields))
     }
+    // Sogou draws the focused (first) candidate in the highlight colour; Baidu gives it FIRST_FORE.
+    const words = candidates.get("CAND", "FORE_STYLE")?.trim()
+    if (words && highlight && highlight !== text) candidates.set("CAND", "FIRST_FORE", this.resources.derivedStyle(words, { NM_COLOR: highlight, HL_COLOR: highlight }))
     for (const field of ["NML_FONT_STYLE", "SEL_FONT_STYLE"]) {
       const fore = candidates.get("SWITCH", field)?.trim()
       if (text && highlight && fore) candidates.set("SWITCH", field, this.resources.derivedStyle(fore, { NM_COLOR: text, HL_COLOR: highlight }))
@@ -411,6 +451,9 @@ class ThemeConverter {
     const animations = this.motion?.ini()
     if (animations) this.output.set(`${this.theme}/skin/res/anim.ini`, strToU8(animations))
     if (this.motion?.throwsDecorations) this.warnings.push("按键动画中飞出的装饰图已转为百度粒子动效，随机位置与抛物轨迹为近似效果")
+    if (this.motion?.hasBacklight) this.warnings.push("按键背光动效（op.ini）已转换为 GIF 帧动画绑定到按键背景")
+    if (this.motion?.hasOpening) this.warnings.push("开屏动画（op.ini）已转换为面板显示帧动画（SHOW_ANIM）")
+    if (this.motion?.hasPopAnim) this.warnings.push("浮层动画（op.ini）已转换为面板循环显示帧动画（SHOW_ANIM）")
     // Only write styles actually reached from the converted layouts (including inherited and animation styles).
     const used = new Set<string>()
     if (this.packKeys) for (const [path, bytes] of this.output) {
@@ -441,8 +484,14 @@ function infoText(base: SkinArchive, pkg: SsfPackage): Uint8Array {
 }
 
 /** Warnings for Sogou features no Baidu format has; shared with the BDA writer. */
-export function ssfUnsupportedWarnings(pkg: SsfPackage): string[] {
-  return [...pkg.files.keys()].some((name) => /\.webp$/i.test(name)) ? ["开屏动画和动态背景（webp）在百度皮肤中没有对应，已忽略"] : []
+export function ssfUnsupportedWarnings(pkg: SsfPackage, convertedOpening = false): string[] {
+  const webps = [...pkg.files.keys()].filter((name) => /\.webp$/i.test(name))
+  if (!webps.length) return []
+  if (convertedOpening) {
+    const others = webps.filter((name) => !/keyboard_start\.webp$/i.test(name))
+    return others.length ? ["部分搜狗动态浮层/扩展动画（webp）在百度皮肤中没有对应，已忽略"] : []
+  }
+  return ["开屏动画和动态背景（webp）在百度皮肤中没有对应，已忽略"]
 }
 
 export function ssfPreview(pkg: SsfPackage): Uint8Array | undefined {
@@ -454,22 +503,37 @@ export function ssfPreview(pkg: SsfPackage): Uint8Array | undefined {
  * A Sogou skin laid out on `base` (the Sogou BDS skeleton), as canonical package paths
  * (`light/skin/…`, `Info.txt`) before packaging; the editor previews an SSF document from these.
  */
-export function ssfToBaiduFiles(pkg: SsfPackage, base: SkinArchive, panelWidth?: number, format: "bdi" | "bds" = "bds", packKeys = false): { files: Map<string, Uint8Array>; warnings: string[] } {
+export function ssfToBaiduFiles(
+  pkg: SsfPackage,
+  base: SkinArchive,
+  panelWidth?: number,
+  format: "bdi" | "bds" = "bds",
+  packKeys = false,
+  motionOptions: { backlight?: boolean; opening?: boolean } = {},
+): { files: Map<string, Uint8Array>; warnings: string[] } {
   if (base.format === "bda") throw new Error("搜狗皮肤只能套用 BDS/BDI 模板")
   if (!base.isText("light/skin/res/default.css")) throw new Error("模板缺少 res/default.css")
   const warnings = [...pkg.warnings]
   const files = new Map<string, Uint8Array>()
-  for (const theme of pkg.themes.keys()) new ThemeConverter(pkg, base, theme, files, warnings, panelWidth, format === "bdi", packKeys).convert()
+  for (const theme of pkg.themes.keys()) new ThemeConverter(pkg, base, theme, files, warnings, panelWidth, format === "bdi", packKeys, motionOptions).convert()
   files.set("Info.txt", infoText(base, pkg))
   const preview = ssfPreview(pkg)
   if (preview) files.set("demo.png", preview)
-  warnings.push(...ssfUnsupportedWarnings(pkg))
+  const convertedOpening = warnings.some((warning) => warning.includes("开屏动画（op.ini）已转换"))
+  warnings.push(...ssfUnsupportedWarnings(pkg, convertedOpening))
   return { files, warnings: [...new Set(warnings)] }
 }
 
 /** Converts a Sogou skin to a Baidu BDS archive laid out on `base` (the Sogou BDS skeleton); `bdi` lays it out for iOS. */
-export function convertSsfToBaidu(pkg: SsfPackage, base: SkinArchive, panelWidth?: number, format: "bdi" | "bds" = "bds", packKeys = false): SsfConversion {
-  const { files, warnings } = ssfToBaiduFiles(pkg, base, panelWidth, format, packKeys)
+export function convertSsfToBaidu(
+  pkg: SsfPackage,
+  base: SkinArchive,
+  panelWidth?: number,
+  format: "bdi" | "bds" = "bds",
+  packKeys = false,
+  motionOptions: { backlight?: boolean; opening?: boolean } = {},
+): SsfConversion {
+  const { files, warnings } = ssfToBaiduFiles(pkg, base, panelWidth, format, packKeys, motionOptions)
   if (format === "bds") adaptBdiPanels(files, warnings)
   const dual = pkg.themes.size > 1
   const raw = Object.fromEntries([...files].map(([path, bytes]) => {

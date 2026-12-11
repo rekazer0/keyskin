@@ -139,6 +139,9 @@ export class Preview {
   /** Android nine-slice key borders keep their source size in device pixels. */
   devicePixelWidth?: number
   readonly legacyAnimationStates = new Map<string, { key: PreviewItem; startedAt: number; duration: number; motionDuration: number }>()
+  legacyClipResolver?: (file: string) => Uint8Array | undefined
+  legacyClipStates: Array<{ key: PreviewItem; frames: import("./native-motion.ts").Frame[]; startedAt: number; delay: number; repeat: number; duration: number; underlay: boolean }> = []
+  legacyClipTimer?: number
   get legacyAnimationState(): { key: PreviewItem; startedAt: number } | undefined {
     return [...this.legacyAnimationStates.values()].at(-1)
   }
@@ -149,8 +152,10 @@ export class Preview {
   panelAnimationStyle = ""
   legacyPanelAnimationStartedAt = 0
   legacyPanelAnimationTimer?: number
-  /** A native scene's running press animation (kept across the refresh a press causes) and when panel animations started. */
-  nativePress?: { section: string; startedAt: number; seed: number }
+  /** A native scene's running press/release/hold animations (kept across the refresh a press causes) and when panel animations started. */
+  nativePress?: { section: string; startedAt: number; seed: number; phase?: "press" | "release" | "hold" }
+  nativePresses: Array<{ section: string; startedAt: number; seed: number; duration: number; phase: "press" | "release" | "hold" }> = []
+  nativePressHistory: Array<{ section: string; startedAt: number; seed: number }> = []
   nativeShownAt = Date.now()
   /** The scene last painted, which a press animates while the refresh it causes builds the next. */
   drawnScene?: NativeScene
@@ -244,9 +249,13 @@ export class Preview {
     if (this.animationTimer) window.clearTimeout(this.animationTimer)
     if (this.bdaAnimationTimer) window.cancelAnimationFrame(this.bdaAnimationTimer)
     if (this.legacyAnimationTimer) window.cancelAnimationFrame(this.legacyAnimationTimer)
+    if (this.legacyClipTimer) window.cancelAnimationFrame(this.legacyClipTimer)
     if (this.legacyPanelAnimationTimer) window.cancelAnimationFrame(this.legacyPanelAnimationTimer)
+    this.legacyClipStates = []
     window.clearTimeout(this.nativeFrame)
     this.nativePress = undefined
+    this.nativePresses = []
+    this.nativePressHistory = []
     if (this.active?.holdTimer !== undefined) window.clearTimeout(this.active.holdTimer)
     this.clearPress()
     this.cancelEditTouch()
@@ -546,6 +555,13 @@ export class Preview {
       this.setLegacyAnimation(this.legacyAnimation)
       this.setLegacyShowAnimation(this.legacyShowAnimation)
       this.nativePress = undefined
+      this.nativePresses = []
+      this.nativePressHistory = []
+      this.legacyClipStates = []
+      if (this.legacyClipTimer) {
+        window.cancelAnimationFrame(this.legacyClipTimer)
+        this.legacyClipTimer = undefined
+      }
       this.drawnScene = undefined
       this.playerParticles = undefined
     }
@@ -650,8 +666,8 @@ export class Preview {
     return item.sections.some((section) => this.selected.has(section))
   }
 
-  playAnimation(key: PreviewItem): Promise<void> {
-    return playAnimation(this, key)
+  playAnimation(key: PreviewItem, phase: "press" | "release" | "hold" = "press"): Promise<void> {
+    return playAnimation(this, key, phase)
   }
 
   restartLegacyPanelAnimation(): void {

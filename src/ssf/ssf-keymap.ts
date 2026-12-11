@@ -21,6 +21,10 @@ export type SsfKeyBinding = {
 }
 
 const NINE_KEY_GROUPS = ["ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"]
+export function ssfNineKeyGroup(action: string): string | undefined {
+  return NINE_KEY_GROUPS.find((group) => group[1].toLowerCase() === action)
+}
+
 const STROKES = ["One", "Two", "Three", "Four", "Five"]
 /** Only these letters have separate pinyin / English classes (`Key_H_PY`, `Key_H_EN`); the rest share `Key_Q`. */
 const MODE_LETTERS = "HJLS"
@@ -79,10 +83,11 @@ function defaultKeyActions(layout: string, action: string, sourceSection?: strin
   }
   if (board === "en9" && section === "key_punct_multi") return { UP: "1", LEFT: "@", RIGHT: "/", HOLD: "1", SHOW: "1" }
   if (board === "py9" || board === "en9") {
-    const index = NINE_KEY_GROUPS.findIndex((group) => group[1].toLowerCase() === letter)
-    if (index >= 0) {
-      const group = NINE_KEY_GROUPS[index].toLowerCase()
-      return { UP: String(index + 2), LEFT: group[0], RIGHT: group[2], ...group[3] ? { DOWN: group[3] } : {}, SHOW: String(index + 2) }
+    const group = ssfNineKeyGroup(letter)
+    if (group) {
+      const digit = String(NINE_KEY_GROUPS.indexOf(group) + 2)
+      const [left, , right, down] = group.toLowerCase()
+      return { UP: digit, LEFT: left, RIGHT: right, ...down ? { DOWN: down } : {}, SHOW: digit }
     }
     if (action === "'" || action === "…" || action === "*") {
       return { UP: "1", ...board === "en9" ? { LEFT: "@", RIGHT: "/" } : {}, HOLD: "1", SHOW: "1" }
@@ -139,6 +144,7 @@ export function ssfKeyActions(layout: string, action: string, sourceSection?: st
 function primarySections(board: SsfBoard, action: string): string[] {
   const letter = /^[a-z]$/i.test(action) ? action.toUpperCase() : undefined
   const digit = /^\d$/.test(action) ? action : undefined
+  if (board === "num9" && action === "F38") return ["Key_Space_Digit"]
   const fn = FUNCTION_KEYS[action]
   if (fn) return isQwerty(board) ? fn[0] : fn[1]
   switch (board) {

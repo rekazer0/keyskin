@@ -5,7 +5,7 @@ import { animationDirectControls, type AnimationDirectEdit } from "./animation-d
 import { element, iconButton } from "./dom-element.ts"
 import { createIcon } from "./icons.ts"
 import { cssTimeMs } from "./motion.ts"
-import { decodeFrames, frameAt, motionAt, withMotion, type Frame, type Track } from "./native-motion.ts"
+import { animatedImageMimeType, decodeFrames, frameAt, motionAt, withMotion, type Frame, type Track } from "./native-motion.ts"
 import { legacyParticleFrames, legacyParticleImageScale } from "./preview-animation.ts"
 import { drawVisual } from "./preview-draw.ts"
 import type { Rect } from "./preview-items.ts"
@@ -27,7 +27,7 @@ export type AnimationPlayerOptions = {
   docked?: boolean
   direct?: AnimationDirectEdit
   sample?: () => Promise<{ width: number; height: number; layers: Array<{ visual: Visual; animate: boolean }> } | undefined>
-  native?: () => Promise<{ key: SceneKey; effects: SceneEffects } | undefined>
+  native?: () => Promise<{ key: SceneKey; effects: SceneEffects; panel?: Rect; duration?: number } | undefined>
 }
 
 /** The keyboard canvas beside the player. */
@@ -345,16 +345,27 @@ export function animationPlayer({ clip, key, resolver, resourceParticles, readFi
     context.clearRect(0, 0, canvas.width, canvas.height)
     context.setTransform(scale, 0, 0, scale, offsetX, offsetY)
     if (nativeScene) {
-      const { key: target, effects } = nativeScene
+      const { key: target, effects, panel } = nativeScene
+      if (panel && effects.panel) {
+        const panelScale = Math.min(STAGE.width / Math.max(1, panel.width), STAGE.height / Math.max(1, panel.height))
+        context.translate((STAGE.width - panel.width * panelScale) / 2, (STAGE.height - panel.height * panelScale) / 2)
+        context.scale(panelScale, panelScale)
+        context.translate(-panel.x, -panel.y)
+        const sprites = effects.panel(elapsed)
+        sprites.filter(sprite => sprite.underlay).forEach(sprite => drawSprite(context, sprite))
+        sprites.filter(sprite => !sprite.underlay).forEach(sprite => drawSprite(context, sprite))
+        return
+      }
       const scale = Math.min(112 / target.rect.width, 112 / target.rect.height)
       context.translate(STAGE.width / 2, STAGE.height / 2)
       context.scale(scale, scale)
       context.translate(-target.rect.x - target.rect.width / 2, -target.rect.y - target.rect.height / 2)
       const layers = target.layers(true)
       const motion = effects.press(target.section, elapsed, 1)
+      motion.sprites.filter(sprite => sprite.underlay).forEach(sprite => drawSprite(context, sprite))
       withMotion(context, target.rect, motion.back, () => layers.back.forEach(layer => drawSceneLayer(context, layer)))
       layers.fore.forEach((layer, index) => withMotion(context, target.rect, motion.fore[layers.groups?.[index] ?? 0], () => drawSceneLayer(context, layer)))
-      motion.sprites.forEach(sprite => drawSprite(context, sprite))
+      motion.sprites.filter(sprite => !sprite.underlay).forEach(sprite => drawSprite(context, sprite))
       return
     }
     const radius = parseFloat(token("--radius-md")) || 0
@@ -593,7 +604,7 @@ export function animationPlayer({ clip, key, resolver, resourceParticles, readFi
     nativeScene = await native?.()
     if (disposed) return
     if (nativeScene) {
-      duration = Math.min(MAX_DURATION, nativeScene.effects.pressDuration(nativeScene.key.section, 1))
+      duration = Math.min(MAX_DURATION, nativeScene.duration ?? nativeScene.effects.pressDuration(nativeScene.key.section, 1))
       hasContent = duration > 0
     }
     const artwork = clip.status === "unconfigured" ? undefined : await sample?.()
@@ -648,7 +659,7 @@ export function animationPlayer({ clip, key, resolver, resourceParticles, readFi
         }
       } else {
         const file = item.file ?? ""
-        const mime = asset?.mime ?? (item.media || /\.gif$/i.test(file) ? "image/gif" : /\.png$/i.test(file) ? "image/png" : "image/webp")
+        const mime = asset?.mime ?? (item.media ? "image/gif" : animatedImageMimeType(file))
         const label = mime === "image/gif" ? "GIF" : "图片序列"
         const bytes = asset?.bytes ?? (!item.media && file ? readFile?.(file) : undefined)
         if (!file) notes.push(`未设置${label}文件`)

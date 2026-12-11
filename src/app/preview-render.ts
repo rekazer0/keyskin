@@ -48,7 +48,7 @@ function renderCandidateState(): boolean {
   const candidateCaret = language === "en"
     ? simulatedOutput.selectionStart ?? simulatedOutput.value.length
     : appState.simulatedComposition.length
-  const state = candidatePreview(
+  const state = sogouPreview?.ssfPinyinPreview(candidateSource) ?? candidatePreview(
     candidateSource,
     candidateCaret,
     language,
@@ -88,10 +88,10 @@ export function refreshSimulationState(): boolean {
 }
 
 /**
- * Baidu iOS shows the input code in a row at the keyboard's top, Android in a popup above it. The
- * phone decides, not the skin (iOS installs Android BDS too); the bare canvas follows the skin.
+ * Sogou and Baidu iOS reserve a row for the input code. Baidu Android uses a popup above the keyboard.
  */
 export function inputBarInKeyboard(): boolean {
+  if (appState.archive?.format === "ssf") return true
   const spec = deviceSpec(currentDeviceValue())
   if (spec) return spec.family === "iphone"
   return Boolean(appState.archive && skinPlatform(appState.archive) === "ios")
@@ -102,7 +102,7 @@ export function toolbarDevicePointWidth(): number | undefined {
   return frame && (orientation.value === "port" ? frame.viewportWidth : frame.viewportHeight)
 }
 
-/** 拼音栏作为键盘的一行常驻显示（iOS）。 */
+/** 拼音栏作为键盘的一行常驻显示。 */
 export function keyboardInputRowShown(): boolean {
   return !candidateArea.hidden && !candidateInput.hidden && inputBarInKeyboard()
 }
@@ -113,7 +113,7 @@ export function applyDeviceKeyboardGeometry(
   candidateHeight: number,
   candidateInputHeight: number,
 ): void {
-  deviceShell.dataset.inputBar = inputBarInKeyboard() ? "keyboard" : "popup"
+  deviceShell.dataset.inputBar = appState.archive?.format === "ssf" ? "sogou" : inputBarInKeyboard() ? "keyboard" : "popup"
   const spec = deviceSpec(currentDeviceValue())
   if (!spec) {
     for (const property of deviceGeometryProperties) deviceShell.style.removeProperty(property)
@@ -127,7 +127,7 @@ export function applyDeviceKeyboardGeometry(
     panelHeight,
     candidateHeight,
     candidateInputHeight,
-    deviceShell.dataset.inputBar === "keyboard",
+    inputBarInKeyboard(),
   )
   const screenHeight = orientation.value === "port" ? spec.height : spec.width
   deviceShell.style.setProperty(
@@ -199,6 +199,10 @@ export function refreshPreview(): void {
     : undefined
   const legacyShowAnimation = legacyActions && previewAnim
     ? previewAnim.parseLegacyAnimation(legacyActions.styles, legacyActions.animations, "SHOW_ANIM")
+    : undefined
+  const clipFolder = legacyAnimationPath?.slice(0, legacyAnimationPath.lastIndexOf("/") + 1) ?? ""
+  preview.legacyClipResolver = legacyAnimationPath
+    ? (file) => layouts?.getBytes(`${clipFolder}${file}`) ?? layouts?.getBytes(`${theme.value}/skin/res/${file}`)
     : undefined
   preview.setLegacyAnimation(legacyAnimation)
   preview.setLegacyShowAnimation(legacyShowAnimation)
@@ -279,7 +283,8 @@ export function refreshPreview(): void {
     )
     const candidateInputHeight = symbolPanel ? 0 : (toolbarSize?.inputHeight ?? 0)
     const barHeight = symbolPanel ? 0 : (toolbarSize?.height ?? 0)
-    const surfaceHeight = updatePanelTools(config.width, config.height, deviceShell.hasAttribute("data-candidate-overlay") ? 0 : barHeight)
+    const inputInset = skinFont ? candidateInputHeight : 0
+    const surfaceHeight = updatePanelTools(config.width, config.height, deviceShell.hasAttribute("data-candidate-overlay") ? 0 : barHeight + inputInset)
     const candidateHeight = overlaidCandidateHeight(barHeight, surfaceHeight)
     appState.activeKeyboardGeometry = {
       panelWidth: config.width,
@@ -351,6 +356,7 @@ export function refreshSimulationPreview(): void {
   const wasHidden = candidateArea.hidden
   const composing = refreshSimulationState()
   const archive = appState.archive
+  if (archive?.format === "ssf") void preview.draw()
   const geometry = appState.activeKeyboardGeometry
   // Letters within the same composition only change text. The input ResizeObserver fits its bar.
   if (!archive || !geometry || (wasComposing === composing && wasHidden === candidateArea.hidden)) return
@@ -365,7 +371,7 @@ export function refreshSimulationPreview(): void {
     geometry.candidateHeight = candidateHeight
     geometry.candidateInputHeight = candidateInputHeight
     applyDeviceKeyboardGeometry(geometry.panelWidth, geometry.panelHeight, candidateHeight, candidateInputHeight)
-    updateCanvasCandidateGeometry(candidateHeight)
+    updateCanvasCandidateGeometry(candidateHeight + (archive.format === "ssf" ? candidateInputHeight : 0))
   }
   if (archive.format === "bdi") refreshNativeScenes()
 }
@@ -423,15 +429,13 @@ export function fitCanvasPreview(): void {
   const toolbarWidth = Number(toolbarCanvas.style.getPropertyValue("--toolbar-width") || "0")
   if (toolbarWidth > 0 && toolbarHeight > 0) {
     deviceShell.style.setProperty("--toolbar-viewport-height", `${Math.round(toolbarHeight * scale)}px`)
+    const inputHeight = Number(toolbarCanvas.style.getPropertyValue("--candidate-input-height") || "0")
     // A device frame sizes the input code bar in applyDeviceKeyboardGeometry.
     if (currentDeviceValue() === "canvas") {
-      const inputHeight = Number(toolbarCanvas.style.getPropertyValue("--candidate-input-height") || "0")
       deviceShell.style.setProperty("--candidate-input-height", `${Math.round(inputHeight * scale)}px`)
     }
-    deviceShell.style.setProperty(
-      "--candidate-viewport-height",
-      `${Math.round(toolbarHeight * scale)}px`,
-    )
+    const candidateHeight = toolbarHeight + (appState.archive?.format === "ssf" ? inputHeight : 0)
+    deviceShell.style.setProperty("--candidate-viewport-height", `${Math.round(candidateHeight * scale)}px`)
   }
   if (currentDeviceValue() === "canvas") updateCanvasPanelStatus(renderedWidth)
   requestAnimationFrame(resizeKeyboardPreviews)

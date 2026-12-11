@@ -9,9 +9,11 @@ import type { PreviewItem } from "./preview-items.ts"
 const LONGEST_PRESS = 3000
 // Panel clips step at 25 fps (Palm's frame clips are 40 ms a frame).
 const PANEL_FRAME = 40
+// Cap concurrent overlapping presses (e.g. rapid backlight ripples) to bound per-frame work.
+const MAX_CONCURRENT_PRESSES = 16
 
-export async function playNativePress(self: Preview, key: PreviewItem): Promise<void> {
-  const playback = ++self.animationPlayback
+export async function playNativePress(self: Preview, key: PreviewItem, phase: "press" | "release" | "hold" = "press"): Promise<void> {
+  const playback = phase === "press" ? ++self.animationPlayback : self.animationPlayback
   let scene = self.drawnScene
   if (!scene) {
     const pending = self.sceneForState()
@@ -22,13 +24,31 @@ export async function playNativePress(self: Preview, key: PreviewItem): Promise<
   const effects = scene.effects
   if (!effects) return
   const seed = Math.floor(Math.random() * 1_000_000)
-  const duration = Math.min(LONGEST_PRESS, effects.pressDuration(key.section, seed))
-  if (!(duration > 0)) return
-  const press = { section: key.section, startedAt: Date.now(), seed }
+  const rawDuration = phase === "release"
+    ? effects.releaseDuration?.(key.section, seed) ?? 0
+    : phase === "hold"
+      ? effects.holdDuration?.(key.section, seed) ?? 0
+      : effects.pressDuration(key.section, seed)
+  const now = Date.now()
+  if (phase === "press" && effects.panel) {
+    self.nativePressHistory = [...self.nativePressHistory.filter((item) => now - item.startedAt < 10_000), { section: key.section, startedAt: now, seed }].slice(-20)
+  }
+  const duration = Math.min(LONGEST_PRESS, rawDuration)
+  if (!(duration > 0)) {
+    if (phase === "press" && effects.panel) void self.draw()
+    return
+  }
+  const press = { section: key.section, startedAt: now, seed, duration, phase }
   self.nativePress = press
+  const active = self.nativePresses.filter((item) => now - item.startedAt < item.duration && !(item.section === key.section && item.phase === phase))
+  active.push(press)
+  if (active.length > MAX_CONCURRENT_PRESSES) active.splice(0, active.length - MAX_CONCURRENT_PRESSES)
+  self.nativePresses = active
   const tick = () => {
     if (self.nativePress !== press) return
-    if (Date.now() - press.startedAt >= duration) self.nativePress = undefined
+    const current = Date.now()
+    self.nativePresses = self.nativePresses.filter((item) => current - item.startedAt < item.duration)
+    if (!self.nativePresses.length) self.nativePress = undefined
     void self.draw()
     if (self.nativePress === press) requestAnimationFrame(tick)
   }

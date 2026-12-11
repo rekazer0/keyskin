@@ -724,10 +724,10 @@ test('ssf files are recognised by content when the path has no extension', async
 
 // —— Real skins (local only: third-party skins are not committed) ——
 
-const realDir = process.env.SSF_SAMPLES_DIR ?? '/Users/kaze/work/ssf'
-const realSkins = existsSync(realDir) ? readdirSync(realDir).filter((name) => name.endsWith('.ssf')) : []
+const realDir = process.env.SSF_SAMPLES_DIR ?? ''
+const realSkins = realDir && existsSync(realDir) ? readdirSync(realDir).filter((name) => name.endsWith('.ssf')) : []
 
-test('real Sogou skins convert to every format and back', { skip: realSkins.length ? false : `没有 ${realDir}` }, async () => {
+test('real Sogou skins convert to every format and back', { skip: realSkins.length ? false : (realDir ? `没有 ${realDir}` : '未设置 SSF_SAMPLES_DIR') }, async () => {
   for (const name of realSkins) {
     const bytes = new Uint8Array(readFileSync(join(realDir, name)))
     for (const format of ['bds', 'bdi', 'bda']) {

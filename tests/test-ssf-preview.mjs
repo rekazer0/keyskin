@@ -2,14 +2,14 @@ import { dismissStartupDisclaimer } from './helpers/open-editor-template.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { strToU8, unzipSync, zipSync } from 'fflate'
-import { chromium } from 'playwright'
+import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
 import { encodePng } from '../src/ssf/ssf-png.ts'
 import { ssfFixture, solid } from '../tests/helpers/ssf-fixture.mjs'
 
 const server = await createServer({ root: new URL('..', import.meta.url).pathname, logLevel: 'error', server: { port: 41809, strictPort: false, host: '127.0.0.1' } })
 await server.listen()
-const browser = await chromium.launch()
+const browser = await (process.env.SSF_BROWSER === 'webkit' ? webkit : chromium).launch()
 const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, bypassCSP: true })
 const errors = []
 page.on('pageerror', (error) => errors.push(error.message))
@@ -43,6 +43,23 @@ try {
   assert.ok(find('F1').x < find('F6').x && find('F6').x < find('F38').x && find('F38').x < find('F16').x && find('F16').x < find('F39').x)
   assert.ok(find('F36').y < find('F40').y && find('F40').y < find('0').y && find('0').y < find('F39').y)
   assert.deepEqual(initial.changed, [])
+  const frames = await page.evaluate(async () => {
+    const { decodeFrames } = await import('/src/native-motion.ts')
+    const data = Uint8Array.from(atob('UklGRoQAAABXRUJQVlA4WAoAAAACAAAAAgAAAgAAQU5JTQYAAAD/////AABBTk1GKAAAAAAAAAAAAAIAAAIAACgAAAJWUDhMDwAAAC8CgAAABxD9j/4HIqL/AQBBTk1GKAAAAAAAAAAAAAIAAAIAAFAAAABWUDhMDwAAAC8CgAAAB9D/iP4HIqL/AQA='), (byte) => byte.charCodeAt(0))
+    const decoder = globalThis.ImageDecoder
+    try {
+      globalThis.ImageDecoder = undefined
+      const frames = await decodeFrames(data, 'image/webp')
+      const context = new OffscreenCanvas(3, 3).getContext('2d')
+      return frames.map(({ visual, duration }) => {
+        context.drawImage(visual.image, 0, 0)
+        return [duration, ...context.getImageData(1, 1, 1, 1).data]
+      })
+    } finally {
+      globalThis.ImageDecoder = decoder
+    }
+  })
+  assert.deepEqual(frames, [[40, 255, 0, 0, 255], [80, 0, 255, 0, 255]], 'WebP plays both frames even without ImageDecoder')
   await page.evaluate(async () => {
     const { setSimulatedComposition } = await import('/src/app/canvas-interaction.ts')
     const { refreshSimulationPreview } = await import('/src/app/preview-render.ts')
@@ -63,6 +80,20 @@ try {
   assert.ok(input.visible)
   assert.ok(input.height > 0 && input.height < initial.width / 4, `input row height: ${input.height}`)
   assert.ok(input.rowHeight > 0 && input.rowHeight < input.panelHeight / 4, 'input row occupies a single line on the canvas')
+  const composingToolbar = await page.evaluate(async () => {
+    const { toolbarPreview } = await import('/src/app/canvas-interaction.ts')
+    const scene = await toolbarPreview.sceneForState()
+    const icon = toolbarPreview.keys.find(({ center }) => center === 'F9')
+    return {
+      actions: toolbarPreview.keys.filter(({ section }) => /^ICON/.test(section)).map(({ center }) => center),
+      drawn: !!scene.keys.find(({ section }) => section === icon?.section)?.layers(false).fore.length,
+      padding: parseFloat(getComputedStyle(document.querySelector('#candidate-words')).paddingRight),
+      width: icon?.rect.width * toolbarPreview.canvas.getBoundingClientRect().width / toolbarPreview.panelWidth,
+    }
+  })
+  assert.deepEqual(composingToolbar.actions, ['F9'])
+  assert.ok(composingToolbar.drawn && composingToolbar.padding >= composingToolbar.width - 1,
+    'the composition toolbar draws the more-candidates icon and reserves its space')
   await page.screenshot({ path: '/tmp/bdi-sogou-canvas-fixed.png' })
   if (sample) await page.screenshot({ path: '/tmp/bdi-sogou-skin-fixed.png' })
   await page.getByRole('button', { name: '编辑模式', exact: true }).click()

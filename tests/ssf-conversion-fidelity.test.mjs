@@ -202,15 +202,16 @@ test('SSF key animations become Baidu press animations: key layer bounce and thr
   const css = IniDocument.parse(archive.getText('light/skin/res/default.css'))
   const anim = IniDocument.parse(archive.getText('light/skin/res/anim.ini'))
   const q = keySection(layout, 'q')
-  const press = css.get(`STYLE${layout.get(q, 'BACK_ANIM_STYLE')}`, 'PRESS_ANIM')
-  const parts = anim.get(`ANIM${press}`, 'BUILD_LIST').split(',').map((id) => `ANIM${id.trim()}`)
-  // 1 → 0.9 → 1 plays as two scale segments in turn.
-  const bounce = parts.find((part) => anim.get(part, 'BUILD_METHOD') === '1')
-  const segments = anim.get(bounce, 'BUILD_LIST').split(',').map((id) => `ANIM${id.trim()}`)
+  const backAnim = `ANIM${css.get(`STYLE${layout.get(q, 'BACK_ANIM_STYLE')}`, 'PRESS_ANIM')}`
+  // 1 → 0.9 → 1 plays as two scale segments in turn on BACK_ANIM_STYLE (BUILD_LIST only accepts basic transforms).
+  assert.equal(anim.get(backAnim, 'BUILD_METHOD'), '1')
+  const segments = anim.get(backAnim, 'BUILD_LIST').split(',').map((id) => `ANIM${id.trim()}`)
   assert.deepEqual(segments.map((part) => [anim.get(part, 'TYPE'), anim.get(part, 'FROM'), anim.get(part, 'TO'), anim.get(part, 'DURATION')]),
     [['4', '100,100', '90,90', '130'], ['4', '90,90', '100,100', '130']])
-  // The decoration flies up from above the key centre and fades from 255 to 150 in 0.6 s.
-  const particle = parts.find((part) => anim.get(part, 'CATEGORY') === '3')
+  // The decoration flies up from above the key centre and fades from 255 to 150 in 0.6 s on FORE_ANIM_STYLE (never inside BUILD_LIST).
+  const particle = `ANIM${css.get(`STYLE${layout.get(q, 'FORE_ANIM_STYLE')}`, 'PRESS_ANIM')}`
+  assert.equal(anim.get(particle, 'CATEGORY'), '3')
+  assert.equal(anim.get(particle, 'TYPE'), undefined)
   assert.equal(anim.get(particle, 'EMIT_REGION'), '0.5,0.35,0,0')
   assert.equal(anim.get(particle, 'VELOCITY_DIRECTION'), '-90,-90')
   assert.equal(anim.get(particle, 'ACCELERATION_DIRECTION'), '90,90')
@@ -222,7 +223,7 @@ test('SSF key animations become Baidu press animations: key layer bounce and thr
   assert.ok(keySection(nine, 'b'))
   assert.equal(nine.get(keySection(nine, 'b'), 'BACK_ANIM_STYLE'), undefined)
   // The editor previews what it wrote.
-  const preview = parseLegacyAnimation(css, anim).get(layout.get(q, 'BACK_ANIM_STYLE'))
+  const preview = parseLegacyAnimation(css, anim).get(layout.get(q, 'FORE_ANIM_STYLE'))
   assert.equal(preview.particles.length, 1)
 })
 
@@ -299,6 +300,15 @@ test('SSF transparent VPA placeholders do not define the input row height', asyn
     const { archive } = convertSsfToBaidu(pkg, template, undefined, 'bdi')
     const gen = IniDocument.parse(archive.getText('light/skin/port/gen.ini'))
     assert.equal(gen.get('SCAND', 'BACK_STYLE'), undefined)
+    // The placeholder only leaves the bar's colour: a row of the calibrated iPhone height above the candidate art.
+    const cand = IniDocument.parse(archive.getText(`light/skin/port/${gen.get('CAND', 'LAYOUT_NAME')}.cnd`))
+    const css = IniDocument.parse(archive.getText('light/skin/res/default.css'))
+    const [file] = css.get(`STYLE${cand.get('CAND', 'BACK_STYLE')}`, 'NM_IMG').split(',')
+    const bar = decodePng(archive.getBytes(`light/skin/res/${file}.png`))
+    const rowHeight = Math.round(bar.width * 70 / 1080)
+    assert.ok(bar.height > rowHeight)
+    assert.equal(pixel(bar, 0, 0)[3], 255)
+    assert.deepEqual(pixel(bar, 0, 0), pixel(bar, bar.width - 1, rowHeight - 1))
   }
   files['1080/status1/placeholder.png'] = encodePng(solid(1080, 78, [0, 0, 0], 0))
   const pkg = await SsfPackage.open(zipSync(files))
@@ -406,4 +416,130 @@ test('Baidu to SSF preserves cross-key pixels on a neighbour without its own bac
   const normal = keys.get(keys.get('Key_W', 'FG_IMAGES'), 'NORMAL')
   const image = decodePng(result.file('light', normal))
   assert.deepEqual(pixel(image, 0, 0), [123, 45, 67, 192])
+})
+
+test('SSF → BDS/BDI: the focused candidate keeps Sogou\'s highlight colour through FIRST_FORE', async () => {
+  const pkg = await SsfPackage.open(ssfFixture())
+  for (const format of ['bds', 'bdi']) {
+    const { archive } = convertSsfToBaidu(pkg, template, 1080, format)
+    for (const [theme, color] of [['light', 'FFAA0000'], ['dark', 'FFFF8080']]) {
+      const gen = IniDocument.parse(archive.getText(`${theme}/skin/port/gen.ini`))
+      const cand = IniDocument.parse(archive.getText(`${theme}/skin/port/${gen.get('CAND', 'LAYOUT_NAME')}.cnd`))
+      const css = IniDocument.parse(archive.getText(`${theme}/skin/res/default.css`))
+      const first = cand.get('CAND', 'FIRST_FORE')
+      assert.ok(first, `${format} ${theme}: FIRST_FORE`)
+      assert.equal(css.get(`STYLE${first}`, 'NM_COLOR'), color)
+      assert.equal(css.get(`STYLE${first}`, 'FONT_SIZE'), css.get(`STYLE${cand.get('CAND', 'FORE_STYLE')}`, 'FONT_SIZE'))
+    }
+  }
+})
+
+test('backlight GIF dithers a soft glow instead of a hard opaque disc', async () => {
+  const { encodeAnimatedGif, decodeGifRgbaFrames } = await import('../src/gif-encode.ts')
+  const glow = { width: 64, height: 64, data: new Uint8Array(64 * 64 * 4) }
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+    const alpha = Math.max(0, Math.round(255 * (1 - Math.hypot(x - 31.5, y - 31.5) / 32)))
+    glow.data.set([100, 120, 240, alpha], (y * 64 + x) * 4)
+  }
+  const shown = (gif, from, to) => {
+    const [{ image }] = decodeGifRgbaFrames(gif)
+    let count = 0, total = 0
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+      const distance = Math.hypot(x - 31.5, y - 31.5)
+      if (distance < from || distance >= to) continue
+      total++
+      if (image.data[(y * 64 + x) * 4 + 3]) count++
+    }
+    return count / total
+  }
+  const hard = encodeAnimatedGif([{ image: glow, delayMs: 30 }])
+  const soft = encodeAnimatedGif([{ image: glow, delayMs: 30 }], { ditherAlpha: true })
+  assert.equal(shown(hard, 24, 30), 1, 'the plain encoder keeps every faint pixel opaque')
+  assert.ok(shown(soft, 24, 30) < 0.35, 'the faint rim is mostly transparent')
+  assert.ok(shown(soft, 0, 4) > 0.85, 'the bright core stays mostly opaque')
+})
+
+test('SSF → BDS/BDI: BUILD_LIST never contains frame/particle clips and CATEGORY=3 particles omit TYPE', async () => {
+  const files = unzipSync(ssfFixture({ single: true }))
+  files['op.ini'] = strToU8([
+    '[OpInfo]', 'pop_start_item=StartItem1',
+    '[StartItem1]', 'pic_path=day_keyboard_start.webp', 'time_status=status1',
+    '[PopAnimItem1]', 'pic_path=fuceng_1.webp', 'loop_count=-1', 'time_status=status1',
+    '[KeyBackgroundAnimationInfo]', 'key_bg_animation_item=KeyBgAnimationDay',
+    '[KeyBgAnimationDay]', 'key_bg_animation_data=Glow', 'pop_anim_item=PopAnimItem1', 'time_status=status1', 'key_info_26key=Day26',
+    '[Glow]', 'time_delay=30', 'image_list=g1.png,g2.png',
+    '[Day26]', 'animation_key_113=Glow',
+  ].join('\n'))
+  files['1080/g1.png'] = encodePng(solid(24, 24, [100, 120, 255], 160))
+  files['1080/g2.png'] = encodePng(solid(24, 24, [100, 120, 255], 80))
+  files['default/res/fuceng_1.webp'] = strToU8('RIFF0000WEBP')
+  files['1080/effects.webp'] = strToU8('RIFF0000WEBP')
+  files['1080/anim.ini'] = strToU8([
+    '[Anim_Style_Key_Qwertys]', 'BG_ANIM=ScaleAnim', 'FG_ANIM=ScaleAnim', 'DECO_ANIM=WebpDeco', 'DECO_ANIM_NUMBER=-1',
+    '[Anim_Style_Key]', 'BG_ANIM=ScaleAnim', 'DECO_ANIM=PngDeco', 'DECO_ANIM_NUMBER=-1',
+    '[ScaleAnim]', 'DOWN_ANIM_OBJ=ScaleObj',
+    '[ScaleObj]', 'ANIM=ScaleTrack',
+    '[ScaleTrack]', 'TYPE=2', 'DURATION=200', 'KEYFRAME=Track,Track',
+    '[Track]', 'TIME=0,0.5,1', 'VALUE=1,0.9,1',
+    '[WebpDeco]', 'DOWN_ANIM_OBJ=WebpObj',
+    '[WebpObj]', 'IMG=effects.webp', 'ANIM=Fade',
+    '[PngDeco]', 'DOWN_ANIM_OBJ=PngObj',
+    '[PngObj]', 'IMG=26key.png', 'ANIM=Fade',
+    '[Fade]', 'TYPE=4', 'DURATION=200', 'KEYFRAME=Alpha',
+    '[Alpha]', 'TIME=0,1', 'VALUE=255,0',
+  ].join('\n'))
+  const pkg = await SsfPackage.open(zipSync(files))
+  for (const format of ['bds', 'bdi']) {
+    const { archive } = convertSsfToBaidu(pkg, template, 1080, format)
+    const anim = IniDocument.parse(archive.getText('light/skin/res/anim.ini'))
+    for (const section of anim.sections().filter((name) => /^ANIM\d+$/.test(name))) {
+      if (anim.get(section, 'CATEGORY') === '3') {
+        assert.equal(anim.get(section, 'TYPE'), undefined, `${format} ${section}: CATEGORY=3 must not write TYPE`)
+      }
+      const list = anim.get(section, 'BUILD_LIST')
+      if (list) {
+        for (const childId of list.split(',').map((v) => v.trim()).filter(Boolean)) {
+          const cat = anim.get(`ANIM${childId}`, 'CATEGORY')
+          assert.ok(cat !== '2' && cat !== '3' && !anim.get(`ANIM${childId}`, 'ANIM_PATH'),
+            `${format} ${section}: BUILD_LIST must not include frame or particle child ANIM${childId}`)
+        }
+      }
+    }
+    // Key Q gets its backlight GIF directly on BACK_ANIM_STYLE and scale on FORE_ANIM_STYLE.
+    const css = IniDocument.parse(archive.getText('light/skin/res/default.css'))
+    const py26 = IniDocument.parse(archive.getText('light/skin/port/py_26.ini'))
+    const keyQ = keySection(py26, 'q')
+    const backAnimId = css.get(`STYLE${py26.get(keyQ, 'BACK_ANIM_STYLE')}`, 'PRESS_ANIM')
+    const backlight = `ANIM${backAnimId}`
+    assert.match(anim.get(backlight, 'ANIM_PATH'), /^ssf_bg_.*\.gif$/)
+    assert.deepEqual(anim.entries(backlight).map(({ key }) => key), ['ANIM_PATH'],
+      `${format}: Key Q uses the native press GIF syntax`)
+    assert.ok(css.get(`STYLE${py26.get(keyQ, 'FORE_ANIM_STYLE')}`, 'PRESS_ANIM'), `${format}: Key Q FORE_ANIM_STYLE keeps scale animation`)
+    // Key W (no backlight, has effects.webp deco) keeps its scale on BACK_ANIM_STYLE instead of being poisoned by webp.
+    const keyW = keySection(py26, 'w')
+    const wBackAnimId = css.get(`STYLE${py26.get(keyW, 'BACK_ANIM_STYLE')}`, 'PRESS_ANIM')
+    assert.ok(anim.get(`ANIM${wBackAnimId}`, 'BUILD_LIST'), `${format}: Key W BACK_ANIM_STYLE keeps pure scale group`)
+  }
+})
+
+test('SSF duplicate phoneSkin sections use last-wins and num_9 F38 keeps its own space icon', async () => {
+  const files = unzipSync(ssfFixture({ single: true }))
+  const skin = new TextDecoder().decode(files['1080/phoneSkin.ini']) + '\n' + [
+    '[Key_Space_Digit]', 'BG_IMAGES=SMA_Key9Bg_Space_Digit',
+    '[SMA_Key9Bg_Space_Digit]', 'NORMAL=old_digit_space.png', 'PRESSED=old_digit_space.png',
+    '[SMA_Key9Bg_Space_Digit]', 'NORMAL=new_digit_space.png', 'PRESSED=new_digit_space.png',
+  ].join('\n')
+  files['1080/phoneSkin.ini'] = strToU8(skin)
+  files['1080/old_digit_space.png'] = encodePng(solid(24, 24, [255, 0, 0], 255))
+  files['1080/new_digit_space.png'] = encodePng(solid(24, 24, [0, 200, 100], 255))
+  const pkg = await SsfPackage.open(zipSync(files))
+  for (const format of ['bds', 'bdi']) {
+    const { archive } = convertSsfToBaidu(pkg, template, 1080, format)
+    const num9 = IniDocument.parse(archive.getText('light/skin/port/num_9.ini'))
+    const space = keySection(num9, 'F38')
+    const backImage = styleImage(archive, num9.get(space, 'BACK_STYLE'))
+    assert.deepEqual(pixel(backImage, 1, 1), [0, 200, 100, 255], `${format}: duplicate section uses last definition`)
+    const foreImage = styleImage(archive, num9.get(space, 'FORE_STYLE'))
+    assert.ok(foreImage.data.some((v, i) => i % 4 === 3 && v > 0), `${format}: num_9 F38 keeps visible space icon instead of Key_Space transparent.png`)
+  }
 })

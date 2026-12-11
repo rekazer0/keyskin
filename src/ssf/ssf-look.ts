@@ -385,6 +385,24 @@ export class SsfLook {
     })
   }
 
+  /**
+   * A plain row in the pinyin bar's colour, for skins whose `VPA_Bar` image is only a transparent
+   * placeholder. Without it iOS stretches the candidate artwork over its input row too. The row is
+   * 70/1080 of the panel, the height of a full-width iPhone input row in a calibrated sample.
+   */
+  inputRow(): LookImage | undefined {
+    const color = this.color("VPA_Bar", "BG_COLOR") ?? this.color("ComposingView", "BG_COLOR")
+    if (!color) return
+    const width = Math.round(this.sogouWidth * (this.scale ?? 1))
+    const height = Math.max(1, Math.round(width * 70 / 1080))
+    return this.derive(`input-row:${color}:${width}x${height}`, [], () => {
+      const value = Number.parseInt(color, 16)
+      const data = new Uint8Array(width * height * 4)
+      for (let i = 0; i < data.length; i += 4) data.set([(value >>> 16) & 255, (value >>> 8) & 255, value & 255, value >>> 24], i)
+      return { width, height, data }
+    })
+  }
+
   /** The size of one of the skin's images in Sogou pixels. */
   imageSize(file: string): [number, number] | undefined {
     const bytes = this.file(file)

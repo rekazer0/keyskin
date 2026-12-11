@@ -231,6 +231,18 @@ test('two presses awaiting one scene only sample the most recent key', async (t)
   assert.deepEqual(sampled, ['KEY2'])
 })
 
+test('a quick tap plays the press animation after the native scene loads', async (t) => {
+  const { preview } = harness(t)
+  const scene = Promise.withResolvers()
+  preview.setScene(() => scene.promise)
+  const press = playAnimation(preview, keys[0])
+  const release = playAnimation(preview, keys[0], 'release')
+  const sampled = []
+  scene.resolve({ effects: { pressDuration(section) { sampled.push(section); return 0 } } })
+  await Promise.all([press, release])
+  assert.deepEqual(sampled, ['KEY1'])
+})
+
 test('replacing a pending native scene without another press leaves playback idle', async (t) => {
   const { preview, frames } = harness(t)
   const old = Promise.withResolvers()

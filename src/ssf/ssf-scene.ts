@@ -14,6 +14,7 @@ import { AtlasResolver, canvasFontFamily, loadEmbeddedFont, skinImageBitmap, typ
 import type { IniDocument } from "../ini.ts"
 import { argbColor, imageAt, sceneKey, tintedVisual, type NativeScene, type SceneKey, type SceneLayer, type SceneText } from "../native-scene.ts"
 import { offsetFromSection, parseOffset, parseRect, type Rect } from "../preview-items.ts"
+import { defaultToolbarIcon } from "../preview-draw.ts"
 import type { SkinArchive } from "../skin.ts"
 import { ssfBoard, ssfKeyBinding, ssfQwerty, type SsfKeyBinding } from "./ssf-keymap.ts"
 import { parseSsfImage, ssfColor, type SsfPackage, type SsfTheme } from "./ssf-package.ts"
@@ -254,7 +255,7 @@ async function builtInLayers(styles: SsfStyles, skeleton: SsfSkeleton, section: 
 }
 
 /** The 9-key symbol column, which Sogou styles as the candidate code view. */
-async function listKeys(styles: SsfStyles, layout: IniDocument, scale: number): Promise<SceneKey[]> {
+async function listKeys(styles: SsfStyles, layout: IniDocument, scale: number, composingLabels?: () => readonly string[] | undefined): Promise<SceneKey[]> {
   const cell = layout.get("LIST", "CELL_SIZE")?.split(",").map(Number)
   const position = layout.get("LIST", "POS")?.split(",").map(Number)
   const count = Number(layout.get("LIST", "LIST_NUM"))
@@ -272,14 +273,26 @@ async function listKeys(styles: SsfStyles, layout: IniDocument, scale: number): 
   })]
   for (const [index, name] of names.slice(0, count).entries()) {
     const rect = { x: position[0], y: position[1] + index * cell[1], width: cell[0], height: cell[1] }
-    keys.push(await sceneKey(`LIST:${index + 1}`, rect, async (pressed) => {
+    const key = await sceneKey(`LIST:${index + 1}`, rect, async (pressed) => {
       const visual = pressed ? cellPressed : cellBack
       const [x, y] = centre(rect)
       return {
         back: visual ? [{ kind: "image", rect, visual }] : [],
         fore: [{ kind: "text", text: { text: name, x, y, size: look.size ?? 0.039 * styles.sogouWidth * scale, color, weight: look.weight ?? 700, ...look.font ? { font: look.font } : {} } }],
       }
-    }))
+    })
+    const layers = key.layers
+    key.layers = (pressed) => {
+      const normal = layers(pressed)
+      const labels = composingLabels?.()
+      const foreground = normal.fore[0]
+      if (!labels || foreground?.kind !== "text") return normal
+      const text = labels[index]
+      return { ...normal, fore: text ? [{ kind: "text", text: {
+        ...foreground.text, text, weight: look.weight ?? 400, size: look.size ?? bar.width * 32 / 183,
+      } }] : [] }
+    }
+    keys.push(key)
   }
   return keys
 }
@@ -311,6 +324,7 @@ export async function ssfBoardScene(
   layoutName: string,
   landscape: boolean,
   size: { width: number; height: number; barHeight: number },
+  composingLabels?: () => readonly string[] | undefined,
 ): Promise<NativeScene> {
   const { layout, scale } = skeleton
   const keys = await Promise.all(layout.sections().filter((section) => /^KEY\d+$/.test(section)).flatMap((section) => {
@@ -336,7 +350,7 @@ export async function ssfBoardScene(
       return { back, fore: await builtInLayers(styles, skeleton, section, binding, layoutName, landscape, rect, pressed) }
     })]
   }))
-  const list = layout.sections().includes("LIST") ? await listKeys(styles, layout, scale) : []
+  const list = layout.hasSection("LIST") ? await listKeys(styles, layout, scale, composingLabels) : []
   const background = await ssfBackdrop(styles, size.width, size.barHeight, size.barHeight + size.height)
   await styles.ready()
   return { background, keys: [...keys, ...list] }
@@ -348,27 +362,37 @@ export async function ssfCandidateScene(
   candidates: IniDocument,
   template: IniDocument,
   resolver: AtlasResolver,
+  landscape: boolean,
   size: { width: number; height: number; panelHeight: number },
 ): Promise<{ bar: SceneLayer[]; icons: NativeScene }> {
-  const barSection = firstValue(styles.skin.get("CandidateView", "BG_IMAGE"))
-  const barImage = barSection ? await styles.image(styles.skin.get(barSection, "NORMAL")) : undefined
+  const view = landscape && styles.skin.hasSection("CandidateViewLand") ? "CandidateViewLand" : "CandidateView"
+  const solid = styles.skin.get(view, "BG_STYLE")?.trim() === "2"
+  const barReference = solid ? undefined : styles.skin.get(view, "BG_IMAGE")
+  const barSection = firstValue(barReference)
+  const barImage = barSection && (await styles.image(styles.skin.get(barSection, "NORMAL")) ?? await styles.image(barReference))
+  const color = solid ? styles.color(view, "BG_COLOR") : undefined
+  const rect = { x: 0, y: 0, width: size.width, height: size.height }
   const bar = [
     ...await ssfBackdrop(styles, size.width, 0, size.height + size.panelHeight),
-    ...barImage ? [{ kind: "image", rect: { x: 0, y: 0, width: size.width, height: size.height }, visual: barImage } as const] : [],
+    ...barImage ? [{ kind: "image", rect, visual: barImage } as const] : [],
+    ...color ? [{ kind: "fill", rect, color } as const] : [],
   ]
   const iconARGB = ssfColor(styles.skin.get("CandidateIMEFunctionView", "ICON_COLOR")) ?? ssfColor(styles.skin.get("General", "ICON_COLOR"))
   const iconColor = argbColor(iconARGB)
   const icons = await Promise.all(candidates.sections().filter((section) => /^ICON\d+$/.test(section)).flatMap((section) => {
     const rect = parseRect(candidates.get(section, "VIEW_RECT"))
     if (!rect) return []
+    const more = candidates.get(section, "KEY") === "F9"
     const name = candidates.get(section, "SSF_IMAGE")?.trim() ?? ""
     // Legacy skins draw the S logo with the multimedia slot (the APK's IME_Function_Multimedia).
-    const file = name === "logo.png" && !styles.pkg.file(styles.theme, name) ? "ime_function_multimedia.png" : name
+    const file = more ? "right.png" : name === "logo.png" && !styles.pkg.file(styles.theme, name) ? "ime_function_multimedia.png" : name
     return [sceneKey(section, rect, async (pressed) => {
       const own = (pressed ? await styles.file(file.replace(/\.png$/i, "_p.png")) : undefined) ?? await styles.file(file)
       const id = template.get(section, "FORE_STYLE")?.trim()
       const builtIn = !own && id ? await resolver.resolve(id, pressed) : undefined
-      const visual = own ?? (builtIn?.image ? iconColor ? await tintedVisual(builtIn, iconColor) : builtIn : undefined)
+      const visual = own ?? (more
+        ? await defaultToolbarIcon("chevron-down", size.height * 0.26, iconColor ?? (styles.theme === "dark" ? "#ffffff" : "#373737"))
+        : builtIn?.image ? iconColor ? await tintedVisual(builtIn, iconColor) : builtIn : undefined)
       if (!visual) return { back: [], fore: [] }
       // Icons are drawn at their own size, only ever shrunk into the slot.
       const [, , width, height] = visual.source!

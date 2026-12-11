@@ -3,18 +3,23 @@ import type { PreviewItem } from "./preview-items.ts"
 import { keyAnimationStyles } from "./preview-items.ts"
 import type { LegacyParticleEmitter } from "./preview-animation.ts"
 import { loadedPreviewAnimation, loadPreviewAnimation } from "./preview-animation-loader.ts"
+import { animatedImageMimeType, decodeFrames } from "./native-motion.ts"
 import { playNativePress } from "./preview-native.ts"
 
 /** The first particle is born at the trigger, not one birth interval later. */
 const particleDuration = (particle: LegacyParticleEmitter) => (particle.totalNumber - 1) / particle.birthRate * 1000 + Math.max(...particle.life)
 
-export async function playAnimation(self: Preview, key: PreviewItem): Promise<void> {
-  if (self.scene) return playNativePress(self, key)
+export async function playAnimation(self: Preview, key: PreviewItem, phase: "press" | "release" | "hold" = "press"): Promise<void> {
+  if (self.scene) return playNativePress(self, key, phase)
+  if (phase !== "press") return
   const hasAnimation = Boolean(self.animation || self.legacyAnimation?.size || self.legacyShowAnimation?.size)
   const animationModule = hasAnimation ? (loadedPreviewAnimation() ?? await loadPreviewAnimation()) : undefined
   // A press supersedes a manual PRESS_ANIM preview. The panel's SHOW_ANIM keeps playing.
   if (!self.legacyShowAnimation?.get(self.panelAnimationStyle)?.particles.length) stopLegacyPanelAnimation(self)
-  if (animationModule) playLegacyAnimation(self, key, animationModule.animationDuration)
+  if (animationModule) {
+    playLegacyAnimation(self, key, animationModule.animationDuration)
+    void playLegacyClips(self, key)
+  }
   const effects = self.animation && animationModule
     ? animationModule.bdaAnimationBindingsForKey(self.animation, key).flatMap((binding) => animationModule.bdaBindingEffects(self.animation!, binding))
     : []
@@ -124,6 +129,47 @@ function playLegacyAnimation(
     }
     self.draw()
     self.legacyAnimationTimer = self.legacyAnimationStates.size ? window.requestAnimationFrame(tick) : undefined
+  }
+  tick()
+}
+
+async function playLegacyClips(self: Preview, key: PreviewItem): Promise<void> {
+  if (!self.legacyAnimation || !self.legacyClipResolver) return
+  const entries: Array<{ clip: { file: string; delay: number; repeat: number }; underlay: boolean }> = []
+  const seen = new Set<string>()
+  const collect = (style: string | undefined, underlay: boolean) => {
+    if (!style || seen.has(`${style}:${underlay}`)) return
+    seen.add(`${style}:${underlay}`)
+    for (const clip of self.legacyAnimation?.get(style)?.clips ?? []) entries.push({ clip, underlay })
+  }
+  collect(key.backAnimStyle, true)
+  collect(key.animStyle, true)
+  collect(key.foreAnimStyle, false)
+  for (const style of key.foreAnimStyles) collect(style, false)
+  if (!entries.length) return
+  const doc = self.document
+  const decoded = await Promise.all(entries.map(async ({ clip, underlay }) => {
+    const bytes = self.legacyClipResolver?.(clip.file)
+    if (!bytes) return
+    const mime = animatedImageMimeType(clip.file)
+    const frames = await decodeFrames(bytes, mime)
+    const total = frames.reduce((sum, frame) => sum + frame.duration, 0)
+    return total > 0 ? { key, frames, delay: clip.delay, repeat: clip.repeat, duration: clip.delay + total * clip.repeat, underlay } : undefined
+  }))
+  if (self.document !== doc) return
+  const now = Date.now()
+  const added = decoded.flatMap((item) => item ? [{ ...item, startedAt: now }] : [])
+  if (!added.length) return
+  self.legacyClipStates = [
+    ...self.legacyClipStates.filter((state) => now - state.startedAt < state.duration && state.key.section !== key.section),
+    ...added,
+  ].slice(-16)
+  if (self.legacyClipTimer) window.cancelAnimationFrame(self.legacyClipTimer)
+  const tick = () => {
+    const current = Date.now()
+    self.legacyClipStates = self.legacyClipStates.filter((state) => current - state.startedAt < state.duration)
+    self.draw()
+    self.legacyClipTimer = self.legacyClipStates.length ? window.requestAnimationFrame(tick) : undefined
   }
   tick()
 }

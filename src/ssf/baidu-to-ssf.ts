@@ -22,7 +22,7 @@ import { soundAsWav, soundPathForFilename } from "../sounds.ts"
 import { ssfBoard, ssfKeyBinding, ssfQwerty, type SsfKeyBinding } from "./ssf-keymap.ts"
 import type { SogouKeySize } from "./ssf-key-sizes.ts"
 import { ssfClassTextStyles } from "./ssf-parts.ts"
-import { BaiduSsfMotion } from "./baidu-anim-to-ssf.ts"
+import { BaiduSsfMotion, collectBaiduBacklightOp } from "./baidu-anim-to-ssf.ts"
 import { compositeImage, cropImage, decodePng, encodePng, nineSliceImage, placeImage, resizeImage, MAX_PIXELS, type RgbaImage } from "./ssf-png.ts"
 
 type Theme = "light" | "dark"
@@ -514,7 +514,7 @@ function toolbarImages(archive: SkinArchive, theme: Theme, styles: BaiduStyles, 
   }
 }
 
-function convertAnimations(archive: SkinArchive, theme: Theme, writer: StatusWriter, folder: string, output: Map<string, Uint8Array>, warnings: string[]): void {
+function convertAnimations(archive: SkinArchive, theme: Theme, writer: StatusWriter, folder: string, output: Map<string, Uint8Array>, warnings: string[], handledGifs?: ReadonlySet<string>): void {
   const animations = IniDocument.parse("")
   const chosen = new Set<string>()
   for (const orientation of ["port", "land"] as const) {
@@ -537,7 +537,7 @@ function convertAnimations(archive: SkinArchive, theme: Theme, writer: StatusWri
       const scale = slice.stretch ? 1 : styles.scale
       const scaled = resizeImage(image, Math.max(1, Math.round(image.width * scale)), Math.max(1, Math.round(image.height * scale)))
       return { file: writer.file(scaled), width: scaled.width, height: scaled.height }
-    }, animations)
+    }, animations, handledGifs)
     const gen = archive.isText(`${prefix}gen.ini`) ? IniDocument.parse(archive.getText(`${prefix}gen.ini`)) : undefined
     const fallbackSize = numbers(gen?.get("PANEL", "SIZE"))
     const layouts = archive.names().filter(path => path.startsWith(prefix) && /^[^/]+\.ini$/.test(path.slice(prefix.length)) && !path.endsWith("/gen.ini"))
@@ -565,7 +565,7 @@ function convertAnimations(archive: SkinArchive, theme: Theme, writer: StatusWri
   if (animations.sections().length) output.set(`${folder}anim.ini`, strToU8(animations.toString()))
 }
 
-function convertTheme(archive: SkinArchive, theme: Theme, folder: string, output: Map<string, Uint8Array>, warnings: string[], android: boolean, animations: boolean, keySizes?: Map<string, SogouKeySize>): void {
+function convertTheme(archive: SkinArchive, theme: Theme, folder: string, output: Map<string, Uint8Array>, warnings: string[], android: boolean, animations: boolean, keySizes?: Map<string, SogouKeySize>, op?: IniDocument, statusName?: string): void {
   const styles = new BaiduStyles(archive, theme, "port", warnings)
   const writer = new StatusWriter(folder, output)
   const samples = sampleKeys(archive, theme, warnings)
@@ -646,7 +646,7 @@ function convertTheme(archive: SkinArchive, theme: Theme, folder: string, output
   if (codeView.length) writer.skin.appendSection("CandidateCodeView", codeView)
   const listText = listStyle("FORE_STYLE")?.color
   if (listText) writer.skin.appendSection("TextStyle_Text", [{ key: "TEXT_COLOR", value: listText }])
-  if (animations) convertAnimations(archive, theme, writer, folder, output, warnings)
+  if (animations) convertAnimations(archive, theme, writer, folder, output, warnings, op && collectBaiduBacklightOp(archive, theme, folder, statusName, output, op, warnings))
   writer.write()
 }
 
@@ -768,7 +768,9 @@ export async function convertBaiduToSsf(
     ["res", "port/res", "land/res"].some((root) => archive.isText(`${theme}/skin/${root}/default.css`)))
   if (!themes.length) throw new Error("皮肤缺少 res/default.css，无法转换")
   const dual = themes.length > 1
-  for (const theme of themes) convertTheme(archive, theme, dual ? `${SOGOU_WIDTH}/${STATUS[theme]}/` : `${SOGOU_WIDTH}/`, output, warnings, android, options.animations !== false, options.keySizes)
+  const op = IniDocument.parse("")
+  for (const theme of themes) convertTheme(archive, theme, dual ? `${SOGOU_WIDTH}/${STATUS[theme]}/` : `${SOGOU_WIDTH}/`, output, warnings, android, options.animations !== false, options.keySizes, op, dual ? STATUS[theme] : undefined)
+  if (op.sections().length) output.set("op.ini", strToU8(op.toString()))
 
   const name = infoValue(archive, "Name") || "百度皮肤"
   const author = infoValue(archive, "Author") ?? ""

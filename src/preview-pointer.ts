@@ -93,11 +93,13 @@ export function pointerDown(self: Preview, event: PointerEvent): void {
     holdTriggered: false,
     direction: "center",
   }
-  if (self.active.clearOnHold || hasHold(self, key)) {
+  const hasNativeHold = Boolean(self.drawnScene?.effects?.holdDuration?.(key.section, 0))
+  if (self.active.clearOnHold || hasHold(self, key) || hasNativeHold) {
     const active = self.active
     active.holdTimer = window.setTimeout(() => {
       if (self.active !== active) return
       active.direction = "hold"
+      if (hasNativeHold) void self.playAnimation(key, "hold")
       if (active.clearOnHold) {
         active.holdTriggered = true
         self.onEvent({ section: key.section, direction: "hold", code: "F48" })
@@ -303,6 +305,7 @@ export function pointerUp(self: Preview, event: PointerEvent, pointAt = () => se
     code,
     holdSymbols: direction === "hold" && !active.hintCellWidth ? key.holdSymbols : undefined,
   })
+  void self.playAnimation(key, "release")
   const release = () => {
     if (self.active !== active) return
     self.active = undefined

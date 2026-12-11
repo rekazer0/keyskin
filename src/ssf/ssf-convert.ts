@@ -22,18 +22,29 @@ export async function convertSsfDocument(
   const pkg = documentPackage(archive)
   if (format === "bda") {
     await report(0.2, "正在转换按键样式…")
-    const { convertSsfToBda } = await import("./ssf-to-bda.ts")
+    const [{ convertSsfToBda }, { applySsfBacklightToBda, hasSsfBacklight }] = await Promise.all([
+      import("./ssf-to-bda.ts"), import("./ssf-backlight-to-bda.ts"),
+    ])
     const { archive: converted, warnings } = convertSsfToBda(pkg, templates.bda)
-    if ([...pkg.files.keys()].some(path => /(^|\/)anim\.ini$/i.test(path))) {
-      await report(0.6, "正在转换按键动效…")
+    const hasAnim = [...pkg.files.keys()].some(path => /(^|\/)anim\.ini$/i.test(path))
+    const hasBacklight = hasSsfBacklight(pkg)
+    const extraWarnings: string[] = []
+    if (hasAnim) {
+      await report(0.55, "正在转换按键动效…")
       const [{ convertSsfToBaidu }, { applyLegacyBaiduMotion }] = await Promise.all([
         import("./ssf-to-baidu.ts"), import("../legacy-to-bda-motion.ts"),
       ])
-      const legacy = convertSsfToBaidu(pkg, templates.sogou, Number(pkg.resolution))
-      await report(0.85, "正在写入动效配置…")
-      const motionWarnings = applyLegacyBaiduMotion(legacy.archive, converted)
+      const legacy = convertSsfToBaidu(pkg, templates.sogou, Number(pkg.resolution), "bds", false, { backlight: false, opening: false })
+      await report(0.75, "正在写入动效配置…")
+      extraWarnings.push(...legacy.warnings, ...applyLegacyBaiduMotion(legacy.archive, converted))
+    }
+    if (hasBacklight) {
+      await report(0.85, "正在转换背光图片序列…")
+      applySsfBacklightToBda(pkg, converted, extraWarnings)
+    }
+    if (hasAnim || hasBacklight) {
       return { bytes: converted.toBytes(), warnings: [...new Set([
-        ...warnings.filter(warning => !warning.startsWith("按键动画（anim.ini）暂不转换")), ...legacy.warnings, ...motionWarnings,
+        ...warnings.filter(warning => !warning.startsWith("按键动画（anim.ini）暂不转换")), ...extraWarnings,
       ])] }
     }
     return { bytes: converted.toBytes(), warnings }

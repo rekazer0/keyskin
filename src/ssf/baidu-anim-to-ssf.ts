@@ -1,6 +1,11 @@
-// Legacy Baidu press effects mapped to Sogou's ObjectAnimator / decoration syntax.
+// Legacy Baidu press effects mapped to Sogou's ObjectAnimator / decoration syntax and op.ini backlight.
 import { IniDocument } from "../ini.ts"
+import { decodeGifRgbaFrames } from "../gif-encode.ts"
 import { legacyAnimationValueParts } from "../legacy-animation.ts"
+import { encodePng } from "../png-codec.ts"
+import type { SkinArchive } from "../skin.ts"
+import { createSsfBacklightClip, setSsfKeyBacklight, ssfBacklightBoardKind, ssfBacklightKeyCode } from "./ssf-backlight.ts"
+import type { SsfTheme } from "./ssf-package.ts"
 
 type Size = { width: number; height: number }
 type Picture = { file: string; width: number; height: number }
@@ -14,14 +19,16 @@ export class BaiduSsfMotion {
   private warnings: string[]
   private scale: number
   private picture: (style: string) => Picture | undefined
+  private handledGifs?: ReadonlySet<string>
   constructor(animations: IniDocument, styles: IniDocument, warnings: string[], scale: number,
-    picture: (style: string) => Picture | undefined, output: IniDocument) {
+    picture: (style: string) => Picture | undefined, output: IniDocument, handledGifs?: ReadonlySet<string>) {
     this.animations = animations
     this.styles = styles
     this.warnings = warnings
     this.scale = scale
     this.picture = picture
     this.output = output
+    this.handledGifs = handledGifs
     this.next = output.sections().length
   }
 
@@ -62,7 +69,10 @@ export class BaiduSsfMotion {
         pivot: [...pivots][0], objects: children.flatMap(child => child.objects) }
     }
     if (get("ANIM_PATH") !== undefined || get("SOURCE_FILE") !== undefined || get("CATEGORY") === "2") {
-      this.warnings.push(`${section} 的 GIF 帧动画在搜狗按键动效中没有等价字段，已跳过：${get("ANIM_PATH") ?? get("SOURCE_FILE") ?? "未指定文件"}`)
+      const file = (get("ANIM_PATH") ?? get("SOURCE_FILE"))?.trim()
+      if (!file || !this.handledGifs?.has(file)) {
+        this.warnings.push(`${section} 的 GIF 帧动画在搜狗按键动效中没有等价字段，已跳过：${file ?? "未指定文件"}`)
+      }
       return { objects: [] }
     }
     if (get("CATEGORY") === "3" || get("PARTICLE_IMAGE") !== undefined) return { objects: this.particles(section, size) }
@@ -155,34 +165,174 @@ export class BaiduSsfMotion {
 
   press(layout: IniDocument, section: string, size: Size, board: Size): string | undefined {
     const fields: Record<string, string> = {}
-    const decorations: string[] = []
+    const downDecorations: string[] = []
+    const upDecorations: string[] = []
     const convertedAnimations = new Map<string, ReturnType<BaiduSsfMotion["animation"]>>()
+    const convertById = (animation: string, bucket: string[]) => {
+      let converted = convertedAnimations.get(animation)
+      if (!converted) {
+        converted = this.animation(animation, size, board)
+        convertedAnimations.set(animation, converted)
+        bucket.push(...converted.objects)
+      }
+      return converted
+    }
     for (const [field, slot] of [["BACK_ANIM_STYLE", "BG_ANIM"], ["FORE_ANIM_STYLE", "FG_ANIM"]] as const) {
       const style = layout.get(section, field) ?? layout.get(section, "ANIM_STYLE") ?? layout.get(section, field === "BACK_ANIM_STYLE" ? "BACK_STYLE" : "FORE_STYLE")
       const ids = (style ?? "").split(",").map(value => value.trim()).filter(Boolean)
-      const parts = ids.flatMap(id => {
-        const animation = this.styles.get(`STYLE${id}`, "PRESS_ANIM")?.trim()
-        for (const event of ["RELEASE_ANIM", "SHOW_ANIM", "HIDE_ANIM", "FIRST_PRESS_PANEL_ANIM"]) {
+      const downParts: Array<ReturnType<BaiduSsfMotion["animation"]>> = []
+      const upParts: Array<ReturnType<BaiduSsfMotion["animation"]>> = []
+      for (const id of ids) {
+        for (const event of ["SHOW_ANIM", "HIDE_ANIM", "FIRST_PRESS_PANEL_ANIM"]) {
           if (this.styles.get(`STYLE${id}`, event)) this.warnings.push(`STYLE${id} 的 ${event} 在搜狗按键动效中没有等价触发方式`)
         }
-        if (!animation) return []
-        let converted = convertedAnimations.get(animation)
-        if (!converted) {
-          converted = this.animation(animation, size, board)
-          convertedAnimations.set(animation, converted)
-          decorations.push(...converted.objects)
+        const pressAnim = this.styles.get(`STYLE${id}`, "PRESS_ANIM")?.trim()
+        if (pressAnim) {
+          const converted = convertById(pressAnim, downDecorations)
+          if (converted.animation) downParts.push(converted)
         }
-        return converted.animation ? [converted] : []
-      })
-      if (!parts.length) continue
-      if (field === "FORE_ANIM_STYLE" && parts.length > 1) this.warnings.push("百度独立前景层动画在搜狗合并为一层播放")
-      const objects = parts.map(part => this.add("Anim_Obj", { ANIM: part.animation! }))
-      fields[slot] = this.add("Animation", { DOWN_ANIM_OBJ: objects.join(","), ANCHOR: String(parts[0].pivot ?? 0) })
+        const releaseAnim = this.styles.get(`STYLE${id}`, "RELEASE_ANIM")?.trim()
+        if (releaseAnim) {
+          const converted = convertById(releaseAnim, upDecorations)
+          if (converted.animation) upParts.push(converted)
+        }
+      }
+      if (!downParts.length && !upParts.length) continue
+      if (field === "FORE_ANIM_STYLE" && (downParts.length > 1 || upParts.length > 1)) this.warnings.push("百度独立前景层动画在搜狗合并为一层播放")
+      const animFields: Record<string, string> = { ANCHOR: String((downParts[0] ?? upParts[0]).pivot ?? 0) }
+      if (downParts.length) animFields.DOWN_ANIM_OBJ = downParts.map(part => this.add("Anim_Obj", { ANIM: part.animation! })).join(",")
+      if (upParts.length) animFields.UP_ANIM_OBJ = upParts.map(part => this.add("Anim_Obj", { ANIM: part.animation! })).join(",")
+      fields[slot] = this.add("Animation", animFields)
     }
-    if (decorations.length) {
-      fields.DECO_ANIM = this.add("Animation", { DOWN_ANIM_OBJ: decorations.join(",") })
+    if (downDecorations.length || upDecorations.length) {
+      const decoFields: Record<string, string> = {}
+      if (downDecorations.length) decoFields.DOWN_ANIM_OBJ = downDecorations.join(",")
+      if (upDecorations.length) decoFields.UP_ANIM_OBJ = upDecorations.join(",")
+      fields.DECO_ANIM = this.add("Animation", decoFields)
       fields.DECO_ANIM_NUMBER = "-1"
     }
     return Object.keys(fields).length ? this.add("Anim_Style", fields) : undefined
   }
+}
+
+function collectFrameFiles(animations: IniDocument, id: string, seen = new Set<string>()): string[] {
+  const section = `ANIM${id.trim()}`
+  if (!id.trim() || seen.has(section) || seen.size >= 32 || !animations.hasSection(section)) return []
+  seen.add(section)
+  const build = animations.get(section, "BUILD_LIST")?.trim()
+  if (build) return build.split(",").flatMap((child) => collectFrameFiles(animations, child, seen))
+  const file = (animations.get(section, "ANIM_PATH") ?? animations.get(section, "SOURCE_FILE"))?.trim()
+  if (file && (animations.get(section, "CATEGORY")?.trim() === "2" || animations.get(section, "ANIM_PATH") !== undefined)) return [file]
+  return []
+}
+
+function mergedIni(archive: SkinArchive, paths: readonly string[]): IniDocument {
+  const result = IniDocument.parse("")
+  for (const path of paths) {
+    if (!archive.isText(path)) continue
+    const doc = IniDocument.parse(archive.getText(path))
+    for (const section of doc.sections()) {
+      if (!result.hasSection(section)) result.appendSection(section, [])
+      for (const { key, value } of doc.entries(section)) result.set(section, key, value)
+    }
+  }
+  return result
+}
+
+/**
+ * Extracts Baidu `CATEGORY=2` GIF key press animations and `[PANEL] SHOW_ANIM` opening clips into
+ * Sogou `op.ini` (`[KeyBackgroundAnimationInfo]` + `[OpInfo]`). Returns the set of GIF filenames
+ * successfully converted to backlight so `BaiduSsfMotion` does not warn that they were skipped.
+ */
+export function collectBaiduBacklightOp(
+  archive: SkinArchive,
+  theme: SsfTheme,
+  folder: string,
+  statusName: string | undefined,
+  output: Map<string, Uint8Array>,
+  op: IniDocument,
+  warnings: string[],
+): Set<string> {
+  const handled = new Set<string>()
+  const prefix = `${theme}/skin/port/`
+  const animDoc = mergedIni(archive, [`${theme}/skin/res/anim.ini`, `${prefix}res/anim.ini`])
+  const cssDoc = mergedIni(archive, [`${theme}/skin/res/default.css`, `${prefix}res/default.css`])
+  if (!animDoc.sections().length) return handled
+
+  const readFile = (name: string): Uint8Array | undefined =>
+    archive.getBytes(`${prefix}res/${name}`) ?? archive.getBytes(`${theme}/skin/res/${name}`)
+
+  const clipByFile = new Map<string, string>()
+  let clipIndex = 0
+  const ensureGifClip = (file: string): string | undefined => {
+    if (clipByFile.has(file)) return clipByFile.get(file)
+    if (!/\.gif$/i.test(file)) return undefined
+    const bytes = readFile(file)
+    if (!bytes) return undefined
+    const frames = decodeGifRgbaFrames(bytes)
+    if (!frames.length) return undefined
+    const id = ++clipIndex
+    const frameNames: string[] = []
+    let totalDelay = 0
+    for (const [index, frame] of frames.entries()) {
+      const name = `bg_anim_${id}_${index + 1}.png`
+      output.set(`${folder}${name}`, encodePng(frame.image))
+      frameNames.push(name)
+      totalDelay += frame.delayMs
+    }
+    const avgDelay = Math.max(10, Math.round(totalDelay / frames.length))
+    const clipSection = createSsfBacklightClip(op, theme, { statusName, timeDelay: avgDelay, frames: frameNames })
+    clipByFile.set(file, clipSection)
+    handled.add(file)
+    return clipSection
+  }
+
+  const layouts = archive.names().filter((path) => path.startsWith(prefix) && /^[^/]+\.ini$/.test(path.slice(prefix.length)) && !path.endsWith("/gen.ini"))
+  for (const path of layouts) {
+    const layoutName = path.slice(prefix.length, -4)
+    const board = ssfBacklightBoardKind(layoutName)
+    if (!board) continue
+    const layout = IniDocument.parse(archive.getText(path))
+    for (const section of layout.sections().filter((name) => /^KEY\d+$/.test(name))) {
+      const action = layout.get(section, "CENTER")?.trim()
+      if (!action) continue
+      const keyCode = ssfBacklightKeyCode(layoutName, action)
+      if (keyCode === undefined) continue
+      const styleIds = [layout.get(section, "BACK_ANIM_STYLE"), layout.get(section, "ANIM_STYLE"), layout.get(section, "BACK_STYLE")]
+        .flatMap((value) => (value ?? "").split(",").map((part) => part.trim()).filter(Boolean))
+      for (const styleId of styleIds) {
+        const animId = cssDoc.get(`STYLE${styleId}`, "PRESS_ANIM")?.trim()
+        if (!animId) continue
+        const files = collectFrameFiles(animDoc, animId)
+        const clip = files.map(ensureGifClip).find(Boolean)
+        if (clip) {
+          setSsfKeyBacklight(op, theme, board, keyCode, clip, statusName)
+          break
+        }
+      }
+    }
+  }
+  if (handled.size) warnings.push("按键 GIF 帧动画已展开为 PNG 序列并写入搜狗 op.ini 背光动效")
+
+  // Opening animation: `[PANEL] ANIM_STYLE` → `SHOW_ANIM` → `CATEGORY=2` file.
+  const gen = archive.isText(`${prefix}gen.ini`) ? IniDocument.parse(archive.getText(`${prefix}gen.ini`)) : undefined
+  const panelStyle = gen?.get("PANEL", "ANIM_STYLE")?.trim()
+  const showId = panelStyle ? cssDoc.get(`STYLE${panelStyle}`, "SHOW_ANIM")?.trim() : undefined
+  const openingFile = showId ? collectFrameFiles(animDoc, showId)[0] : undefined
+  const openingBytes = openingFile ? readFile(openingFile) : undefined
+  if (openingFile && openingBytes) {
+    const baseName = openingFile.split("/").pop()!
+    output.set(`default/res/${baseName}`, openingBytes)
+    const startSection = theme === "dark" ? "StartItem2" : "StartItem1"
+    const existing = (op.get("OpInfo", "pop_start_item") ?? "").split(",").map((part) => part.trim()).filter(Boolean)
+    const next = [...new Set([...existing, startSection])]
+    if (!op.hasSection("OpInfo")) op.appendSection("OpInfo", [{ key: "pop_start_times", value: "2" }, { key: "pop_start_item", value: next.join(",") }])
+    else op.set("OpInfo", "pop_start_item", next.join(","))
+    const entries = [{ key: "pic_path", value: baseName }, ...(statusName ? [{ key: "time_status", value: statusName }] : [])]
+    if (!op.hasSection(startSection)) op.appendSection(startSection, entries)
+    else op.set(startSection, "pic_path", baseName)
+    handled.add(openingFile)
+  }
+
+  return handled
 }

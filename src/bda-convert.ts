@@ -1,13 +1,15 @@
 import { strToU8 } from "fflate"
-import { bdaAppearancePath, bdaConfigPath, bdaLayoutDocument, bdaStyleID, bdaPanelKeyName, type BdaAnimation, type BdaImageAtom, type BdaPanel, type BdaResource, type BdaStyleRef } from "./bda.ts"
+import { bdaAppearancePath, bdaConfigPath, bdaLayoutDocument, bdaStyleID, bdaPanelKeyName, type BdaAnimation, type BdaImageAnimation, type BdaImageAtom, type BdaPanel, type BdaResource, type BdaStyleRef } from "./bda.ts"
 import { bdaColorHex } from "./bda-resolver.ts"
 import { decodeBdaAnimation, decodeBdaAppearance, decodeBdaSoundConfig } from "./bda-decode.ts"
+import { encodeAnimatedGif } from "./gif-encode.ts"
+import { decodePng } from "./png-codec.ts"
 import { buildLegacyMotion, legacyMotionIni, legacyStyleProp, type LegacyMotionBinding, type LegacyStyleProp } from "./bda-motion.ts"
 import { IniDocument } from "./ini.ts"
 import { scaleIniDocument } from "./panel-tools.ts"
 import { SkinArchive } from "./skin.ts"
 import { soundPathForFilename } from "./sound-paths.ts"
-import { pngSize } from "./png-size.ts"
+import { isPng, pngSize } from "./png-size.ts"
 import { resolveFontReference } from "./font-files.ts"
 
 /** Sound styles sit above the image/color/text ranges used by bdaStyleID. */
@@ -380,15 +382,46 @@ export function convertBdaArchive(source: SkinArchive, base: SkinArchive, format
         ])
       }
 
-      const motion = buildLegacyMotion(animation, { imageStyle: particleStyle, animationPath: animationFile, randomize: format === "bds" })
+      const convertedSequences = new Set<string>()
+      const sequenceGif = (effect: BdaImageAnimation): string | undefined => {
+        const frames: Array<{ image: ReturnType<typeof decodePng>; delayMs: number }> = []
+        for (const frame of effect.sequence.frames) {
+          const id = frame.resourceID?.trim()
+          if (!id) continue
+          const file = id.replace(/\.png$/i, "")
+          const path = [
+            `${theme}/skin/${orientation}/res/${id}`,
+            `${theme}/skin/res/${id}`,
+            `${theme}/skin/${orientation}/res/${file}.png`,
+            `${theme}/skin/res/${file}.png`,
+          ].find((candidate) => source.getBytes(candidate))
+          const bytes = path && source.getBytes(path)
+          if (!bytes || !isPng(bytes)) continue
+          try {
+            frames.push({ image: decodePng(bytes), delayMs: Math.max(16, frame.duration ?? 33) })
+          } catch {
+            // Skip malformed frame.
+          }
+        }
+        if (!frames.length) return
+        const safeName = effect.key.replace(/[^a-z0-9_-]/gi, "_").toLowerCase()
+        const filename = `bda_seq_${safeName}.gif`
+        const gifBytes = encodeAnimatedGif(frames, { maxSize: 180 })
+        output.set(`${targetPrefix}res/${filename}`, gifBytes)
+        output.set(`${theme}/skin/res/${filename}`, gifBytes)
+        convertedSequences.add(effect.key)
+        return filename
+      }
+      const motion = buildLegacyMotion(animation, { imageStyle: particleStyle, animationPath: animationFile, sequenceGif, randomize: format === "bds" })
       for (const warning of motion.warnings) warnings.push(`${theme}/${orientation}：${warning}`)
       const motionIni = legacyMotionIni(motion)
       if (motionIni) output.set(`${targetPrefix}res/anim.ini`, strToU8(motionIni))
       if (bdaConfigPath(source, theme, orientation, "lightAnimation")) {
         warnings.push(`${theme}/${orientation} 的轻量动画（lightAnimationConfig）旧版没有对应格式，已跳过`)
       }
-      if (animation.sequences.size) {
-        warnings.push(`${theme}/${orientation} 的 ${animation.sequences.size} 个序列帧动画已降级为首帧静态图`)
+      const unconvertedSequences = [...animation.sequences.keys()].filter((key) => !convertedSequences.has(key))
+      if (unconvertedSequences.length) {
+        warnings.push(`${theme}/${orientation} 的 ${unconvertedSequences.length} 个序列帧动画已降级为首帧静态图`)
       }
 
       // 把 BDA 的目标/作用域绑定到旧版 CSS 用到的样式上。

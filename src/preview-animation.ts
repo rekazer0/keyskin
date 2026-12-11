@@ -44,9 +44,16 @@ type LegacyParticleFrame = {
   opacity: number
 }
 
+export type LegacyFrameClip = {
+  file: string
+  delay: number
+  repeat: number
+}
+
 type LegacyAnimationEffect = {
   frames: LegacyAnimationFrame[]
   particles: LegacyParticleEmitter[]
+  clips: LegacyFrameClip[]
   parallel: boolean
   removeOnFinish: boolean
 }
@@ -214,11 +221,19 @@ export function parseLegacyAnimation(
     const parallel = animations.get(build, "BUILD_METHOD") === "0"
     let start = 0
     const particles: LegacyParticleEmitter[] = []
+    const clips: LegacyFrameClip[] = []
     const frames = ids.flatMap((id) => {
       const frame = `ANIM${id}`
       const particle = parseLegacyParticleEmitter(animations, frame)
       if (particle) {
         particles.push(particle)
+        return []
+      }
+      const clipFile = (animations.get(frame, "ANIM_PATH") ?? animations.get(frame, "SOURCE_FILE"))?.trim()
+      if (clipFile && (animations.get(frame, "CATEGORY")?.trim() === "2" || animations.get(frame, "ANIM_PATH") !== undefined)) {
+        const repeatRaw = animations.get(frame, "REPEAT_CNT")?.trim()
+        const repeat = repeatRaw?.toLowerCase() === "inf" ? 1 : Math.max(1, Number(repeatRaw) || 1)
+        clips.push({ file: clipFile, delay: Math.max(0, Number(animations.get(frame, "DELAY")) || 0), repeat })
         return []
       }
       const type = animations.get(frame, "TYPE")?.trim()
@@ -269,8 +284,8 @@ export function parseLegacyAnimation(
       if (!parallel) start += delay + animationDuration(parsed)
       return [parsed]
     })
-    if (frames.length || particles.length) {
-      result.set(styleID, { frames, particles, parallel, removeOnFinish: animations.get(build, "REMOVE")?.trim() === "1" })
+    if (frames.length || particles.length || clips.length) {
+      result.set(styleID, { frames, particles, clips, parallel, removeOnFinish: animations.get(build, "REMOVE")?.trim() === "1" })
     }
   }
   return result

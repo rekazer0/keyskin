@@ -33,19 +33,34 @@ export type Track = {
 /** Opacity 0..1, rotation in degrees, translation in scene units, pivot as a share of the target. */
 export type Motion = { scale?: Pair; translation?: Pair; rotation?: number; opacity?: number; pivot?: Pair }
 
-/** An image an animation draws over the keys, with its own motion. `slot` pairs a press clip with the show clip it replaces. */
-export type SceneSprite = { visual: Visual; rect: Rect; motion?: Motion; slot?: number; overlay?: boolean }
+/** An image or custom paint layer an animation draws over (or under, when `underlay`) the keys, with its own motion. `slot` pairs a press clip with the show clip it replaces. */
+export type SceneSprite = {
+  visual?: Visual
+  rect: Rect
+  motion?: Motion
+  slot?: number
+  overlay?: boolean
+  underlay?: boolean
+  paint?: (context: CanvasRenderingContext2D, rect: Rect) => void
+}
 
 /** A key's motion `elapsed` ms into its press: its background, each foreground group, the sprites it throws. */
-export type KeyMotion = { back?: Motion; fore: Array<Motion | undefined>; sprites: SceneSprite[] }
+export type KeyMotion = { back?: Motion; fore: Array<Motion | undefined>; sprites: SceneSprite[]; pressedArtwork?: boolean }
 
-type PressState = { section: string; elapsed: number; seed: number }
+export type PressEventRecord = { section: string; startedAt: number; seed: number }
+export type PressState = { section: string; elapsed: number; seed: number; now?: number; history?: readonly PressEventRecord[] }
 
 export type SceneEffects = {
   /** How long pressing `section` animates, in ms (0: not at all). */
   pressDuration(section: string, seed: number): number
   press(section: string, elapsed: number, seed: number): KeyMotion
-  /** Sprites over the panel `elapsed` ms after it showed, with `press` running; none without it. */
+  /** Optional release (`UP_ANIM_OBJ` / Palm `s_5["2"]`) animation on key-up. */
+  releaseDuration?(section: string, seed: number): number
+  release?(section: string, elapsed: number, seed: number): KeyMotion
+  /** Optional hold (Palm `s_5["5"]`) animation on long-press. */
+  holdDuration?(section: string, seed: number): number
+  hold?(section: string, elapsed: number, seed: number): KeyMotion
+  /** Sprites over or under the panel `elapsed` ms after it showed, with `press` running; none without it. */
   panel?(elapsed: number, press?: PressState): SceneSprite[]
 }
 
@@ -92,7 +107,10 @@ export function withMotion(context: CanvasRenderingContext2D, rect: Rect, motion
 }
 
 export function drawSprite(context: CanvasRenderingContext2D, sprite: SceneSprite): void {
-  withMotion(context, sprite.rect, sprite.motion, () => drawVisual(context, sprite.visual, sprite.rect, true))
+  withMotion(context, sprite.rect, sprite.motion, () => {
+    if (sprite.paint) sprite.paint(context, sprite.rect)
+    else if (sprite.visual) drawVisual(context, sprite.visual, sprite.rect, true)
+  })
 }
 
 /** Android's interpolators by Sogou's INTERPOLATOR code (`f0`: 1 accelerate … 8 its own cubic Bézier). */
@@ -144,7 +162,11 @@ export type Frame = { visual: Visual; duration: number }
 // Decoded once per file: a press refreshes the preview, which must not decode its clips again.
 const decoded = new WeakMap<Uint8Array, Promise<Frame[]>>()
 
-/** Decodes animated WebP or GIF when supported, with a still-image fallback. */
+export function animatedImageMimeType(path: string): "image/gif" | "image/png" | "image/webp" {
+  return /\.gif$/i.test(path) ? "image/gif" : /\.png$/i.test(path) ? "image/png" : "image/webp"
+}
+
+/** Decodes animated WebP or GIF, with a still-image fallback. */
 export function decodeFrames(bytes: Uint8Array, type: string): Promise<Frame[]> {
   let frames = decoded.get(bytes)
   if (!frames) decoded.set(bytes, frames = decode(bytes, type))
@@ -156,7 +178,7 @@ async function decode(bytes: Uint8Array, type: string): Promise<Frame[]> {
     let decoder: ImageDecoder | undefined
     const frames: Frame[] = []
     try {
-      decoder = new ImageDecoder({ data: bytes, type })
+      decoder = new ImageDecoder({ data: bytes, type, preferAnimation: true })
       await decoder.tracks.ready
       const count = decoder.tracks.selectedTrack?.frameCount ?? 1
       for (let index = 0; index < count; index++) {
@@ -180,16 +202,23 @@ async function decode(bytes: Uint8Array, type: string): Promise<Frame[]> {
     const frames = await decodeGifFrames(bytes).catch(() => [])
     if (frames.length) return frames
   }
+  if (type === "image/webp" && typeof OffscreenCanvas !== "undefined") {
+    const { decodeWebpFrames } = await import("./webp-frames.ts")
+    const frames = await decodeWebpFrames(bytes).catch(() => [])
+    if (frames.length) return frames
+  }
   const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type })).catch(() => undefined)
   return bitmap ? [{ visual: { image: bitmap, source: [0, 0, bitmap.width, bitmap.height] }, duration: 100 }] : []
 }
 
 /** The frame showing `elapsed` ms into `passes` plays of `frames`; none before or after them. */
-export function frameAt(frames: readonly Frame[], elapsed: number, passes: number): Visual | undefined {
+export function frameAt(frames: readonly Frame[], elapsed: number, passes: number, alternate = false): Visual | undefined {
   const total = frames.reduce((sum, frame) => sum + frame.duration, 0)
   if (elapsed < 0 || !frames.length) return
   if (elapsed >= total * passes) return
+  const pass = total > 0 ? Math.floor(elapsed / total) : 0
   let local = total > 0 ? elapsed % total : 0
+  if (alternate && pass % 2 === 1) local = Math.max(0, total - local - 0.001)
   for (const frame of frames) {
     if (local < frame.duration) return frame.visual
     local -= frame.duration

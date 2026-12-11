@@ -1,5 +1,6 @@
 import { unzlibSync, zlibSync } from "fflate"
 import { isPng } from "./png-size.ts"
+import { crc32 } from "./zip-write.ts"
 
 export type RgbaImage = { width: number; height: number; data: Uint8Array }
 
@@ -147,18 +148,6 @@ export function decodePng(bytes: Uint8Array): RgbaImage {
     }
   }
   return { width, height, data: output }
-}
-
-const CRC_TABLE = Array.from({ length: 256 }, (_, index) => {
-  let value = index
-  for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1
-  return value >>> 0
-})
-
-function crc32(bytes: Uint8Array): number {
-  let value = 0xffffffff
-  for (const byte of bytes) value = CRC_TABLE[(value ^ byte) & 0xff] ^ (value >>> 8)
-  return (value ^ 0xffffffff) >>> 0
 }
 
 function chunk(type: string, body: Uint8Array): Uint8Array {

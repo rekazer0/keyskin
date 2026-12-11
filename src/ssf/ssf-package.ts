@@ -164,7 +164,8 @@ export class SsfPackage {
     let document = this.documents.get(path)
     if (!document) {
       const bytes = this.files.get(path)
-      document = IniDocument.parse(bytes ? decodeSsfText(bytes) : "")
+      // Sogou's phoneSkin.ini often appends later overrides of the same section; last definition wins.
+      document = IniDocument.parse(bytes ? decodeSsfText(bytes) : "", "last")
       this.documents.set(path, document)
     }
     return document

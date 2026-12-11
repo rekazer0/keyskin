@@ -1,0 +1,215 @@
+// Converts Sogou `op.ini` `[KeyBackgroundAnimationInfo]` directly into native BDA `ImageAnimation`
+// sequences (protobuf field 9) with full 8-bit RGBA PNG frames and exact `time_delay` durations,
+// bound to each matching BDA key's background (`scope=1`) on press (`event=1`).
+
+import { bdaPanelKeyName } from "../bda.ts"
+import { decodeBdaAppearanceUncached } from "../bda-decode.ts"
+import { encodedField, encodeVarint, join, rawFields, rawString } from "../bda-encode.ts"
+import { decodePng, encodePng, resizeImage } from "../png-codec.ts"
+import { isPng } from "../png-size.ts"
+import type { SkinArchive } from "../skin.ts"
+import { parseSsfBacklight, parseSsfVideoBackground, ssfBacklightKeyCode } from "./ssf-backlight.ts"
+import type { SsfPackage } from "./ssf-package.ts"
+
+const MAX_BDA_BACKLIGHT_SIZE = 240
+const integer = (field: number, value: number) => encodedField(field, 0, encodeVarint(value))
+const text = (field: number, value: string) => encodedField(field, 2, new TextEncoder().encode(value))
+const message = (field: number, bytes: Uint8Array) => encodedField(field, 2, bytes)
+const mapEntry = (key: string, bytes: Uint8Array) => join([text(1, key), message(2, bytes)])
+
+/** `KEY_Q` → `q`, `KEY_F36_S2` → `F36` (same mapping as `ssf-to-bda.ts`). */
+function bdaKeyAction(name: string): string {
+  const action = name.replace(/^KEY_/, "").replace(/_S\d+$/, "")
+  return /^[A-Z]$/.test(action) ? action.toLowerCase() : action
+}
+
+/** Merges Sogou `op.ini` backlight clips and video background into `bda`'s `animationConfig`. */
+export function applySsfBacklightToBda(pkg: SsfPackage, bda: SkinArchive, warnings: string[]): boolean {
+  let wroteBacklight = false
+  let wroteVideo = false
+  for (const theme of pkg.themes.keys()) {
+    const config = parseSsfBacklight(pkg, theme)
+    const activeClips = config ? [...config.clips.values()].filter((clip) => !clip.noop && clip.framePaths.length > 0) : []
+    const videoConfig = parseSsfVideoBackground(pkg, theme)
+    const videoBytes = videoConfig?.resolvedPath ? pkg.files.get(videoConfig.resolvedPath) : undefined
+    if (!activeClips.length && !videoBytes) continue
+
+    const resourceIds = new Map<string, string>()
+    let nextResource = 1
+    const storePng = (archivePath: string): string | undefined => {
+      const existing = resourceIds.get(archivePath)
+      if (existing) return existing
+      const raw = pkg.files.get(archivePath)
+      if (!raw || !isPng(raw)) return undefined
+      let outBytes = raw
+      try {
+        const decoded = decodePng(raw)
+        if (Math.max(decoded.width, decoded.height) > MAX_BDA_BACKLIGHT_SIZE) {
+          const scale = MAX_BDA_BACKLIGHT_SIZE / Math.max(decoded.width, decoded.height)
+          outBytes = encodePng(resizeImage(decoded, Math.max(1, Math.round(decoded.width * scale)), Math.max(1, Math.round(decoded.height * scale))))
+        }
+      } catch {
+        return undefined
+      }
+      let id: string
+      do { id = `ssf_bg_${nextResource++}.png` } while (bda.getBytes(`${theme}/skin/res/${id}`))
+      bda.setBytes(`${theme}/skin/res/${id}`, outBytes)
+      resourceIds.set(archivePath, id)
+      return id
+    }
+
+    const encodedClips = new Map<string, { effectKey: string; entryBytes: Uint8Array }>()
+    for (const clip of activeClips) {
+      const frameFields: Uint8Array[] = []
+      for (const path of clip.framePaths) {
+        const id = storePng(path)
+        if (!id) continue
+        const resource = join([integer(1, 0), text(2, id)])
+        frameFields.push(message(5, join([message(1, resource), integer(2, clip.timeDelay)])))
+      }
+      if (!frameFields.length) continue
+      const effectKey = `ssf_bg_${clip.section}`
+      const body = join([
+        integer(1, 1), // repeatCount = 1
+        integer(2, 0), // repeatMode = 0
+        integer(4, 1), // removeOnFinish = true
+        ...frameFields,
+        integer(6, 0), // loopForever = false
+        integer(7, 0), // startRepeatFrame = 0
+      ])
+      encodedClips.set(clip.section, { effectKey, entryBytes: message(9, mapEntry(effectKey, body)) })
+    }
+
+    let encodedVideo: { effectKey: string; entryBytes: Uint8Array } | undefined
+    if (videoBytes && videoConfig?.resolvedPath) {
+      const ext = videoConfig.resolvedPath.match(/\.[^.]+$/)?.[0]?.toLowerCase() || ".mp4"
+      let videoResId = `ssf_video_bg${ext}`
+      let suffix = 1
+      while (bda.getBytes(`${theme}/skin/res/${videoResId}`)) videoResId = `ssf_video_bg_${++suffix}${ext}`
+      bda.setBytes(`${theme}/skin/res/${videoResId}`, videoBytes)
+      const placeholderId = videoConfig.keyboardBgPath ? storePng(videoConfig.keyboardBgPath) : undefined
+      const effectKey = `ssf_video_${videoConfig.section}`
+      const videoResource = join([integer(1, 0), text(2, videoResId)])
+      const videoBody = join([
+        integer(1, 0), // repeatCount = 0 (loop)
+        integer(2, 0), // removeOnFinish = false
+        message(3, videoResource),
+        ...(placeholderId ? [message(5, join([integer(1, 0), text(2, placeholderId)]))] : []),
+      ])
+      encodedVideo = { effectKey, entryBytes: message(13, mapEntry(effectKey, videoBody)) }
+    }
+    if (!encodedClips.size && !encodedVideo) continue
+
+    for (const orientation of ["port", "land"] as const) {
+      const appearancePath = `${theme}/skin/${orientation}/appearanceConfig`
+      const appearanceBytes = bda.getBytes(appearancePath)
+      if (!appearanceBytes) continue
+      const appearance = decodeBdaAppearanceUncached(appearanceBytes)
+
+      // Map BDA key targets (`KEY_Q`, `KEY_ABC`, ...) to their backlight clip.
+      const targetClips = new Map<string, string>()
+      if (config && encodedClips.size) {
+        for (const [panelName, panel] of appearance.panels) {
+          const boardKind = /^py_14/i.test(panelName) ? "14key"
+            : /^(?:py_9|en_9|num_9|bh|big_9|cantonese_9)/i.test(panelName) ? "9key"
+            : /^(?:py_26|en_26|num_26|def_26|cantonese_26)/i.test(panelName) ? "26key"
+            : undefined
+          if (!boardKind) continue
+          const keyMap = config.keyMaps[boardKind]
+          if (!keyMap.size) continue
+          for (const keyName of panel.keys.keys()) {
+            const action = bdaKeyAction(keyName)
+            const code = ssfBacklightKeyCode(panelName, action)
+            const clipSection = code !== undefined ? keyMap.get(code) : undefined
+            if (!clipSection || !encodedClips.has(clipSection)) continue
+            const canonicalTarget = bdaPanelKeyName(action) ?? keyName
+            if (panel.keys.has(canonicalTarget) && !targetClips.has(canonicalTarget)) {
+              targetClips.set(canonicalTarget, clipSection)
+            } else if (!targetClips.has(keyName)) {
+              targetClips.set(keyName, clipSection)
+            }
+          }
+        }
+      }
+      const videoPanels = encodedVideo ? [...appearance.panels.keys()] : []
+      if (!targetClips.size && !videoPanels.length) continue
+
+      const animPath = `${theme}/skin/${orientation}/animationConfig`
+      const existingBytes = bda.getBytes(animPath) ?? new Uint8Array()
+      const existingFields = rawFields(existingBytes)
+      const existingTargets = new Map<string, Uint8Array>()
+      const keptRootFields: Uint8Array[] = []
+      let hasDesignWidth = false
+      for (const field of existingFields) {
+        if (field.number === 12) hasDesignWidth = true
+        if (field.number === 1 && field.bytes) {
+          const entry = rawFields(field.bytes)
+          const target = rawString(entry.find((item) => item.number === 1))
+          const value = entry.find((item) => item.number === 2)?.bytes ?? new Uint8Array()
+          if (target) {
+            existingTargets.set(target, value)
+            continue
+          }
+        }
+        keptRootFields.push(existingBytes.slice(field.start, field.end))
+      }
+
+      const usedEffects = new Set<string>()
+      for (const [target, clipSection] of targetClips) {
+        const effect = encodedClips.get(clipSection)!
+        usedEffects.add(clipSection)
+        // scope=1 (background), complexKind=1 (image sequence), event=1 (press)
+        const binding = message(1, join([
+          integer(1, 1),
+          integer(3, 1),
+          text(4, effect.effectKey),
+          integer(5, 1),
+        ]))
+        const prior = existingTargets.get(target)
+        existingTargets.set(target, prior ? join([prior, binding]) : binding)
+      }
+      if (encodedVideo) {
+        for (const panelName of videoPanels) {
+          // scope=1 (background), complexKind=4 (video), event=3 (show)
+          const binding = message(1, join([
+            integer(1, 1),
+            integer(3, 4),
+            text(4, encodedVideo.effectKey),
+            integer(5, 3),
+          ]))
+          const prior = existingTargets.get(panelName)
+          existingTargets.set(panelName, prior ? join([prior, binding]) : binding)
+        }
+        wroteVideo = true
+      }
+
+      const outParts: Uint8Array[] = [
+        ...(!hasDesignWidth ? [integer(12, appearance.designWidth ?? 1080)] : []),
+        ...keptRootFields,
+        ...[...usedEffects].map((clipSection) => encodedClips.get(clipSection)!.entryBytes),
+        ...(encodedVideo && videoPanels.length ? [encodedVideo.entryBytes] : []),
+        ...[...existingTargets].map(([target, value]) => message(1, mapEntry(target, value))),
+      ]
+      bda.setBytes(animPath, join(outParts))
+      if (usedEffects.size) wroteBacklight = true
+    }
+  }
+  if (wroteBacklight) {
+    warnings.push("按键背光动效（op.ini）已转换为 BDA 原生图片序列动效，播放范围与真机按键背景一致")
+  }
+  if (wroteVideo) {
+    warnings.push("动态视频背景（op.ini）已转换为 BDA 原生视频动效")
+  }
+  return wroteBacklight || wroteVideo
+}
+
+/** Whether `pkg` contains an `op.ini` with active backlight clips or video background. */
+export function hasSsfBacklight(pkg: SsfPackage): boolean {
+  for (const theme of pkg.themes.keys()) {
+    const config = parseSsfBacklight(pkg, theme)
+    if (config && [...config.clips.values()].some((clip) => !clip.noop && clip.framePaths.length > 0)) return true
+    const video = parseSsfVideoBackground(pkg, theme)
+    if (video?.resolvedPath && pkg.files.has(video.resolvedPath)) return true
+  }
+  return false
+}

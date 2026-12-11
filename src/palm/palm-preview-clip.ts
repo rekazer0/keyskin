@@ -194,13 +194,13 @@ function buildClip(table: JsonObject, id: string, options: PreviewOptions, ances
     if (reverse || model.psr !== undefined) clip.notes.push("帧序列按正向均匀速率预览，往返与三段速率以真机为准")
     return clip
   }
-  // a1: 透明度 (0–255), 旋转 (degrees), 位移 (percent `_p` or pixel `_px`), 缩放 (percent).
+  // a1: 透明度 (0–255), 旋转 (degrees), 位移 (percent `_p` or pixel `_px`), 缩放 (percent), 3D 旋转 (5).
   const type = number(base.t)
-  if (![0, 1, 2, 3, 4].includes(type)) {
+  if (![0, 1, 2, 3, 4, 5].includes(type)) {
     clip.notes.push("当前变化属性不支持预览，原始参数保留")
     return clip
   }
-  const scalar = type === 0 || type === 1
+  const scalar = type === 0 || type === 1 || type === 5
   const pixels = type === 2 && (model.from_px !== undefined || model.to_px !== undefined)
   const ends = (field: "from" | "to"): Pair => {
     if (scalar) {
@@ -228,10 +228,13 @@ function buildClip(table: JsonObject, id: string, options: PreviewOptions, ances
     relative: type === 2 && !pixels,
     pivot: pivotPoint ? [pivotPoint[0] / 100, pivotPoint[1] / 100]
       : pivotPixels && [pivotPixels[0] / PREVIEW_KEY_SIZE, pivotPixels[1] / PREVIEW_KEY_SIZE],
-    value: (progress) => [x(progress), y(progress)],
+    value: type === 5
+      ? (progress) => [Math.max(0.05, Math.abs(Math.cos((x(progress) * Math.PI) / 180))), 1]
+      : (progress) => [x(progress), y(progress)],
   }
   clip.tracks.push(track)
   clip.duration = trackEnd(track)
-  clip.lanes.push({ label: `${prefix}${["透明度", "旋转", "位移", "缩放", "缩放"][type]}`, start: track.start, duration: track.duration, passes: repeat.passes, unbounded: repeat.unbounded })
+  clip.lanes.push({ label: `${prefix}${["透明度", "旋转", "位移", "缩放", "缩放", "3D 旋转"][type]}`, start: track.start, duration: track.duration, passes: repeat.passes, unbounded: repeat.unbounded })
+  if (type === 5) clip.notes.push("3D 旋转按正交水平透视近似预览")
   return clip
 }

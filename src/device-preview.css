@@ -439,23 +439,26 @@
   pointer-events: none;
 }
 
-.device-shell #candidate-input:focus-visible {
-  outline: 0;
-  box-shadow: var(--focus-ring);
-}
-
-/* On iOS the input code fills the keyboard row above the candidates and starts where their text does. */
-.device-shell[data-input-bar="keyboard"] #candidate-input-box {
+/* Inline composing starts at the same inset as the candidate text. */
+.device-shell:is([data-input-bar="keyboard"], [data-input-bar="sogou"]) #candidate-input-box {
   width: 100%;
   justify-content: flex-start;
   padding-inline: calc(var(--candidate-left-padding, 0cqw) + var(--candidate-first-gap, 0cqw) + var(--candidate-cell-inset, 0cqw)) 0;
 }
 
-.device-shell[data-input-bar="keyboard"]:not(.canvas-only) #candidate-input {
+.device-shell:is([data-input-bar="keyboard"]:not(.canvas-only), [data-input-bar="sogou"]) #candidate-input {
   position: relative;
   inset: auto;
   grid-row: 2;
   height: 100%;
+}
+
+.device-shell.canvas-only[data-input-bar="sogou"] #candidate-area {
+  grid-template-rows: 0px var(--candidate-input-height, 0px) minmax(0, var(--toolbar-viewport-height, 0px));
+}
+
+.device-shell[data-input-bar="sogou"] #candidate-words {
+  clip-path: inset(0 var(--candidate-more-width, 0px) 0 0);
 }
 
 /* The iPhone stretches the candidate background over the input row too; SCAND paints over it. */

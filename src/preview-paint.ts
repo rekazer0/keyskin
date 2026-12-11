@@ -1,7 +1,7 @@
 import { paintDragGuides } from "./preview-drag-guides.ts"
 import type { Preview } from "./preview.ts"
 import { loadedPreviewAnimation, loadPreviewAnimation } from "./preview-animation-loader.ts"
-import { drawSprite, withMotion, type SceneSprite } from "./native-motion.ts"
+import { drawSprite, frameAt, withMotion, type SceneSprite } from "./native-motion.ts"
 import { scheduleNativeFrame } from "./preview-native.ts"
 import { legacyPreviewHint, resolvePreviewHint } from "./preview-hint-paint.ts"
 import { previewDrawOrder } from "./preview-items.ts"
@@ -55,7 +55,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   // A native scene (Palm, Sogou) replaces the resolver's panel, key and toolbar visuals.
   // A running animation keeps the painted scene while the next one (a press refreshes it) builds.
   const next = self.sceneForState()
-  const animating = !capture && self.drawnScene && (self.nativePress || self.drawnScene.effects?.panel)
+  const animating = !capture && self.drawnScene && (self.nativePress || self.nativePresses.length > 0 || self.drawnScene.effects?.panel)
   const scene = next && animating && !self.builtScenes.has(next) ? self.drawnScene : await next?.catch((error) => {
     if (capture) throw error
     console.warn("预览场景生成失败:", error)
@@ -262,7 +262,55 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   const materialSlot = material ? (foregroundSlot(material.layer) ?? -1) + 1 : undefined
   const slotForDraft = (layer: PreviewLayer) => (foregroundSlot(layer) ?? -1) + 1
   let foregroundCount = 1
+  const activeNativePresses = !capture && scene?.effects
+    ? (self.nativePresses.length
+      ? self.nativePresses.filter((item) => now - item.startedAt < item.duration)
+      : self.nativePress ? [{ ...self.nativePress, phase: self.nativePress.phase ?? "press" as const }] : [])
+    : []
+  const activePressBySection = new Map<string, { section: string; startedAt: number; seed: number; phase: "press" | "release" | "hold" }>()
+  for (const item of activeNativePresses) activePressBySection.set(item.section, item)
+  const underlaySprites: SceneSprite[] = []
   const sprites: SceneSprite[] = []
+  const activeMotions = new Map<string, ReturnType<NonNullable<NativeScene["effects"]>["press"]>>()
+  if (!capture && !layered && !material && scene?.effects) {
+    for (const item of activeNativePresses) {
+      const elapsed = now - item.startedAt
+      const motion = item.phase === "release"
+        ? (scene.effects.release?.(item.section, elapsed, item.seed) ?? { fore: [], sprites: [] })
+        : item.phase === "hold"
+          ? (scene.effects.hold?.(item.section, elapsed, item.seed) ?? { fore: [], sprites: [] })
+          : scene.effects.press(item.section, elapsed, item.seed)
+      activeMotions.set(item.section, motion)
+      for (const sprite of motion.sprites) {
+        if (sprite.underlay) underlaySprites.push(sprite)
+        else sprites.push(sprite)
+      }
+    }
+  }
+  const panelPress = self.nativePress
+    ? { section: self.nativePress.section, elapsed: now - self.nativePress.startedAt, seed: self.nativePress.seed, now, history: self.nativePressHistory }
+    : self.nativePressHistory.length
+      ? { section: self.nativePressHistory.at(-1)!.section, elapsed: now - self.nativePressHistory.at(-1)!.startedAt, seed: self.nativePressHistory.at(-1)!.seed, now, history: self.nativePressHistory }
+      : undefined
+  const panelSprites = !capture && !layered && !material ? (scene?.effects?.panel?.(now - self.nativeShownAt, panelPress) ?? []) : []
+  const panelOverlaySprites: SceneSprite[] = []
+  for (const sprite of panelSprites) {
+    if (sprite.underlay) underlaySprites.push(sprite)
+    else panelOverlaySprites.push(sprite)
+  }
+  if (!capture && !layered && !material && self.legacyClipStates.length) {
+    for (const state of self.legacyClipStates) {
+      const visual = frameAt(state.frames, now - state.startedAt - state.delay, state.repeat)
+      if (!visual?.source) continue
+      const sprite: SceneSprite = {
+        visual,
+        rect: state.key.rect,
+        underlay: state.underlay,
+      }
+      if (state.underlay) underlaySprites.push(sprite)
+      else sprites.push(sprite)
+    }
+  }
   const paintKeyArtwork = (key: PreviewItem, flat: CanvasRenderingContext2D | undefined, layer: KeyPlane | undefined, part: KeyPlane, only = materialSlot) => {
     const animationElapsed = layer ? -1
       : player?.motion && player.key?.section === key.section ? player.elapsed : keyMotionTimes.get(key.section) ?? -1
@@ -270,12 +318,11 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     const move = moves?.get(key.section)
     const sceneKey = sceneKeys.get(key.section)
     if (scene && (!scene.partial || sceneKey)) {
-      const press = !layer && !capture && self.nativePress?.section === key.section ? self.nativePress : undefined
-      const pressed = layerPressed || !capture && (Boolean(press) || self.active?.key.section === key.section || self.keyPressed(key))
+      const press = !layer && !capture ? activePressBySection.get(key.section) : undefined
+      const motion = press ? activeMotions.get(key.section) : undefined
+      const pressed = layerPressed || !capture && (Boolean(press && motion?.pressedArtwork !== false) || self.active?.key.section === key.section || self.keyPressed(key))
       const layers = sceneKey?.layers(pressed)
       if (sceneKey && layers) {
-        const motion = press && scene.effects?.press(key.section, Date.now() - press.startedAt, press.seed)
-        if (motion && flat && !layer) sprites.push(...motion.sprites)
         // Scene layers sit where the skin puts the key; a key being dragged takes them along.
         const draw = (context: CanvasRenderingContext2D, group: SceneLayer[]) => {
           context.save()
@@ -506,6 +553,14 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   focus?.sections.clear()
   paintPanel(context)
   if (focusContext && focusSlot === undefined) paintPanel(focusContext)
+  if (underlaySprites.length) {
+    context.save()
+    context.beginPath()
+    context.rect(0, 0, self.panelWidth, self.surfaceHeight)
+    context.clip()
+    for (const sprite of underlaySprites) drawSprite(context, sprite)
+    context.restore()
+  }
   for (const key of keys) {
     key.foreStyles.forEach((id, index) => {
       if (id && id !== "0") foregroundCount = Math.max(foregroundCount, index + 1)
@@ -521,8 +576,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     }
   }
 
-  const press = self.nativePress && { section: self.nativePress.section, elapsed: Date.now() - self.nativePress.startedAt, seed: self.nativePress.seed }
-  const nativeSprites = [...scene?.effects?.panel?.(Date.now() - self.nativeShownAt, press) ?? [], ...sprites]
+  const nativeSprites = [...panelOverlaySprites, ...sprites]
   const overlaySprites = nativeSprites.filter(sprite => sprite.overlay && self.hintCanvas)
   for (const sprite of nativeSprites) if (!sprite.overlay || !self.hintCanvas) drawSprite(context, sprite)
   self.drawnScene = scene

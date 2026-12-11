@@ -10,6 +10,7 @@
 import type {
   BdaAnimation,
   BdaAnimationEffect,
+  BdaImageAnimation,
   BdaNumberRange,
   BdaResource,
   BdaResourceAnimation,
@@ -42,6 +43,8 @@ type LegacyMotionResources = {
   imageStyle?: (resource: BdaResource) => number | undefined
   /** 帧动效资源（GIF）复制到输出包，返回 ANIM_PATH 用的文件名。 */
   animationPath?: (resource: BdaResource) => string | undefined
+  /** 图片序列动效编码为 GIF 并复制到输出包，返回 ANIM_PATH 用的文件名。 */
+  sequenceGif?: (effect: BdaImageAnimation) => string | undefined
 }
 
 /** 动画绑定的触发时机（protobuf EventType）。 */
@@ -240,7 +243,17 @@ export function buildLegacyMotion(animation: BdaAnimation, resources: LegacyMoti
         })
       }
     } else if (effect.kind === "image") {
-      warn("图片序列动效需要 GIF，旧版 anim.ini 无法直接表达，已跳过")
+      const gif = resources.sequenceGif?.(effect)
+      if (gif) {
+        id = addSection({
+          CATEGORY: "2",
+          ANIM_PATH: gif,
+          ...(effect.repeatCount > 1 ? { REPEAT_CNT: String(effect.repeatCount) } : {}),
+          ...(effect.removeOnFinish ? { REMOVE: "1" } : {}),
+        })
+      } else {
+        warn("图片序列动效需要 GIF，旧版 anim.ini 无法直接表达，已跳过")
+      }
     } else if (effect.kind === "lottie") {
       warn("Lottie 动效旧版不支持，已跳过")
     } else {

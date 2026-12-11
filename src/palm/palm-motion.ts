@@ -8,19 +8,30 @@
 import type { Visual } from "../atlas.ts"
 import type { PreviewClip } from "../animation-preview-model.ts"
 import { animationEasing, legacyParticleFrames } from "../preview-animation.ts"
-import { decodeFrames, frameAt, motionAt, seededShare, trackEnd, type Frame, type KeyMotion, type Pair, type SceneEffects, type SceneSprite, type Track } from "../native-motion.ts"
+import { animatedImageMimeType, decodeFrames, frameAt, motionAt, seededShare, trackEnd, type Frame, type KeyMotion, type Pair, type PressState, type SceneEffects, type SceneSprite, type Track } from "../native-motion.ts"
 import type { Rect } from "../preview-items.ts"
 import { list, type PalmBoard, type PalmKey, type PalmOrientation, type PalmTheme } from "./palm-board.ts"
 import type { PalmStyles } from "./palm-styles.ts"
 import { asObject, type Json, type JsonObject } from "./sxi-ini.ts"
 import { palmPreviewClip } from "./palm-preview-clip.ts"
+import {
+  collectPalmSpecialFiles,
+  palmCarnivalSprites,
+  palmCollisionDuration,
+  palmCollisionSprites,
+  palmSpaceRabbitSprites,
+  palmWaterSprites,
+} from "./palm-special-motion.ts"
 
-type FrameClip = { start: number; frames: Frame[]; passes: number; offset: Pair; slot?: number }
+type FrameClip = { start: number; frames: Frame[]; passes: number; alternate: boolean; underlay: boolean; offset: Pair; slot?: number }
 type ParticleClip = PreviewClip["particles"][number] & { slot?: number }
-type Clip = { tracks: Track[]; frames: FrameClip[]; particles: ParticleClip[] }
+type SpecialClip = { kind: "a11" | "a12" | "a13" | "a14"; model: JsonObject; slot?: number }
+type Clip = { tracks: Track[]; frames: FrameClip[]; particles: ParticleClip[]; specials: SpecialClip[] }
 
 const PRESS = "1"
+const RELEASE = "2"
 const SHOW = "3"
+const HOLD = "5"
 
 // Palm writes "forever" as Int64.max.
 function passes(base: JsonObject): number {
@@ -35,7 +46,8 @@ function pair(value: Json | undefined, scale = 1): Pair | undefined {
 
 function clipEnd(clip: Clip): number {
   const frames = clip.frames.map((frame) => frame.start + frame.frames.reduce((sum, item) => sum + item.duration, 0) * frame.passes)
-  return Math.max(0, ...clip.tracks.map(trackEnd), ...frames, ...clip.particles.map((item) => item.start + item.duration))
+  const collisions = clip.specials.filter((item) => item.kind === "a11").map((item) => palmCollisionDuration(item.model))
+  return Math.max(0, ...clip.tracks.map(trackEnd), ...frames, ...clip.particles.map((item) => item.start + item.duration), ...collisions)
 }
 
 function shifted(clip: Clip, by: number, slot?: number): Clip {
@@ -43,10 +55,11 @@ function shifted(clip: Clip, by: number, slot?: number): Clip {
     tracks: clip.tracks.map((track) => ({ ...track, start: track.start + by })),
     frames: clip.frames.map((frame) => ({ ...frame, start: frame.start + by, slot: slot ?? frame.slot })),
     particles: clip.particles.map((item) => ({ ...item, start: item.start + by, slot: slot ?? item.slot })),
+    specials: clip.specials.map((item) => ({ ...item, slot: slot ?? item.slot })),
   }
 }
 
-const EMPTY: Clip = { tracks: [], frames: [], particles: [] }
+const EMPTY: Clip = { tracks: [], frames: [], particles: [], specials: [] }
 
 export class PalmMotion {
   private readonly board: PalmBoard
@@ -70,13 +83,16 @@ export class PalmMotion {
   /** Reads the animations and decodes every frame clip they play. */
   static async load(skin: JsonObject, theme: PalmTheme, orientation: PalmOrientation, board: PalmBoard, styles: PalmStyles): Promise<PalmMotion> {
     const motion = new PalmMotion(skin, theme, orientation, board)
-    const files = new Set(Object.values(motion.animations).flatMap((entry) => {
-      const file = asObject(asObject(entry)?.af2 ?? null)?.file
-      return typeof file === "string" ? [file] : []
-    }))
+    const files = new Set([
+      ...Object.values(motion.animations).flatMap((entry) => {
+        const file = asObject(asObject(entry)?.af2 ?? null)?.file
+        return typeof file === "string" ? [file] : []
+      }),
+      ...collectPalmSpecialFiles(motion.animations),
+    ])
     await Promise.all([...files].map(async (file) => {
       const bytes = styles.bytes(file)
-      const type = /\.gif$/i.test(file) ? "image/gif" : /\.png$/i.test(file) ? "image/png" : "image/webp"
+      const type = animatedImageMimeType(file)
       if (bytes) motion.images.set(file, await decodeFrames(bytes, type))
     }))
     for (const [id, wrap] of Object.entries(motion.animations)) {
@@ -112,9 +128,18 @@ export class PalmMotion {
         if (group.a_method === "sequential") start = clipEnd(clip)
         return clip
       })
-      return { tracks: clips.flatMap((clip) => clip.tracks), frames: clips.flatMap((clip) => clip.frames), particles: clips.flatMap((clip) => clip.particles) }
+      return {
+        tracks: clips.flatMap((clip) => clip.tracks),
+        frames: clips.flatMap((clip) => clip.frames),
+        particles: clips.flatMap((clip) => clip.particles),
+        specials: clips.flatMap((clip) => clip.specials),
+      }
     }
-    if (entry.a4) return { tracks: [], frames: [], particles: this.particles.get(String(id)) ?? [] }
+    if (entry.a4) return { tracks: [], frames: [], particles: this.particles.get(String(id)) ?? [], specials: [] }
+    for (const specialKind of ["a11", "a12", "a13", "a14"] as const) {
+      const special = asObject(entry[specialKind] ?? null)
+      if (special) return { tracks: [], frames: [], particles: [], specials: [{ kind: specialKind, model: special }] }
+    }
     const frames = asObject(entry.af2 ?? null)
     if (frames) {
       const images = typeof frames.file === "string" ? this.images.get(frames.file) : undefined
@@ -122,10 +147,13 @@ export class PalmMotion {
       // `d` is the whole clip's length; without it the image's own frame durations play.
       const total = images.reduce((sum, frame) => sum + frame.duration, 0)
       const scale = typeof frames.d === "number" && frames.d > 0 && total > 0 ? frames.d / total : 1
-      return { tracks: [], particles: [], frames: [{
+      const base = asObject(frames.b ?? null) ?? {}
+      return { tracks: [], particles: [], specials: [], frames: [{
         start: typeof frames.delay === "number" ? frames.delay : 0,
         frames: scale === 1 ? images : images.map((frame) => ({ ...frame, duration: frame.duration * scale })),
-        passes: passes(asObject(frames.b ?? null) ?? {}),
+        passes: passes(base),
+        alternate: base.back === true,
+        underlay: frames.l === 0,
         offset: pair(frames.pos) ?? [0, 0],
       }] }
     }
@@ -136,7 +164,7 @@ export class PalmMotion {
     const pixels = type === 2 && (model.from_px !== undefined || model.to_px !== undefined)
     const ends = (field: "from" | "to"): Pair => type === 0
       ? pair(model[field], 1 / 255) ?? [1, 1]
-      : type === 1
+      : type === 1 || type === 5
         ? pair(model[field]) ?? [0, 0]
         : type === 2
           ? (pixels ? pair(model[`${field}_px`]) : pair(model[`${field}_p`], 1 / 100)) ?? [0, 0]
@@ -146,7 +174,7 @@ export class PalmMotion {
     const pivotPixels = pair(model.pxp)
     const pivot = pair(model.pp, 1 / 100) ?? (pivotPixels && [pivotPixels[0] / size.width, pivotPixels[1] / size.height] as const)
     const number = (value: Json | undefined) => typeof value === "number" ? value : 0
-    return { frames: [], particles: [], tracks: [{
+    return { frames: [], particles: [], specials: [], tracks: [{
       kind: type === 0 ? "opacity" : type === 1 ? "rotate" : type === 2 ? "translate" : "scale",
       start: number(model.delay) + number(model.c_delay),
       duration: number(model.duration),
@@ -158,20 +186,35 @@ export class PalmMotion {
       ...pivot ? { pivot } : {},
       value: (progress) => {
         const eased = animationEasing(easing, progress)
+        if (type === 5) {
+          // 3D rotation around Y axis projected orthographically as horizontal foreshortening.
+          const deg = from[0] + (to[0] - from[0]) * eased
+          return [Math.max(0.05, Math.abs(Math.cos((deg * Math.PI) / 180))), 1]
+        }
         return [from[0] + (to[0] - from[0]) * eased, from[1] + (to[1] - from[1]) * eased]
       },
     }] }
   }
 
-  /** Frame clips fill `region`; particles keep their artwork's natural size and sampled motion. */
-  private sprites(clip: Clip, elapsed: number, region: Rect): SceneSprite[] {
+  /** Frame clips fill `region`; particles and special physics/scene effects render relative to `region`. */
+  private sprites(
+    clip: Clip,
+    elapsed: number,
+    region: Rect,
+    options: { launchOrigin?: Pair; press?: PressState; keyRects?: ReadonlyMap<string, Rect> } = {},
+  ): SceneSprite[] {
     const frames = clip.frames.flatMap((frame) => {
-      const visual = frameAt(frame.frames, elapsed - frame.start, frame.passes)
+      const visual = frameAt(frame.frames, elapsed - frame.start, frame.passes, frame.alternate)
       const [, , width, height] = visual?.source ?? [0, 0, 0, 0]
       if (!visual || !width) return []
       const scaled = height * region.width / width
       const rect = { x: region.x + frame.offset[0], y: region.y + region.height - scaled + frame.offset[1], width: region.width, height: scaled }
-      return [{ visual, rect, ...frame.slot === undefined ? {} : { slot: frame.slot } }]
+      return [{
+        visual,
+        rect,
+        ...frame.underlay ? { underlay: true } : {},
+        ...frame.slot === undefined ? {} : { slot: frame.slot },
+      }]
     })
     // shortcut: 沿用检查器的弹道采样，触摸跟随与路径发射需真机校准后扩展。
     const particles = clip.particles.flatMap((item) => {
@@ -185,55 +228,98 @@ export class PalmMotion {
         }, motion: { scale: [particle.scale, particle.scale] as Pair, rotation: particle.rotation, opacity: particle.opacity } }]
       })
     })
-    return [...frames, ...particles]
+    const keyRects = options.keyRects ?? new Map<string, Rect>()
+    const specials = clip.specials.flatMap((item): SceneSprite[] => {
+      const list = item.kind === "a11"
+        ? palmCollisionSprites(item.model, this.images, elapsed, region, options.launchOrigin)
+        : item.kind === "a12"
+          ? palmWaterSprites(item.model, this.images, elapsed, region, options.press, keyRects)
+          : item.kind === "a13"
+            ? palmCarnivalSprites(item.model, this.images, elapsed, region, options.press, keyRects)
+            : palmSpaceRabbitSprites(item.model, this.images, elapsed, region, options.press)
+      return item.slot === undefined ? list : list.map((sprite) => ({ ...sprite, slot: item.slot }))
+    })
+    return [...frames, ...particles, ...specials]
   }
 
   /** The animations of `keys` (one keyboard state). */
   effects(keys: Array<PalmKey & { item: { animStyle?: string; backAnimStyle?: string; foreAnimStyles: string[] } }>): SceneEffects | undefined {
     const bySection = new Map(keys.map((key) => [key.section, key]))
+    const keyRects = new Map(keys.map((key) => [key.section, key.rect]))
     const { style: panelStyle, region } = this.board.panelClip
-    const clips = (section: string, seed: number) => {
+    const clipsForEvent = (section: string, seed: number, event: string) => {
       const key = bySection.get(section)
       if (!key) return
       const size = { width: key.rect.width, height: key.rect.height }
       const { animStyle, backAnimStyle, foreAnimStyles } = key.item
-      const back = this.clip(this.styleAnimation(backAnimStyle || animStyle, PRESS), seed, size)
-      const fores = key.base.fores.map((_, index) => this.clip(this.styleAnimation(foreAnimStyles[index] || foreAnimStyles[0] || animStyle, PRESS), seed, size))
+      const back = this.clip(this.styleAnimation(backAnimStyle || animStyle, event), seed, size)
+      const fores = key.base.fores.map((_, index) => this.clip(this.styleAnimation(foreAnimStyles[index] || foreAnimStyles[0] || animStyle, event), seed, size))
       // A key's own panel animation replaces the board's.
-      const panel = [this.clip(this.styleAnimation(key.panelAnimation ?? panelStyle, PRESS), seed, region)]
+      const panel = [this.clip(this.styleAnimation(key.panelAnimation ?? panelStyle, event), seed, region)]
       return { key, back, fores, panel }
     }
+    const evalEvent = (section: string, elapsed: number, seed: number, event: string): KeyMotion => {
+      const found = clipsForEvent(section, seed, event)
+      if (!found) return { fore: [], sprites: [] }
+      const size = { width: found.key.rect.width, height: found.key.rect.height }
+      const launchOrigin: Pair = [found.key.rect.x + found.key.rect.width / 2, found.key.rect.y + found.key.rect.height / 2]
+      return {
+        back: motionAt(found.back.tracks, elapsed, size),
+        fore: found.fores.map((clip) => motionAt(clip.tracks, elapsed, size)),
+        sprites: [
+          ...[found.back, ...found.fores].flatMap((clip) => this.sprites(clip, elapsed, found.key.rect, { launchOrigin, keyRects })),
+          ...found.panel.flatMap((clip) => this.sprites(clip, elapsed, region, { launchOrigin, keyRects })),
+        ],
+      }
+    }
+    const hasEvent = (event: string) => keys.some((key) => this.styleAnimation(key.panelAnimation, event) !== undefined)
+      || this.styleAnimation(panelStyle, event) !== undefined
+      || Object.keys(this.styles).some((style) => this.styleAnimation(style, event) !== undefined)
     const show = this.clip(this.styleAnimation(panelStyle, SHOW), 0, region)
-    const pressing = keys.some((key) => this.styleAnimation(key.panelAnimation, PRESS) !== undefined)
-      || this.styleAnimation(panelStyle, PRESS) !== undefined
-      || Object.keys(this.styles).some((style) => this.styleAnimation(style, PRESS) !== undefined)
-    const showing = show.frames.length + show.particles.length > 0
-    if (!showing && !pressing) return
+    // Continuous scene animations (`a12`, `a13`, `a14`) bound to panel PRESS also stay mounted as panel scenes.
+    const panelPressSpecials = this.clip(this.styleAnimation(panelStyle, PRESS), 0, region).specials
+      .filter((item) => item.kind !== "a11")
+    const showWithContinuous: Clip = panelPressSpecials.length
+      ? { ...show, specials: [...show.specials, ...panelPressSpecials.filter((s) => !show.specials.some((e) => e.model === s.model))] }
+      : show
+    const pressing = hasEvent(PRESS)
+    const releasing = hasEvent(RELEASE)
+    const holding = hasEvent(HOLD)
+    const showing = showWithContinuous.frames.length + showWithContinuous.particles.length + showWithContinuous.specials.length > 0
+    if (!showing && !pressing && !releasing && !holding) return
     return {
       pressDuration: (section, seed) => {
-        const found = clips(section, seed)
+        const found = clipsForEvent(section, seed, PRESS)
         return found ? Math.max(0, ...[found.back, ...found.fores, ...found.panel].map(clipEnd)) : 0
       },
-      press: (section, elapsed, seed): KeyMotion => {
-        const found = clips(section, seed)
-        if (!found) return { fore: [], sprites: [] }
-        const size = { width: found.key.rect.width, height: found.key.rect.height }
-        return {
-          back: motionAt(found.back.tracks, elapsed, size),
-          fore: found.fores.map((clip) => motionAt(clip.tracks, elapsed, size)),
-          sprites: [
-            ...[found.back, ...found.fores].flatMap((clip) => this.sprites(clip, elapsed, found.key.rect)),
-            ...found.panel.flatMap((clip) => this.sprites(clip, elapsed, region)),
-          ],
-        }
-      },
+      press: (section, elapsed, seed): KeyMotion => evalEvent(section, elapsed, seed, PRESS),
+      ...releasing ? {
+        releaseDuration: (section: string, seed: number) => {
+          const found = clipsForEvent(section, seed, RELEASE)
+          return found ? Math.max(0, ...[found.back, ...found.fores, ...found.panel].map(clipEnd)) : 0
+        },
+        release: (section: string, elapsed: number, seed: number): KeyMotion => evalEvent(section, elapsed, seed, RELEASE),
+      } : {},
+      ...holding ? {
+        holdDuration: (section: string, seed: number) => {
+          const found = clipsForEvent(section, seed, HOLD)
+          return found ? Math.max(0, ...[found.back, ...found.fores, ...found.panel].map(clipEnd)) : 0
+        },
+        hold: (section: string, elapsed: number, seed: number): KeyMotion => evalEvent(section, elapsed, seed, HOLD),
+      } : {},
       // A press clip takes the place of the show clip in its slot while it plays.
       ...showing ? {
         panel: (elapsed, press) => {
-          const playing = press ? clips(press.section, press.seed)?.panel.flatMap((clip) => this.sprites(clip, press.elapsed, region)) ?? [] : []
+          const playing = press
+            ? clipsForEvent(press.section, press.seed, PRESS)?.panel.flatMap((clip) => this.sprites(clip, press.elapsed, region, { press, keyRects })) ?? []
+            : []
           const taken = new Set(playing.map((sprite) => sprite.slot))
-          return this.sprites(show, elapsed, region).filter((sprite) => sprite.slot === undefined
-            ? playing.length === 0 : !taken.has(undefined) && !taken.has(sprite.slot))
+          const continuousSprites = this.sprites(showWithContinuous, elapsed, region, { press, keyRects })
+          return continuousSprites.filter((sprite) => {
+            // Continuous reactive scenes (`a12`, `a13`, `a14`) stay visible during keypresses.
+            if (sprite.paint && showWithContinuous.specials.length) return true
+            return sprite.slot === undefined ? playing.length === 0 : !taken.has(undefined) && !taken.has(sprite.slot)
+          })
         },
       } : {},
     }
