@@ -1,6 +1,9 @@
 import { createIcon } from "./icons.ts"
+import { initDisclosureReveal } from "./motion.ts"
 
 export const mobileLayoutMedia = "(max-width: 760px), (max-width: 950px) and (max-height: 600px)"
+export const mobilePortraitMedia = "(max-width: 760px) and (orientation: portrait)"
+export const desktopWorkspaceMedia = "(min-width: 761px) and (min-height: 601px), (min-width: 951px)"
 
 /** `document.createElement` with an optional class, for inspector rows built at run time. */
 export function element<K extends keyof HTMLElementTagNameMap>(name: K, className?: string): HTMLElementTagNameMap[K] {
@@ -227,4 +230,138 @@ export function bindMenuKeys(menu: HTMLDetailsElement, trigger: HTMLElement = me
     event.preventDefault()
     items[(next + items.length) % items.length]!.focus()
   })
+}
+
+/** 打开文件选择框并等待用户选择或取消；无论结果如何都会移除临时节点。 */
+export function pickFiles(options: { accept?: string; multiple?: boolean; directory?: boolean; host?: HTMLElement } = {}): Promise<File[]> {
+  return new Promise(resolve => {
+    const input = element("input")
+    input.type = "file"
+    input.hidden = true
+    if (options.accept) input.accept = options.accept
+    if (options.multiple) input.multiple = true
+    if (options.directory) input.setAttribute("webkitdirectory", "")
+    let settled = false
+    const finish = (files: File[]) => {
+      if (settled) return
+      settled = true
+      input.remove()
+      resolve(files)
+    }
+    input.addEventListener("change", () => finish(Array.from(input.files ?? [])))
+    input.addEventListener("cancel", () => finish([]))
+    ;(options.host ?? document.body).append(input)
+    input.click()
+  })
+}
+
+/** `<span class="ui-input ui-select"><select>…</select></span>`（DESIGN.md §9.1）。 */
+export function selectControl(
+  options: ReadonlyArray<readonly [value: string, label: string]>,
+  config: { label?: string; id?: string; value?: string; disabled?: boolean; className?: string; onChange?(value: string): void } = {},
+): { root: HTMLSpanElement; select: HTMLSelectElement } {
+  const root = element("span", config.className ? `ui-input ui-select ${config.className}` : "ui-input ui-select")
+  const select = element("select")
+  if (config.id) select.id = config.id
+  if (config.label) select.setAttribute("aria-label", config.label)
+  if (config.disabled !== undefined) select.disabled = config.disabled
+  select.append(...options.map(([value, label]) => new Option(label, value)))
+  if (config.value !== undefined) select.value = config.value
+  if (config.onChange) select.addEventListener("change", () => config.onChange!(select.value))
+  root.append(select)
+  return { root, select }
+}
+
+/** 带可选 14px 图标与统一 variant / size 的 `.ui-button`。 */
+export function actionButton(
+  label: string,
+  options: { icon?: string; size?: "sm" | "lg"; variant?: "primary" | "quiet" | "danger"; type?: "button" | "submit"; disabled?: boolean; className?: string; onClick?(event: MouseEvent): void } = {},
+): HTMLButtonElement {
+  const button = element("button", options.className ? `ui-button ${options.className}` : "ui-button")
+  button.type = options.type ?? "button"
+  if (options.size) button.dataset.size = options.size
+  if (options.variant) button.dataset.variant = options.variant
+  if (options.disabled !== undefined) button.disabled = options.disabled
+  if (options.icon) button.append(createIcon(options.icon, 14), label)
+  else button.textContent = label
+  if (options.onClick) button.addEventListener("click", options.onClick)
+  return button
+}
+
+/** `.ui-segmented` 分段按钮组，统一 `role="group"`、`aria-label` 与 `aria-pressed`。 */
+export function segmentedControl(
+  items: ReadonlyArray<{ value: string; label: string; icon?: string; disabled?: boolean; title?: string }>,
+  config: { label: string; value?: string; variant?: "icon" | "actions"; size?: "sm" | "lg"; fill?: boolean; className?: string; onSelect?(value: string, button: HTMLButtonElement): void },
+): HTMLElement {
+  const group = element("div", config.className ? `ui-segmented ${config.className}` : "ui-segmented")
+  group.setAttribute("role", "group")
+  group.setAttribute("aria-label", config.label)
+  if (config.variant) group.dataset.variant = config.variant
+  if (config.size) group.dataset.size = config.size
+  if (config.fill) group.dataset.fill = ""
+  const buttons = items.map(item => {
+    const button = element("button")
+    button.type = "button"
+    button.dataset.segmentValue = item.value
+    if (config.variant !== "actions") button.setAttribute("aria-pressed", String(item.value === config.value))
+    if (item.disabled) button.disabled = true
+    if (config.variant === "icon" && item.icon) {
+      button.setAttribute("aria-label", item.label)
+      button.title = item.title ?? item.label
+      button.append(createIcon(item.icon, 14))
+    } else if (item.icon) {
+      button.append(createIcon(item.icon, 14), item.label)
+      if (item.title) button.title = item.title
+    } else {
+      button.textContent = item.label
+      if (item.title) button.title = item.title
+    }
+    button.addEventListener("click", () => {
+      if (config.variant !== "actions") {
+        for (const sibling of buttons) sibling.setAttribute("aria-pressed", String(sibling === button))
+      }
+      config.onSelect?.(item.value, button)
+    })
+    group.append(button)
+    return button
+  })
+  return group
+}
+
+/** `.ui-disclosure` 折叠区块，统一 `summary.ui-button`、箭头图标与 `initDisclosureReveal`。 */
+export function disclosure(
+  title: string,
+  content: HTMLElement | HTMLElement[],
+  options: { open?: boolean; size?: "sm" | "lg" } = {},
+): HTMLDetailsElement {
+  const details = element("details", "ui-disclosure")
+  if (options.open) details.open = true
+  const summary = element("summary", "ui-button")
+  summary.dataset.variant = "quiet"
+  if (options.size) summary.dataset.size = options.size
+  summary.append(createIcon("chevron-right", 14), title)
+  details.append(summary, ...[content].flat())
+  initDisclosureReveal(details)
+  return details
+}
+
+/** 下拉菜单统一键盘（`bindMenuKeys`）、点击菜单项收起与外部点击收起。 */
+export function bindDropdownMenu(menu: HTMLDetailsElement, trigger?: HTMLElement): void {
+  bindMenuKeys(menu, trigger)
+  menu.addEventListener("click", (event) => {
+    if ((event.target as Element).closest("button")) menu.open = false
+  })
+  document.addEventListener("pointerdown", (event) => {
+    if (menu.open && !menu.contains(event.target as Node)) menu.open = false
+  })
+}
+
+/** 列表项的统一双击 / Enter 主动作激活。 */
+export function bindOptionActivation(option: HTMLElement, onActivate: (option: HTMLElement) => void, includeEnter = true): void {
+  option.addEventListener("dblclick", () => onActivate(option))
+  if (includeEnter) {
+    option.addEventListener("keydown", event => {
+      if (event.key === "Enter") { event.preventDefault(); onActivate(option) }
+    })
+  }
 }

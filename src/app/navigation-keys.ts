@@ -1,6 +1,14 @@
-export function bindNavigationKeys(container: HTMLElement, selector: string, selectOnMove = false): void {
+export type NavigationKeysOptions = {
+  horizontal?: boolean
+  selectOnMove?: boolean | ((target: HTMLButtonElement) => boolean)
+}
+
+export function bindNavigationKeys(container: HTMLElement, selector: string, option: boolean | NavigationKeysOptions = false): void {
+  const { horizontal, selectOnMove } = typeof option === "boolean"
+    ? { horizontal: option, selectOnMove: option }
+    : { horizontal: option.horizontal ?? Boolean(option.selectOnMove), selectOnMove: option.selectOnMove ?? false }
   const keys = ["ArrowUp", "ArrowDown", "Home", "End"]
-  if (selectOnMove) keys.push("ArrowLeft", "ArrowRight")
+  if (horizontal) keys.push("ArrowLeft", "ArrowRight")
   container.addEventListener("keydown", event => {
     const key = event.key
     if (event.defaultPrevented || event.isComposing || !keys.includes(key)) return
@@ -10,8 +18,10 @@ export function bindNavigationKeys(container: HTMLElement, selector: string, sel
     const next = key === "Home" ? 0 : key === "End" ? buttons.length - 1
       : (index + (["ArrowDown", "ArrowRight"].includes(key) ? 1 : -1) + buttons.length) % buttons.length
     event.preventDefault()
-    if (selectOnMove) buttons[next].click()
-    buttons[next].focus()
+    const target = buttons[next]
+    const shouldSelect = typeof selectOnMove === "function" ? selectOnMove(target) : selectOnMove
+    if (shouldSelect) target.click()
+    target.focus()
   })
 }
 
