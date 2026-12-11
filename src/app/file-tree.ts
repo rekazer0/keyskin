@@ -441,7 +441,7 @@ export function renderFiles(): void {
     opening.className = "ui-list-item nav-item"
     opening.dataset.openingAnimation = ""
     opening.hidden = true
-    opening.append(symbolSpan(format === "ssf" ? "clapperboard" : "play"), OPENING_ANIMATION_LABEL)
+    opening.append(symbolSpan("clapperboard"), OPENING_ANIMATION_LABEL)
     overview.append(opening)
   }
   syncSkinInfoPreview()

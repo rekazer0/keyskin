@@ -24,6 +24,8 @@ import { field, mountToolbarIconSection, section, type FieldSpec } from "./prope
 import { keySoundSample } from "./style-card-preview"
 import { soundResourcePaths, soundPathForFilename } from "../sound-paths.ts"
 import { syncMobileInspectorGroups } from "./mobile-layout"
+import { baiduOpeningAnimationSettings } from "./baidu-opening-inspector"
+import { canConfigureOpeningAnimation } from "./opening-animation-entry"
 
 const documentFieldLabels: Record<string, string> = {
   BACK_STYLE: "背景样式",
@@ -316,6 +318,7 @@ export function populateDocumentInspector(layer?: PreviewLayer): void {
   const inputSelected = appState.selectedCandidate === "input"
   const candidateBackground = layer === "keyboard" && appState.selectedCandidate === true
   const panelBackground = overallLayout && !appState.selectedCandidate && (!layer || layer === "keyboard")
+  const openingSettings = panelBackground && !layer && canConfigureOpeningAnimation()
   const wholeToolbarSelected = isToolbarPath(appState.selectedPath) && !toolbarSections.size && !inputSelected
   const general = inputSelected || candidateBackground ? textDocument(genConfigPath()) : undefined
   const panelGeneral = panelBackground ? cachedIniDocument(genConfigPath()) : undefined
@@ -467,6 +470,8 @@ export function populateDocumentInspector(layer?: PreviewLayer): void {
         : singleToolButton && isStyleReferenceKey(entry.key) ? buttonStyleRows : rows
       target.push(...renderEntry(entry))
     }
+    const boardAnimations = sectionName === "PANEL" && openingSettings
+    if (boardAnimations) animations.unshift(baiduOpeningAnimationSettings())
     if (wholeToolbarSelected && /^ICON\d+$/i.test(sectionName)) {
       buttonBlocks.push(documentSubsection(title, sectionName, [...rows, ...animations]))
       continue
@@ -478,7 +483,9 @@ export function populateDocumentInspector(layer?: PreviewLayer): void {
       animationBlocks.push(documentSubsection(title, sectionName, animations))
     } else {
       // 其他文档仍按分区命名动画，避免出现多组同名「动画」。
-      documentFields.append(section(singleToolButton ? "按钮动画" : sectionName ? `${title}动画` : "动画", animations, { code: sectionName || undefined }))
+      const group = section(singleToolButton ? "按钮动画" : sectionName ? `${title}动画` : "动画", animations, { code: sectionName || undefined })
+      if (boardAnimations) group.dataset.inspectorGroupKey = "面板动画"
+      documentFields.append(group)
     }
   }
   if (sharedToolbarStyleRows.length) buttonStyleRows.push(documentSubsection("工具栏共用样式", "SWITCH", sharedToolbarStyleRows))

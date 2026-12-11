@@ -24,7 +24,10 @@ export function openingPreviewButton(): HTMLButtonElement {
   return button
 }
 
-export function openingFileImport(label: string, accept: ".gif" | ".webp,.gif", commit: (name: string, bytes: Uint8Array) => void): HTMLElement[] {
+export function openingFileImport(
+  label: string, accept: ".gif" | ".webp,.gif",
+  commit: (name: string, bytes: Uint8Array, current: () => boolean) => void | Promise<void>,
+): HTMLElement[] {
   const error = element("p", "ui-field-error")
   error.setAttribute("role", "status")
   error.hidden = true
@@ -41,9 +44,12 @@ export function openingFileImport(label: string, accept: ".gif" | ".webp,.gif", 
       if (!file || !current()) return
       if (file.size > MAX_ARCHIVE_BYTES) throw new Error("动画文件超过 64 MB")
       const extension = file.name.match(/\.(gif|webp)$/i)?.[0].toLowerCase()
-      const { animatedImageMimeType, decodeFrames } = await import("../native-motion.ts")
       const bytes = new Uint8Array(await file.arrayBuffer())
-      if (!extension || !accept.split(",").includes(extension) || !(await decodeFrames(bytes, animatedImageMimeType(extension))).length) {
+      const header = new TextDecoder().decode(bytes.subarray(0, 12))
+      const validType = extension === ".gif" ? /^GIF8[79]a/.test(header)
+        : extension === ".webp" && accept.includes(".webp") && header.startsWith("RIFF") && header.endsWith("WEBP")
+      const { animatedImageMimeType, decodeFrames } = await import("../native-motion.ts")
+      if (!extension || !validType || !(await decodeFrames(bytes, animatedImageMimeType(extension))).length) {
         throw new Error(accept === ".gif" ? "请选择可以播放的 GIF 文件" : "请选择可以播放的 WebP 或 GIF 文件")
       }
       if (!current()) return
@@ -51,7 +57,7 @@ export function openingFileImport(label: string, accept: ".gif" | ".webp,.gif", 
       const stem = file.name.slice(0, -extension.length).replace(/[^\p{L}\p{N}._ -]/gu, "_") || "opening"
       const isTaken = (value: string) => taken.has(`${value}${extension}`.toLowerCase())
       stopOpeningAnimation()
-      commit(`${isTaken(stem) ? uniqueCopyBase(stem, isTaken) : stem}${extension}`, bytes)
+      await commit(`${isTaken(stem) ? uniqueCopyBase(stem, isTaken) : stem}${extension}`, bytes, current)
     } catch (cause) {
       error.textContent = cause instanceof Error ? cause.message : String(cause)
       error.hidden = false

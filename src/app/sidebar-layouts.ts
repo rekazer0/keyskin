@@ -4,7 +4,7 @@ import { isEditing } from "./edit-history"
 import { requestEditMode } from "./mobile-layout"
 import { appState } from "./state"
 import { selectFile, selectPreviewBoard } from "./navigation"
-import { hasOpeningAnimation, OPENING_ANIMATION, OPENING_ANIMATION_LABEL } from "./opening-animation-entry"
+import { canConfigureOpeningAnimation, hasOpeningAnimation, OPENING_ANIMATION, OPENING_ANIMATION_LABEL } from "./opening-animation-entry"
 
 export function previewLayoutRows(): HTMLButtonElement[] {
   return Array.from(files.querySelectorAll<HTMLButtonElement>(
@@ -49,7 +49,7 @@ export function selectLayoutFile(path: string, view?: typeof appState.sidebarVie
 export function syncPreviewLayoutSelection(): void {
   const skinInfoPath = previewSkinInfoRow()?.dataset.path
   const option = previewLayout.querySelector(`option[value="${OPENING_ANIMATION}"]`)
-  const available = appState.archive?.format === "ssf" && isEditing() || hasOpeningAnimation()
+  const available = (isEditing() && canConfigureOpeningAnimation()) || hasOpeningAnimation()
   if (available && !option) {
     const info = Array.from(previewLayout.options).find(item => item.value === skinInfoPath)
     const anchor = info ?? previewLayout.options[0]

@@ -254,6 +254,18 @@ test('SSF backlight converts to BDS/BDI (GIF + SHOW_ANIM), BDA (native ImageAnim
   const py26 = IniDocument.parse(bds.getText('light/skin/port/py_26.ini'))
   const keyQ = py26.sections().find((s) => py26.get(s, 'CENTER') === 'q')
   assert.ok(keyQ && py26.get(keyQ, 'BACK_ANIM_STYLE'), 'Key Q carries BACK_ANIM_STYLE for backlight GIF')
+  for (const direction of ['port', 'land']) {
+    const local = `light/skin/${direction}/res/`
+    const anim = bds.readIni(`${local}anim.ini`)
+    const css = bds.readIni(`${local}default.css`)
+    const layout = bds.readIni(`light/skin/${direction}/py_26.ini`)
+    const q = layout.sections().find((section) => layout.get(section, 'CENTER') === 'q')
+    const press = css.get(`STYLE${layout.get(q, 'BACK_ANIM_STYLE')}`, 'PRESS_ANIM')
+    const file = anim.get(`ANIM${press}`, 'ANIM_PATH')
+    const [frame] = decodeGifRgbaFrames(bds.getBytes(`light/skin/res/${file}`))
+    const [, , width, height] = layout.get(q, 'VIEW_RECT').split(',').map(Number)
+    assert.ok(Math.abs(frame.image.width * height / width - frame.image.height) <= 1, 'key frame keeps the key aspect ratio')
+  }
 
   const bdiResult = await convertSsfDocument(ssfArchive, 'bdi', templates)
   const bdi = SkinArchive.open(bdiResult.bytes, 'bdi')

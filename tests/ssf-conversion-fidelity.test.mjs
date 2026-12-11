@@ -246,11 +246,8 @@ test('SSF → BDI puts the Sogou pinyin bar in the iOS input row above the candi
   const candidates = IniDocument.parse(archive.getText(`light/skin/port/${gen.get('CAND', 'LAYOUT_NAME')}.cnd`))
   const bar = styleImage(archive, candidates.get('CAND', 'BACK_STYLE'))
   const bdsBar = styleImage(bds, IniDocument.parse(bds.getText(`light/skin/port/${gen.get('CAND', 'LAYOUT_NAME')}.cnd`)).get('CAND', 'BACK_STYLE'))
-  // iOS stretches the candidate background over both rows: the pinyin bar sits on top of the Sogou bar.
-  assert.equal(bar.width, bdsBar.width)
-  assert.equal(bar.height, bdsBar.height + Math.round(37 * bar.width / 480))
-  assert.deepEqual(pixel(bar, 10, 2), [200, 10, 10, 255])
-  assert.deepEqual(pixel(bar, 10, bar.height - 2), pixel(bdsBar, 10, bdsBar.height - 2))
+  assert.deepEqual(bar, bdsBar, 'the pinyin row never changes the candidate artwork dimensions or pixels')
+  assert.equal(gen.get('SCAND', 'INPUT_STYLE'), gen.get('INPUT', 'FORE_STYLE'))
   const css = IniDocument.parse(archive.getText('light/skin/res/default.css'))
   assert.equal(css.get(`STYLE${gen.get('INPUT', 'FORE_STYLE')}`, 'NM_COLOR'), 'FF123456')
 })
@@ -299,16 +296,10 @@ test('SSF transparent VPA placeholders do not define the input row height', asyn
     }
     const { archive } = convertSsfToBaidu(pkg, template, undefined, 'bdi')
     const gen = IniDocument.parse(archive.getText('light/skin/port/gen.ini'))
-    assert.equal(gen.get('SCAND', 'BACK_STYLE'), undefined)
-    // The placeholder only leaves the bar's colour: a row of the calibrated iPhone height above the candidate art.
-    const cand = IniDocument.parse(archive.getText(`light/skin/port/${gen.get('CAND', 'LAYOUT_NAME')}.cnd`))
-    const css = IniDocument.parse(archive.getText('light/skin/res/default.css'))
-    const [file] = css.get(`STYLE${cand.get('CAND', 'BACK_STYLE')}`, 'NM_IMG').split(',')
-    const bar = decodePng(archive.getBytes(`light/skin/res/${file}.png`))
-    const rowHeight = Math.round(bar.width * 70 / 1080)
-    assert.ok(bar.height > rowHeight)
-    assert.equal(pixel(bar, 0, 0)[3], 255)
-    assert.deepEqual(pixel(bar, 0, 0), pixel(bar, bar.width - 1, rowHeight - 1))
+    const row = styleImage(archive, gen.get('SCAND', 'BACK_STYLE'))
+    assert.equal(row.height, Math.round(row.width * 70 / 1080))
+    assert.equal(pixel(row, 0, 0)[3], 255)
+    assert.deepEqual(pixel(row, 0, 0), pixel(row, row.width - 1, row.height - 1))
   }
   files['1080/status1/placeholder.png'] = encodePng(solid(1080, 78, [0, 0, 0], 0))
   const pkg = await SsfPackage.open(zipSync(files))
@@ -338,8 +329,8 @@ test('SSF input backgrounds survive transparent VPA artwork and templates withou
   const { archive } = convertSsfToBaidu(pkg, base)
   for (const orientation of ['port', 'land']) {
     const gen = IniDocument.parse(archive.getText(`light/skin/${orientation}/gen.ini`))
-    const css = IniDocument.parse(archive.getText('light/skin/res/default.css'))
-    assert.equal(css.get(`STYLE${gen.get('INPUT', 'BACK_STYLE')}`, 'NM_COLOR'), 'FFE9E9E9')
+    const popup = styleImage(archive, gen.get('INPUT', 'BACK_STYLE'))
+    assert.deepEqual(pixel(popup, 0, 0), [18, 52, 86, 255])
   }
 })
 

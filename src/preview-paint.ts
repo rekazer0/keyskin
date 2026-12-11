@@ -298,6 +298,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     if (sprite.underlay) underlaySprites.push(sprite)
     else panelOverlaySprites.push(sprite)
   }
+  const animatedBackgrounds = new Map<string, SceneSprite>()
   if (!capture && !layered && !material && self.legacyClipStates.length) {
     for (const state of self.legacyClipStates) {
       const visual = frameAt(state.frames, now - state.startedAt - state.delay, state.repeat)
@@ -307,7 +308,8 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
         rect: state.key.rect,
         underlay: state.underlay,
       }
-      if (state.underlay) underlaySprites.push(sprite)
+      if (state.replacesBack) animatedBackgrounds.set(state.key.section, sprite)
+      else if (state.underlay) underlaySprites.push(sprite)
       else sprites.push(sprite)
     }
   }
@@ -381,10 +383,12 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
       ? { ...visual.back, nineSlicePixelScale } : visual?.back
     const hasBack = Boolean(back?.image || back?.borderColor || back?.color && !isTransparentColor(back.color))
     const fallbackText = previewFallbackText(key, hasForeground)
-    if ((only === undefined || only === 0) && shouldDrawItemBackground(key, self.panelStyle, self.panelWidth, self.panelHeight) && (!layer || hasBack)) {
+    const animation = animatedBackgrounds.get(key.section)
+    if ((only === undefined || only === 0) && (animation || shouldDrawItemBackground(key, self.panelStyle, self.panelWidth, self.panelHeight)) && (!layer || hasBack)) {
       captureImage(back, area)
       const context = part(0, area, !hasBack)
-      withMotion(context, area, backMotion, () => {
+      if (animation) drawSprite(context, animation)
+      else withMotion(context, area, backMotion, () => {
         drawKeyImage(context, back, area, 0)
       })
     } else if (!material && layer && key.editable && !hasForeground && !fallbackText && only === undefined) part(0, undefined, true)

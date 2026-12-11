@@ -13,6 +13,7 @@ import { orientation } from "./dom"
 import { ensurePngExtension } from "./skin-path"
 import { isEditing } from "./edit-history"
 import { renderSsfBacklightClipSection, ssfBoardBacklightSection, ssfKeyBacklightRow, ssfOpVideoPreview, ssfOpWebpPreview } from "./ssf-backlight-editor"
+import { ssfOpeningAnimationSection } from "./ssf-opening-editor"
 import { editSsfFile, renderGroup as renderSsfGroup, setSsfValue, ssfEntries, type SsfBlock } from "./ssf-fields"
 import { mountToolbarIconSection } from "./property-rows"
 import { actionButton } from "../dom-element.ts"
@@ -502,6 +503,8 @@ export function populateSsfInspector(container: HTMLElement, layer?: PreviewLaye
       return group ? [group] : []
     }))
     if (!layer && isSsfBoardPath(path) && path === appState.layoutPath && !appState.selectedCandidate && !selectedBindings.length && !appState.selectedKeySections.some(isListCell)) {
+      const opening = ssfOpeningAnimationSection()
+      if (opening) container.append(opening)
       const backlightGroup = ssfBoardBacklightSection()
       if (backlightGroup) container.append(backlightGroup)
     }
@@ -515,5 +518,5 @@ export function populateSsfInspector(container: HTMLElement, layer?: PreviewLaye
   }
   container.dataset.ssfContext = context
   container.dataset.path = path
-  return groups.length > 0
+  return container.childElementCount > 0
 }

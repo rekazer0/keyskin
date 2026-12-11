@@ -50,21 +50,37 @@ export async function convertSsfDocument(
     return { bytes: converted.toBytes(), warnings }
   }
   await report(0.25, `正在转换为 ${format.toUpperCase()}…`)
-  const [{ convertSsfToBaidu }, { syncKeyStateTips }, { adaptSsfNativeToolbar }] = await Promise.all([
-    import("./ssf-to-baidu.ts"), import("./ssf-state-tips.ts"), import("./ssf-native-toolbar.ts"),
+  const [{ convertSsfToBaidu }, { syncKeyStateTips }, { adaptSsfNativeToolbar }, { SsfMotion }, { parseSsfOpeningAnimation, parseSsfPopAnim }, { ssfPanelGif }] = await Promise.all([
+    import("./ssf-to-baidu.ts"), import("./ssf-state-tips.ts"), import("./ssf-native-toolbar.ts"), import("./ssf-motion.ts"),
+    import("./ssf-backlight.ts"), import("./ssf-baidu-frames.ts"),
   ])
+  const animated = new Map<import("./ssf-package.ts").SsfTheme, NonNullable<Awaited<ReturnType<typeof SsfMotion.animatedExport>>>>()
+  const panelGifs = new Map<string, Uint8Array>()
+  for (const theme of pkg.themes.keys()) {
+    const renderer = await SsfMotion.animatedExport(pkg, theme)
+    if (renderer) animated.set(theme, renderer)
+    const opening = parseSsfOpeningAnimation(pkg, theme)
+    const pop = opening?.resolvedPath ? undefined : parseSsfPopAnim(pkg, theme)
+    const path = opening?.resolvedPath ?? pop?.resolvedPath
+    const source = path && /\.webp$/i.test(path) ? pkg.files.get(path) : undefined
+    const gif = source && await ssfPanelGif(source, Boolean(pop && pop.loopCount < 0))
+    if (path && gif) panelGifs.set(path, gif)
+  }
   // Keep the SSF canvas geometry and artwork; the toolbar moves into Baidu's native F14 container and logo icons.
-  const { archive: converted, warnings } = convertSsfToBaidu(pkg, templates.sogou, Number(pkg.resolution), format, true)
+  const { archive: converted, warnings } = convertSsfToBaidu(pkg, templates.sogou, Number(pkg.resolution), format, true,
+    { animated, panelGifs })
   syncKeyStateTips(converted)
   adaptSsfNativeToolbar(converted, pkg, format, warnings)
   if (format === "bds") for (const theme of pkg.themes.keys()) {
     const prefix = `${theme}/skin/`
-    const css = converted.getBytes(`${prefix}res/default.css`)
-    if (!css) continue
-    // Android skins load direction-local styles; the shared res folder still supplies their images.
+    // Android reads anim.ini beside the direction-local stylesheet and can load its GIFs from shared res.
     for (const orientation of ["port", "land"]) {
-      const path = `${prefix}${orientation}/res/default.css`
-      if (converted.isText(`${prefix}${orientation}/gen.ini`) && !converted.isText(path)) converted.setBytes(path, css)
+      if (!converted.isText(`${prefix}${orientation}/gen.ini`)) continue
+      for (const name of ["default.css", "anim.ini"]) {
+        const shared = converted.getBytes(`${prefix}res/${name}`)
+        const local = `${prefix}${orientation}/res/${name}`
+        if (shared && !converted.getBytes(local)) converted.setBytes(local, shared)
+      }
     }
   }
   await report(0.7, `正在打包 ${format.toUpperCase()} 皮肤…`)

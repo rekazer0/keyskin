@@ -85,7 +85,7 @@ function inspectorRailLabel(group: HTMLElement): string {
 }
 
 export function mobileInspectorGroupKey(group: HTMLElement): string {
-  return group.querySelector(":scope > h3 .document-section-code")?.textContent?.trim()
+  return group.dataset.inspectorGroupKey || group.querySelector(":scope > h3 .document-section-code")?.textContent?.trim()
     || mobileInspectorGroupLabel(group)
 }
 

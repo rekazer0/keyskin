@@ -154,7 +154,9 @@ async function playLegacyClips(self: Preview, key: PreviewItem): Promise<void> {
     const mime = animatedImageMimeType(clip.file)
     const frames = await decodeFrames(bytes, mime)
     const total = frames.reduce((sum, frame) => sum + frame.duration, 0)
-    return total > 0 ? { key, frames, delay: clip.delay, repeat: clip.repeat, duration: clip.delay + total * clip.repeat, underlay } : undefined
+    // Converted SSF clips already contain the key background used by Baidu during playback.
+    const replacesBack = underlay && /^ssf_bg_(?:mix_)?\d+\.gif$/i.test(clip.file)
+    return total > 0 ? { key, frames, delay: clip.delay, repeat: clip.repeat, duration: clip.delay + total * clip.repeat, underlay, replacesBack } : undefined
   }))
   if (self.document !== doc) return
   const now = Date.now()

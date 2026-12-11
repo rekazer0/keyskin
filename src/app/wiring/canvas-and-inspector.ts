@@ -11,11 +11,11 @@ import { hydrateIcons } from "../../icons"
 import { bindListboxKeys, hydrateShortcuts } from "../../dom-element"
 import { bindNavigationKeys } from "../navigation-keys"
 import { layoutOverviewGrid } from "../dom"
-import { syncSinglePageInspectorGroup, setMobilePane, syncMobileInspectorGroups, syncMobileKeyPreview } from "../mobile-layout"
+import { syncSinglePageInspectorGroup, setMobilePane, setMobileInspectorGroup, syncMobileInspectorGroups, syncMobileKeyPreview } from "../mobile-layout"
 import { fitCandidateInputBar, scrollSelectedSource } from "../config-context"
 import { measureCanvasWrapInnerSize, scheduleFitCanvasPreview, applyPreviewZoom, resetPreviewViewport, setPreviewPanLocked, finishPreviewPan, schedulePreviewPan, schedulePreviewGesture } from "../preview-render"
 import { isEditing } from "../edit-history"
-import { showError, showImagePreviewError, showLoadedWorkspaceImage } from "../file-operations"
+import { showImagePreviewError, showLoadedWorkspaceImage } from "../file-operations"
 import { chooseStyleImageSlice } from "../resource-entry"
 import { replacedSourceStyle } from "../../source-value-ranges.ts"
 import { decorateStyleReferenceInput } from "../style-references"
@@ -33,7 +33,7 @@ import { animationObjectHeading } from "../dom"
 import { wireCanvasLayers } from "../canvas-layers-entry"
 import { wirePreviewModes } from "../exploded-preview-entry"
 import { selectFile } from "../navigation"
-import { OPENING_ANIMATION, playOpeningAnimation, stopOpeningAnimation } from "../opening-animation-entry"
+import { canConfigureOpeningAnimation, OPENING_ANIMATION, playOpeningAnimation, stopOpeningAnimation } from "../opening-animation-entry"
 
 export function wireCanvasAndInspector(): void {
   const closeLayers = wirePreviewModes()
@@ -61,20 +61,30 @@ export function wireCanvasAndInspector(): void {
   const playOpening = () => {
     dismissLayoutOverview()
     closeLayers()
+    exitMobileInspectorFullscreen()
     if (deviceShell.hidden && appState.layoutPath) selectFile(appState.layoutPath, appState.sidebarView)
     void playOpeningAnimation()
   }
   const openOpening = () => {
-    if (appState.archive?.format === "ssf" && isEditing()) {
-      const archive = appState.archive
-      void import("../ssf-opening-editor").then(({ openSsfOpeningEditor }) => {
-        if (appState.archive === archive && isEditing()) openSsfOpeningEditor(playOpening)
-      }).catch(error => showError(error, "打开开场动画"))
-    } else playOpening()
+    if (!isEditing() || !canConfigureOpeningAnimation()) return playOpening()
+    dismissLayoutOverview()
+    closeLayers()
+    stopOpeningAnimation()
+    source.commit()
+    appState.animationDesignMode = "all"
+    appState.selectedKeySections = []
+    appState.inspectorTab = "properties"
+    selectFile(appState.layoutPath, "overview")
+    setMobilePane("inspector")
+    const group = quickInspector.querySelector("[data-opening-settings]")?.closest<HTMLElement>(".mobile-inspector-managed")
+    if (group?.dataset.mobileInspectorGroup) setMobileInspectorGroup(group.dataset.mobileInspectorGroup)
   }
   mode.addEventListener("change", syncPreviewLayoutSelection)
   files.addEventListener("click", event => {
     if ((event.target as Element).closest("[data-opening-animation]")) openOpening()
+  })
+  quickInspector.addEventListener("click", event => {
+    if ((event.target as Element).closest("[data-opening-preview]")) playOpening()
   })
   // 原生下拉在点按时也可能匹配 :focus-visible。
   previewLayoutControl.addEventListener("pointerdown", () => { previewLayout.dataset.pointerFocus = "" })

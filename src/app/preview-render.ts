@@ -283,7 +283,7 @@ export function refreshPreview(): void {
     )
     const candidateInputHeight = symbolPanel ? 0 : (toolbarSize?.inputHeight ?? 0)
     const barHeight = symbolPanel ? 0 : (toolbarSize?.height ?? 0)
-    const inputInset = skinFont ? candidateInputHeight : 0
+    const inputInset = inputBarInKeyboard() ? candidateInputHeight : 0
     const surfaceHeight = updatePanelTools(config.width, config.height, deviceShell.hasAttribute("data-candidate-overlay") ? 0 : barHeight + inputInset)
     const candidateHeight = overlaidCandidateHeight(barHeight, surfaceHeight)
     appState.activeKeyboardGeometry = {
@@ -371,7 +371,7 @@ export function refreshSimulationPreview(): void {
     geometry.candidateHeight = candidateHeight
     geometry.candidateInputHeight = candidateInputHeight
     applyDeviceKeyboardGeometry(geometry.panelWidth, geometry.panelHeight, candidateHeight, candidateInputHeight)
-    updateCanvasCandidateGeometry(candidateHeight + (archive.format === "ssf" ? candidateInputHeight : 0))
+    updateCanvasCandidateGeometry(candidateHeight + (inputBarInKeyboard() ? candidateInputHeight : 0))
   }
   if (archive.format === "bdi") refreshNativeScenes()
 }
@@ -434,7 +434,7 @@ export function fitCanvasPreview(): void {
     if (currentDeviceValue() === "canvas") {
       deviceShell.style.setProperty("--candidate-input-height", `${Math.round(inputHeight * scale)}px`)
     }
-    const candidateHeight = toolbarHeight + (appState.archive?.format === "ssf" ? inputHeight : 0)
+    const candidateHeight = toolbarHeight + (inputBarInKeyboard() ? inputHeight : 0)
     deviceShell.style.setProperty("--candidate-viewport-height", `${Math.round(candidateHeight * scale)}px`)
   }
   if (currentDeviceValue() === "canvas") updateCanvasPanelStatus(renderedWidth)

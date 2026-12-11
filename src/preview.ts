@@ -134,7 +134,7 @@ export class Preview {
   devicePixelWidth?: number
   readonly legacyAnimationStates = new Map<string, { key: PreviewItem; startedAt: number; duration: number; motionDuration: number }>()
   legacyClipResolver?: (file: string) => Uint8Array | undefined
-  legacyClipStates: Array<{ key: PreviewItem; frames: import("./native-motion.ts").Frame[]; startedAt: number; delay: number; repeat: number; duration: number; underlay: boolean }> = []
+  legacyClipStates: Array<{ key: PreviewItem; frames: import("./native-motion.ts").Frame[]; startedAt: number; delay: number; repeat: number; duration: number; underlay: boolean; replacesBack: boolean }> = []
   legacyClipTimer?: number
   get legacyAnimationState(): { key: PreviewItem; startedAt: number } | undefined {
     return [...this.legacyAnimationStates.values()].at(-1)

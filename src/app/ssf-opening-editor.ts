@@ -1,5 +1,6 @@
 import { parseSsfOpeningAnimation, setSsfOpeningEnabled, setSsfOpeningImage, ssfOpeningEnabled } from "../ssf/ssf-backlight.ts"
 import { commitBytes, commitTextChanges, groupUndoChanges, isEditing } from "./edit-history"
+import { renderFiles } from "./file-tree"
 import { OPENING_ANIMATION_LABEL, openingFileImport, openingPreviewButton, stopOpeningAnimation } from "./opening-animation-entry"
 import { field, section, subsection } from "./property-rows"
 import { ssfOpWebpPreview } from "./ssf-backlight-editor"
@@ -41,6 +42,7 @@ export function ssfOpeningAnimationSection(): HTMLElement | undefined {
       commitBytes(`default/res/${name}`, undefined, bytes)
       commitTextChanges([{ path: OP_PATH, before: archive.isText(OP_PATH) ? archive.getText(OP_PATH) : undefined, after: document.toString() }])
     })
+    renderFiles()
   }), openingPreviewButton())
   const settings = subsection(OPENING_ANIMATION_LABEL, rows)
   settings.dataset.openingSettings = ""

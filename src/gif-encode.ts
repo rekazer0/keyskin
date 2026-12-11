@@ -262,8 +262,11 @@ export function encodeAnimatedGif(
     ]))
   }
 
+  let exactTime = 0, encodedTime = 0
   for (const { image, delayMs } of normalized) {
-    const centiseconds = Math.max(2, Math.round(delayMs / 10))
+    exactTime += Math.max(20, delayMs) / 10
+    const centiseconds = Math.max(2, Math.round(exactTime) - encodedTime)
+    encodedTime += centiseconds
     // Graphic Control Extension: disposal = 2 (restore to background), transparent flag = 1.
     parts.push(new Uint8Array([
       0x21, 0xf9, 0x04,

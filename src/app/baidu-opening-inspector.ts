@@ -1,8 +1,8 @@
 import { IniDocument } from "../ini.ts"
-import { appendLegacyAnimation, writeLegacyAnimationFields } from "../legacy-animation.ts"
 import { writeAnimationBindings } from "../legacy-animation-binding.ts"
 import { currentConfigPath, legacyAnimationConfigPath, styleConfigPath } from "./config-context"
 import { commitBytes, commitTextChanges, groupUndoChanges, isEditing } from "./edit-history"
+import { renderFiles } from "./file-tree"
 import { baiduOpeningTargets, iniAnimationHasImages, OPENING_ANIMATION_LABEL, openingFileImport, openingPreviewButton, stopOpeningAnimation } from "./opening-animation-entry"
 import { field, subsection } from "./property-rows"
 import { appState } from "./state"
@@ -48,17 +48,19 @@ export function baiduOpeningAnimationSettings(): HTMLElement {
         commitTextChanges(bindingChanges(target, animation))
       },
     }),
-    ...openingFileImport(`导入${target.label} GIF`, ".gif", (name, bytes) => {
-      const archive = appState.archive!
+    ...openingFileImport(`导入${target.label} GIF`, ".gif", async (name, bytes, current) => {
+      const { appendLegacyAnimation, writeLegacyAnimationFields } = await import("../legacy-animation.ts")
+      const archive = appState.archive
+      if (!current() || !archive) return
       const before = archive.isText(path) ? archive.getText(path) : undefined
       const added = appendLegacyAnimation(before ?? "", "frame")
       const after = writeLegacyAnimationFields(added.text, added.section, { ANIM_PATH: name, INFO: name })
       const changes = bindingChanges(target, added.section.slice(4))
-      if (!changes.length) return
       groupUndoChanges(() => {
         commitBytes(path.replace(/[^/]+$/, name), undefined, bytes)
         commitTextChanges([{ path, before, after }, ...changes])
       })
+      renderFiles()
     }),
   ])
   const settings = subsection(OPENING_ANIMATION_LABEL, [...rows, openingPreviewButton()])

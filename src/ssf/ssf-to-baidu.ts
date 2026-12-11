@@ -9,7 +9,7 @@ import { adaptBdiPanels } from "../bdi-panel-export.ts"
 import type { TileRect } from "../tiles.ts"
 import { IniDocument } from "../ini.ts"
 import { SkinArchive } from "../skin.ts"
-import { SsfBaiduMotion } from "./ssf-anim-to-baidu.ts"
+import { SsfBaiduMotion, type SsfBaiduMotionOptions } from "./ssf-anim-to-baidu.ts"
 import { SsfBaiduImages } from "./ssf-baidu-images.ts"
 import { cached, fingerprint } from "./ssf-cache.ts"
 import { ssfQwerty } from "./ssf-keymap.ts"
@@ -129,7 +129,7 @@ class ThemeConverter {
     panelWidth?: number,
     inlineInput = false,
     packKeys = false,
-    motionOptions: { backlight?: boolean; opening?: boolean } = {},
+    motionOptions: SsfBaiduMotionOptions = {},
   ) {
     this.panelWidth = panelWidth
     this.inlineInput = inlineInput
@@ -267,7 +267,7 @@ class ThemeConverter {
       const sound = this.soundStyle(this.look.sound(look.binding))
       if (sound) layout.set(section, "SOUND_STYLE", sound)
       const press = this.motion && width > 0 && height > 0 && boardWidth > 0 && boardHeight > 0
-        ? this.motion.press(look.binding, { width, height }, board, layoutName, action, layout.get(section, "SSF_SECTION"))
+        ? this.motion.press(look.binding, { width, height }, board, layoutName, action, layout.get(section, "SSF_SECTION"), look.back)
         : {}
       if (press.back !== undefined || press.backRelease !== undefined) {
         layout.set(section, "BACK_ANIM_STYLE", this.resources.animationStyle(press.back, press.backRelease))
@@ -370,19 +370,22 @@ class ThemeConverter {
 
     const composing = this.look.color("ComposingView", "BG_COLOR")
     const vpaColor = this.look.color("VPA_Bar", "BG_COLOR")
-    const inputBack = input ?? (composing || vpaColor ? this.resources.colorStyle((composing ?? vpaColor)!) : undefined)
+    const inputColor = composing ?? vpaColor
+    const inputBack = input ?? (inputColor ? this.resources.colorStyle(inputColor) : undefined)
     if (inputBack) {
       if (!gen.hasSection("INPUT")) gen.appendSection("INPUT", [])
       gen.set("INPUT", "BACK_STYLE", inputBack)
     }
     // Sogou colours the code it shows in the pinyin bar with the bar's own colour.
-    const composingText = (this.inlineInput ? this.look.color("VPA_Bar", "COMPOSING_TEXT_COLOR") : undefined) ?? this.look.color("TextStyle_Composing")
+    const composingText = this.look.color("VPA_Bar", "COMPOSING_TEXT_COLOR") ?? this.look.color("TextStyle_Composing")
     const inputFore = gen.get("INPUT", "FORE_STYLE")?.trim()
     const inputFields = {
       ...composingText ? { NM_COLOR: composingText, HL_COLOR: composingText } : {},
       ...this.textFields(this.look.textStyle("TextStyle_Composing")),
     }
     if (inputFore && Object.keys(inputFields).length) gen.set("INPUT", "FORE_STYLE", this.resources.derivedStyle(inputFore, inputFields))
+    const composingStyle = gen.get("INPUT", "FORE_STYLE")
+    if (this.inlineInput && input && composingStyle) gen.set("SCAND", "INPUT_STYLE", composingStyle)
 
     const candName = gen.get("CAND", "LAYOUT_NAME")?.trim()
     const candPath = candName && `${this.theme}/skin/${orientation}/${candName}.cnd`
@@ -448,6 +451,7 @@ class ThemeConverter {
     if (animations) this.output.set(`${this.theme}/skin/res/anim.ini`, strToU8(animations))
     if (this.motion?.throwsDecorations) this.warnings.push("按键动画中飞出的装饰图已转为百度粒子动效，随机位置与抛物轨迹为近似效果")
     if (this.motion?.hasBacklight) this.warnings.push("按键背光动效（op.ini）已转换为 GIF 帧动画绑定到按键背景")
+    if (this.motion?.hasAnimatedDecorations) this.warnings.push("按键动态装饰已转为 GIF，超出按键的部分会裁切，半透明像素会近似处理")
     if (this.motion?.hasOpening) this.warnings.push("开屏动画（op.ini）已转换为面板显示帧动画（SHOW_ANIM）")
     if (this.motion?.hasPopAnim) this.warnings.push("浮层动画（op.ini）已转换为面板循环显示帧动画（SHOW_ANIM）")
     // Only write styles actually reached from the converted layouts (including inherited and animation styles).
@@ -505,7 +509,7 @@ export function ssfToBaiduFiles(
   panelWidth?: number,
   format: "bdi" | "bds" = "bds",
   packKeys = false,
-  motionOptions: { backlight?: boolean; opening?: boolean } = {},
+  motionOptions: SsfBaiduMotionOptions = {},
 ): { files: Map<string, Uint8Array>; warnings: string[] } {
   if (base.format === "bda") throw new Error("搜狗皮肤只能套用 BDS/BDI 模板")
   if (!base.isText("light/skin/res/default.css")) throw new Error("模板缺少 res/default.css")
@@ -527,7 +531,7 @@ export function convertSsfToBaidu(
   panelWidth?: number,
   format: "bdi" | "bds" = "bds",
   packKeys = false,
-  motionOptions: { backlight?: boolean; opening?: boolean } = {},
+  motionOptions: SsfBaiduMotionOptions = {},
 ): SsfConversion {
   const { files, warnings } = ssfToBaiduFiles(pkg, base, panelWidth, format, packKeys, motionOptions)
   if (format === "bds") adaptBdiPanels(files, warnings)

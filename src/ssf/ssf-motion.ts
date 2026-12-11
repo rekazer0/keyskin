@@ -125,6 +125,27 @@ export class SsfMotion {
     return SsfMotion.fromDocument(styles, board, animDoc, screenWidth, backlight, videoBg)
   }
 
+  /** Reuse the SSF renderer for animated decorations when exporting to a key-sized Baidu clip. */
+  static async animatedExport(pkg: NonNullable<MotionStyles["pkg"]>, theme: NonNullable<MotionStyles["theme"]>): Promise<((board: Size) => SsfMotion) | undefined> {
+    const path = pkg.path(theme, "anim.ini")
+    if (!path || typeof createImageBitmap !== "function") return
+    const document = pkg.ini(path)
+    if (!document.entries().some(({ key, value }) => key === "IMG" && /\.(?:webp|gif)$/i.test(firstValue(value) ?? ""))) return
+    const styles = { sogouWidth: Number(pkg.resolution), skin: pkg.skin(theme), keys: pkg.keys(theme), pkg, theme, file: async () => undefined }
+    const backlight = parseSsfBacklight(pkg, theme)
+    const source = await SsfMotion.fromDocument(styles, { width: styles.sogouWidth, height: 0 }, document, styles.sogouWidth, backlight)
+    if (!source.animatedImages.size) return
+    return (board) => {
+      const motion = new SsfMotion(document, styles, board, board.width, backlight)
+      for (const [file, frames] of source.animatedImages) {
+        motion.animatedImages.set(file, frames)
+        motion.images.set(file, frames[0].visual)
+      }
+      for (const [section, clip] of source.backlightClips) motion.backlightClips.set(section, clip)
+      return motion
+    }
+  }
+
   /** Builds a standalone preview `SceneEffects` for a single `op.ini` backlight clip over a sample key. */
   static async loadBacklightPreview(styles: SsfStyles, board: Size, clipSection: string, opDocument?: IniDocument): Promise<((key: { section: string; rect: Rect }) => SceneEffects) | undefined> {
     const op = opDocument ?? (styles.pkg.files.has("op.ini") ? styles.pkg.ini("op.ini") : undefined)

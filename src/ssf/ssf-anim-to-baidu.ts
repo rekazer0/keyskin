@@ -9,17 +9,26 @@
 
 import { IniDocument } from "../ini.ts"
 import { legacyMotionIni } from "../bda-motion.ts"
-import { encodeAnimatedGif } from "../gif-encode.ts"
+import type { GifRgbaFrame } from "../gif-encode.ts"
 import { decodePng } from "../png-codec.ts"
 import { isPng } from "../png-size.ts"
-import { parseSsfBacklight, parseSsfOpeningAnimation, parseSsfPopAnim, ssfBacklightBoardKind, ssfBacklightKeyCode, type SsfBacklightThemeConfig } from "./ssf-backlight.ts"
+import { parseSsfBacklight, parseSsfOpeningAnimation, parseSsfPopAnim, ssfBacklightBoardKind, ssfBacklightKeyCode, type SsfBacklightClip, type SsfBacklightThemeConfig } from "./ssf-backlight.ts"
+import { ssfBacklightGif, ssfDecorationGif } from "./ssf-baidu-frames.ts"
 import type { SsfKeyBinding } from "./ssf-keymap.ts"
-import type { LookImage, SsfLook } from "./ssf-look.ts"
+import type { LookImage, LookPair, SsfLook } from "./ssf-look.ts"
+import type { SsfMotion } from "./ssf-motion.ts"
 import { firstValue, ssfAnimStyle } from "./ssf-parts.ts"
 import type { SsfPackage, SsfTheme } from "./ssf-package.ts"
 
 type Size = { width: number; height: number }
 type Section = Record<string, string>
+type KeyAnimations = { back?: number; fore?: number; backRelease?: number; foreRelease?: number }
+export type SsfBaiduMotionOptions = {
+  backlight?: boolean
+  opening?: boolean
+  animated?: ReadonlyMap<SsfTheme, (board: Size) => SsfMotion>
+  panelGifs?: ReadonlyMap<string, Uint8Array>
+}
 /** A keyframe track as [time share, x, y] points, values in Baidu units. */
 type Points = Array<[number, number, number]>
 
@@ -50,7 +59,11 @@ export class SsfBaiduMotion {
   private readonly imageStyle: (image: LookImage) => string
   private readonly writeAsset?: (filename: string, bytes: Uint8Array) => void
   private readonly backlight?: SsfBacklightThemeConfig
+  private readonly backlightFrames = new Map<string, GifRgbaFrame[]>()
   private readonly backlightIds = new Map<string, number>()
+  private readonly animatedScenes = new Map<string, SsfMotion>()
+  private readonly animatedDecorations = new Map<string, number>()
+  private readonly animated?: (board: Size) => SsfMotion
   private readonly gifDecoIds = new Map<string, number>()
   private openingId?: number
   private popAnimId?: number
@@ -59,7 +72,7 @@ export class SsfBaiduMotion {
   private readonly ids = new Map<string, number>()
   private readonly imageStyles = new Map<string, string>()
   private readonly layers = new Map<string, number | undefined>()
-  private readonly presses = new Map<string, { back?: number; fore?: number; backRelease?: number; foreRelease?: number }>()
+  private readonly presses = new Map<string, KeyAnimations>()
 
   private constructor(
     anim: IniDocument,
@@ -71,6 +84,8 @@ export class SsfBaiduMotion {
     writeAsset?: (filename: string, bytes: Uint8Array) => void,
     backlight?: SsfBacklightThemeConfig,
     includeOpening = true,
+    animated?: (board: Size) => SsfMotion,
+    panelGifs?: ReadonlyMap<string, Uint8Array>,
   ) {
     this.anim = anim
     this.pkg = pkg
@@ -82,10 +97,10 @@ export class SsfBaiduMotion {
     this.imageStyle = imageStyle
     this.writeAsset = writeAsset
     this.backlight = backlight
-    if (backlight && writeAsset) this.prepareBacklight(backlight)
+    this.animated = animated
     if (includeOpening && writeAsset) {
-      this.prepareOpening()
-      this.preparePopAnim()
+      this.prepareOpening(panelGifs)
+      if (this.openingId === undefined) this.preparePopAnim(panelGifs)
     }
   }
 
@@ -97,7 +112,7 @@ export class SsfBaiduMotion {
     unit: number,
     imageStyle: (image: LookImage) => string,
     writeAsset?: (filename: string, bytes: Uint8Array) => void,
-    options: { backlight?: boolean; opening?: boolean } = {},
+    options: SsfBaiduMotionOptions = {},
   ): SsfBaiduMotion | undefined {
     const path = pkg.path(theme, "anim.ini")
     const backlight = options.backlight !== false ? parseSsfBacklight(pkg, theme) : undefined
@@ -114,15 +129,20 @@ export class SsfBaiduMotion {
       writeAsset,
       hasActiveBacklight ? backlight : undefined,
       options.opening !== false,
+      options.animated?.get(theme),
+      options.panelGifs,
     )
   }
 
-  private prepareBacklight(config: SsfBacklightThemeConfig): void {
-    if (!this.writeAsset) return
-    let index = 0
-    for (const clip of config.clips.values()) {
-      if (clip.noop || !clip.framePaths.length) continue
-      const frames: Array<{ image: ReturnType<typeof decodePng>; delayMs: number }> = []
+  private backlightAnimation(clip: SsfBacklightClip | undefined, key: Size, board: Size, background?: LookImage): number | undefined {
+    if (!this.writeAsset || !clip || clip.noop || !clip.framePaths.length) return
+    const unit = board.width / Number(this.pkg.resolution)
+    const signature = `${clip.section}|${key.width / unit},${key.height / unit}|${background?.id ?? ""}`
+    const existing = this.backlightIds.get(signature)
+    if (existing !== undefined) return existing
+    let frames = this.backlightFrames.get(clip.section)
+    if (!frames) {
+      frames = []
       for (const path of clip.framePaths) {
         const bytes = this.pkg.files.get(path)
         if (!bytes || !isPng(bytes)) continue
@@ -132,41 +152,39 @@ export class SsfBaiduMotion {
           // Skip malformed frame rather than aborting the whole clip.
         }
       }
-      if (!frames.length) continue
-      const gif = encodeAnimatedGif(frames, { maxSize: 240, ditherAlpha: true })
-      const safeName = clip.section.replace(/[^a-z0-9_-]/gi, "_").toLowerCase()
-      const filename = `ssf_bg_${++index}_${safeName}.gif`
-      this.writeAsset(filename, gif)
-      // Baidu infers the native key frame animation from ANIM_PATH. The explicit CATEGORY=2 form
-      // parses in the editor but does not play on Android when bound to a key's PRESS_ANIM.
-      this.backlightIds.set(clip.section, this.add({ ANIM_PATH: filename }))
+      this.backlightFrames.set(clip.section, frames)
     }
+    if (!frames.length) return
+    const filename = `ssf_bg_${this.backlightIds.size + 1}.gif`
+    this.writeAsset(filename, ssfBacklightGif(frames, clip, key, unit, background))
+    const id = this.add({ ANIM_PATH: filename })
+    this.backlightIds.set(signature, id)
+    return id
   }
 
-  private prepareOpening(): void {
+  private prepareOpening(panelGifs?: ReadonlyMap<string, Uint8Array>): void {
     if (!this.writeAsset) return
     const opening = parseSsfOpeningAnimation(this.pkg, this.theme)
     if (!opening?.resolvedPath) return
     const bytes = this.pkg.files.get(opening.resolvedPath)
     if (!bytes) return
-    const filename = opening.picPath.split("/").pop() || `${this.theme}_start.webp`
-    this.writeAsset(filename, bytes)
-    this.openingId = this.add({
-      CATEGORY: "2",
-      SOURCE_FILE: filename,
-      REPEAT_CNT: "1",
-      REMOVE: "1",
+    const gif = panelGifs?.get(opening.resolvedPath)
+    const filename = gif ? "ssf_panel_opening.gif" : opening.picPath.split("/").pop() || `${this.theme}_start.webp`
+    this.writeAsset(filename, gif ?? bytes)
+    this.openingId = this.add(/\.gif$/i.test(filename) ? { ANIM_PATH: filename } : {
+      CATEGORY: "2", SOURCE_FILE: filename, REPEAT_CNT: "1", REMOVE: "1",
     })
   }
 
-  private preparePopAnim(): void {
+  private preparePopAnim(panelGifs?: ReadonlyMap<string, Uint8Array>): void {
     if (!this.writeAsset) return
     const pop = parseSsfPopAnim(this.pkg, this.theme)
     if (!pop?.resolvedPath) return
     const bytes = this.pkg.files.get(pop.resolvedPath)
     if (!bytes) return
-    const filename = pop.picPath.split("/").pop() || `${this.theme}_pop.webp`
-    this.writeAsset(filename, bytes)
+    const gif = panelGifs?.get(pop.resolvedPath)
+    const filename = gif ? "ssf_panel_overlay.gif" : pop.picPath.split("/").pop() || `${this.theme}_pop.webp`
+    this.writeAsset(filename, gif ?? bytes)
     this.popAnimId = this.add({
       CATEGORY: "2",
       ...(/\.gif$/i.test(filename) ? { ANIM_PATH: filename } : { SOURCE_FILE: filename }),
@@ -420,14 +438,14 @@ export class SsfBaiduMotion {
    * What a key plays on press and release: `back` / `backRelease` animate its background, backlight GIF
    * and decorations, `fore` / `foreRelease` its foreground. Sizes are in layout units.
    */
-  press(binding: SsfKeyBinding, key: Size, board: Size, layoutName?: string, action?: string, sourceSection?: string): { back?: number; fore?: number; backRelease?: number; foreRelease?: number } {
+  press(binding: SsfKeyBinding, key: Size, board: Size, layoutName?: string, action?: string, sourceSection?: string, background?: LookPair): KeyAnimations {
     const style = ssfAnimStyle(this.anim, this.skin, this.keys, binding)
     const boardKind = layoutName ? ssfBacklightBoardKind(layoutName) : undefined
     const keyCode = layoutName && action ? ssfBacklightKeyCode(layoutName, action, sourceSection) : undefined
     const clipName = boardKind && keyCode !== undefined ? this.backlight?.keyMaps[boardKind].get(keyCode) : undefined
-    const backlightId = clipName ? this.backlightIds.get(clipName) : undefined
-    if (!style && backlightId === undefined) return {}
-    const cacheKey = `${style ?? ""}|${backlightId ?? ""}|${Math.round(key.width)}x${Math.round(key.height)}|${board.width}x${board.height}`
+    const backlight = clipName ? this.backlight?.clips.get(clipName) : undefined
+    if (!style && !backlight) return {}
+    const cacheKey = `${style ?? ""}|${clipName ?? ""}|${background?.pressed.id ?? ""}|${background?.normal.id ?? ""}|${key.width}x${key.height}|${board.width}x${board.height}`
     let found = this.presses.get(cacheKey)
     if (found) return found
     const own = (animation: string | undefined, objectKey: "DOWN_ANIM_OBJ" | "UP_ANIM_OBJ") => this.objects(animation, -1, objectKey)
@@ -435,35 +453,66 @@ export class SsfBaiduMotion {
       .flatMap((object) => this.layer(this.value(object, "ANIM"), board, this.pivot(animation)) ?? [])
     const [back, fore, deco] = style ? ["BG_ANIM", "FG_ANIM", "DECO_ANIM"].map((field) => this.value(style, field)) : [undefined, undefined, undefined]
     const decoCount = style ? Number(this.value(style, "DECO_ANIM_NUMBER")) : -1
-    const thrown = (objectKey: "DOWN_ANIM_OBJ" | "UP_ANIM_OBJ") => [
+    const decorations = (objectKey: "DOWN_ANIM_OBJ" | "UP_ANIM_OBJ") => [
       ...this.objects(back, -1, objectKey),
       ...this.objects(fore, -1, objectKey),
       ...this.objects(deco, Number.isFinite(decoCount) ? decoCount : -1, objectKey),
-    ]
-      .filter((object) => this.value(object, "IMG"))
-      .flatMap((object) => this.particle(object, key, board) ?? [])
+    ].filter((object) => this.value(object, "IMG"))
+    const [down, up] = [decorations("DOWN_ANIM_OBJ"), decorations("UP_ANIM_OBJ")]
+    const animated = (objects: string[], release: boolean): number | undefined => {
+      if (!this.animated || !this.writeAsset || !objects.some((object) => /\.(?:webp|gif)$/i.test(firstValue(this.value(object, "IMG")) ?? ""))) return
+      const boardKey = `${board.width}x${board.height}`
+      const artwork = release ? background?.normal : background?.pressed
+      const clipKey = `${style}|${boardKey}|${key.width}x${key.height}|${release ? "release" : clipName ?? ""}|${artwork?.id ?? ""}`
+      const existing = this.animatedDecorations.get(clipKey)
+      if (existing !== undefined) return existing
+      let scene = this.animatedScenes.get(boardKey)
+      if (!scene) this.animatedScenes.set(boardKey, scene = this.animated(board))
+      const section = "KEY1"
+      const effects = scene.effects([{ section, rect: { x: 0, y: 0, ...key }, binding, action, sourceSection }], undefined, layoutName)
+      const duration = release ? effects?.releaseDuration?.(section, 1) : effects?.pressDuration(section, 1)
+      const render = release ? effects?.release : effects?.press
+      const gif = duration && render && ssfDecorationGif(key, duration, (elapsed, back) => {
+        const motion = render(section, elapsed, 1)
+        return back ? [...motion.sprites.filter((sprite) => sprite.underlay), { ...back, motion: motion.back },
+          ...motion.sprites.filter((sprite) => !sprite.underlay)] : motion.sprites
+      }, artwork)
+      if (!gif) return
+      const filename = `ssf_bg_mix_${this.sections.size + 1}.gif`
+      this.writeAsset(filename, gif)
+      const id = this.add({ ANIM_PATH: filename })
+      this.animatedDecorations.set(clipKey, id)
+      return id
+    }
     // Baidu's BUILD_LIST only accepts basic/group transforms (CATEGORY 0/1); mixing a frame clip
     // (CATEGORY 2) or particle (CATEGORY 3) into BUILD_LIST makes CssLoader discard the whole group.
     const ownBack = own(back, "DOWN_ANIM_OBJ")
     const ownFore = own(fore, "DOWN_ANIM_OBJ")
-    const downDeco = thrown("DOWN_ANIM_OBJ")
+    const animatedPress = animated(down, false)
+    const backlightId = animatedPress === undefined ? this.backlightAnimation(backlight, key, board, background?.pressed) : undefined
+    const downDeco = animatedPress === undefined ? down.flatMap((object) => this.particle(object, key, board) ?? [])[0] : undefined
     const upBack = own(back, "UP_ANIM_OBJ")
     const upFore = own(fore, "UP_ANIM_OBJ")
-    const upDeco = thrown("UP_ANIM_OBJ")
+    const animatedRelease = animated(up, true)
+    const upDeco = animatedRelease === undefined ? up.flatMap((object) => this.particle(object, key, board) ?? [])[0] : undefined
     const backTransform = this.together(ownBack)
     const foreTransform = this.together(ownFore)
     let pressBack: number | undefined
     let pressFore = foreTransform
-    if (backlightId !== undefined) {
+    if (animatedPress !== undefined) {
+      // Baidu replaces an entire GIF's target layer and gives ANIM_STYLE precedence over both layers.
+      // The mixed background already contains the glow, key background, and animated decoration.
+      pressBack = animatedPress
+    } else if (backlightId !== undefined) {
       pressBack = backlightId
       // Keep the key's bounce on the foreground if Sogou only put it on BG_ANIM.
-      pressFore ??= backTransform
-    } else if (downDeco.length) {
+      pressFore = downDeco ?? foreTransform ?? backTransform
+    } else if (downDeco !== undefined) {
       if (backTransform && !foreTransform) {
         pressBack = backTransform
-        pressFore = downDeco[0]
+        pressFore = downDeco
       } else {
-        pressBack = downDeco[0]
+        pressBack = downDeco
       }
     } else {
       pressBack = backTransform
@@ -472,9 +521,10 @@ export class SsfBaiduMotion {
     const releaseForeTransform = this.together(upFore)
     let releaseBack = releaseBackTransform
     let releaseFore = releaseForeTransform
-    if (upDeco.length) {
-      if (releaseBackTransform && !releaseForeTransform) releaseFore = upDeco[0]
-      else releaseBack ??= upDeco[0]
+    if (animatedRelease !== undefined) releaseBack = animatedRelease
+    else if (upDeco !== undefined) {
+      if (releaseBackTransform && !releaseForeTransform) releaseFore = upDeco
+      else releaseBack ??= upDeco
     }
     found = {
       back: pressBack,
@@ -492,7 +542,11 @@ export class SsfBaiduMotion {
   }
 
   get hasBacklight(): boolean {
-    return this.backlightIds.size > 0
+    return this.backlightIds.size > 0 || Boolean(this.backlight && this.animatedDecorations.size)
+  }
+
+  get hasAnimatedDecorations(): boolean {
+    return this.animatedDecorations.size > 0
   }
 
   get hasOpening(): boolean {
