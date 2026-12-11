@@ -6,7 +6,7 @@
  */
 import { drawVisualPreview, type Visual } from "../atlas.ts"
 import { element, iconButton } from "../dom-element.ts"
-import { type FontChoice } from "./font-choices.ts"
+import { type FontChoice } from "./font-choice-model.ts"
 import { createIcon } from "../icons.ts"
 import { stepNumber } from "../number-input-wheel.ts"
 import { styleReferenceAddButton, styleReferenceCard } from "../style-card.ts"

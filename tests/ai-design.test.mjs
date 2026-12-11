@@ -93,3 +93,25 @@ test('compactAgentContext folds old view_image payloads and oversized read_proje
   assert.ok(compacted[1].content.every(part => part.type !== 'image'))
   assert.equal(recentConversation([{ role: 'user', content: [{ type: 'text', text: '<skin-context>meta</skin-context>\n你好' }, { type: 'image', mimeType: 'image/jpeg', data: 'IMG' }], timestamp: 1 }])[0].content, '你好')
 })
+
+test('routes canonicalized model URLs through native proxy and binds non-model fetch to globalThis', async t => {
+  const originalFetch = globalThis.fetch
+  let passedThrough = false
+  globalThis.fetch = function (input) {
+    if (this !== globalThis) throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation")
+    passedThrough = String(input) === 'https://other.invalid/asset'
+    return Promise.resolve(new Response('ok'))
+  }
+  const requests = mockModel(t, [[{ content: '已完成' }, 'stop']])
+  t.after(() => { globalThis.fetch = originalFetch })
+  const mixedConfig = { ...config, apiUrl: 'HTTPS://Example.Test:443/v1/' }
+  const result = await runAiSkinDesign(mixedConfig, project, '检查代理路由', {
+    onTextDelta: async () => {
+      const response = await globalThis.fetch('https://other.invalid/asset')
+      assert.equal(await response.text(), 'ok')
+    },
+  })
+  assert.equal(result.response, '已完成')
+  assert.equal(requests.length, 1)
+  assert.equal(passedThrough, true)
+})

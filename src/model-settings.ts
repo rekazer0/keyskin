@@ -707,8 +707,12 @@ export function initializeModelSettings(section: HTMLElement, options: {
           if (!validateModelProviders([migrated])) {
             await persist(flattenModelProviders([migrated]))
             setStatus("旧配置已迁移到本机配置文件", "success")
+          } else {
+            for (const key of LEGACY_KEYS) localStorage.removeItem(key)
           }
         }
+      } else {
+        for (const key of LEGACY_KEYS) localStorage.removeItem(key)
       }
       draft = groupModelConfigurations(chatModels(saved))
       imageDraft = cloneJson(savedImage())

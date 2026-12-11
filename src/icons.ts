@@ -6,7 +6,7 @@ import {
   AlignStartVertical, AlignEndVertical, AlignStartHorizontal, AlignEndHorizontal, AlignHorizontalJustifyCenter, AlignVerticalJustifyCenter,
   ArrowUpDown, FoldHorizontal, FoldVertical, Layers, SquareStack, Ruler,
   Search, Plus, X, Upload, Download, ChevronLeft, ChevronUp,
-  Save, SquarePlus, CopyPlus, FileText, List, Keyboard, Image, Settings, PenLine, Asterisk,
+  Save, SquarePlus, CopyPlus, FileText, FileCode, List, Keyboard, Image, Settings, PenLine, Asterisk,
   AppWindow, MessageSquare, Grid3x3, PenTool, PenOff, PencilLine, Brush, CaseLower, CaseUpper,
   ALargeSmall, ArrowBigUp, ArrowBigUpDash, Phone, Mail, Globe, Link, Calculator, Binary, Hash,
   Percent, Quote, AtSign, Ampersand, MessageSquareQuote, MessageSquareMore, Signature, Rows3,
@@ -44,7 +44,7 @@ const icons: Record<string, IconNode> = {
   "fold-horizontal": FoldHorizontal, "fold-vertical": FoldVertical, layers: Layers,
   "square-stack": SquareStack, ruler: Ruler, search: Search, "search-x": SearchX, plus: Plus, x: X,
   upload: Upload, download: Download,
-  save: Save, "square-plus": SquarePlus, "copy-plus": CopyPlus, "file-text": FileText, list: List,
+  save: Save, "square-plus": SquarePlus, "copy-plus": CopyPlus, "file-text": FileText, "file-code": FileCode, list: List,
   keyboard: Keyboard, image: Image, settings: Settings, "pen-line": PenLine, asterisk: Asterisk,
   "app-window": AppWindow, "message-square": MessageSquare,
   // 概览文件图标：每个文件一个。

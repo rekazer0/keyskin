@@ -136,13 +136,11 @@ class BaiduStyles {
     if (!this.atlases.has(name)) {
       let atlas: RgbaImage | undefined
       const bytes = this.archive.getBytes(`${base}.png`)
-      try {
-        atlas = bytes ? decodePng(bytes) : undefined
-      } catch (error) {
-        this.warnings.push(`${name}.png 无法解码（${error instanceof Error ? error.message : error}），已跳过`)
-      }
+      try { atlas = bytes ? decodePng(bytes) : undefined }
+      catch (error) { this.warnings.push(`${name}.png 无法解码（${error instanceof Error ? error.message : error}），已跳过`) }
       this.atlases.set(name, atlas)
-      this.tiles.set(name, this.archive.isText(`${base}.til`) ? IniDocument.parse(this.archive.getText(`${base}.til`)) : undefined)
+      const til = [base, `${this.roots[1]}/${name}`].map((p) => `${p}.til`).find((p) => this.archive.isText(p))
+      this.tiles.set(name, til ? IniDocument.parse(this.archive.getText(til)) : undefined)
     }
     const atlas = this.atlases.get(name)
     if (!atlas) return
@@ -275,7 +273,7 @@ function offsetValue(value: string | undefined): [number, number] | undefined {
 function foreground(layers: Array<{ pair?: StylePair; offset: [number, number] }>, width: number, height: number, scale: number, blank = false): Foreground | undefined {
   // A layer may only have a pressed image (HL_IMG alone): nothing on the resting key, artwork while pressed.
   const images = layers.filter((layer) => layer.pair?.normal || layer.pair?.pressed)
-  if (!images.length && !blank) return
+  if ((!images.length && !blank) || width <= 0 || height <= 0 || width * height > MAX_PIXELS) return
   const draw = (pick: (pair: StylePair) => SliceImage | undefined) => images.reduce((canvas, { pair, offset }) => {
     const image = pick(pair!)?.image
     if (!image) return canvas
@@ -507,7 +505,8 @@ function toolbarImages(archive: SkinArchive, theme: Theme, styles: BaiduStyles, 
     for (const [name, output] of [[states.Normal, filename], [states.Highlight ?? states.Normal, filename.replace(/\.png$/, "_p.png")]]) {
       const bytes = [name, `${name}_iphone@3x.png`, `${name}.png`].map((name) => archive.getBytes(`${root}${name}`)).find(Boolean)
       if (!bytes) continue
-      const image = decodePng(bytes)
+      let image: RgbaImage
+      try { image = decodePng(bytes) } catch { continue }
       const scale = Math.min(1, Math.min(...containers.map(({ height }) => height)) / image.height) * styles.scale
       writer.file(resizeImage(image, Math.max(1, Math.round(image.width * scale)), Math.max(1, Math.round(image.height * scale))), output)
     }

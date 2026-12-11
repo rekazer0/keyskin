@@ -573,7 +573,7 @@ class SharePlugin(private val activity: Activity) : Plugin(activity) {
       val workspace = args.source?.let { managedSourceForDeletion(it) }
       if (documentExists(file.uri)) {
         require(file.isFile && file.name?.substringAfterLast('.', "")?.lowercase() in
-          setOf("bdi", "bds", "bda", "ssf", "mssf", "sxi")) { "只可删除可访问的本地皮肤文件" }
+          setOf("bdi", "bds", "bda", "ssf", "mssf", "sxi", "it", "itx")) { "只可删除可访问的本地皮肤文件" }
         check(DocumentsContract.deleteDocument(activity.contentResolver, file.uri)) { "提供程序不允许删除该文件" }
       }
       if (workspace != null) check(workspace.delete()) { "无法删除源码目录：${workspace.name}" }

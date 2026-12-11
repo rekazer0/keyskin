@@ -28,7 +28,7 @@ export function jsonResult(details: unknown) {
   }
 }
 
-export function emptyUsage(): AiDesignUsage {
+function emptyUsage(): AiDesignUsage {
   return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, turns: 0, subagentRuns: 0 }
 }
 

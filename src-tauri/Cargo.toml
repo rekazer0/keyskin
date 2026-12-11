@@ -1,6 +1,6 @@
 [package]
 name = "keyskin"
-version = "2.7.127"
+version = "2.8.141"
 description = "百度、搜狗与手心输入法皮肤编辑器"
 edition = "2021"
 
@@ -31,7 +31,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["N
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-version = "0.1.7"
-windows-sys = { version = "0.61", features = ["Win32_UI_Input_KeyboardAndMouse"] }
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 
 [[test]]
 name = "window_material_lifetime"

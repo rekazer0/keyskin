@@ -1,5 +1,5 @@
 import { crc32, writeUint16, writeUint32, zipCentralHeader, zipLocalHeader } from "./zip-write.ts"
-import { deflateSync, strToU8, zipSync, Unzip, UnzipInflate, inflateSync, unzipSync } from "fflate"
+import { deflateSync, Inflate, strFromU8, strToU8, zipSync, Unzip, UnzipInflate } from "fflate"
 
 export const MAX_FILES = 5_000
 
@@ -24,6 +24,43 @@ type ZipEntry = {
   method: number
   compressedSize: number
   uncompressedSize: number
+}
+
+const utf8Strict = new TextDecoder("utf-8", { fatal: true })
+const utf8Loose = new TextDecoder()
+
+function decodeZipName(raw: Uint8Array, flags: number): string {
+  if (flags & 0x0800) return utf8Loose.decode(raw)
+  try {
+    return utf8Strict.decode(raw)
+  } catch {
+    return strFromU8(raw, true)
+  }
+}
+
+function inflateBounded(compressed: Uint8Array, maxBytes: number): Uint8Array {
+  const chunks: Uint8Array[] = []
+  let total = 0
+  const inflater = new Inflate((chunk) => {
+    total += chunk.length
+    if (total > maxBytes) throw new Error("皮肤解压后超过 256 MB")
+    chunks.push(chunk)
+  })
+  const step = 16 * 1024
+  if (!compressed.length) inflater.push(compressed, true)
+  else for (let offset = 0; offset < compressed.length; offset += step) {
+    const end = Math.min(compressed.length, offset + step)
+    inflater.push(compressed.subarray(offset, end), end === compressed.length)
+  }
+  if (!chunks.length) return new Uint8Array(0)
+  if (chunks.length === 1) return chunks[0]
+  const out = new Uint8Array(total)
+  let pos = 0
+  for (const chunk of chunks) {
+    out.set(chunk, pos)
+    pos += chunk.length
+  }
+  return out
 }
 
 export const view = (bytes: Uint8Array) =>
@@ -59,29 +96,27 @@ export function hasEncryptedCentralEntries(bytes: Uint8Array): boolean {
 
 /** 恢复损坏的 ZIP 中所有本地头偏移都是 0xFFFFFFFF 的情况：通过扫描本地头签名来恢复 */
 function recoverLocalHeaders(bytes: Uint8Array, centralOffset: number): Map<string, number> {
-  const decoder = new TextDecoder()
+  const data = view(bytes)
   const localOffsets = new Map<string, number>()
 
   // 第一遍：扫描所有本地头及其文件名
   let offset = 0
   const localHeaders: Array<{ offset: number; name: string }> = []
+  const limit = Math.min(centralOffset, bytes.length)
 
-  while (offset < centralOffset && offset < bytes.length - 4) {
+  while (offset < limit && offset + 4 <= bytes.length) {
     // 寻找本地头签名 PK\x03\x04
     if (bytes[offset] === 0x50 && bytes[offset + 1] === 0x4b && bytes[offset + 2] === 0x03 && bytes[offset + 3] === 0x04) {
-      if (offset + 30 <= Math.min(centralOffset, bytes.length)) {
-        const nameLength = view(bytes).getUint16(offset + 26, true)
-        const extraLength = view(bytes).getUint16(offset + 28, true)
+      if (offset + 30 <= limit) {
+        const flags = data.getUint16(offset + 6, true)
+        const nameLength = data.getUint16(offset + 26, true)
+        const extraLength = data.getUint16(offset + 28, true)
 
         if (nameLength > 0 && nameLength < 300 && extraLength < 10000) {
           const headerEnd = offset + 30 + nameLength + extraLength
-          if (headerEnd <= centralOffset) {
-            try {
-              const name = decoder.decode(bytes.subarray(offset + 30, offset + 30 + nameLength))
-              localHeaders.push({ offset, name })
-            } catch {
-              // 忽略解码失败
-            }
+          if (headerEnd <= limit) {
+            const name = decodeZipName(bytes.subarray(offset + 30, offset + 30 + nameLength), flags)
+            localHeaders.push({ offset, name })
           }
         }
       }
@@ -89,8 +124,6 @@ function recoverLocalHeaders(bytes: Uint8Array, centralOffset: number): Map<stri
     offset += 1
   }
 
-  // 第二遍：匹配中央目录中的文件名到本地头
-  // 使用贪心算法：按文件名字节特征匹配
   for (const { offset: localOffset, name } of localHeaders) {
     localOffsets.set(name, localOffset)
   }
@@ -103,14 +136,17 @@ export function parseZip(bytes: Uint8Array): { entries: ZipEntry[]; end: Uint8Ar
   const endOffset = findEnd(bytes)
   const centralOffset = data.getUint32(endOffset + 16, true)
   const count = data.getUint16(endOffset + 10, true)
-  const decoder = new TextDecoder()
+  if (centralOffset > endOffset) throw new Error("无效的 ZIP 中央目录")
   const partial: Array<Omit<ZipEntry, "local"> & { localOffset: number }> = []
   let offset = centralOffset
 
   // 检测是否所有本地头偏移都是 0xFFFFFFFF（损坏的 ZIP）
-  let allOffsetsInvalid = true
+  let allOffsetsInvalid = count > 0
   for (let checkOffset = centralOffset, checkIndex = 0; checkIndex < Math.min(count, 10); checkIndex++) {
-    if (data.getUint32(checkOffset, true) !== CENTRAL_SIGNATURE) break
+    if (checkOffset + 46 > endOffset || data.getUint32(checkOffset, true) !== CENTRAL_SIGNATURE) {
+      allOffsetsInvalid = false
+      break
+    }
     const nameLength = data.getUint16(checkOffset + 28, true)
     const extraLength = data.getUint16(checkOffset + 30, true)
     const commentLength = data.getUint16(checkOffset + 32, true)
@@ -120,45 +156,59 @@ export function parseZip(bytes: Uint8Array): { entries: ZipEntry[]; end: Uint8Ar
       break
     }
     checkOffset += 46 + nameLength + extraLength + commentLength
+    if (checkOffset > endOffset) break
   }
 
   // 如果本地头偏移都损坏，尝试从本地头扫描恢复
-  const recoveredOffsets = allOffsetsInvalid ? recoverLocalHeaders(bytes, centralOffset) : new Map()
+  const recoveredOffsets = allOffsetsInvalid ? recoverLocalHeaders(bytes, centralOffset) : new Map<string, number>()
 
   for (let index = 0; index < count; index++) {
-    if (data.getUint32(offset, true) !== CENTRAL_SIGNATURE) {
+    if (offset + 46 > endOffset || data.getUint32(offset, true) !== CENTRAL_SIGNATURE) {
       throw new Error("无效的 ZIP 中央目录")
     }
+    const flags = data.getUint16(offset + 8, true)
     const nameLength = data.getUint16(offset + 28, true)
     const extraLength = data.getUint16(offset + 30, true)
     const commentLength = data.getUint16(offset + 32, true)
     const length = 46 + nameLength + extraLength + commentLength
+    if (offset + length > endOffset) throw new Error("无效的 ZIP 中央目录")
     const central = bytes.subarray(offset, offset + length)
 
-    const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength))
+    const name = decodeZipName(bytes.subarray(offset + 46, offset + 46 + nameLength), flags)
     let compressedSize = data.getUint32(offset + 20, true)
     let uncompressedSize = data.getUint32(offset + 24, true)
     let localOffset = data.getUint32(offset + 42, true)
 
-    // 处理 ZIP64：如果大小值为 0xFFFFFFFF，从扩展字段中读取实际大小
+    // 处理 ZIP64（APPNOTE 4.5.3）：仅按未压缩、压缩、偏移顺序读取 32 位字段为 0xFFFFFFFF 的项
     if ((compressedSize === 0xFFFFFFFF || uncompressedSize === 0xFFFFFFFF || localOffset === 0xFFFFFFFF) && extraLength > 0) {
       let extraOffset = offset + 46 + nameLength
-      let extraEnd = extraOffset + extraLength
+      const extraEnd = extraOffset + extraLength
       while (extraOffset + 4 <= extraEnd) {
         const headerId = data.getUint16(extraOffset, true)
         const headerSize = data.getUint16(extraOffset + 2, true)
         extraOffset += 4
+        if (extraOffset + headerSize > extraEnd) break
 
-        // ZIP64 扩展字段标签为 0x0001
-        if (headerId === 0x0001 && headerSize >= 24) {
+        if (headerId === 0x0001) {
+          let cursor = extraOffset
+          const fieldEnd = extraOffset + headerSize
+          const readU64 = () => {
+            if (cursor + 8 > fieldEnd) return undefined
+            const value = data.getBigUint64(cursor, true)
+            cursor += 8
+            return value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : Number.POSITIVE_INFINITY
+          }
           if (uncompressedSize === 0xFFFFFFFF) {
-            uncompressedSize = Number(data.getBigUint64(extraOffset, true))
+            const value = readU64()
+            if (value !== undefined) uncompressedSize = value
           }
           if (compressedSize === 0xFFFFFFFF) {
-            compressedSize = Number(data.getBigUint64(extraOffset + 8, true))
+            const value = readU64()
+            if (value !== undefined) compressedSize = value
           }
           if (localOffset === 0xFFFFFFFF) {
-            localOffset = Number(data.getBigUint64(extraOffset + 16, true))
+            const value = readU64()
+            if (value !== undefined) localOffset = value
           }
           break
         }
@@ -169,7 +219,6 @@ export function parseZip(bytes: Uint8Array): { entries: ZipEntry[]; end: Uint8Ar
     // 如果仍然无法获得本地头偏移，尝试从扫描恢复
     if (localOffset === 0xFFFFFFFF && recoveredOffsets.has(name)) {
       localOffset = recoveredOffsets.get(name)!
-      // 从恢复的本地头中读取大小
       if (localOffset + 30 <= bytes.length) {
         if (compressedSize === 0xFFFFFFFF) {
           compressedSize = data.getUint32(localOffset + 18, true)
@@ -191,23 +240,24 @@ export function parseZip(bytes: Uint8Array): { entries: ZipEntry[]; end: Uint8Ar
     offset += length
   }
   const byOffset = [...partial].sort((a, b) => a.localOffset - b.localOffset)
-  const localEnds = new Map<string, number>()
+  const localEnds = new Map<(typeof partial)[number], number>()
   byOffset.forEach((entry, index) => {
-    localEnds.set(entry.name, byOffset[index + 1]?.localOffset ?? centralOffset)
+    localEnds.set(entry, byOffset[index + 1]?.localOffset ?? centralOffset)
   })
   return {
-    entries: partial.map(({ localOffset, ...entry }) => {
-      if (localOffset === 0xFFFFFFFF) {
+    entries: partial.map((item) => {
+      const { localOffset, ...entry } = item
+      if (localOffset === 0xFFFFFFFF || !Number.isFinite(localOffset)) {
         throw new Error(`无效的 ZIP 本地头偏移：${entry.name}（无法恢复）`)
       }
-      if (data.getUint32(localOffset, true) !== LOCAL_SIGNATURE) {
+      if (localOffset < 0 || localOffset + 30 > bytes.length || data.getUint32(localOffset, true) !== LOCAL_SIGNATURE) {
         throw new Error(`无效的 ZIP 本地条目：${entry.name}`)
       }
 
       // 从本地头中读取实际大小（如果中央目录中的大小是 0xFFFFFFFF）
       let compressedSize = entry.compressedSize
       let uncompressedSize = entry.uncompressedSize
-      if ((compressedSize === 0xFFFFFFFF || uncompressedSize === 0xFFFFFFFF) && localOffset + 30 < bytes.length) {
+      if (compressedSize === 0xFFFFFFFF || uncompressedSize === 0xFFFFFFFF) {
         const localCompressed = data.getUint32(localOffset + 18, true)
         const localUncompressed = data.getUint32(localOffset + 22, true)
         if (compressedSize === 0xFFFFFFFF && localCompressed !== 0xFFFFFFFF) {
@@ -218,7 +268,9 @@ export function parseZip(bytes: Uint8Array): { entries: ZipEntry[]; end: Uint8Ar
         }
       }
 
-      return { ...entry, compressedSize, uncompressedSize, local: bytes.subarray(localOffset, localEnds.get(entry.name)) }
+      const end = localEnds.get(item) ?? centralOffset
+      if (end < localOffset || end > bytes.length) throw new Error(`无效的 ZIP 本地条目：${entry.name}`)
+      return { ...entry, compressedSize, uncompressedSize, local: bytes.subarray(localOffset, end) }
     }),
     end: bytes.subarray(endOffset),
   }
@@ -407,28 +459,33 @@ export function validateArchiveLimits(bytes: Uint8Array): void {
   const endOffset = findEnd(bytes)
   const count = data.getUint16(endOffset + 10, true)
   if (count > MAX_FILES) throw new Error(`皮肤包含过多文件（${count}）`)
-  const decoder = new TextDecoder()
   let offset = data.getUint32(endOffset + 16, true)
   let total = 0
 
   // 建立本地文件头映射，用于从防解包工具损坏的 ZIP 中恢复大小信息
   const locals = new Map<string, number>()
   for (let local = 0; local + 30 <= bytes.length && data.getUint32(local, true) === LOCAL_SIGNATURE;) {
+    const flags = data.getUint16(local + 6, true)
     const nameLen = data.getUint16(local + 26, true)
-    locals.set(decoder.decode(bytes.subarray(local + 30, local + 30 + nameLen)), local)
-    local += 30 + nameLen + data.getUint16(local + 28, true) + data.getUint32(local + 18, true)
+    const extraLen = data.getUint16(local + 28, true)
+    const compSize = data.getUint32(local + 18, true)
+    if (local + 30 + nameLen > bytes.length) break
+    locals.set(decodeZipName(bytes.subarray(local + 30, local + 30 + nameLen), flags), local)
+    if (compSize === 0xFFFFFFFF) break
+    local += 30 + nameLen + extraLen + compSize
   }
 
   for (let index = 0; index < count; index++) {
     if (offset + 46 > endOffset || data.getUint32(offset, true) !== CENTRAL_SIGNATURE) {
       throw new Error("无效的 ZIP 中央目录")
     }
+    const flags = data.getUint16(offset + 8, true)
     const nameLength = data.getUint16(offset + 28, true)
     const extraLength = data.getUint16(offset + 30, true)
     const commentLength = data.getUint16(offset + 32, true)
     const length = 46 + nameLength + extraLength + commentLength
     if (offset + length > endOffset) throw new Error("无效的 ZIP 中央目录")
-    const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength))
+    const name = decodeZipName(bytes.subarray(offset + 46, offset + 46 + nameLength), flags)
     if (!safePath(name)) throw new Error(`皮肤包含不安全路径：${name}`)
 
     // 处理 ZIP64：从中央目录读取大小，可能需要从 extra 字段或本地头恢复
@@ -440,14 +497,14 @@ export function validateArchiveLimits(bytes: Uint8Array): void {
         const headerId = data.getUint16(extraOffset, true)
         const headerSize = data.getUint16(extraOffset + 2, true)
         extraOffset += 4
+        if (extraOffset + headerSize > extraEnd) break
         // ZIP64 扩展字段标签为 0x0001，包含未压缩大小在第一个 8 字节
         if (headerId === 0x0001 && headerSize >= 8) {
           const low = data.getUint32(extraOffset, true)
           const high = data.getUint32(extraOffset + 4, true)
-          if (high === 0) {
-            uncompressedSize = low
-            break
-          }
+          if (high !== 0) throw new Error("皮肤解压后超过 256 MB")
+          uncompressedSize = low
+          break
         }
         extraOffset += headerSize
       }
@@ -460,7 +517,7 @@ export function validateArchiveLimits(bytes: Uint8Array): void {
         uncompressedSize = data.getUint32(localOffset + 22, true)
       }
       if (uncompressedSize === 0xFFFFFFFF) {
-        uncompressedSize = 0 // 无法恢复则按 0 处理，避免累计溢出
+        throw new Error("皮肤解压后超过 256 MB")
       }
     }
 
@@ -505,6 +562,7 @@ async function unzipWithProgress(
   const files: Record<string, Uint8Array> = {}
   let discovered = 0
   let completed = 0
+  let totalUnpacked = 0
   let inputProgress = 0
   let inputDone = false
   let settled = false
@@ -514,6 +572,11 @@ async function unzipWithProgress(
     resolveResult = resolve
     rejectResult = reject
   })
+  const fail = (error: unknown) => {
+    if (settled) return
+    settled = true
+    rejectResult(error)
+  }
   const finish = () => {
     onProgress?.(inputProgress * 0.7 + (expected ? completed / expected : 1) * 0.3)
     // 以实际读到的条目数为准：EOCD 里的总条目数被写坏时也能正常结束（空包也一样）。
@@ -523,14 +586,30 @@ async function unzipWithProgress(
     }
   }
   const unzipper = new Unzip((file) => {
+    if (settled) { file.terminate(); return }
     discovered++
+    if (discovered > MAX_FILES) {
+      file.terminate()
+      fail(new Error(`皮肤包含过多文件（${discovered}）`))
+      return
+    }
+    if (!safePath(file.name)) {
+      file.terminate()
+      fail(new Error(`皮肤包含不安全路径：${file.name}`))
+      return
+    }
     const chunks: Uint8Array[] = []
     let length = 0
     file.ondata = (error, chunk, final) => {
       if (settled) return
       if (error) {
-        settled = true
-        rejectResult(error)
+        fail(error)
+        return
+      }
+      totalUnpacked += chunk.length
+      if (totalUnpacked > MAX_UNPACKED_BYTES) {
+        file.terminate()
+        fail(new Error("皮肤解压后超过 256 MB"))
         return
       }
       chunks.push(chunk)
@@ -551,9 +630,10 @@ async function unzipWithProgress(
   unzipper.register(UnzipInflate)
   const chunkSize = 256 * 1024
   try {
-    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    for (let offset = 0; offset < bytes.length && !settled; offset += chunkSize) {
       const end = Math.min(bytes.length, offset + chunkSize)
       unzipper.push(bytes.subarray(offset, end), end === bytes.length)
+      if (settled) break
       inputProgress = end / bytes.length
       inputDone = end === bytes.length
       finish()
@@ -561,10 +641,97 @@ async function unzipWithProgress(
       if (!inputDone && onProgress) await new Promise<void>((resolve) => setTimeout(resolve, 0))
     }
   } catch (error) {
-    settled = true
-    rejectResult(error)
+    fail(error)
   }
   return result
+}
+
+/**
+ * 同步解包并实时限制总文件数与解压总大小，防止篡改头大小的 deflate bomb 撑爆内存。
+ */
+export function unpackArchiveSync(input: Uint8Array): Record<string, Uint8Array> {
+  let parseError: unknown
+  try {
+    const zip = parseZip(input)
+    if (zip.entries.length > MAX_FILES) throw new Error(`皮肤包含过多文件（${zip.entries.length}）`)
+    const files: Record<string, Uint8Array> = {}
+    let total = 0
+    for (const entry of zip.entries) {
+      if (!safePath(entry.name)) throw new Error(`皮肤包含不安全路径：${entry.name}`)
+      if (entry.method !== 0 && entry.method !== 8) throw new Error("unsupported")
+      if (entry.local.byteLength < 30) throw new Error("incomplete")
+      const header = view(entry.local)
+      const start = 30 + header.getUint16(26, true) + header.getUint16(28, true)
+      const end = entry.compressedSize > 0
+        ? start + entry.compressedSize
+        : (entry.method === 0 && entry.uncompressedSize === 0 ? start : entry.local.length)
+      if (start > entry.local.length || end > entry.local.length) throw new Error("incomplete")
+      const slice = entry.local.subarray(start, end)
+      const remaining = MAX_UNPACKED_BYTES - total
+      const data = entry.method === 0
+        ? (slice.byteLength > remaining ? (() => { throw new Error("皮肤解压后超过 256 MB") })() : slice.slice())
+        : inflateBounded(slice, remaining)
+      total += data.byteLength
+      if (total > MAX_UNPACKED_BYTES) throw new Error("皮肤解压后超过 256 MB")
+      files[entry.name] = data
+    }
+    return files
+  } catch (error) {
+    if (error instanceof Error && /^(?:皮肤包含|皮肤解压后超过)/.test(error.message)) throw error
+    parseError = error
+  }
+  const bytes = clearMissingDataDescriptorFlags(input)
+  const files: Record<string, Uint8Array> = {}
+  let discovered = 0
+  let totalUnpacked = 0
+  let failure: unknown
+  const unzipper = new Unzip((file) => {
+    if (failure) { file.terminate(); return }
+    discovered++
+    if (discovered > MAX_FILES) {
+      file.terminate()
+      failure = new Error(`皮肤包含过多文件（${discovered}）`)
+      return
+    }
+    if (!safePath(file.name)) {
+      file.terminate()
+      failure = new Error(`皮肤包含不安全路径：${file.name}`)
+      return
+    }
+    const chunks: Uint8Array[] = []
+    let length = 0
+    file.ondata = (error, chunk, final) => {
+      if (failure) return
+      if (error) { failure = error; return }
+      totalUnpacked += chunk.length
+      if (totalUnpacked > MAX_UNPACKED_BYTES) {
+        file.terminate()
+        failure = new Error("皮肤解压后超过 256 MB")
+        return
+      }
+      chunks.push(chunk)
+      length += chunk.length
+      if (!final) return
+      const data = new Uint8Array(length)
+      let pos = 0
+      for (const part of chunks) { data.set(part, pos); pos += part.length }
+      files[file.name] = data
+    }
+    file.start()
+  })
+  unzipper.register(UnzipInflate)
+  const step = 64 * 1024
+  try {
+    for (let offset = 0; offset < bytes.length && !failure; offset += step) {
+      const end = Math.min(bytes.length, offset + step)
+      unzipper.push(bytes.subarray(offset, end), end === bytes.length)
+    }
+  } catch (error) {
+    if (!failure) failure = error
+  }
+  if (failure) throw failure
+  if (discovered === 0) throw parseError instanceof Error ? parseError : new Error("无效的 ZIP 数据")
+  return files
 }
 
 /**
@@ -577,21 +744,29 @@ export function readArchiveEntry(
   match: (name: string) => boolean,
 ): { name: string; data: Uint8Array } | undefined {
   const data = view(bytes)
-  const decoder = new TextDecoder()
   let offset = 0
   while (offset + 30 <= bytes.length && data.getUint32(offset, true) === LOCAL_SIGNATURE) {
-    if (data.getUint16(offset + 6, true) & 8) return
+    const flags = data.getUint16(offset + 6, true)
+    if (flags & 8) return
     const method = data.getUint16(offset + 8, true)
     const compressedSize = data.getUint32(offset + 18, true)
+    const uncompressedSize = data.getUint32(offset + 22, true)
     const nameLength = data.getUint16(offset + 26, true)
     const extraLength = data.getUint16(offset + 28, true)
+    if (compressedSize === 0xFFFFFFFF || uncompressedSize === 0xFFFFFFFF || compressedSize > MAX_ARCHIVE_BYTES || uncompressedSize > MAX_UNPACKED_BYTES) return
     const start = offset + 30 + nameLength + extraLength
     const end = start + compressedSize
     if (end > bytes.length) return
-    const name = decoder.decode(bytes.subarray(offset + 30, offset + 30 + nameLength))
+    const name = decodeZipName(bytes.subarray(offset + 30, offset + 30 + nameLength), flags)
     if (match(name)) {
       if (method === 0) return { name, data: bytes.slice(start, end) }
-      if (method === 8) return { name, data: inflateSync(bytes.subarray(start, end)) }
+      if (method === 8) {
+        try {
+          return { name, data: inflateBounded(bytes.subarray(start, end), uncompressedSize) }
+        } catch {
+          return
+        }
+      }
       return
     }
     offset = end
@@ -612,9 +787,10 @@ export async function unpackArchive(
   try {
     // fflate's async `unzip` inflates big entries in blob workers, which the page CSP blocks
     // without ever calling back; small skins unpack synchronously instead.
-    const unpacked = report ? await unzipWithProgress(bytes, report) : unzipSync(bytes)
+    const unpacked = report ? await unzipWithProgress(bytes, report) : unpackArchiveSync(bytes)
     if (Object.keys(unpacked).length) return unpacked
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && /^(?:皮肤包含|皮肤解压后超过)/.test(error.message)) throw error
     // 中央目录不可用，交给下面的本地文件头解包。
   }
   return unzipWithProgress(bytes)

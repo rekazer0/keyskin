@@ -389,7 +389,7 @@ function bdaTargetForKey(animation: BdaAnimation, item: PreviewItem): string | u
     .map((value) => value.trim().toUpperCase()).filter(Boolean)
   const exact = animation.targets.find((value) => candidates.includes(value.toUpperCase()))
   if (exact) return exact
-  const main = /^[A-Z]$/i.test(item.center.trim())
+  const main = /^[A-Z0-9']$/i.test(item.center.trim())
   const semantic = main ? "MAIN_KEY" : "FUNCTION_KEY"
   return animation.targets.find((value) => value.toUpperCase() === semantic)
 }

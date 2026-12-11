@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { declarations, run } from './helpers/app-source.mjs'
+import { declarations, run as runSource } from './helpers/app-source.mjs'
 import { summarizeWarnings } from '../src/export.ts'
+
+const run = (code, globals) => runSource(code, globals, {
+  '@tauri-apps/api/core': context => ({ invoke: context.invoke }),
+  '@tauri-apps/plugin-fs': context => ({ writeFile: context.writeFile }),
+  '../native-binary.ts': context => ({ invokeBinary: context.invokeBinary }),
+})
 
 function downgradeSurface() {
   const fileOperationDialog = { dataset: {} }

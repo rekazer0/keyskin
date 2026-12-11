@@ -49,8 +49,21 @@ function aiPanelFiles(target: SkinArchive): Set<string | undefined> {
   return new Set([panelConfig, ...target.format === "bda" ? [] : [genConfigPath(), styleConfigPath()]])
 }
 
-export function aiEditableProjectFiles(target: SkinArchive, scope: "panel" | "project" = "project"): AiSkinEditableFile[] {
-  if (target.format === "sxi") return sxiEditableFragments(target, scope)
+type AiValidationScope = {
+  theme?: string
+  orientation?: string
+  files?: ReadonlySet<string>
+  images?: ReadonlySet<string>
+}
+
+const variantValidationScopes = new WeakMap<AiDesignVariants, AiValidationScope>()
+
+export function aiEditableProjectFiles(
+  target: SkinArchive,
+  scope: "panel" | "project" = "project",
+  context?: Pick<AiValidationScope, "theme" | "orientation">,
+): AiSkinEditableFile[] {
+  if (target.format === "sxi") return sxiEditableFragments(target, scope, context)
   const panelFiles = aiPanelFiles(target)
   return target.names().flatMap((path) => {
     if (scope === "panel" && !panelFiles.has(path)) return []
@@ -72,16 +85,21 @@ export function aiEditableProjectFiles(target: SkinArchive, scope: "panel" | "pr
 // SXI is granted as skin.json parts (boards, bars, bubbles, style and animation tables, tile maps). The
 // panel scope is the open board, the boards' shared settings and the style tables they draw with; the
 // project scope stays within the current theme and orientation so it fits the workspace limits.
-function sxiEditableFragments(target: SkinArchive, scope: "panel" | "project"): AiSkinEditableFile[] {
+function sxiEditableFragments(
+  target: SkinArchive,
+  scope: "panel" | "project",
+  context?: Pick<AiValidationScope, "theme" | "orientation">,
+): AiSkinEditableFile[] {
   const text = target.getText(SXI_SKIN_PATH)
   const skin = parseSkinJson(text)
-  const themeKey = palmTheme()
-  const tables = ["s_info", `s_${palmOrientation()}`]
+  const themeKey = palmTheme(context?.theme)
+  const orientationKey = palmOrientation(context?.orientation === "land" ? "land" : context?.orientation === "port" ? "port" : undefined)
+  const tables = ["s_info", `s_${orientationKey}`]
   const board = sxiPointer(appState.layoutPath)
-  const panel = new Set([board && sxiFragmentPath(board), sxiBoardAddress(PALM_SHARED_BOARD), ...tables.map((table) => sxiFragmentPath([themeKey, table, "ss_1"]))])
+  const panel = new Set([board && sxiFragmentPath(board), sxiBoardAddress(PALM_SHARED_BOARD, themeKey, orientationKey), ...tables.map((table) => sxiFragmentPath([themeKey, table, "ss_1"]))])
   return sxiPartAddresses(text).flatMap((path) => {
     const pointer = sxiAddressPointer(path)!
-    const granted = scope === "panel" ? panel.has(path) : pointer[0] === themeKey && [`${palmOrientation()}_layout`, ...tables].includes(pointer[1])
+    const granted = scope === "panel" ? panel.has(path) : pointer[0] === themeKey && [`${orientationKey}_layout`, ...tables].includes(pointer[1])
     return granted ? [{ path, syntax: "json" as const, text: JSON.stringify(sxiFragment(skin, pointer), null, 2) }] : []
   })
 }
@@ -96,11 +114,17 @@ function skinOf(target: SkinArchive) {
 }
 
 /** PNGs beside the panel's style sheet (or every PNG for project scope), with their slices. */
-function aiEditableProjectImages(target: SkinArchive, scope: "panel" | "project" = "project"): AiSkinImageFile[] {
+function aiEditableProjectImages(
+  target: SkinArchive,
+  scope: "panel" | "project" = "project",
+  context?: Pick<AiValidationScope, "theme" | "orientation">,
+): AiSkinImageFile[] {
   if (target.format === "bda") return []
+  const activeTheme = context?.theme ?? theme.value
+  const activeOrientation = context?.orientation ?? orientation.value
   const folders = target.format === "ssf" ? [sogouDocuments!.ssfThemeFolder() ?? ""]
-    : target.format === "sxi" ? [`${theme.value}/skin/${orientation.value}/res/`, `${theme.value}/skin/res/`]
-    : [styleConfigPath().replace(/[^/]*$/, ""), `${theme.value}/skin/res/`]
+    : target.format === "sxi" ? [`${activeTheme}/skin/${activeOrientation}/res/`, `${activeTheme}/skin/res/`]
+    : [styleConfigPath().replace(/[^/]*$/, ""), `${activeTheme}/skin/res/`]
   const skin = target.format === "sxi" ? skinOf(target) : undefined
   return target.names().flatMap((path) => {
     if (!target.isImage(path) || !/\.png$/i.test(path) || scope === "panel" && !folders.some((folder) => path.startsWith(folder) && !path.slice(folder.length).includes("/"))) return []
@@ -203,22 +227,22 @@ export function syncAiDesignContext(): void {
   syncAiDesignControls()
 }
 
-export function validatedAiChanges(target: SkinArchive, drafts: readonly AiSkinDraftChange[]): Change[] {
-  const allowed = new Map(aiEditableProjectFiles(target).map((file) => [file.path, file]))
-  const images = new Set(aiEditableProjectImages(target).map((image) => image.path))
+export function validatedAiChanges(target: SkinArchive, drafts: readonly AiSkinDraftChange[], scope?: AiValidationScope): Change[] {
+  const allowed = new Map(aiEditableProjectFiles(target, "project", scope).map((file) => [file.path, file]))
+  const images = new Set(aiEditableProjectImages(target, "project", scope).map((image) => image.path))
   const seen = new Set<string>()
   const fragments: Array<{ path: string; text: string }> = []
   const changes = drafts.flatMap<Change>((draft): Change[] => {
     if (seen.has(draft.path)) throw new Error(`AI 返回了重复修改：${draft.path}`)
     seen.add(draft.path)
     if (draft.syntax === "png") {
-      if (!images.has(draft.path)) throw new Error(`AI 修改了未授权图片：${draft.path}`)
+      if (!images.has(draft.path) || (scope?.images && !scope.images.has(draft.path))) throw new Error(`AI 修改了未授权图片：${draft.path}`)
       const before = target.getBytes(draft.path)!
       if (!sameBytes(before, draft.before)) throw new Error(`AI 运行期间图片已变化：${draft.path}`)
       return [{ kind: "bytes" as const, path: draft.path, before: before.slice(), after: draft.after.slice() }]
     }
     const editable = allowed.get(draft.path)
-    if (!editable || editable.syntax !== draft.syntax) throw new Error(`AI 修改了未授权文件：${draft.path}`)
+    if (!editable || editable.syntax !== draft.syntax || (scope?.files && !scope.files.has(draft.path))) throw new Error(`AI 修改了未授权文件：${draft.path}`)
     if (editable.text !== draft.before) throw new Error(`AI 运行期间文件已变化：${draft.path}`)
     if (draft.before === draft.after) return []
     if (target.format === "sxi") {
@@ -324,6 +348,12 @@ async function runAiDesignRequest(prompt: string, hooks: AiChatRunHooks, files: 
       files: aiEditableProjectFiles(target, panelScope),
       images: aiEditableProjectImages(target, panelScope),
     }
+    const validationScope: AiValidationScope = {
+      theme: project.theme,
+      orientation: project.orientation,
+      files: new Set(project.files.map((file) => file.path)),
+      images: new Set(project.images.map((image) => image.path)),
+    }
     const { aiDesignAttachments, runAiSkinDesign } = await import("../ai-design.ts")
     const attachments = files.length ? await aiDesignAttachments(files) : undefined
     const result = await runAiSkinDesign(configuration, project, prompt, {
@@ -358,7 +388,7 @@ async function runAiDesignRequest(prompt: string, hooks: AiChatRunHooks, files: 
     if (result.variants?.length) {
       const variants = result.variants.flatMap<AiDraftVariant>((variant) => {
         try {
-          const changes = validatedAiChanges(target, variant.changes)
+          const changes = validatedAiChanges(target, variant.changes, validationScope)
           return [{
             id: variant.id,
             title: variant.title,
@@ -371,13 +401,15 @@ async function runAiDesignRequest(prompt: string, hooks: AiChatRunHooks, files: 
           throw new Error(`${variant.title}：${aiDesignErrorMessage(error)}`)
         }
       })
-      setAiDesignVariants({ target, variants })
+      const choice: AiDesignVariants = { target, variants }
+      variantValidationScopes.set(choice, validationScope)
+      setAiDesignVariants(choice)
       return {
         fallback: `已生成 ${variants.length} 个设计方向，点击即可直接应用并支持撤销。`,
         summary: joinSummary("方案已就绪 · 选择后直接应用", usageText),
       }
     }
-    const changes = validatedAiChanges(target, result.changes)
+    const changes = validatedAiChanges(target, result.changes, validationScope)
     if (!changes.length) {
       appState.aiDesignConversation = result.conversation
       aiDesignPanel.dataset.state = "done"
@@ -440,7 +472,7 @@ function chooseAiVariant(id: string): void {
   source.commit()
   let changes: Change[]
   try {
-    changes = validatedAiChanges(choice.target, variant.drafts)
+    changes = validatedAiChanges(choice.target, variant.drafts, variantValidationScopes.get(choice))
   } catch (error) {
     aiDesignPanel.dataset.state = "error"
     aiDesignStatus.textContent = `${aiDesignErrorMessage(error)}。方案未应用，请取消后重新生成。`
@@ -613,7 +645,11 @@ export function syncModelProfiles(all: ModelConfiguration[]): void {
   syncAiDesignControls()
 }
 
+let aiPanelWired = false
+
 export function wireAiPanel(): void {
+  if (aiPanelWired) return
+  aiPanelWired = true
   const toolbar = aiDesignOptions.parentElement!
   const optionsBody = aiDesignOptionsSheet.querySelector(".ui-dialog-body")!
   bindDialog(aiDesignOptionsSheet)

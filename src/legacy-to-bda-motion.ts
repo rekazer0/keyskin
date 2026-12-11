@@ -117,10 +117,13 @@ class MotionWriter {
   }
 
   private store(bytes: Uint8Array, extension: string): string {
+    const suffix = extension === "png" ? ".png" : ""
     let id: string
-    do { id = `legacy_motion_${this.orientation}_${this.nextResource++}.${extension}` }
-    while (this.output.getBytes(`${this.theme}/skin/res/${id}`))
-    this.output.setBytes(`${this.theme}/skin/res/${id}`, bytes)
+    do {
+      const base = `legacy_motion_${this.orientation}_${this.nextResource++}`
+      id = extension === "png" ? base : `${base}.${extension}`
+    } while (this.output.getBytes(`${this.theme}/skin/res/${id}${suffix}`))
+    this.output.setBytes(`${this.theme}/skin/res/${id}${suffix}`, bytes)
     return id
   }
 
@@ -309,6 +312,41 @@ class MotionWriter {
     this.targets.set(target, [...this.targets.get(target) ?? [], message(1, binding)])
   }
 
+  /** Promotes shared per-key bindings to `MAIN_KEY` / `FUNCTION_KEY` for real Baidu Android clients. */
+  private promoteSemanticTargets(panelKeys: ReadonlySet<string>): void {
+    const isMainKey = (name: string) => /^KEY_[A-Z0-9']$/i.test(name)
+    const isFunctionKey = (name: string) =>
+      /^KEY_/i.test(name) && !isMainKey(name) && !/_S\d+(?:_|$)|_14$|backStyle/i.test(name)
+    const groups: Array<[string, (name: string) => boolean]> = [
+      ["MAIN_KEY", isMainKey],
+      ["FUNCTION_KEY", isFunctionKey],
+    ]
+    const knownKeys = new Set([...panelKeys, ...this.targets.keys()])
+    for (const [semantic, matches] of groups) {
+      if (this.targets.has(semantic)) continue
+      const votes = new Map<string, { count: number; values: Uint8Array[] }>()
+      let total = 0
+      for (const key of knownKeys) {
+        if (matches(key)) total++
+      }
+      for (const [target, values] of this.targets) {
+        if (!matches(target) || !values.length) continue
+        const signature = values.map((bytes) => bytes.join(",")).sort().join("|")
+        const entry = votes.get(signature)
+        if (entry) entry.count++
+        else votes.set(signature, { count: 1, values })
+      }
+      if (total < 2) continue
+      let best: { count: number; values: Uint8Array[] } | undefined
+      for (const entry of votes.values()) {
+        if (!best || entry.count > best.count) best = entry
+      }
+      if (best && best.count >= 2 && best.count * 2 >= total) {
+        this.targets.set(semantic, best.values)
+      }
+    }
+  }
+
   write(): void {
     // Preserve unbound definitions too; malformed/cyclic groups never acquire a binding.
     for (const id of this.entries.keys()) this.convert(id)
@@ -319,10 +357,12 @@ class MotionWriter {
     }
     const appearance = decodeBdaAppearanceUncached(appearanceBytes)
     const prefix = `${this.theme}/skin/${this.orientation}/`
+    const panelKeys = new Set<string>()
     for (const path of this.source.names().filter((path) => path.startsWith(prefix) && /\.(ini|cnd|pop)$/.test(path) && !path.slice(prefix.length).includes("/"))) {
       const layout = IniDocument.parse(this.source.getText(path))
       const panelName = path.slice(prefix.length).replace(/\.ini$/, "")
       const panel = appearance.panels.get(panelName)
+      if (panel) for (const key of panel.keys.keys()) panelKeys.add(key)
       for (const ref of references(this.styles, layout)) {
         const section = ref.layoutSection!
         const event = EVENTS[ref.field]
@@ -342,6 +382,10 @@ class MotionWriter {
         this.bind(target, ref.animation, event, scope, origin)
       }
     }
+    if (!panelKeys.size) {
+      for (const panel of appearance.panels.values()) for (const key of panel.keys.keys()) panelKeys.add(key)
+    }
+    this.promoteSemanticTargets(panelKeys)
     if (!this.entries.size && !this.targets.size) return
     const path = `${prefix}animationConfig`
     if (this.output.getBytes(path)?.length) this.warn(`${path} 模板动效已替换为源皮肤动效`)

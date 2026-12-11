@@ -8,7 +8,7 @@ import { encodedField, encodeVarint, join, rawFields, rawString } from "../bda-e
 import { decodePng, encodePng, resizeImage } from "../png-codec.ts"
 import { isPng } from "../png-size.ts"
 import type { SkinArchive } from "../skin.ts"
-import { parseSsfBacklight, parseSsfVideoBackground, ssfBacklightKeyCode } from "./ssf-backlight.ts"
+import { parseSsfBacklight, parseSsfVideoBackground, ssfBacklightBoardKind, ssfBacklightKeyCode } from "./ssf-backlight.ts"
 import type { SsfPackage } from "./ssf-package.ts"
 
 const MAX_BDA_BACKLIGHT_SIZE = 240
@@ -21,6 +21,24 @@ const mapEntry = (key: string, bytes: Uint8Array) => join([text(1, key), message
 function bdaKeyAction(name: string): string {
   const action = name.replace(/^KEY_/, "").replace(/_S\d+$/, "")
   return /^[A-Z]$/.test(action) ? action.toLowerCase() : action
+}
+
+/** Whether a Sogou `op.ini` keycode belongs to main alphanumeric keys (vs function keys). */
+function isMainBacklightCode(code: number): boolean {
+  return (code >= 48 && code <= 57) || (code >= 97 && code <= 122)
+}
+
+/** Picks the most frequent active clip from a vote map, breaking ties by `clipOrder`. */
+function topVotedClip(votes: ReadonlyMap<string, number>, clipOrder: readonly string[]): string | undefined {
+  let best: string | undefined
+  let bestCount = 0
+  for (const [section, count] of votes) {
+    if (count > bestCount || (count === bestCount && best && clipOrder.indexOf(section) < clipOrder.indexOf(best))) {
+      best = section
+      bestCount = count
+    }
+  }
+  return best
 }
 
 /** Merges Sogou `op.ini` backlight clips and video background into `bda`'s `animationConfig`. */
@@ -52,8 +70,9 @@ export function applySsfBacklightToBda(pkg: SsfPackage, bda: SkinArchive, warnin
         return undefined
       }
       let id: string
-      do { id = `ssf_bg_${nextResource++}.png` } while (bda.getBytes(`${theme}/skin/res/${id}`))
-      bda.setBytes(`${theme}/skin/res/${id}`, outBytes)
+      // Baidu BDA `Resource { type: 0 (PNG) }` requires extensionless `resourceID` matching `res/<id>.png`.
+      do { id = `ssf_bg_${nextResource++}` } while (bda.getBytes(`${theme}/skin/res/${id}.png`))
+      bda.setBytes(`${theme}/skin/res/${id}.png`, outBytes)
       resourceIds.set(archivePath, id)
       return id
     }
@@ -89,7 +108,7 @@ export function applySsfBacklightToBda(pkg: SsfPackage, bda: SkinArchive, warnin
       bda.setBytes(`${theme}/skin/res/${videoResId}`, videoBytes)
       const placeholderId = videoConfig.keyboardBgPath ? storePng(videoConfig.keyboardBgPath) : undefined
       const effectKey = `ssf_video_${videoConfig.section}`
-      const videoResource = join([integer(1, 0), text(2, videoResId)])
+      const videoResource = join([integer(1, 3), text(2, videoResId)])
       const videoBody = join([
         integer(1, 0), // repeatCount = 0 (loop)
         integer(2, 0), // removeOnFinish = false
@@ -106,22 +125,42 @@ export function applySsfBacklightToBda(pkg: SsfPackage, bda: SkinArchive, warnin
       if (!appearanceBytes) continue
       const appearance = decodeBdaAppearanceUncached(appearanceBytes)
 
-      // Map BDA key targets (`KEY_Q`, `KEY_ABC`, ...) to their backlight clip.
+      // Map BDA key targets (`KEY_Q`, `KEY_ABC`, ...) to their backlight clip, and also tally
+      // semantic class votes (`MAIN_KEY` / `FUNCTION_KEY`) required by real Baidu Android clients.
       const targetClips = new Map<string, string>()
+      const mainVotes = new Map<string, number>()
+      const functionVotes = new Map<string, number>()
+      const seenBoardCodes = new Set<string>()
+      let mainNoopCount = 0
+      let functionNoopCount = 0
       if (config && encodedClips.size) {
         for (const [panelName, panel] of appearance.panels) {
-          const boardKind = /^py_14/i.test(panelName) ? "14key"
-            : /^(?:py_9|en_9|num_9|bh|big_9|cantonese_9)/i.test(panelName) ? "9key"
-            : /^(?:py_26|en_26|num_26|def_26|cantonese_26)/i.test(panelName) ? "26key"
-            : undefined
+          const boardKind = ssfBacklightBoardKind(panelName)
           if (!boardKind) continue
           const keyMap = config.keyMaps[boardKind]
           if (!keyMap.size) continue
           for (const keyName of panel.keys.keys()) {
             const action = bdaKeyAction(keyName)
             const code = ssfBacklightKeyCode(panelName, action)
-            const clipSection = code !== undefined ? keyMap.get(code) : undefined
-            if (!clipSection || !encodedClips.has(clipSection)) continue
+            if (code === undefined) continue
+            const clipSection = keyMap.get(code)
+            const voteKey = `${boardKind}:${code}`
+            const isMain = isMainBacklightCode(code)
+            if (!clipSection || !encodedClips.has(clipSection)) {
+              if (!seenBoardCodes.has(voteKey)) {
+                seenBoardCodes.add(voteKey)
+                if (!clipSection || config.clips.get(clipSection)?.noop) {
+                  if (isMain) mainNoopCount++
+                  else functionNoopCount++
+                }
+              }
+              continue
+            }
+            if (!seenBoardCodes.has(voteKey)) {
+              seenBoardCodes.add(voteKey)
+              const bucket = isMain ? mainVotes : functionVotes
+              bucket.set(clipSection, (bucket.get(clipSection) ?? 0) + 1)
+            }
             const canonicalTarget = bdaPanelKeyName(action) ?? keyName
             if (panel.keys.has(canonicalTarget) && !targetClips.has(canonicalTarget)) {
               targetClips.set(canonicalTarget, clipSection)
@@ -130,6 +169,18 @@ export function applySsfBacklightToBda(pkg: SsfPackage, bda: SkinArchive, warnin
             }
           }
         }
+        // Emit semantic targets after per-key entries so exact per-key bindings keep priority in
+        // preview / BDA→BDS export while real Baidu Android triggers on `MAIN_KEY` / `FUNCTION_KEY`.
+        const mainActiveTotal = [...mainVotes.values()].reduce((sum, count) => sum + count, 0)
+        const mainClip = mainActiveTotal > 0 && mainActiveTotal >= mainNoopCount
+          ? topVotedClip(mainVotes, config.clipOrder)
+          : undefined
+        if (mainClip) targetClips.set("MAIN_KEY", mainClip)
+        const functionActiveTotal = [...functionVotes.values()].reduce((sum, count) => sum + count, 0)
+        const functionClip = functionActiveTotal > 0 && functionActiveTotal >= functionNoopCount
+          ? topVotedClip(functionVotes, config.clipOrder)
+          : undefined
+        if (functionClip) targetClips.set("FUNCTION_KEY", functionClip)
       }
       const videoPanels = encodedVideo ? [...appearance.panels.keys()] : []
       if (!targetClips.size && !videoPanels.length) continue

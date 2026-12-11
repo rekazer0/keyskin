@@ -83,7 +83,8 @@ test("the text group imports skin fonts and writes GLOBAL FONT_PATH to every CSS
   assert.match(read("src/app/skin-fonts.ts"), /remove.id = "font-remove"/)
   for (const file of ["src/app/text-styles.ts", "src/app/ssf-fields.ts", "src/app/sxi-fields.ts", "src/bda-editor.ts"]) assert.match(read(file), /typographyRows\(/, file)
   assert.match(read("src/app/skin-fonts.ts"), /withGlobalFontPath/)
-  assert.match(read("src/app/skin-fonts.ts"), /skinStylePaths/)
+  assert.match(read("src/app/skin-fonts.ts"), /const styles = fontStylePaths\(scope\)/)
+  assert.match(read("src/app/font-choices.ts"), /skinStylePaths\(archive\.names\(\)\)\.filter\(path => themeOfPath\(path\) === scope\)/)
 })
 
 test("gestures form a cross: tap in the middle, swipes around it, long press below", () => {

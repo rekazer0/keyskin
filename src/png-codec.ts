@@ -12,6 +12,14 @@ const ADAM7 = [
   [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2],
 ] as const
 
+const VALID_DEPTHS: Record<number, readonly number[]> = {
+  0: [1, 2, 4, 8, 16],
+  2: [8, 16],
+  3: [1, 2, 4, 8],
+  4: [8, 16],
+  6: [8, 16],
+}
+
 function channels(colorType: number): number {
   const count = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[colorType]
   if (!count) throw new Error(`不支持的 PNG 颜色类型：${colorType}`)
@@ -72,6 +80,7 @@ export function decodePng(bytes: Uint8Array): RgbaImage {
     const body = bytes.subarray(offset + 8, offset + 8 + length)
     if (body.length !== length) throw new Error("PNG 数据不完整")
     if (type === "IHDR") {
+      if (length < 13) throw new Error("PNG IHDR 数据不完整")
       width = view.getUint32(offset + 8)
       height = view.getUint32(offset + 12)
       depth = body[8]
@@ -85,13 +94,23 @@ export function decodePng(bytes: Uint8Array): RgbaImage {
   }
   if (!width || !height || width * height > MAX_PIXELS) throw new Error("PNG 尺寸无效")
   const sampleCount = channels(colorType)
+  if (!VALID_DEPTHS[colorType]?.includes(depth)) throw new Error(`不支持的 PNG 位深：${depth}`)
+  if (interlace !== 0 && interlace !== 1) throw new Error(`不支持的 PNG 交错方式：${interlace}`)
   const bitsPerPixel = sampleCount * depth
+  const expectedRaw = interlace === 1
+    ? ADAM7.reduce((sum, [startX, startY, stepX, stepY]) => {
+      const pw = Math.ceil((width - startX) / stepX)
+      const ph = Math.ceil((height - startY) / stepY)
+      return pw > 0 && ph > 0 ? sum + (Math.ceil(pw * bitsPerPixel / 8) + 1) * ph : sum
+    }, 0)
+    : (Math.ceil(width * bitsPerPixel / 8) + 1) * height
   const compressed = new Uint8Array(idat.reduce((total, part) => total + part.length, 0))
   idat.reduce((offset, part) => (compressed.set(part, offset), offset + part.length), 0)
-  const inflated = unzlibSync(compressed)
+  const inflated = unzlibSync(compressed, { out: new Uint8Array(expectedRaw + 1) })
+  if (inflated.length > expectedRaw) throw new Error("PNG 解压数据超出预期尺寸")
   const output = new Uint8Array(width * height * 4)
   const maxSample = (1 << Math.min(depth, 8)) - 1
-  const transparentKey = transparency.length >= 2 && colorType !== 3
+  const transparentKey = (colorType === 2 && transparency.length >= 6) || (colorType === 0 && transparency.length >= 2)
     ? Array.from({ length: colorType === 2 ? 3 : 1 }, (_, index) => (transparency[index * 2] << 8) | transparency[index * 2 + 1])
     : undefined
 
@@ -162,6 +181,9 @@ function chunk(type: string, body: Uint8Array): Uint8Array {
 
 export function encodePng(image: RgbaImage): Uint8Array {
   const { width, height, data } = image
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0 || width * height > MAX_PIXELS) {
+    throw new Error("PNG 尺寸无效")
+  }
   if (data.length !== width * height * 4) throw new Error("RGBA 数据长度与尺寸不一致")
   const colors = new Map<number, number>()
   const pixels = new DataView(data.buffer, data.byteOffset, data.byteLength)

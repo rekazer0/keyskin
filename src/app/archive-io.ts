@@ -7,9 +7,10 @@ import { showSkinLoadProgress, showFileOperationProgress, showFileOperationResul
 import { flushSourceAutosave, activateSourceWorkspace } from "./source-workspace-entry"
 import { ask } from "./ask.ts"
 import { appState } from "./state"
-import { releaseKeySound, keySoundBuffers, sourceDirectoryEnabledBySettings, isTauri, isAndroidTauri, exportTargets, LAST_SOURCE_WORKSPACE_KEY, isIOSWeb, isAndroidWeb, syncMobileShareLabel } from "./canvas-interaction"
+import { preview, toolbarPreview, candidateBackgroundPreview, releaseKeySound, keySoundBuffers, sourceDirectoryEnabledBySettings, isTauri, isAndroidTauri, exportTargets, LAST_SOURCE_WORKSPACE_KEY, isIOSWeb, isAndroidWeb, syncMobileShareLabel } from "./canvas-interaction"
 import { SkinArchive } from "../skin.ts"
 import { parseZip } from "../skin-zip.ts"
+import { psdBundleMarker } from "../psd-file.ts"
 import { releaseEmbeddedFonts } from "../atlas.ts"
 import { prefixedSourcePath } from "../source-tree.ts"
 import { exportFormatFromPath, exportName, skinFileName, type ExportFormat } from "../export.ts"
@@ -99,6 +100,14 @@ export async function loadArchive(
   appState.sourceWorkspacePendingArchive = undefined
   appState.assetURL = releaseImagePreviewURL(appState.assetURL)
   clearImageSlicePicker()
+  if (appState.archive?.format === "ssf" || sogouPreview) {
+    preview.setScene(undefined)
+    toolbarPreview.setScene(undefined)
+    candidateBackgroundPreview.setScene(undefined)
+    await Promise.all([preview.rendered(), toolbarPreview.rendered(), candidateBackgroundPreview.rendered()])
+    const { releaseSsfBackgroundVideos } = await import("../ssf/ssf-motion.ts")
+    releaseSsfBackgroundVideos()
+  }
   if (appState.archive && appState.archive !== nextArchive) releaseEmbeddedFonts(appState.archive)
   appState.sourceImageTarget = undefined
   appState.archive = nextArchive
@@ -294,7 +303,6 @@ export async function openSkinBytes(bytes: Uint8Array, path: string): Promise<bo
   if (uri && !psd) {
     try {
       const { entries } = parseZip(bytes)
-      const { psdBundleMarker } = await import("../psd-file.ts")
       bundle = entries.some(({ name }) => name === psdBundleMarker)
       ssf = entries.some(({ name }) => name === "phoneTheme.ini")
     } catch {

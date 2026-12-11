@@ -458,7 +458,7 @@ export function ssfBacklightMapBoardKind(op: IniDocument, section: string): SsfB
 }
 
 /** Ensures `[General] theme_bg_type=4`, `[KeyBackgroundAnimationInfo]`, and the theme's `KeyBgAnimation*` section exist. */
-export function ensureSsfBacklightItem(op: IniDocument, theme: SsfTheme, statusName?: string, keyboardBg = "bj.png"): string {
+function ensureSsfBacklightItem(op: IniDocument, theme: SsfTheme, statusName?: string, keyboardBg = "bj.png"): string {
   if (!op.hasSection("General")) op.appendSection("General", [{ key: "theme_bg_type", value: "4" }])
   else if (!op.get("General", "theme_bg_type")?.trim()) op.set("General", "theme_bg_type", "4")
 

@@ -109,11 +109,12 @@ export function startResourceDrag(event: DragEvent): void {
   event.dataTransfer.effectAllowed = "copy"
   event.dataTransfer.setData("DownloadURL", `${file.mime}:${file.name}:${url}`)
   event.dataTransfer.setData("text/uri-list", url)
-  // 下载管理器可能在 dragend 之后才读取 URL。
+  // 下载管理器可能在 dragend 之后才读取 URL；若元素提前卸载导致 dragend 未触发，由兜底定时器回收。
   const card = event.currentTarget as HTMLElement
-  card.addEventListener("dragend", () => {
-    setTimeout(() => URL.revokeObjectURL(url), 60_000)
-  }, { once: true })
+  let revoked = false
+  const revoke = () => { if (!revoked) { revoked = true; clearTimeout(fallback); URL.revokeObjectURL(url) } }
+  const fallback = setTimeout(revoke, 5 * 60_000)
+  card.addEventListener("dragend", () => { clearTimeout(fallback); setTimeout(revoke, 60_000) }, { once: true })
 }
 
 /** 拖入与文件选择共用：全部校验成功后只记一步撤销。 */

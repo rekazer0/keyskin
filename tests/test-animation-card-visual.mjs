@@ -1,22 +1,59 @@
 import assert from 'node:assert/strict'
-import { chromium } from 'playwright'
+import { chromium, webkit } from 'playwright'
 import { createServer } from 'vite'
 
 const server = await createServer({ root: new URL('..', import.meta.url).pathname, logLevel: 'error', server: { host: '127.0.0.1', port: 41879, strictPort: false, hmr: false } })
 await server.listen()
+const url = `http://127.0.0.1:${server.httpServer.address().port}/picker.html`
+
+async function checkCardResize(page, engine) {
+  await page.setViewportSize({ width: 1160, height: 680 })
+  await page.goto(url)
+  await page.evaluate(async () => {
+    const { styleCard } = await import('/src/style-card.ts')
+    const { animationPlayer } = await import('/src/animation-player.ts')
+    const { iniPreviewClip } = await import('/src/animation-preview-model.ts')
+    const { IniDocument } = await import('/src/ini.ts')
+    const clip = iniPreviewClip(IniDocument.parse('[ANIM1]\nCATEGORY=0\nTYPE=0\nDURATION=400\nFROM=100\nTO=100\n'), 'ANIM1')
+    const list = document.createElement('div')
+    list.className = 'ui-listbox'
+    for (let i = 0; i < 24; i++) list.append(styleCard({ id: String(i), label: `动画 ${i}`, kind: 'anim',
+      info: i % 2 ? '动画说明' : undefined, note: '接续 · 2 个子动画 · 400 ms',
+      animation: () => [animationPlayer({ key: String(i), clip, thumbnail: true })] }))
+    document.body.replaceChildren(list)
+  })
+  const list = page.locator('.ui-listbox')
+  await list.locator('canvas').first().waitFor()
+  for (const width of [512, 430, 660, 550, 240, 660, 512]) {
+    await page.setViewportSize({ width, height: 680 })
+    const cards = await list.locator('.ui-style-card').evaluateAll(cards => cards.map(card => {
+      const box = selector => card.querySelector(selector).getBoundingClientRect()
+      const preview = box('.ui-style-preview'), caption = box('.ui-style-card-caption'), summary = box('.ui-list-item-meta')
+      return { ratioError: preview.height - preview.width * 3 / 4, titleGap: caption.top - preview.bottom,
+        summaryGap: summary.top - caption.bottom, bottomGap: card.getBoundingClientRect().bottom - summary.bottom }
+    }))
+    for (const card of cards) {
+      assert.ok(Math.abs(card.ratioError) < 1, `${engine}/${width}: preview keeps its 4:3 ratio`)
+      assert.ok(card.titleGap > 0, `${engine}/${width}: preview overlaps the title by ${-card.titleGap}px`)
+      assert.ok(card.summaryGap > 0 && card.bottomGap > 0, `${engine}/${width}: summary fits beneath the title`)
+    }
+  }
+  console.log(`PASS ${engine}: animation card previews, titles and summaries fit after resizing`)
+}
+
 const browser = await chromium.launch()
 const page = await browser.newPage({ viewport: { width: 1000, height: 1200 } })
 const errors = []
 page.on('pageerror', error => errors.push(error.message))
 try {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/picker.html`)
+  await page.goto(url)
   await page.evaluate(async () => {
     const { styleCard } = await import('/src/style-card.ts')
     const { animationPlayer } = await import('/src/animation-player.ts')
     const { iniPreviewClip } = await import('/src/animation-preview-model.ts')
     const { IniDocument } = await import('/src/ini.ts')
-    const clip = () => iniPreviewClip(IniDocument.parse('[ANIM1]\nCATEGORY=0\nTYPE=0\nDURATION=1000\nFROM=100\nTO=100\n'), 'ANIM1')
+    const clip = () => iniPreviewClip(IniDocument.parse('[ANIM1]\nCATEGORY=0\nTYPE=0\nDURATION=1000\nFROM=255\nTO=255\n'), 'ANIM1')
     const library = document.createElement('div')
     library.id = 'visual-library'
     library.className = 'style-library-grid'
@@ -64,14 +101,14 @@ try {
         const heading = card.querySelector('.ui-style-card-heading')
         const icon = card.querySelector('.ui-style-card-kind > .ui-icon')
         const stage = card.querySelector('.ui-animation-stage')
-        return { subtitle: subtitle.textContent, subtitleY: subtitle.getBoundingClientRect().y, subtitleBottom: subtitle.getBoundingClientRect().bottom, headingBottom: heading.getBoundingClientRect().bottom, captionBottom: card.querySelector('.ui-style-card-caption').getBoundingClientRect().bottom, ellipsis: getComputedStyle(subtitle).textOverflow, icon: icon.getBoundingClientRect().width, checker: getComputedStyle(stage).backgroundImage }
+        return { subtitle: subtitle.textContent, subtitleY: subtitle.getBoundingClientRect().y, subtitleBottom: subtitle.getBoundingClientRect().bottom, headingBottom: heading.getBoundingClientRect().bottom, captionBottom: card.querySelector('.ui-style-card-caption').getBoundingClientRect().bottom, ellipsis: getComputedStyle(subtitle).textOverflow, icon: icon.getBoundingClientRect().width, iconToken: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--icon-size-sm")), checker: getComputedStyle(stage).backgroundImage }
       })
       assert.match(visual.subtitle, /^真实 INFO/)
       assert.doesNotMatch(visual.subtitle, /1000 ms/)
       assert.ok(visual.subtitleY >= visual.headingBottom, 'INFO appears below the heading as a subtitle')
       assert.ok(visual.subtitleBottom <= visual.captionBottom + 1, 'subtitle fits inside the caption')
       assert.equal(visual.ellipsis, 'ellipsis')
-      assert.equal(visual.icon, 14)
+      assert.equal(visual.icon, visual.iconToken)
       assert.match(visual.checker, /conic-gradient/)
 
       const cards = page.locator('#visual-list .ui-style-card[data-variant="animation"]')
@@ -119,4 +156,14 @@ try {
   assert.equal(await first.evaluate(card => getComputedStyle(card).backgroundColor), before, 'selected state survives hover')
   assert.deepEqual(errors, [])
   console.log('animation-card visuals passed: responsive columns, both themes, title hierarchy, footer icon, checkerboard, thumbnail-only zoom, selection state')
-} finally { await browser.close(); await server.close() }
+  await checkCardResize(page, 'chromium')
+  const safari = await webkit.launch()
+  try {
+    await checkCardResize(await safari.newPage(), 'webkit')
+  } finally {
+    await safari.close()
+  }
+} finally {
+  await browser.close()
+  await server.close()
+}

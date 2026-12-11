@@ -144,7 +144,7 @@ export function imageDataURL(bytes: Uint8Array): string {
 export const emitToPicker = pickerEmitter("image-picker", () => pickerFrame.contentWindow)
 export const onPickerEvent = pickerListener(() => pickerFrame.contentWindow)
 
-export async function emitPickerView(view: "image" | "list" | "styles"): Promise<void> {
+async function emitPickerView(view: "image" | "list" | "styles"): Promise<void> {
   if (view === "list") await emitToPicker("image-picker-show-list")
   else if (view === "styles") await emitStyleLibrary()
   else if (appState.nativeImagePickerPayload) await emitToPicker("image-picker-data", appState.nativeImagePickerPayload)
@@ -198,7 +198,7 @@ export function openImagePickerList(): void {
   void showPickerWindow("list", "全部图片", 960, 680)
 }
 
-export function resourcePickerPayload(): NativeResourcePickerPayload {
+function resourcePickerPayload(): NativeResourcePickerPayload {
   return pickableImagePaths().flatMap((path) => {
     const bytes = appState.archive?.getBytes(path)
     return bytes ? [{ path, dataURL: imageDataURL(bytes) }] : []
@@ -267,7 +267,7 @@ export async function wirePickers(): Promise<void> {
   ])
 }
 
-export function selectImageResource(path: string): void {
+function selectImageResource(path: string): void {
   const select = appState.resourcePickerSelect
   if (select) {
     const resourceID = path.split("/").pop()?.replace(/\.png$/i, "") ?? path

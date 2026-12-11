@@ -3,7 +3,6 @@ import { initDisclosureReveal } from "./motion.ts"
 
 export const mobileLayoutMedia = "(max-width: 760px), (max-width: 950px) and (max-height: 600px)"
 export const mobilePortraitMedia = "(max-width: 760px) and (orientation: portrait)"
-export const desktopWorkspaceMedia = "(min-width: 761px) and (min-height: 601px), (min-width: 951px)"
 
 /** `document.createElement` with an optional class, for inspector rows built at run time. */
 export function element<K extends keyof HTMLElementTagNameMap>(name: K, className?: string): HTMLElementTagNameMap[K] {

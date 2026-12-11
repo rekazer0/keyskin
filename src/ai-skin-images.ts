@@ -146,47 +146,55 @@ export class AiSkinImages {
   /** Returns a downscaled PNG of the image or one slice, plus its average colour for text-only models. */
   async view(path: string, slice?: number) {
     const image = await decode(this.bytes(path))
-    const [x, y, width, height] = this.rect(path, image, slice)
-    const scale = Math.min(1, MAX_VIEW_SIDE / Math.max(width, height))
-    const [canvas, context] = canvas2d(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)))
-    context.drawImage(image, x, y, width, height, 0, 0, canvas.width, canvas.height)
-    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
-    const sum = [0, 0, 0, 0]
-    for (let index = 0; index < pixels.length; index += 4) {
-      const alpha = pixels[index + 3]
-      for (let channel = 0; channel < 3; channel++) sum[channel] += pixels[index + channel] * alpha
-      sum[3] += alpha
-    }
-    const averageColor = sum[3]
-      ? sum.slice(0, 3).map((value) => Math.round(value / sum[3]).toString(16).padStart(2, "0")).join("").toUpperCase()
-      : "透明"
-    const allSlices = slice === undefined ? this.slices(path) : undefined
-    const slices = allSlices && allSlices.length > MAX_VIEW_SLICES ? allSlices.slice(0, MAX_VIEW_SLICES) : allSlices
-    return {
-      info: {
-        path,
-        imageSize: [image.width, image.height],
-        rect: [x, y, width, height],
-        averageColor,
-        slices,
-        ...(allSlices && allSlices.length > MAX_VIEW_SLICES ? { sliceCount: allSlices.length, slicesTruncated: true } : {}),
-      },
-      png: base64(await encode(canvas)),
+    try {
+      const [x, y, width, height] = this.rect(path, image, slice)
+      const scale = Math.min(1, MAX_VIEW_SIDE / Math.max(width, height))
+      const [canvas, context] = canvas2d(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)))
+      context.drawImage(image, x, y, width, height, 0, 0, canvas.width, canvas.height)
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
+      const sum = [0, 0, 0, 0]
+      for (let index = 0; index < pixels.length; index += 4) {
+        const alpha = pixels[index + 3]
+        for (let channel = 0; channel < 3; channel++) sum[channel] += pixels[index + channel] * alpha
+        sum[3] += alpha
+      }
+      const averageColor = sum[3]
+        ? sum.slice(0, 3).map((value) => Math.round(value / sum[3]).toString(16).padStart(2, "0")).join("").toUpperCase()
+        : "透明"
+      const allSlices = slice === undefined ? this.slices(path) : undefined
+      const slices = allSlices && allSlices.length > MAX_VIEW_SLICES ? allSlices.slice(0, MAX_VIEW_SLICES) : allSlices
+      return {
+        info: {
+          path,
+          imageSize: [image.width, image.height],
+          rect: [x, y, width, height],
+          averageColor,
+          slices,
+          ...(allSlices && allSlices.length > MAX_VIEW_SLICES ? { sliceCount: allSlices.length, slicesTruncated: true } : {}),
+        },
+        png: base64(await encode(canvas)),
+      }
+    } finally {
+      image.close()
     }
   }
 
   async recolor(path: string, color: string, slice?: number, preserveNeutral = true): Promise<number> {
     const rgb = parseHexColor(color)
     const image = await decode(this.bytes(path))
-    const [x, y, width, height] = this.rect(path, image, slice)
-    const [canvas, context] = canvas2d(image.width, image.height)
-    context.drawImage(image, 0, 0)
-    const region = context.getImageData(x, y, width, height)
-    const changed = tintPixels(region.data, rgb, preserveNeutral)
-    if (!changed) return 0
-    context.putImageData(region, x, y)
-    this.current.set(path, await encode(canvas))
-    return changed
+    try {
+      const [x, y, width, height] = this.rect(path, image, slice)
+      const [canvas, context] = canvas2d(image.width, image.height)
+      context.drawImage(image, 0, 0)
+      const region = context.getImageData(x, y, width, height)
+      const changed = tintPixels(region.data, rgb, preserveNeutral)
+      if (!changed) return 0
+      context.putImageData(region, x, y)
+      this.current.set(path, await encode(canvas))
+      return changed
+    } finally {
+      image.close()
+    }
   }
 
   async recolorMany(
@@ -199,43 +207,55 @@ export class AiSkinImages {
       preserveNeutral: entry.preserveNeutral ?? true,
     }))
     const image = await decode(this.bytes(path))
-    const regions = parsed.map((entry) => ({ ...entry, rect: this.rect(path, image, entry.slice) }))
-    const [canvas, context] = canvas2d(image.width, image.height)
-    context.drawImage(image, 0, 0)
-    let recoloredPixels = 0
-    const unchangedSlices: number[] = []
-    for (const entry of regions) {
-      const [x, y, width, height] = entry.rect
-      const region = context.getImageData(x, y, width, height)
-      const changed = tintPixels(region.data, entry.rgb, entry.preserveNeutral)
-      if (changed) {
-        context.putImageData(region, x, y)
-        recoloredPixels += changed
-      } else if (entry.slice !== undefined) {
-        unchangedSlices.push(entry.slice)
+    try {
+      const regions = parsed.map((entry) => ({ ...entry, rect: this.rect(path, image, entry.slice) }))
+      const [canvas, context] = canvas2d(image.width, image.height)
+      context.drawImage(image, 0, 0)
+      let recoloredPixels = 0
+      const unchangedSlices: number[] = []
+      for (const entry of regions) {
+        const [x, y, width, height] = entry.rect
+        const region = context.getImageData(x, y, width, height)
+        const changed = tintPixels(region.data, entry.rgb, entry.preserveNeutral)
+        if (changed) {
+          context.putImageData(region, x, y)
+          recoloredPixels += changed
+        } else if (entry.slice !== undefined) {
+          unchangedSlices.push(entry.slice)
+        }
       }
+      if (recoloredPixels) this.current.set(path, await encode(canvas))
+      return { slices: regions.length, recoloredPixels, unchangedSlices }
+    } finally {
+      image.close()
     }
-    if (recoloredPixels) this.current.set(path, await encode(canvas))
-    return { slices: regions.length, recoloredPixels, unchangedSlices }
   }
 
   /** Draws a generated picture over the image or slice (cover fit); keepShape clips it to the original alpha. */
   async paint(path: string, picture: Uint8Array, slice?: number, keepShape = true): Promise<void> {
     const image = await decode(this.bytes(path))
-    const source = await createImageBitmap(new Blob([picture as BlobPart]))
-    const [x, y, width, height] = this.rect(path, image, slice)
-    const [patch, patchContext] = canvas2d(width, height)
-    const scale = Math.max(width / source.width, height / source.height)
-    patchContext.drawImage(source, (width - source.width * scale) / 2, (height - source.height * scale) / 2, source.width * scale, source.height * scale)
-    if (keepShape) {
-      patchContext.globalCompositeOperation = "destination-in"
-      patchContext.drawImage(image, x, y, width, height, 0, 0, width, height)
+    try {
+      const source = await createImageBitmap(new Blob([picture as BlobPart]))
+      try {
+        const [x, y, width, height] = this.rect(path, image, slice)
+        const [patch, patchContext] = canvas2d(width, height)
+        const scale = Math.max(width / source.width, height / source.height)
+        patchContext.drawImage(source, (width - source.width * scale) / 2, (height - source.height * scale) / 2, source.width * scale, source.height * scale)
+        if (keepShape) {
+          patchContext.globalCompositeOperation = "destination-in"
+          patchContext.drawImage(image, x, y, width, height, 0, 0, width, height)
+        }
+        const [canvas, context] = canvas2d(image.width, image.height)
+        context.drawImage(image, 0, 0)
+        context.clearRect(x, y, width, height)
+        context.drawImage(patch, x, y)
+        this.current.set(path, await encode(canvas))
+      } finally {
+        source.close()
+      }
+    } finally {
+      image.close()
     }
-    const [canvas, context] = canvas2d(image.width, image.height)
-    context.drawImage(image, 0, 0)
-    context.clearRect(x, y, width, height)
-    context.drawImage(patch, x, y)
-    this.current.set(path, await encode(canvas))
   }
 
   changes(): AiSkinImageDraft[] {

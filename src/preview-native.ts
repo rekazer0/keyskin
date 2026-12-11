@@ -45,21 +45,22 @@ export async function playNativePress(self: Preview, key: PreviewItem, phase: "p
   if (active.length > MAX_CONCURRENT_PRESSES) active.splice(0, active.length - MAX_CONCURRENT_PRESSES)
   self.nativePresses = active
   const tick = () => {
-    if (self.nativePress !== press) return
+    if (self.destroyed || self.nativePress !== press) return
     const current = Date.now()
     self.nativePresses = self.nativePresses.filter((item) => current - item.startedAt < item.duration)
     if (!self.nativePresses.length) self.nativePress = undefined
     void self.draw()
-    if (self.nativePress === press) requestAnimationFrame(tick)
+    if (!self.destroyed && self.nativePress === press) requestAnimationFrame(tick)
   }
   tick()
 }
 
 /** Asks for the next panel frame while the scene has panel clips; a hidden page only waits. */
 export function scheduleNativeFrame(self: Preview, scene: NativeScene | undefined): void {
-  if (!scene?.effects?.panel || self.nativeFrame) return
+  if (self.destroyed || !scene?.effects?.panel || self.nativeFrame) return
   self.nativeFrame = window.setTimeout(() => {
     self.nativeFrame = 0
+    if (self.destroyed) return
     if (document.hidden) scheduleNativeFrame(self, scene)
     else void self.draw()
   }, PANEL_FRAME)

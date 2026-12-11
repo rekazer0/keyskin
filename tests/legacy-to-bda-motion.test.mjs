@@ -173,7 +173,8 @@ test("BDS → BDA helper preserves real transforms, combination timing, particle
   assert.equal(particle.removeOnFinish, true)
   particle.emitRegion.forEach((value, index) => assert.ok(Math.abs(value - [0.1, 0.2, 0.8, 0.9][index]) < 0.00001))
   assert.equal(particle.resources[0].type, 0)
-  const image = decodePng(output.getBytes(`light/skin/res/${particle.resources[0].resourceID}`))
+  assert.ok(!/\.png$/i.test(particle.resources[0].resourceID), `BDA PNG resourceID must be extensionless, got ${particle.resources[0].resourceID}`)
+  const image = decodePng(output.getBytes(`light/skin/res/${particle.resources[0].resourceID}.png`))
   assert.deepEqual([image.width, image.height], [1, 1])
   assert.deepEqual([...image.data], [0, 200, 50, 255], "copy the requested tile, not the entire atlas")
   const gif = effect(animation, "frame", 5)
@@ -274,7 +275,8 @@ test("native SXI basic/combination/particle/GIF motion bypasses the Sogou interm
   const particle = effect(motion, "emitter", 4)
   assert.deepEqual(particle.life, [700, 1300])
   assert.equal(particle.totalNumber, 24)
-  assert.deepEqual([...decodePng(output.getBytes(`light/skin/res/${particle.resources[0].resourceID}`)).data], [0, 200, 50, 255])
+  assert.ok(!/\.png$/i.test(particle.resources[0].resourceID))
+  assert.deepEqual([...decodePng(output.getBytes(`light/skin/res/${particle.resources[0].resourceID}.png`)).data], [0, 200, 50, 255])
   assert.deepEqual(output.getBytes(`light/skin/res/${effect(motion, "frame", 5).resource.resourceID}`), GIF)
   const bindings = motion.targetBindings.get("KEY_Q")
   for (const [kind, scope] of [["group", 1], ["emitter", 0], ["frame", 2]]) {
@@ -345,4 +347,31 @@ test("a stylesheet with thousands of sections merges in one pass and leaves the 
   const elapsed = performance.now() - started
   assert.deepEqual(output.getBytes("light/skin/port/animationConfig"), baseline.getBytes("light/skin/port/animationConfig"))
   assert.ok(elapsed < 5000, `merging ${5000 * 5} entries took ${Math.round(elapsed)}ms`)
+})
+
+test("promoteSemanticTargets ignores sparse key animations, handles canonical binding order, and covers non-F function keys", () => {
+  // Sparse: only 2 out of 26 letters animated -> must NOT promote to MAIN_KEY.
+  const sparse = source()
+  sparse.setText("light/skin/res/default.css", "[STYLE1]\nPRESS_ANIM=1\n")
+  sparse.setText("light/skin/port/py_26.ini", "[KEY1]\nCENTER=q\nANIM_STYLE=1\n[KEY2]\nCENTER=w\nANIM_STYLE=1\n")
+  const sparseOut = template()
+  applyLegacyBaiduMotion(sparse, sparseOut)
+  const sparseAnim = decodeBdaAnimation(sparseOut.getBytes("light/skin/port/animationConfig"))
+  assert.ok(!sparseAnim.targetBindings.has("MAIN_KEY"), "2 of 26 letters must not promote MAIN_KEY")
+
+  // Majority with swapped binding insertion order -> canonicalized signature promotes MAIN_KEY & FUNCTION_KEY.
+  const majority = source()
+  majority.setText("light/skin/res/default.css", "[STYLE1]\nPRESS_ANIM=1\nRELEASE_ANIM=2\n[STYLE2]\nRELEASE_ANIM=2\nPRESS_ANIM=1\n")
+  const letters = "abcdefghijklmnopqrstuvwxyz".split("")
+  const fnKeys = ["F1", "F6", "F11", "F16", "F36", "F38", "F39", "，", "。"]
+  const lines = [
+    ...letters.map((ch, idx) => `[KEY${idx + 1}]\nCENTER=${ch}\nANIM_STYLE=${idx % 2 === 0 ? 1 : 2}\n`),
+    ...fnKeys.map((fn, idx) => `[KEY${letters.length + idx + 1}]\nCENTER=${fn}\nANIM_STYLE=${idx % 2 === 0 ? 1 : 2}\n`),
+  ]
+  majority.setText("light/skin/port/py_26.ini", `[PANEL]\nSIZE=1080,600\nKEY_NUM=${lines.length}\n${lines.join("")}`)
+  const majorityOut = template()
+  applyLegacyBaiduMotion(majority, majorityOut)
+  const majorityAnim = decodeBdaAnimation(majorityOut.getBytes("light/skin/port/animationConfig"))
+  assert.ok(majorityAnim.targetBindings.has("MAIN_KEY"), "majority letters promote MAIN_KEY despite binding order")
+  assert.ok(majorityAnim.targetBindings.has("FUNCTION_KEY"), "majority function keys (including punctuation) promote FUNCTION_KEY")
 })

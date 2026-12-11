@@ -16,6 +16,7 @@ import {
   withBakedStyles,
 } from "../font-bake.ts"
 import { composePng, updateFileOperationProgress, waitForInterfacePaint } from "./file-operations"
+import { clientLog } from "../client-log"
 
 /** 文字样式的向下阴影（BORDER_COLOR / BORDER_SIZE）：客户端只在旧版安卓绘制，切片时按同一参数画进图片。 */
 function textShadow(fields: Record<string, string>): { color: string; size: number } | undefined {
@@ -90,14 +91,25 @@ async function bakeStyle(archive: SkinArchive, path: string): Promise<void> {
   if (!styles.length) return
   updateFileOperationProgress(88, "正在把按键文字切成字体图片…")
   await waitForInterfacePaint()
-  await Promise.all(styles.map(({ font }) => font?.ready))
+  const loaded = await Promise.all(styles.map(async (style) => {
+    if (!style.font) return style
+    const ok = await style.font.ready.catch(() => false)
+    if (!ok) {
+      clientLog.warn("font-bake.font-load-failed", { path, styleId: style.id, family: style.font.family })
+      return { ...style, font: undefined }
+    }
+    return style
+  }))
+  const bakeable = loaded.filter(({ font, weight, shadow, transform, baked }) => font || weight || shadow || transform || baked)
+  if (!bakeable.length) return
   const fallbackColor = themeOfPath(path) === "dark" ? "#f5f5f7" : "#17191c"
   const labels: HTMLCanvasElement[] = []
   const labelTiles = new Map<string, number>()
   const reserve = designPixelBudget()
-  const tiles = styles.map(({ id, fields, font, systemFont, weight, shadow, transform }) => {
+  const tiles = bakeable.map(({ id, fields, font, systemFont, weight, shadow, transform }) => {
     const text = fields.SHOW
-    const fontSize = Number(fields.FONT_SIZE) > 0 ? Number(fields.FONT_SIZE) : 24
+    const parsedSize = Number(fields.FONT_SIZE)
+    const fontSize = Number.isFinite(parsedSize) && parsedSize > 0 ? parsedSize : 24
     const canvasFont = `${weight ?? ""} ${fontSize}px ${canvasFontFamily(font?.family ?? systemFont)}`.trim()
     const normalColor = parseColor(fields.NM_COLOR) ?? fallbackColor
     const highlightColor = parseColor(fields.HL_COLOR) ?? normalColor

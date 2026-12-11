@@ -12,9 +12,9 @@ test("every selected INI layout can open its property inspector", () => {
   // 搜狗皮肤自己的 INI 由搜狗检查器解析；画布用的官方骨架不属于皮肤，不是皮肤里的文件。
   assert.match(main, /function showsLayoutProperties\(path: string\): boolean \{\s*if \(appState\.archive\?\.format === "ssf"\) return \/\\\.ini\$\/i\.test\(path\) && appState\.archive\.isText\(path\)\s*return appState\.archive\?\.format !== "bda" && isConfigLayoutPath\(path\)/)
   // 搜狗皮肤的属性由 ssf-inspector.ts 填进文档分区，不走百度的文档解释。
-  assert.match(main, /if \(appState\.archive\?\.format === "ssf"\) \{\s*documentFieldsGroup\.hidden = !populateSsfInspector\(documentFields(?:, layer)?\)/)
+  assert.match(main, /if \(appState\.archive\?\.format === "ssf"\) \{\s*documentFieldsGroup\.hidden = !sogouInspector!\.populateSsfInspector\(documentFields(?:, layer)?\)/)
   // 手心皮肤同样由自己的检查器（sxi-inspector.ts）读写 skin.json。
-  assert.match(main, /if \(appState\.archive\?\.format === "sxi"\) \{\s*documentFieldsGroup\.hidden = !populateSxiInspector\(documentFields(?:, layer)?\)/)
+  assert.match(main, /if \(appState\.archive\?\.format === "sxi"\) \{\s*documentFieldsGroup\.hidden = !palmInspector!\.populateSxiInspector\(documentFields(?:, layer)?\)/)
   // 从任意侧边栏点开布局文件都落到属性页。
   assert.match(main, /preferredSidebarView === "overview" \|\| showsLayoutProperties\(path\)/)
   // “源文件”侧边栏不再把布局文件顶到源代码页。
@@ -34,7 +34,7 @@ test("a single-section layout keeps the inspector category rail", () => {
 })
 
 test("unknown INI properties keep their source names", () => {
-  assert.match(main, /const known = documentFieldLabels\[key\] \?\? LEGACY_ANIMATION_FIELDS\[key\]\?\.label \?\? sourceKeyLabels\[key\]/)
+  assert.match(main, /const known = documentFieldLabels\[key\] \?\? legacyAnimationFields\?\.\[key\]\?\.label \?\? legacyInspector\?\.LEGACY_ANIMATION_FIELDS\[key\]\?\.label \?\? sourceKeyLabels\[key\]/)
   assert.match(main, /documentSectionLabels\[section\] \?\? section/)
   // 译文之外的原始键名留在悬停提示里，属性行始终能对应回 ini 的键。
   assert.match(main, /span\.title = hint \?\? \(label === key \? key : `\$\{label\}（\$\{key\}）`\)/)

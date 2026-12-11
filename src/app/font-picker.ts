@@ -3,9 +3,7 @@ import { bindListboxKeys, bindOptionActivation, element, emptyState, searchField
 import { releaseOnRemove } from "../dom-lifecycle.ts"
 import { createDialog } from "../dialog.ts"
 import { createIcon } from "../icons.ts"
-import { SYSTEM_FONTS, resolveFontChoice, type FontChoice } from "./font-choices.ts"
-
-export { SYSTEM_FONTS, resolveFontChoice, type FontChoice }
+import { resolveFontChoice, type FontChoice } from "./font-choice-model.ts"
 
 /** 可手输名称，也可点字形预览选择；两种操作共用同一个字段。 */
 export function fontControl(spec: { value: string; choices: FontChoice[]; placeholder?: string }, label: string, commit: (value: string) => void, state: { editable: boolean; mixed?: boolean }): HTMLElement {

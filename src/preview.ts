@@ -159,6 +159,9 @@ export class Preview {
   foregroundCount = 1
   onForegroundCountChange?: () => void
   private drawQueued = 0
+  private fitFrame = 0
+  destroyed = false
+  private readonly abort = new AbortController()
   private renderPending = false
   private renderInFlight: Promise<void> = Promise.resolve()
   private renderAgain = false
@@ -188,13 +191,14 @@ export class Preview {
     this.canMoveKeys = canMoveKeys
     this.toolbarSlots = toolbarSlots
     this.hintCanvas = hintCanvas
-    canvas.addEventListener("pointerdown", (event) => pointerDown(this, event))
-    canvas.addEventListener("pointermove", (event) => pointerMove(this, event))
-    canvas.addEventListener("pointerup", (event) => pointerUp(this, event))
+    const signal = this.abort.signal
+    canvas.addEventListener("pointerdown", (event) => pointerDown(this, event), { signal })
+    canvas.addEventListener("pointermove", (event) => pointerMove(this, event), { signal })
+    canvas.addEventListener("pointerup", (event) => pointerUp(this, event), { signal })
     canvas.addEventListener("lostpointercapture", (event) => {
       if (this.marquee?.pointerId === event.pointerId || this.editTouch?.pointerId === event.pointerId || this.editDrag?.pointerId === event.pointerId) this.cancelPointerInteraction()
-    })
-    canvas.addEventListener("contextmenu", (event) => event.preventDefault())
+    }, { signal })
+    canvas.addEventListener("contextmenu", (event) => event.preventDefault(), { signal })
     canvas.addEventListener("pointercancel", () => {
       this.cancelDragDraw()
       if (this.active?.holdTimer !== undefined) window.clearTimeout(this.active.holdTimer)
@@ -203,7 +207,7 @@ export class Preview {
       this.cancelEditDrag()
       this.updateCursor()
       void this.draw()
-    })
+    }, { signal })
     this.resizeObserver = new ResizeObserver(() => {
       this.resize()
       if (this.selected.size || this.planes) this.draw() // Keep selection strokes in CSS pixels without resizing the bitmap.
@@ -212,20 +216,16 @@ export class Preview {
   }
 
   whenDrawn(timeoutMs = 8_000): Promise<void> {
+    if (this.destroyed) return Promise.reject(new Error("预览已销毁"))
     this.draw()
     // 只等调用之后开始的那次渲染；不等绘制队列清空，持续的动画会一直排绘制，那样每次都要等到超时。
     const target = this.drawID + 1
     const started = Date.now()
     return new Promise((resolve, reject) => {
       const tick = () => {
-        if (this.lastDrawnID >= target) {
-          resolve()
-          return
-        }
-        if (Date.now() - started > timeoutMs) {
-          reject(new Error("预览绘制超时"))
-          return
-        }
+        if (this.destroyed) { reject(new Error("预览已销毁")); return }
+        if (this.lastDrawnID >= target) { resolve(); return }
+        if (Date.now() - started > timeoutMs) { reject(new Error("预览绘制超时")); return }
         requestAnimationFrame(tick)
       }
       tick()
@@ -233,11 +233,14 @@ export class Preview {
   }
 
   destroy(): void {
+    this.destroyed = true
+    this.abort.abort()
     this.animationPlayback++
     this.resizeObserver.disconnect()
     this.cancelDragDraw()
     if (this.drawQueued) cancelAnimationFrame(this.drawQueued)
-    this.drawQueued = 0
+    if (this.fitFrame) cancelAnimationFrame(this.fitFrame)
+    this.drawQueued = this.fitFrame = 0
     this.renderPending = false
     this.renderAgain = false
     if (this.animationTimer) window.clearTimeout(this.animationTimer)
@@ -247,6 +250,8 @@ export class Preview {
     if (this.legacyPanelAnimationTimer) window.cancelAnimationFrame(this.legacyPanelAnimationTimer)
     this.legacyClipStates = []
     window.clearTimeout(this.nativeFrame)
+    this.nativeFrame = 0
+    this.drawnScene = undefined
     this.nativePress = undefined
     this.nativePresses = []
     this.nativePressHistory = []
@@ -334,9 +339,13 @@ export class Preview {
     void this.draw()
   }
 
-  /** Settles once the render already in flight (if any) has drawn the canvas. */
-  rendered(): Promise<void> {
-    return this.renderInFlight.catch(() => undefined)
+  /** Settles once the current canvas update has been painted. */
+  async rendered(): Promise<void> {
+    for (let step = 0; step < 8 && !this.destroyed && (this.renderPending || this.drawQueued); step++) {
+      if (this.renderPending) await this.renderInFlight.catch(() => undefined)
+      if (!this.destroyed && this.drawQueued) this.drawSync()
+    }
+    if (this.renderPending) await this.renderInFlight.catch(() => undefined)
   }
 
   setResolver(resolver?: VisualResolver): void {
@@ -351,19 +360,24 @@ export class Preview {
   setScene(scene?: (state: number | undefined) => Promise<NativeScene | undefined>): void {
     this.scene = scene
     this.scenes.clear()
+    if (!scene) {
+      this.drawnScene = undefined
+      window.clearTimeout(this.nativeFrame)
+      this.nativeFrame = 0
+    }
     void this.draw()
   }
 
   /** The scene for the current keyboard state, built once per state. */
   sceneForState(): Promise<NativeScene | undefined> | undefined {
-    if (!this.scene) return
+    if (!this.scene || this.destroyed) return
     let scene = this.scenes.get(this.skinState)
     if (!scene) {
       const built = scene = this.scene(this.skinState)
       this.scenes.set(this.skinState, built)
       void built.then(() => {
         this.builtScenes.add(built)
-        void this.draw()
+        if (!this.destroyed) void this.draw()
       }, () => {})
     }
     return scene
@@ -544,6 +558,8 @@ export class Preview {
         this.legacyClipTimer = undefined
       }
       this.drawnScene = undefined
+      window.clearTimeout(this.nativeFrame)
+      this.nativeFrame = 0
       this.playerParticles = undefined
     }
     this.document = document
@@ -705,10 +721,12 @@ export class Preview {
       this.canvas.width = size.width
       this.canvas.height = size.height
     }
-    requestAnimationFrame(() => this.resize())
+    if (this.fitFrame) cancelAnimationFrame(this.fitFrame)
+    this.fitFrame = requestAnimationFrame(() => { this.fitFrame = 0; this.resize() })
   }
 
   resize(): void {
+    if (this.destroyed) return
     const bounds = this.canvas.getBoundingClientRect()
     if (!bounds.width || !bounds.height) return
     const ratio = this.backingScale()
@@ -727,32 +745,23 @@ export class Preview {
   }
 
   draw(): void {
-    if (this.renderPending) {
-      this.renderAgain = true
-      return
-    }
+    if (this.destroyed) return
+    if (this.renderPending) { this.renderAgain = true; return }
     if (this.drawQueued) return
     // Coalesce updates across event handlers and promise callbacks into one frame.
     this.drawQueued = requestAnimationFrame(() => {
       this.drawQueued = 0
-      if (this.renderPending) {
-        this.renderAgain = true
-        return
-      }
+      if (this.destroyed) return
+      if (this.renderPending) { this.renderAgain = true; return }
       this.startRender()
     })
   }
 
   // 同步绘制方法，用于拖拽等需要立即响应的操作
   drawSync(): void {
-    if (this.drawQueued) {
-      cancelAnimationFrame(this.drawQueued)
-      this.drawQueued = 0
-    }
-    if (this.renderPending) {
-      this.renderAgain = true
-      return
-    }
+    if (this.destroyed) return
+    if (this.drawQueued) { cancelAnimationFrame(this.drawQueued); this.drawQueued = 0 }
+    if (this.renderPending) { this.renderAgain = true; return }
     this.startRender()
   }
 
@@ -762,18 +771,13 @@ export class Preview {
   }
 
   private startRender(): void {
+    if (this.destroyed) return
     // A full canvas repaint during a canvas pan drops frames; paint once when the pan ends.
-    if (this.pointerInteractionLocked) {
-      this.renderDeferred = true
-      return
-    }
+    if (this.pointerInteractionLocked) { this.renderDeferred = true; return }
     this.renderPending = true
     this.renderInFlight = this.render().finally(() => {
       this.renderPending = false
-      if (this.renderAgain) {
-        this.renderAgain = false
-        this.draw()
-      }
+      if (this.renderAgain && !this.destroyed) { this.renderAgain = false; this.draw() }
     })
   }
 }

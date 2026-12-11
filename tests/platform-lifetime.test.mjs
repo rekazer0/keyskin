@@ -7,7 +7,7 @@ import vm from 'node:vm'
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 
 test('only Windows registers the material focus recovery hook', () => {
-  const source = ts.createSourceFile('startup.ts', read('src/app/wiring/resources-and-startup.ts'), ts.ScriptTarget.Latest, true)
+  const source = ts.createSourceFile('startup.ts', read('src/app/window-material.ts'), ts.ScriptTarget.Latest, true)
   let focusGuard
   function visit(node) {
     if (ts.isIfStatement(node) && node.thenStatement.getText(source).includes('.onFocusChanged(')) focusGuard = node

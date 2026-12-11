@@ -14,9 +14,14 @@ export function loadModelPreferences() {
   }).catch(error => { modelLoading = undefined; throw error })
 }
 
+let wired = false
+
 export function loadAiWorkspace() {
   return loading ??= Promise.all([import("./ai-panel"), appState.savedModels.length ? models : loadModelPreferences()]).then(([module, preferences]) => {
-    module.wireAiPanel()
+    if (!wired) {
+      module.wireAiPanel()
+      wired = true
+    }
     aiWorkspace = module
     if (preferences) module.syncModelProfiles(preferences.profiles)
     return module

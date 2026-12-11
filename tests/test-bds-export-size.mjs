@@ -32,10 +32,9 @@ try {
     const { appState } = await import('/src/app/state.ts')
     return appState.archive?.format === 'ssf' && !document.querySelector('#open').disabled
   }, null, { timeout: 60000 })
-  await page.locator('.pen-file-menu > summary').click()
   const pending = page.waitForEvent('download', { timeout: 120000 })
   pending.catch(() => {})
-  await exportSkin(page, page.locator('#mobile-export-dialog [data-export-format="bds"]'))
+  await exportSkin(page, page.locator('#share-dialog [data-export-format="bds"]'))
   const tap = page.locator('#file-operation-dialog[open] button[data-variant="primary"]', { hasText: '下载' })
   const ready = tap.waitFor({ state: 'visible', timeout: 120000 }).then(() => 'tap')
   ready.catch(() => {})

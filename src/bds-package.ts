@@ -9,6 +9,7 @@ import { BAKED_IMAGE, packTiles } from "./font-bake.ts"
 import { type TileRect } from "./tiles.ts"
 import { normalizeBdsStyles } from "./bds-styles.ts"
 import { isLegacyAnimationConfig, normalizeLegacyAnimationCounts } from "./legacy-animation.ts"
+import { isPng } from "./png-size.ts"
 import { strictUtf8, withoutTextNoise } from "./skin-text.ts"
 
 /** 百度只加载 css 里先出现的这么多张图片，之后的图片整张不画。 */
@@ -198,8 +199,11 @@ const entriesOf = (document: IniDocument, section: string) =>
   document.entries(section).map(({ key, value }) => ({ key, value }))
 
 const pngSize = (png: Uint8Array) => {
+  if (!isPng(png) || png.byteLength < 24) return
   const view = new DataView(png.buffer, png.byteOffset, png.byteLength)
-  return png.byteLength >= 24 ? { width: view.getUint32(16), height: view.getUint32(20) } : undefined
+  const width = view.getUint32(16)
+  const height = view.getUint32(20)
+  return width > 0 && height > 0 ? { width, height } : undefined
 }
 
 /** 图片超过 MAX_IMAGE_FILES 张时，把 res 根目录的图片合成几张图集，并改写 til 与样式引用。 */
@@ -242,7 +246,7 @@ async function packImages(archive: SkinArchive, theme: string, compose: ComposeA
       const slices = image.tiles.sections().filter((section) => /^IMG\d+$/.test(section)).sort((a, b) => Number(a.slice(3)) - Number(b.slice(3)))
       for (const slice of slices) {
         tile++
-        renamed.set(`${image.name},${slice.slice(3)}`, `${atlas},${tile}`)
+        renamed.set(`${image.name.toLowerCase()},${slice.slice(3)}`, `${atlas},${tile}`)
         til.appendSection(`IMG${tile}`, entriesOf(image.tiles, slice).map(({ key, value }) => {
           // INNER_RECT 和 SOURCE_RECT 一样是整张图里的绝对坐标。
           const source = key === "SOURCE_RECT" || key === "INNER_RECT" ? rectOf(value) : undefined
@@ -256,13 +260,13 @@ async function packImages(archive: SkinArchive, theme: string, compose: ComposeA
     archive.setBytes(`${res}${atlas}.png`, await compose(width, height, group.map((image, at) => ({ png: image.png, x: rects[at][0], y: rects[at][1] }))))
   }
   for (const path of archive.names()) {
-    if (!path.startsWith(`${theme}/skin/`) || !/\.(?:css|ini|cnd)$/i.test(path)) continue
+    if (!path.startsWith(`${theme}/skin/`) || !/\.(?:css|ini|cnd|pop)$/i.test(path)) continue
     const text = archive.getText(path)
     // A reference is the whole `name,slice` value: image names may start with a digit (BDA resource IDs).
     const next = text.replace(/^(\w*IMG\w*\s*=\s*)(.+)$/gm, (_, key: string, value: string) =>
       key + value.split(";").map((token) => {
         const reference = /^\s*(.+?)\s*,\s*(\d+)\s*$/.exec(token)
-        return reference && renamed.get(`${reference[1]},${reference[2]}`) || token
+        return reference && renamed.get(`${reference[1].toLowerCase()},${reference[2]}`) || token
       }).join(";"))
     if (next !== text) archive.setText(path, next)
   }

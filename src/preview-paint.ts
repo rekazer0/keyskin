@@ -45,6 +45,7 @@ export function inkExtent(rects: readonly Rect[]): Rect | undefined {
 
 export async function paintPreview(self: Preview, capture?: PreviewLayerCapture | PreviewLayerSurfaces | { toolbar: CanvasRenderingContext2D; pressed: boolean },
   material?: { layer: PreviewLayer; pressed: boolean; section?: string; includeText?: boolean; text?: (anchor?: { x: number; y: number }) => void; item?: CaptureItem; image?: (visual: Visual, rect: Rect) => void }): Promise<void> {
+  if (self.destroyed) return
   const drawID = capture ? self.drawID : ++self.drawID
   const drafts = !capture ? self.layerDraft : undefined
   const moves = !capture ? self.layerMoveDraft : undefined
@@ -61,12 +62,14 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     console.warn("预览场景生成失败:", error)
     return undefined
   })
+  if (self.destroyed) return
   const sceneKeys = new Map(scene?.keys.map((key) => [key.section, key]))
   const needsAnimation = Boolean(
     self.legacyAnimationStates.size || self.legacyPanelAnimationStartedAt ||
     self.playerParticles?.particles.length || (self.animation && self.bdaAnimationState)
   )
   const anim = needsAnimation ? (loadedPreviewAnimation() ?? await loadPreviewAnimation()) : undefined
+  if (self.destroyed) return
   const now = Date.now()
   const keyMotionTimes = new Map<string, number>()
   if (!capture) for (const [section, animation] of self.legacyAnimationStates) {
@@ -223,6 +226,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
       return
     }
   }
+  if (self.destroyed) return
 
   const sceneBackground = (layerPressed ? scene?.pressedBackground : layered || material ? scene?.layerBackground : undefined) ?? scene?.background ?? []
   const captureImage = (visual: Visual | undefined, rect: Rect) => {

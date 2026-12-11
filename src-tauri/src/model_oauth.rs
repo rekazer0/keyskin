@@ -5,8 +5,7 @@ use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::LazyLock;
+use std::sync::{Condvar, LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::Manager;
 
@@ -17,11 +16,50 @@ const LOGIN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 // Refresh a little early so a long AI run does not start with a token about to lapse.
 const REFRESH_MARGIN_MS: u64 = 5 * 60 * 1000;
 
-/// Bumped by every login and by cancel; a waiting login stops once it is no longer the latest.
-static LOGIN_GENERATION: AtomicU64 = AtomicU64::new(0);
+/// Bumped by every login and by cancel; a waiting login wakes via Condvar and stops immediately.
+static LOGIN_GENERATION: LazyLock<(Mutex<u64>, Condvar)> =
+    LazyLock::new(|| (Mutex::new(0), Condvar::new()));
+/// Serializes local callback listener lifetime so retries wait for the prior listener to drop.
+static LISTENER_LOCK: LazyLock<tauri::async_runtime::Mutex<()>> =
+    LazyLock::new(|| tauri::async_runtime::Mutex::new(()));
 /// Refresh tokens rotate, so parallel AI runs must not refresh the same account twice.
 static STORE_LOCK: LazyLock<tauri::async_runtime::Mutex<()>> =
     LazyLock::new(|| tauri::async_runtime::Mutex::new(()));
+
+static TOKEN_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    reqwest::Client::builder()
+        .user_agent("KeySkin")
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("build OAuth token HTTP client")
+});
+
+static CATALOG_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("build OAuth catalog HTTP client")
+});
+
+fn bump_login_generation() -> u64 {
+    let (lock, wake) = &*LOGIN_GENERATION;
+    let mut generation = lock.lock().unwrap_or_else(|error| error.into_inner());
+    *generation = generation.wrapping_add(1);
+    let next = *generation;
+    wake.notify_all();
+    next
+}
+
+fn current_login_generation() -> u64 {
+    *LOGIN_GENERATION
+        .0
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+}
 
 struct Vendor {
     authorize_url: &'static str,
@@ -30,7 +68,7 @@ struct Vendor {
     port: u16,
     path: &'static str,
     scope: &'static str,
-    /// Claude's token endpoint takes JSON and wants the PKCE verifier as `state`; OpenAI takes a form.
+    /// Claude's token endpoint takes JSON and expects the authorize `state` in the token request; OpenAI takes a form.
     claude: bool,
     extra: &'static [(&'static str, &'static str)],
 }
@@ -122,34 +160,65 @@ fn jwt_claims(token: &str) -> Option<serde_json::Value> {
     serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?).ok()
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum CallbackOutcome {
+    Code(String),
+    StateMismatch,
+    Error(String),
+}
+
 /// The answer's `code` once the browser lands on the callback; anything else is an error to show.
-fn parse_callback(request_line: &str, path: &str, state: &str) -> Option<Result<String, String>> {
+fn parse_callback(request_line: &str, path: &str, state: &str) -> Option<CallbackOutcome> {
     let target = request_line.split_whitespace().nth(1)?;
     let url = reqwest::Url::parse(&format!("http://localhost{target}")).ok()?;
     if url.path() != path {
         return None;
     }
     let query: BTreeMap<_, _> = url.query_pairs().into_owned().collect();
-    Some(if let Some(error) = query.get("error") {
-        Err(format!("授权未完成：{error}"))
-    } else if query.get("state").map(String::as_str) != Some(state) {
-        Err("授权回调的 state 不匹配".into())
-    } else {
-        query
-            .get("code")
-            .cloned()
-            .ok_or_else(|| "授权回调缺少 code".into())
+    let returned_state = query.get("state").map(String::as_str);
+    if let Some(error) = query.get("error") {
+        if returned_state.is_some() && returned_state != Some(state) {
+            return Some(CallbackOutcome::StateMismatch);
+        }
+        return Some(CallbackOutcome::Error(format!("授权未完成：{error}")));
+    }
+    if returned_state != Some(state) {
+        return Some(CallbackOutcome::StateMismatch);
+    }
+    Some(match query.get("code") {
+        Some(code) if !code.is_empty() => CallbackOutcome::Code(code.clone()),
+        _ => CallbackOutcome::Error("授权回调缺少 code".into()),
     })
 }
 
-fn answer(mut stream: TcpStream, status: &str, message: &str) {
+fn escape_html(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&#39;"),
+            _ => escaped.push(ch),
+        }
+    }
+    escaped
+}
+
+fn format_answer(status: &str, message: &str) -> String {
+    let escaped = escape_html(message);
     let body =
-        format!("<!doctype html><meta charset=\"utf-8\"><title>键设</title><p>{message}</p>");
-    let _ = write!(
-        stream,
-        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        format!("<!doctype html><meta charset=\"utf-8\"><title>键设</title><p>{escaped}</p>");
+    format!(
+        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Security-Policy: default-src 'none'\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
-    );
+    )
+}
+
+fn answer(mut stream: TcpStream, status: &str, message: &str) {
+    let response = format_answer(status, message);
+    let _ = stream.write_all(response.as_bytes());
 }
 
 fn wait_for_code(
@@ -163,7 +232,7 @@ fn wait_for_code(
         .map_err(|error| error.to_string())?;
     let started = Instant::now();
     loop {
-        if LOGIN_GENERATION.load(Ordering::SeqCst) != generation {
+        if current_login_generation() != generation {
             return Err("已取消登录".into());
         }
         if started.elapsed() > LOGIN_TIMEOUT {
@@ -172,7 +241,12 @@ fn wait_for_code(
         let mut stream = match listener.accept() {
             Ok((stream, _)) => stream,
             Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(100));
+                let (lock, wake) = &*LOGIN_GENERATION;
+                let guard = lock.lock().unwrap_or_else(|error| error.into_inner());
+                if *guard != generation {
+                    return Err("已取消登录".into());
+                }
+                let _ = wake.wait_timeout(guard, Duration::from_millis(50));
                 continue;
             }
             Err(error) => return Err(error.to_string()),
@@ -182,14 +256,21 @@ fn wait_for_code(
         let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
         let mut buffer = [0u8; 8192];
         let read = stream.read(&mut buffer).unwrap_or(0);
+        if read == 0 {
+            continue;
+        }
         let request = String::from_utf8_lossy(&buffer[..read]);
         match parse_callback(request.lines().next().unwrap_or(""), path, state) {
             None => answer(stream, "404 Not Found", "未找到页面"),
-            Some(Ok(code)) => {
+            Some(CallbackOutcome::StateMismatch) => {
+                answer(stream, "400 Bad Request", "授权回调的 state 不匹配");
+                continue;
+            }
+            Some(CallbackOutcome::Code(code)) => {
                 answer(stream, "200 OK", "登录成功，可以关闭此页面回到键设。");
                 return Ok(code);
             }
-            Some(Err(message)) => {
+            Some(CallbackOutcome::Error(message)) => {
                 answer(stream, "400 Bad Request", &message);
                 return Err(message);
             }
@@ -208,19 +289,18 @@ fn open_browser(url: &str) -> std::io::Result<()> {
     };
     #[cfg(all(unix, not(target_os = "macos")))]
     let mut command = std::process::Command::new("xdg-open");
-    command.arg(url).spawn().map(|_| ())
+    let mut child = command.arg(url).spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
 }
 
 async fn token_request(
     vendor: &Vendor,
     fields: &[(&str, &str)],
 ) -> Result<serde_json::Value, String> {
-    let client = reqwest::Client::builder()
-        .user_agent("KeySkin")
-        .timeout(Duration::from_secs(30))
-        .build()
-        .map_err(|error| error.to_string())?;
-    let mut request = client
+    let mut request = TOKEN_CLIENT
         .post(vendor.token_url)
         .header("Accept", "application/json");
     request = if vendor.claude {
@@ -245,14 +325,21 @@ async fn token_request(
         .await
         .map_err(|error| format!("连接授权服务失败：{}", error.without_url()))?;
     let status = response.status();
-    let text = response.text().await.map_err(|error| error.to_string())?;
+    let bytes = super::read_response_bytes_capped(
+        response,
+        super::MAX_MODEL_RESPONSE_BYTES,
+        "授权服务响应过大",
+        |error| error.to_string(),
+    )
+    .await?;
+    let text = String::from_utf8_lossy(&bytes);
     if !status.is_success() {
         return Err(format!(
             "授权服务返回 HTTP {status}：{}",
             text.chars().take(400).collect::<String>()
         ));
     }
-    serde_json::from_str(&text).map_err(|_| "授权服务的响应不是有效 JSON".into())
+    serde_json::from_slice(&bytes).map_err(|_| "授权服务的响应不是有效 JSON".into())
 }
 
 /// Turns a token response into a stored credential, keeping what the response leaves out.
@@ -297,14 +384,22 @@ fn credential(
     Ok(Credential {
         access,
         refresh,
-        expires: now_ms() + expires_in * 1000,
+        expires: now_ms().saturating_add(expires_in.saturating_mul(1000)),
         email,
     })
 }
 
 #[tauri::command]
-pub(crate) fn model_oauth_accounts(app: tauri::AppHandle) -> Result<Vec<OAuthAccount>, String> {
-    Ok(read_store(&app)?
+pub(crate) async fn model_oauth_accounts(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+) -> Result<Vec<OAuthAccount>, String> {
+    super::ensure_main_window(&window)?;
+    let _guard = STORE_LOCK.lock().await;
+    let store = tauri::async_runtime::spawn_blocking(move || read_store(&app))
+        .await
+        .map_err(|error| error.to_string())??;
+    Ok(store
         .into_iter()
         .map(|(provider, credential)| OAuthAccount {
             provider,
@@ -315,46 +410,52 @@ pub(crate) fn model_oauth_accounts(app: tauri::AppHandle) -> Result<Vec<OAuthAcc
 
 #[tauri::command]
 pub(crate) async fn model_oauth_login(
+    window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     provider: String,
     verifier: String,
     challenge: String,
     state: String,
 ) -> Result<OAuthAccount, String> {
+    super::ensure_main_window(&window)?;
     let vendor = vendor(&provider)?;
-    let state = if vendor.claude {
-        verifier.clone()
-    } else {
-        state
-    };
-    let generation = LOGIN_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
-    let listener = TcpListener::bind(("127.0.0.1", vendor.port)).map_err(|error| {
-        format!(
-            "无法使用本机端口 {}（{error}），请关闭其他正在登录的程序后重试",
-            vendor.port
-        )
-    })?;
+    if verifier.is_empty() || challenge.is_empty() || state.is_empty() || state == verifier {
+        return Err("无效的 PKCE 授权参数".into());
+    }
+    let generation = bump_login_generation();
     let redirect_uri = vendor.redirect_uri();
-    let mut params = vec![
-        ("response_type", "code"),
-        ("client_id", vendor.client_id),
-        ("redirect_uri", redirect_uri.as_str()),
-        ("scope", vendor.scope),
-        ("code_challenge", challenge.as_str()),
-        ("code_challenge_method", "S256"),
-        ("state", state.as_str()),
-    ];
-    params.extend_from_slice(vendor.extra);
-    let url = reqwest::Url::parse_with_params(vendor.authorize_url, &params)
-        .map_err(|error| error.to_string())?;
-    open_browser(url.as_str()).map_err(|error| format!("无法打开浏览器：{error}"))?;
-    let path = vendor.path;
-    let expected = state.clone();
-    let code = tauri::async_runtime::spawn_blocking(move || {
-        wait_for_code(listener, path, &expected, generation)
-    })
-    .await
-    .map_err(|error| error.to_string())??;
+    let code = {
+        let _listener_guard = LISTENER_LOCK.lock().await;
+        if current_login_generation() != generation {
+            return Err("已取消登录".into());
+        }
+        let listener = TcpListener::bind(("127.0.0.1", vendor.port)).map_err(|error| {
+            format!(
+                "无法使用本机端口 {}（{error}），请关闭其他正在登录的程序后重试",
+                vendor.port
+            )
+        })?;
+        let mut params = vec![
+            ("response_type", "code"),
+            ("client_id", vendor.client_id),
+            ("redirect_uri", redirect_uri.as_str()),
+            ("scope", vendor.scope),
+            ("code_challenge", challenge.as_str()),
+            ("code_challenge_method", "S256"),
+            ("state", state.as_str()),
+        ];
+        params.extend_from_slice(vendor.extra);
+        let url = reqwest::Url::parse_with_params(vendor.authorize_url, &params)
+            .map_err(|error| error.to_string())?;
+        open_browser(url.as_str()).map_err(|error| format!("无法打开浏览器：{error}"))?;
+        let path = vendor.path;
+        let expected = state.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            wait_for_code(listener, path, &expected, generation)
+        })
+        .await
+        .map_err(|error| error.to_string())??
+    };
     let mut fields = vec![
         ("grant_type", "authorization_code"),
         ("client_id", vendor.client_id),
@@ -367,44 +468,67 @@ pub(crate) async fn model_oauth_login(
     }
     let credential = credential(&vendor, &token_request(&vendor, &fields).await?, None)?;
     let _guard = STORE_LOCK.lock().await;
-    let mut store = read_store(&app)?;
     let email = credential.email.clone();
-    store.insert(provider.clone(), credential);
-    write_store(&app, &store)?;
+    let provider_key = provider.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut store = read_store(&app)?;
+        store.insert(provider_key, credential);
+        write_store(&app, &store)
+    })
+    .await
+    .map_err(|error| error.to_string())??;
     Ok(OAuthAccount { provider, email })
 }
 
 #[tauri::command]
-pub(crate) fn model_oauth_cancel() {
-    LOGIN_GENERATION.fetch_add(1, Ordering::SeqCst);
+pub(crate) fn model_oauth_cancel(window: tauri::WebviewWindow) {
+    if window.label() != "main" {
+        return;
+    }
+    bump_login_generation();
 }
 
 #[tauri::command]
 pub(crate) async fn model_oauth_logout(
+    window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     provider: String,
 ) -> Result<(), String> {
+    super::ensure_main_window(&window)?;
     let _guard = STORE_LOCK.lock().await;
-    let mut store = read_store(&app)?;
-    if store.remove(&provider).is_some() {
-        write_store(&app, &store)?;
-    }
-    Ok(())
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut store = read_store(&app)?;
+        if store.remove(&provider).is_some() {
+            write_store(&app, &store)?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// A usable access token for a signed-in subscription, refreshed and saved when it is about to lapse.
 #[tauri::command]
 pub(crate) async fn model_oauth_token(
+    window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     provider: String,
 ) -> Result<String, String> {
+    super::ensure_main_window(&window)?;
+    oauth_token_inner(app, provider).await
+}
+
+async fn oauth_token_inner(app: tauri::AppHandle, provider: String) -> Result<String, String> {
     let vendor = vendor(&provider)?;
     let _guard = STORE_LOCK.lock().await;
-    let mut store = read_store(&app)?;
+    let read_app = app.clone();
+    let mut store = tauri::async_runtime::spawn_blocking(move || read_store(&read_app))
+        .await
+        .map_err(|error| error.to_string())??;
     let current = store
         .get(&provider)
         .ok_or("订阅账号未登录，请在设置 › AI 模型中登录")?;
-    if current.expires > now_ms() + REFRESH_MARGIN_MS {
+    if current.expires > now_ms().saturating_add(REFRESH_MARGIN_MS) {
         return Ok(current.access.clone());
     }
     let fields = [
@@ -418,7 +542,9 @@ pub(crate) async fn model_oauth_token(
     let refreshed = credential(&vendor, &json, Some(current))?;
     let access = refreshed.access.clone();
     store.insert(provider, refreshed);
-    write_store(&app, &store)?;
+    tauri::async_runtime::spawn_blocking(move || write_store(&app, &store))
+        .await
+        .map_err(|error| error.to_string())??;
     Ok(access)
 }
 
@@ -492,15 +618,10 @@ async fn subscription_catalog(
     image: bool,
 ) -> Result<Vec<u8>, String> {
     let claude = vendor(&provider)?.claude;
-    let token = model_oauth_token(app, provider).await?;
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|error| error.to_string())?;
+    let token = oauth_token_inner(app, provider).await?;
     // Same identity headers pi-ai sends when it streams with these tokens.
     let request = if claude {
-        client
+        CATALOG_CLIENT
             .get("https://api.anthropic.com/v1/models?limit=1000")
             .header("anthropic-version", "2023-06-01")
             .header("anthropic-beta", "claude-code-20250219,oauth-2025-04-20")
@@ -516,7 +637,7 @@ async fn subscription_catalog(
             })
             .ok_or("令牌里没有 ChatGPT 账号信息")?;
         // The endpoint rejects requests without client_version; this Codex CLI release lists current models.
-        client
+        CATALOG_CLIENT
             .get(if image {
                 "https://chatgpt.com/backend-api/models"
             } else {
@@ -532,7 +653,13 @@ async fn subscription_catalog(
         .await
         .map_err(|error| format!("连接模型服务失败：{}", error.without_url()))?;
     let status = response.status();
-    let bytes = response.bytes().await.map_err(|error| error.to_string())?;
+    let bytes = super::read_response_bytes_capped(
+        response,
+        super::MAX_MODEL_RESPONSE_BYTES,
+        "模型服务响应过大",
+        |error| error.to_string(),
+    )
+    .await?;
     if !status.is_success() {
         let detail = String::from_utf8_lossy(&bytes)
             .chars()
@@ -540,7 +667,7 @@ async fn subscription_catalog(
             .collect::<String>();
         return Err(format!("模型服务返回 HTTP {status}：{detail}"));
     }
-    Ok(bytes.to_vec())
+    Ok(bytes)
 }
 
 fn parse_subscription_models(claude: bool, bytes: &[u8]) -> Result<Vec<String>, String> {
@@ -573,8 +700,11 @@ fn parse_subscription_models(claude: bool, bytes: &[u8]) -> Result<Vec<String>, 
 #[cfg(test)]
 mod tests {
     use super::{
-        credential, parse_callback, parse_subscription_models, parse_thinking_levels, vendor,
+        bump_login_generation, credential, escape_html, format_answer, parse_callback,
+        parse_subscription_models, parse_thinking_levels, vendor, wait_for_code, CallbackOutcome,
     };
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
 
     #[test]
     fn thinking_levels_belong_to_the_selected_model() {
@@ -626,20 +756,98 @@ mod tests {
         let line = "GET /auth/callback?code=abc&state=s1 HTTP/1.1";
         assert_eq!(
             parse_callback(line, "/auth/callback", "s1"),
-            Some(Ok("abc".into()))
+            Some(CallbackOutcome::Code("abc".into()))
         );
-        assert!(matches!(
+        assert_eq!(
             parse_callback(line, "/auth/callback", "s2"),
-            Some(Err(_))
-        ));
+            Some(CallbackOutcome::StateMismatch)
+        );
         assert_eq!(
             parse_callback("GET /favicon.ico HTTP/1.1", "/auth/callback", "s1"),
             None
         );
         assert!(matches!(
             parse_callback("GET /callback?error=access_denied HTTP/1.1", "/callback", "s1"),
-            Some(Err(message)) if message.contains("access_denied")
+            Some(CallbackOutcome::Error(message)) if message.contains("access_denied")
         ));
+        assert_eq!(
+            parse_callback(
+                "GET /callback?error=access_denied&state=wrong HTTP/1.1",
+                "/callback",
+                "s1"
+            ),
+            Some(CallbackOutcome::StateMismatch)
+        );
+    }
+
+    #[test]
+    fn callback_answer_escapes_html_and_sets_strict_csp() {
+        let response = format_answer("400 Bad Request", "<script>alert('x&\"y')</script>");
+        assert!(response.contains("Content-Security-Policy: default-src 'none'\r\n"));
+        assert!(!response.contains("<script>"));
+        assert!(response.contains("&lt;script&gt;alert(&#39;x&amp;&quot;y&#39;)&lt;/script&gt;"));
+        assert_eq!(escape_html("a<b&c>d\"e'f"), "a&lt;b&amp;c&gt;d&quot;e&#39;f");
+    }
+
+    static TEST_LOGIN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn wait_for_code_ignores_state_mismatch_and_completes_on_valid_callback() {
+        let _guard = TEST_LOGIN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let generation = bump_login_generation();
+        let handle = std::thread::spawn(move || {
+            wait_for_code(listener, "/callback", "expected-state", generation)
+        });
+        let send = |request: &str| {
+            let mut stream = TcpStream::connect(addr).unwrap();
+            stream.write_all(request.as_bytes()).unwrap();
+            let mut response = String::new();
+            let _ = stream.read_to_string(&mut response);
+            response
+        };
+        let bad = send("GET /callback?code=evil&state=wrong HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        assert!(bad.starts_with("HTTP/1.1 400 Bad Request\r\n"), "{bad}");
+        let ok = send(
+            "GET /callback?code=real-code&state=expected-state HTTP/1.1\r\nHost: localhost\r\n\r\n",
+        );
+        assert!(ok.starts_with("HTTP/1.1 200 OK\r\n"), "{ok}");
+        assert_eq!(handle.join().unwrap().unwrap(), "real-code");
+    }
+
+    #[test]
+    fn cancel_wakes_listener_immediately_and_releases_port() {
+        let _guard = TEST_LOGIN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let generation = bump_login_generation();
+        let handle =
+            std::thread::spawn(move || wait_for_code(listener, "/callback", "state-1", generation));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let started = std::time::Instant::now();
+        bump_login_generation();
+        let err = handle.join().unwrap().unwrap_err();
+        assert_eq!(err, "已取消登录");
+        assert!(started.elapsed() < std::time::Duration::from_millis(500));
+        // Port must be free for immediate re-bind.
+        let _rebound = TcpListener::bind(addr).expect("port must be free for immediate re-bind");
+    }
+
+    #[test]
+    fn credential_expiry_saturates_on_huge_expires_in() {
+        let claude = vendor("claude-subscription").unwrap();
+        let cred = credential(
+            &claude,
+            &serde_json::json!({
+                "access_token": "tok",
+                "refresh_token": "ref",
+                "expires_in": u64::MAX
+            }),
+            None,
+        )
+        .unwrap();
+        assert_eq!(cred.expires, u64::MAX);
     }
 
     #[test]

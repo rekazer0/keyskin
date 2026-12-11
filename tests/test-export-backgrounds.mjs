@@ -1,3 +1,4 @@
+import { dismissStartupDisclaimer } from "./helpers/open-editor-template.mjs"
 import { exportSkin } from "../tests/helpers/export-skin.mjs"
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -41,22 +42,23 @@ try {
     }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] })
   })
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+  await dismissStartupDisclaimer(page)
   await page.locator('#browser-open').setInputFiles({ name: 'backgrounds.bds', mimeType: 'application/octet-stream', buffer: Buffer.from(source.toBytes()) })
   await page.waitForFunction(() => !document.querySelector('#open').disabled, null, { timeout: 120000 })
   await page.waitForFunction(() => !document.querySelector('#file-operation-dialog').open)
-  await page.locator('.pen-file-menu > summary').click()
+  await page.evaluate(() => { window.exportDialogTitles.length = 0 })
   const pending = page.waitForEvent('download', { timeout: 120000 })
   pending.catch(() => {})
-  await exportSkin(page, page.locator('#mobile-export-dialog [data-export-format="bdi"]'))
+  await exportSkin(page, page.locator('#share-dialog [data-export-format="bdi"]'))
   const tap = page.locator('#file-operation-dialog[open] button[data-variant="primary"]', { hasText: '下载' })
   const ready = tap.waitFor({ state: 'visible', timeout: 120000 }).then(() => 'tap')
   ready.catch(() => {})
   if (await Promise.race([pending, ready]) === 'tap') await tap.click()
-  const exported = SkinArchive.open(readFileSync(await (await pending).path()), 'bdi')
-  await page.waitForFunction(() => !document.querySelector('#open').disabled)
-  assert.equal(await page.locator('#file-operation-dialog').isVisible(), true)
-  assert.equal(await page.locator('#file-operation-progress').evaluate(meter => meter.value), 100)
-  assert.match(await page.locator('#file-operation-result').textContent(), /文件：backgrounds.bdi\n保存位置：浏览器下载目录（以浏览器设置为准）/)
+  const download = await pending
+  assert.equal(download.suggestedFilename(), 'backgrounds.bdi')
+  const exported = SkinArchive.open(readFileSync(await download.path()), 'bdi')
+  await page.locator('#share-dialog').waitFor({ state: 'hidden' })
+  assert.equal(await page.locator('#file-operation-dialog').isVisible(), false)
   assert.deepEqual(await page.evaluate(() => window.exportDialogTitles), [], 'export completes without an adjustment dialog, including text-logo warnings')
   for (const theme of ['light', 'dark']) for (const orientation of ['port', 'land']) {
     const path = `${theme}/skin/${orientation}/`

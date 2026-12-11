@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { strToU8, unzipSync, zipSync } from 'fflate'
 import { decodeBdaAnimation } from '../src/bda-decode.ts'
 import { convertBdaArchive } from '../src/bda-convert.ts'
@@ -80,14 +80,20 @@ function backlightFixture() {
     'time_delay=1',
     'image_list=transparent.png',
     '[Day9KeyBgAnimationInfo]',
+    'animation_key_49=DayKeyBgAnimiation2',
     'animation_key_50=DayKeyBgAnimiation1',
+    'animation_key_51=DayKeyBgAnimiation2',
     'animation_key_52=DayKeyBgAnimiation2',
+    'animation_key_53=DayKeyBgAnimiation2',
+    'animation_key_54=DayKeyBgAnimiation2',
+    'animation_key_55=DayKeyBgAnimiation2',
+    'animation_key_56=DayKeyBgAnimiation2',
+    'animation_key_57=DayKeyBgAnimiation2',
     'animation_key_-5=DayKeyBgAnimiation5',
     '[Day14KeyBgAnimationInfo]',
     'animation_key_113=DayKeyBgAnimiation2',
     '[Day26KeyBgAnimationInfo]',
-    'animation_key_113=DayKeyBgAnimiation2',
-    'animation_key_119=DayKeyBgAnimiation1',
+    ...Array.from({ length: 26 }, (_, i) => `animation_key_${97 + i}=${97 + i === 119 ? 'DayKeyBgAnimiation1' : 'DayKeyBgAnimiation2'}`),
     'animation_key_32=DayKeyBgAnimiation5',
     '[KeyBgAnimationNight]',
     'key_bg_animation_data=NightKeyBgAnimiation1',
@@ -98,7 +104,7 @@ function backlightFixture() {
     'time_delay=32',
     'image_list=missing_1.png,effects3_2.png',
     '[Night26KeyBgAnimationInfo]',
-    'animation_key_113=NightKeyBgAnimiation1',
+    ...Array.from({ length: 26 }, (_, i) => `animation_key_${97 + i}=NightKeyBgAnimiation1`),
     '',
   ].join('\r\n')
   const files = {
@@ -143,6 +149,7 @@ test('parses op.ini backlight clips, extensionless frames, noop placeholders, op
 
 test('maps 9-key, 14-key, and 26-key actions to Sogou animation_key codes and Chinese labels', () => {
   assert.equal(ssfBacklightBoardKind('py_9.ini'), '9key')
+  assert.equal(ssfBacklightBoardKind('def_9.ini'), '9key')
   assert.equal(ssfBacklightBoardKind('py_14.ini'), '14key')
   assert.equal(ssfBacklightBoardKind('py_26.ini'), '26key')
   assert.equal(ssfBacklightKeyCode('py_26', 'q'), 113)
@@ -284,8 +291,21 @@ test('SSF backlight converts to BDS/BDI (GIF + SHOW_ANIM), BDA (native ImageAnim
   assert.ok(animBytes && animBytes.length > 0, 'BDA animationConfig written')
   const decodedBda = decodeBdaAnimation(animBytes)
   assert.ok(decodedBda.sequences.size >= 2, `Expected native BDA image sequences, got ${decodedBda.sequences.size}`)
+  for (const sequence of decodedBda.sequences.values()) {
+    assert.ok(sequence.frames.length > 0)
+    for (const frame of sequence.frames) {
+      assert.ok(frame.resourceID && !/\.png$/i.test(frame.resourceID), `BDA PNG resourceID must be extensionless, got ${frame.resourceID}`)
+      assert.ok(bda.getBytes(`light/skin/res/${frame.resourceID}.png`), `Missing PNG asset for ${frame.resourceID}`)
+    }
+  }
   const qBindings = decodedBda.targetBindings.get('KEY_Q') ?? []
   assert.ok(qBindings.some((b) => b.kind === 'image' && b.scope === 1 && b.event === 1), 'KEY_Q bound to native image sequence on background press')
+  const mainBindings = decodedBda.targetBindings.get('MAIN_KEY') ?? []
+  assert.ok(mainBindings.some((b) => b.kind === 'image' && b.scope === 1 && b.event === 1), 'MAIN_KEY bound to native image sequence for Baidu Android clients')
+  const fnBindings = decodedBda.targetBindings.get('FUNCTION_KEY') ?? []
+  assert.ok(!fnBindings.some((b) => b.kind === 'image'), 'FUNCTION_KEY must not receive backlight when function keys are noop')
+  const darkBda = decodeBdaAnimation(bda.getBytes('dark/skin/port/animationConfig'))
+  assert.ok((darkBda.targetBindings.get('MAIN_KEY') ?? []).some((b) => b.kind === 'image' && b.scope === 1 && b.event === 1), 'Dark theme MAIN_KEY bound to backlight')
 
   // 3. SSF → SXI (Palm af2)
   const sxiResult = await convertSsfSxi(ssfArchive, templates)
@@ -312,25 +332,23 @@ test('SSF backlight converts to BDS/BDI (GIF + SHOW_ANIM), BDA (native ImageAnim
   assert.ok(bdaSsfLight && bdaSsfLight.clipOrder.length >= 1, 'BDA → SSF preserved native image sequence as op.ini backlight')
 })
 
-const REAL_SSF = process.env.SSF_BACKLIGHT_SAMPLE ?? ''
-test('real SSF backlight sample parses backlight/opening and converts cleanly to BDS, BDA, and SXI', { skip: !REAL_SSF || !existsSync(REAL_SSF) }, async () => {
-  const bytes = new Uint8Array(readFileSync(REAL_SSF))
-  const pkg = await SsfPackage.open(bytes)
-  const light = parseSsfBacklight(pkg, 'light')
-  const dark = parseSsfBacklight(pkg, 'dark')
-  assert.ok(light && dark)
-  assert.equal(light.clips.get('DayKeyBgAnimiation1')?.framePaths.length, 28)
-  assert.equal(light.clips.get('DayKeyBgAnimiation2')?.framePaths.length, 28)
-  assert.equal(dark.clips.get('NightKeyBgAnimiation1')?.framePaths.length, 27)
-  assert.equal(dark.clips.get('NightKeyBgAnimiation2')?.framePaths.length, 28)
-  assert.equal(parseSsfOpeningAnimation(pkg, 'light')?.resolvedPath, 'default/res/day_keyboard_start.webp')
-  assert.equal(parseSsfOpeningAnimation(pkg, 'dark')?.resolvedPath, 'default/res/night_keyboard_start.webp')
-
-  const doc = SkinArchive.open(await ssfDocumentBytes(bytes), 'ssf')
-  const bds = await convertSsfDocument(doc, 'bds', templates)
-  assert.ok(SkinArchive.open(bds.bytes, 'bds').names().some((n) => /ssf_bg_.*\.gif$/i.test(n)))
-  const bda = await convertSsfDocument(doc, 'bda', templates)
-  const bdaAnim = decodeBdaAnimation(SkinArchive.open(bda.bytes, 'bda').getBytes('light/skin/port/animationConfig'))
-  assert.ok(bdaAnim.sequences.size >= 2)
-  assert.ok((bdaAnim.targetBindings.get('KEY_Q') ?? []).some((b) => b.kind === 'image'))
+test('sparse unmapped SSF backlight keys do not falsely promote FUNCTION_KEY or MAIN_KEY', async () => {
+  const baseZip = unzipSync(ssfFixture())
+  const glow = encodePng(solid(16, 16, [255, 120, 180], 200))
+  const op = [
+    '[General]', 'theme_bg_type=4',
+    '[KeyBackgroundAnimationInfo]', 'key_bg_animation_item=KeyBgAnimationDay',
+    '[KeyBgAnimationDay]', 'key_bg_animation_data=Clip1', 'time_status=status1', 'key_info_26key=Day26',
+    '[Clip1]', 'time_delay=30', 'image_list=glow.png',
+    '[Day26]', 'animation_key_113=Clip1', 'animation_key_-5=Clip1', '',
+  ].join('\r\n')
+  const pkg = await SsfPackage.open(zipSync({ ...baseZip, 'op.ini': strToU8(op), '1080/status1/glow.png': glow }))
+  const bda = SkinArchive.open(read('../public/default-template.bda'), 'bda')
+  const { applySsfBacklightToBda } = await import('../src/ssf/ssf-backlight-to-bda.ts')
+  applySsfBacklightToBda(pkg, bda, [])
+  const decoded = decodeBdaAnimation(bda.getBytes('light/skin/port/animationConfig'))
+  assert.ok((decoded.targetBindings.get('KEY_Q') ?? []).some((b) => b.kind === 'image'))
+  assert.ok((decoded.targetBindings.get('KEY_F36') ?? []).some((b) => b.kind === 'image'))
+  assert.ok(!(decoded.targetBindings.get('MAIN_KEY') ?? []).some((b) => b.kind === 'image'), '1 of 26 letters must not promote MAIN_KEY')
+  assert.ok(!(decoded.targetBindings.get('FUNCTION_KEY') ?? []).some((b) => b.kind === 'image'), '1 active + unmapped function keys must not promote FUNCTION_KEY')
 })

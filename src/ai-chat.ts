@@ -96,27 +96,11 @@ function configureAppearance(chat: DeepChat): void {
   // deep-chat's styles are inline or live in its shadow root; custom properties
   // inherit through it, so referencing the design tokens keeps the conversation
   // on the panel's palette and follows theme switches without reconnecting.
-  const text = "var(--text)"
-  const muted = "var(--tertiary)"
-  const secondary = "var(--secondary)"
-  const panel = "var(--material-panel)"
-  const control = "var(--control)"
-  const sunken = "var(--material-content)"
-  const line = "var(--line)"
-  const lineStrong = "var(--line-strong)"
-  const accent = "var(--accent)"
-  const accentSoft = "var(--accent-soft)"
-  const hover = "var(--hover)"
-  const ok = "var(--state-ok)"
-  const danger = "var(--state-danger)"
-  const mono = "var(--font-mono)"
-  const radiusLg = "var(--radius-lg)"
-  const radiusMd = "var(--radius-md)"
-  const radiusSm = "var(--radius-sm)"
-  const radiusFull = "var(--radius-full)"
-  const fast = "var(--duration-fast) var(--ease-standard)"
-  const xs = "var(--font-size-xs)"
-  const sm = "var(--font-size-sm)"
+  const text = "var(--text)", muted = "var(--tertiary)", secondary = "var(--secondary)", panel = "var(--material-panel)"
+  const control = "var(--control)", sunken = "var(--material-content)", line = "var(--line)", lineStrong = "var(--line-strong)"
+  const accent = "var(--accent)", accentSoft = "var(--accent-soft)", hover = "var(--hover)", ok = "var(--state-ok)", danger = "var(--state-danger)"
+  const mono = "var(--font-mono)", radiusLg = "var(--radius-lg)", radiusMd = "var(--radius-md)", radiusSm = "var(--radius-sm)", radiusFull = "var(--radius-full)"
+  const fast = "var(--duration-fast) var(--ease-standard)", xs = "var(--font-size-xs)", sm = "var(--font-size-sm)"
 
   chat.chatStyle = {
     width: "100%",
@@ -384,6 +368,26 @@ function resizeGrip(input: HTMLElement): HTMLElement {
   return grip
 }
 
+function safeShadowHref(anchor: Element, raw: string): boolean {
+  const trimmed = raw.trim()
+  if (anchor.getAttribute("download") !== null && anchor.closest?.(".image-message") && /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) return true
+  if (typeof URL !== "function") return /^https?:\/\//i.test(trimmed)
+  try { return /^https?:$/.test(new URL(trimmed).protocol) } catch { return false }
+}
+
+function sanitizeShadowLink(anchor: Element): void {
+  const href = anchor.getAttribute("href")
+  if (href === null) return
+  if (!safeShadowHref(anchor, href)) { anchor.removeAttribute("href"); anchor.removeAttribute("target"); return }
+  if (anchor.getAttribute("target") === "_blank") anchor.setAttribute("rel", "noopener noreferrer")
+}
+
+function sanitizeShadowLinks(root: Node | null | undefined): void {
+  if (!root) return
+  if ("tagName" in root && (root as Element).tagName === "A") sanitizeShadowLink(root as Element)
+  if (typeof (root as ParentNode).querySelectorAll === "function") (root as ParentNode).querySelectorAll("a[href]").forEach(sanitizeShadowLink)
+}
+
 export async function connectAiChat(element: HTMLElement, run: AiChatRun, sendButton: HTMLButtonElement): Promise<AiChatController> {
   await customElements.whenDefined("deep-chat")
   const chat = element as DeepChat
@@ -446,7 +450,33 @@ export async function connectAiChat(element: HTMLElement, run: AiChatRun, sendBu
     paintAttachments()
   }
 
+  let shadowHardened: ShadowRoot | undefined, observedMessages: HTMLElement | undefined, messageObserver: MutationObserver | undefined
+  const hardenShadowLinks = () => {
+    const shadow = chat.shadowRoot
+    if (!shadow) return
+    if (shadowHardened !== shadow && typeof shadow.addEventListener === "function") {
+      shadowHardened = shadow
+      shadow.addEventListener("click", (event) => {
+        const anchor = typeof (event.target as Element | null)?.closest === "function" ? (event.target as Element).closest("a[href]") : null
+        if (!anchor) return
+        if (!safeShadowHref(anchor, anchor.getAttribute("href") ?? "")) {
+          event.preventDefault(); event.stopImmediatePropagation()
+          anchor.removeAttribute("href"); anchor.removeAttribute("target")
+        } else if (anchor.getAttribute("target") === "_blank") anchor.setAttribute("rel", "noopener noreferrer")
+      }, true)
+    }
+    const messages = shadow.querySelector<HTMLElement>("#messages")
+    if (!messages || observedMessages === messages) return
+    messageObserver?.disconnect(); observedMessages = messages; sanitizeShadowLinks(messages)
+    if (typeof MutationObserver !== "function") return
+    messageObserver = new MutationObserver((records) => {
+      for (const r of records) r.type === "attributes" ? sanitizeShadowLink(r.target as Element) : r.addedNodes.forEach(sanitizeShadowLinks)
+    })
+    messageObserver.observe(messages, { childList: true, subtree: true, attributes: true, attributeFilter: ["href", "target"] })
+  }
+
   chat.onComponentRender = () => {
+    hardenShadowLinks()
     const input = inputElement()
     input?.setAttribute("aria-label", "描述你想要的皮肤效果")
     const box = chat.shadowRoot?.querySelector<HTMLElement>("#text-input-container")
@@ -598,6 +628,8 @@ export async function connectAiChat(element: HTMLElement, run: AiChatRun, sendBu
     if (!timeline) return
     if (timeline.timer !== undefined) clearInterval(timeline.timer)
     timeline.timer = undefined
+    if (timeline.frame !== undefined) cancelAnimationFrame(timeline.frame)
+    timeline.frame = undefined
     timeline.status = status
     timeline.finishedAt = Date.now()
     paintRun(timeline)
@@ -664,6 +696,7 @@ export async function connectAiChat(element: HTMLElement, run: AiChatRun, sendBu
           // Reasoning streams per token; repainting the whole text each time freezes the window.
           state.frame ??= requestAnimationFrame(() => {
             state.frame = undefined
+            if (timeline !== state || state.status !== "running") return
             paintRun(state)
           })
         },
@@ -711,6 +744,7 @@ export async function connectAiChat(element: HTMLElement, run: AiChatRun, sendBu
     },
     restore: (snapshot) => {
       for (const message of snapshot.messages) chat.addMessage(message)
+      sanitizeShadowLinks(chat.shadowRoot?.querySelector("#messages"))
       const groups = [...(chat.shadowRoot?.querySelector("#messages")?.children ?? [])].filter((node) => node.id !== "scroll-button" && !node.classList.contains("intro-panel"))
       for (const { group, position, node } of snapshot.timelines) groups[group]?.insertBefore(node, groups[group]!.children[position] ?? null)
       attachments = [...snapshot.attachments]

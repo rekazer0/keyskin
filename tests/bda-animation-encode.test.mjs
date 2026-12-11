@@ -2,8 +2,8 @@
 // 且未命中的 protobuf 字段（含未知字段）字节保持不变。样例字节按 animation.proto 的字段号手写。
 import assert from "node:assert/strict"
 import test from "node:test"
-import { decodeBdaAnimation } from "../src/bda-decode.ts"
-import { applyBdaAnimationEffects, encodedField, join as joinFields, rawFields, updateBdaAnimationEffect, updateBdaAnimationFrame } from "../src/bda-encode.ts"
+import { decodeBdaAnimation, decodeBdaAppearanceUncached, fields } from "../src/bda-decode.ts"
+import { applyBdaAnimationEffects, encodedField, encodeVarint, join as joinFields, rawFields, updateBdaAnimationEffect, updateBdaAnimationFrame, updateBdaImageInnerRect } from "../src/bda-encode.ts"
 import { SkinArchive } from "../src/skin.ts"
 import { bdaAnimatedSkinBytes } from "./helpers/bda-animation-fixture.mjs"
 
@@ -524,4 +524,45 @@ test("官方样例：applyBdaAnimationEffects 改一个/多个字段，其他效
     if (["alpha:press", "shift:slide", "image:seq", "frame:gif"].includes(effectID)) continue
     assert.deepEqual(after.effects.get(effectID), animation.effects.get(effectID), effectID)
   }
+})
+
+test("protobuf 负 varint、截断 fixed32、非法字段号与 innerRect 清理旧浮点字段", () => {
+  // 1. 负 int32 按 64 位二进制补码编码（10 字节），rawFields 和 fields 均还原为负数
+  const negBytes = encodeVarint(-20)
+  assert.equal(negBytes.length, 10)
+  const msg = encodedField(1, 0, negBytes)
+  assert.equal(rawFields(msg)[0].varint, -20)
+  assert.equal(fields(msg)[0].varint, -20)
+  // 无符号 32 位颜色仍保持 5 字节无符号编码
+  const colorBytes = encodeVarint(0xffffffff)
+  assert.equal(colorBytes.length, 5)
+  assert.equal(rawFields(encodedField(1, 0, colorBytes))[0].varint, 0xffffffff)
+
+  // 2. 截断的 wire=5 (fixed32) 不触发 DataView RangeError，而是抛出不完整字段错误
+  const truncatedFixed32 = Uint8Array.from([1 * 8 + 5, 0x00, 0x00])
+  assert.throws(() => rawFields(truncatedFixed32), /不完整的 protobuf 字段/)
+  assert.throws(() => fields(truncatedFixed32), /不完整的 protobuf 字段/)
+
+  // 3. field number <= 0 在编码/解码两端均拒绝
+  const zeroTag = Uint8Array.from([0x00, 0x01])
+  assert.throws(() => rawFields(zeroTag), /无效的 protobuf 字段/)
+  assert.throws(() => fields(zeroTag), /无效的 protobuf 字段/)
+
+  // 4. updateBdaImageInnerRect 写入整数 1/2 时清除 point/size 上的旧浮点字段 3/4
+  const floatPoint = joinFields([float32(3, 1.5), float32(4, 2.5)])
+  const floatSize = joinFields([float32(3, 30.5), float32(4, 40.5)])
+  const oldRect = joinFields([encodedField(1, 2, floatPoint), encodedField(2, 2, floatSize)])
+  const atom = joinFields([encodedField(1, 2, resource(0, "btn")), encodedField(2, 2, oldRect)])
+  const style = encodedField(1, 2, atom)
+  const appearance = encodedField(1, 2, joinFields([encodedField(1, 0, encodeVarint(1)), encodedField(2, 2, style)]))
+  const updated = updateBdaImageInnerRect(appearance, { type: "image", key: 1 }, false, [4, 6, 20, 24])
+  const decoded = decodeBdaAppearanceUncached(updated)
+  assert.deepEqual(decoded.imageStyles.get(1).normalImage.innerRect, { x: 4, y: 6, width: 20, height: 24 })
+  const entryVal = rawFields(rawFields(updated)[0].bytes).find((f) => f.number === 2).bytes
+  const updatedAtom = rawFields(entryVal).find((f) => f.number === 1).bytes
+  const updatedRect = rawFields(updatedAtom).find((f) => f.number === 2).bytes
+  const ptFields = rawFields(rawFields(updatedRect).find((f) => f.number === 1).bytes).map((f) => f.number)
+  const szFields = rawFields(rawFields(updatedRect).find((f) => f.number === 2).bytes).map((f) => f.number)
+  assert.deepEqual(ptFields.sort(), [1, 2])
+  assert.deepEqual(szFields.sort(), [1, 2])
 })

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { IniDocument } from '../src/ini.ts'
-import { SsfMotion } from '../src/ssf/ssf-motion.ts'
+import { SsfMotion, releaseSsfBackgroundVideos } from '../src/ssf/ssf-motion.ts'
 
 // A 43px decoration, as in 森 · 花溪间; raw pixels must not expand with the skin's layout.
 async function decoration(screenWidth, fields = '', boardWidth = 1080, imageWidth = 43) {
@@ -50,4 +50,52 @@ test('SSF explicitly sized decorations keep key and panel proportions', async ()
     assert.equal(panel.rect.width, 108)
     assert.equal(panel.rect.height, 108)
   }
+})
+
+test('releaseSsfBackgroundVideos pauses videos, clears src, reloads, and revokes blob URLs', async (t) => {
+  const origDocument = globalThis.document
+  const origCreate = URL.createObjectURL
+  const origRevoke = URL.revokeObjectURL
+  const origMedia = globalThis.HTMLMediaElement
+  const created = []
+  const revoked = []
+  globalThis.HTMLMediaElement = { HAVE_CURRENT_DATA: 2 }
+  globalThis.document = {
+    createElement(tag) {
+      assert.equal(tag, 'video')
+      const video = {
+        paused: true, readyState: 0, src: '', pausedCount: 0, loadCount: 0,
+        pause() { this.pausedCount++ },
+        removeAttribute(name) { if (name === 'src') this.src = '' },
+        load() { this.loadCount++ },
+        play: async () => {},
+      }
+      created.push(video)
+      return video
+    },
+  }
+  URL.createObjectURL = () => `blob:ssf-video-${created.length}`
+  URL.revokeObjectURL = (url) => revoked.push(url)
+  t.after(() => {
+    releaseSsfBackgroundVideos()
+    globalThis.document = origDocument
+    globalThis.HTMLMediaElement = origMedia
+    URL.createObjectURL = origCreate
+    URL.revokeObjectURL = origRevoke
+  })
+  const styles = {
+    pkg: { path: () => undefined, files: new Map([['bg.mp4', new Uint8Array([1, 2, 3])]]) },
+    theme: 'light', sogouWidth: 1080,
+    skin: IniDocument.parse(''), keys: IniDocument.parse(''),
+    file: async () => undefined,
+  }
+  const motion = await SsfMotion.fromDocument(styles, { width: 1080, height: 540 }, IniDocument.parse(''), 1080, undefined, { bytes: new Uint8Array([1, 2, 3]), mime: 'video/mp4' })
+  const effects = motion.effects([])
+  assert.equal(effects.panel?.(0).length, 1)
+  assert.equal(created.length, 1)
+  releaseSsfBackgroundVideos()
+  assert.equal(created[0].pausedCount, 1)
+  assert.equal(created[0].loadCount, 1)
+  assert.equal(created[0].src, '')
+  assert.deepEqual(revoked, ['blob:ssf-video-1'])
 })

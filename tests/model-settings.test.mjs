@@ -61,7 +61,9 @@ test('legacy credentials are removed only after the migrated configuration is sa
   const text = readFileSync(new URL('../src/model-settings.ts', import.meta.url), 'utf8')
   const persist = text.slice(text.indexOf('async function persist'), text.indexOf('async function load'))
   assert.ok(persist.indexOf('save_model_configuration') < persist.indexOf('localStorage.removeItem'))
-  assert.match(text.slice(text.indexOf('async function load')), /catch \(error\)[\s\S]*?读取配置失败/)
+  const loadBody = text.slice(text.indexOf('async function load'))
+  assert.match(loadBody, /catch \(error\)[\s\S]*?读取配置失败/)
+  assert.ok(loadBody.includes('for (const key of LEGACY_KEYS) localStorage.removeItem(key)'), 'stale legacy keys are cleaned when native configs exist or validation fails')
 })
 
 test('subscriptions need a signed-in account instead of an API key', () => {

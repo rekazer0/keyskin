@@ -1,8 +1,8 @@
 import { indexSkinFiles, fileBytes, type SkinFile } from "./skin-file-index.ts"
-import { strFromU8, strToU8, unzipSync, zipSync, inflateSync } from "fflate"
+import { strFromU8, strToU8, zipSync } from "fflate"
 import type { ExportFormat } from "./export.ts"
 import { IniDocument } from "./ini.ts"
-import { parseZip, patchZip, zipArchiveAsync, validateArchiveLimits, MAX_FILES, safePath, MAX_UNPACKED_BYTES, unpackArchive, isZipEntryEncrypted, hasEncryptedCentralEntries, addZipEntry } from "./skin-zip.ts"
+import { parseZip, patchZip, zipArchiveAsync, validateArchiveLimits, MAX_FILES, safePath, MAX_UNPACKED_BYTES, unpackArchive, unpackArchiveSync, isZipEntryEncrypted, hasEncryptedCentralEntries, addZipEntry } from "./skin-zip.ts"
 import { normalizeArchive } from "./skin-zip-repair.ts"
 import { strictUtf8, withoutTextNoise } from "./skin-text.ts"
 
@@ -241,6 +241,7 @@ function assertRepackable(from: ExportFormat, to: ExportFormat | undefined): voi
   if (from === "bda" || to === "bda") throw new Error("BDA 与 BDI/BDS 使用不同配置格式，不能转换")
   if (from === "ssf" || to === "ssf") throw new Error("搜狗皮肤与百度皮肤使用不同配置格式，需要经过转换")
   if (from === "sxi" || to === "sxi") throw new Error("手心皮肤（.sxi）需要转换后导出，不能直接改包")
+  if (from === "it" || from === "itx" || to === "it" || to === "itx") throw new Error("讯飞皮肤（.it/.itx）仅支持导入，不支持直接改包")
 }
 
 export class SkinArchive {
@@ -294,39 +295,15 @@ export class SkinArchive {
     const sourceBytes = normalizeArchive(bytes)
     validateArchiveLimits(sourceBytes)
 
-    const unpacked = unzipSync(sourceBytes)
+    const unpacked = unpackArchiveSync(sourceBytes)
     const names = Object.keys(unpacked)
     if (names.length > MAX_FILES) throw new Error(`皮肤包含过多文件（${names.length}）`)
 
     let total = 0
     const files = new Map<string, Uint8Array>()
-
-    // 额外验证：防解包工具可能导致某些文件内容为空或损坏
-    // 通过重新解析 ZIP 结构并直接读取本地文件头来恢复正确的文件内容
-    const sourceZip = parseZip(sourceBytes)
-    const localFiles = new Map<string, Uint8Array>()
-    for (const entry of sourceZip.entries) {
-      if (entry.uncompressedSize === 0 || entry.local.length === 0) continue
-      const nameLen = entry.local.byteLength >= 30 ? new DataView(entry.local.buffer, entry.local.byteOffset).getUint16(26, true) : 0
-      const extraLen = entry.local.byteLength >= 30 ? new DataView(entry.local.buffer, entry.local.byteOffset).getUint16(28, true) : 0
-      const headerEnd = 30 + nameLen + extraLen
-      if (headerEnd < entry.local.length) {
-        const compressed = entry.local.subarray(headerEnd)
-        try {
-          const decompressed = entry.method === 8 ? inflateSync(compressed) : compressed
-          if (decompressed.length === entry.uncompressedSize) {
-            localFiles.set(entry.name, decompressed)
-          }
-        } catch {
-          // 如果本地头解压失败，使用 unzipSync 的结果
-        }
-      }
-    }
-
     for (const name of names) {
       if (!safePath(name)) throw new Error(`皮肤包含不安全路径：${name}`)
-      // 优先使用本地头直接解压的文件（防解包工具场景）
-      const data = localFiles.get(name) ?? unpacked[name]
+      const data = unpacked[name]
       total += data.byteLength
       if (total > MAX_UNPACKED_BYTES) throw new Error("皮肤解压后超过 256 MB")
       files.set(name, data)

@@ -23,7 +23,7 @@ import { openStylePicker } from "./picker-entry"
 import { openStyleReferenceStateImage } from "./style-references"
 import { previewItems } from "../preview-items.ts"
 
-export function loadVisibleSourceEditor(): void {
+function loadVisibleSourceEditor(): void {
   if (sourceEditor.hidden) return
   void source.load()
     .then(() => requestAnimationFrame(() => {

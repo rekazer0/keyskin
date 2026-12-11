@@ -138,11 +138,13 @@ export function ssfImageLibraryPayload(input: HTMLInputElement): StyleLibraryPay
 }
 
 export async function replaceSsfImageStyleReferences(input: HTMLInputElement, from: string, to: string): Promise<boolean> {
+  const archive = appState.archive
   const pkg = ssfPackage()
   const imagePath = input.dataset.ssfImagePath
-  if (!pkg || !imagePath || !from || !to || from === to || !isEditing() || !ssfImageSections(imagePath).includes(to)) return false
+  if (!archive || !pkg || !imagePath || !from || !to || from === to || !isEditing() || !ssfImageSections(imagePath).includes(to)) return false
   const folder = pkg.folder(ssfTheme())
   const { editSsfFiles } = await import("./ssf-fields")
+  if (appState.archive !== archive || !isEditing() || !ssfImageSections(imagePath).includes(to)) return false
   return editSsfFiles(ssfStyleIniPaths(folder, imagePath), doc => {
     for (const section of doc.sections()) {
       for (const { key, value } of doc.entries(section)) {

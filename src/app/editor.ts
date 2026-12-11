@@ -20,17 +20,31 @@ export function startEditor(): void {
   wireResourcesAndStartup()
   let mobileWired = false
   let desktopWired = false
+  let pinnedToolbarWired = false
+  let workspaceNavWired = false
   const syncViewportFeatures = () => {
     if (mobileLayoutQuery.matches) {
       if (mobileWired) return
       mobileWired = true
-      void import("./mobile-studio").then(({ wireMobileStudio }) => wireMobileStudio())
+      void import("./mobile-studio").then(({ wireMobileStudio }) => wireMobileStudio()).catch((error) => {
+        mobileWired = false
+        console.error("Failed to initialize mobile studio", error)
+      })
     } else {
       if (desktopWired) return
       desktopWired = true
       void Promise.all([import("./workspace-navigation"), import("./pinned-toolbar")]).then(([{ wireWorkspaceNavigation }, { wirePinnedToolbar }]) => {
-        wirePinnedToolbar()
-        wireWorkspaceNavigation()
+        if (!pinnedToolbarWired) {
+          wirePinnedToolbar()
+          pinnedToolbarWired = true
+        }
+        if (!workspaceNavWired) {
+          wireWorkspaceNavigation()
+          workspaceNavWired = true
+        }
+      }).catch((error) => {
+        desktopWired = false
+        console.error("Failed to initialize desktop workspace", error)
       })
     }
   }

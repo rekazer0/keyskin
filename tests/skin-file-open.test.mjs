@@ -7,10 +7,17 @@ import { pathToFileURL } from 'node:url'
 import { unzipSync } from 'fflate'
 import { SkinArchive } from '../src/skin.ts'
 import { exportFormatFromPath, skinFileName } from '../src/export.ts'
+import { psdBundleMarker } from '../src/psd-file.ts'
 import { parseZip } from '../src/skin-zip.ts'
 import * as ssfPackage from '../src/ssf/ssf-package.ts'
 import { skinContainer, ssfFixture } from './helpers/ssf-fixture.mjs'
-import { declarations, run } from './helpers/app-source.mjs'
+import { declarations, run as runSource } from './helpers/app-source.mjs'
+
+const run = (code, globals) => runSource(code, globals, {
+  './native-picker': context => ({ chooseSkinPath: context.chooseSkinPath, pickAndroidSkinFile: context.pickAndroidSkinFile }),
+  '@tauri-apps/plugin-dialog': context => ({ open: context.open }),
+  '@tauri-apps/plugin-fs': context => ({ readFile: context.readFile }),
+})
 
 const { ssfDocumentBytes } = ssfPackage
 
@@ -24,7 +31,7 @@ for (const android of [true, false]) {
       open: async (options) => {
         assert.ok(!android, 'Android must not use the read-only dialog picker')
         assert.equal(options.multiple, false)
-        assert.deepEqual(Array.from(options.filters[0].extensions), ['bdi', 'bds', 'bda', 'ssf', 'mssf', 'sxi', 'it', 'itx', 'psd'])
+        assert.deepEqual(Array.from(options.filters[0].extensions), ['bdi', 'bds', 'bda', 'ssf', 'mssf', 'sxi', 'it', 'itx', 'psd', 'zip'])
         return '/皮肤.ssf'
       },
       loadNativePath: async (path) => loaded.push(path),
@@ -147,7 +154,7 @@ test('Android content URIs open ZIP SSF, encrypted SSF and Baidu skins by their 
     const code = declarations('loadNativePath', 'openSkinBytes', 'isSupportedSkinPath', 'UNSUPPORTED_SKIN_MESSAGE')
     // The VM runs extracted declarations, so provide the dynamic module through its loader stub.
     const context = run(code.replaceAll('import("../ssf/ssf-package.ts")', 'importSsfPackage()'), {
-      exportFormatFromPath, parseZip,
+      exportFormatFromPath, parseZip, psdBundleMarker,
       importSsfPackage: async () => { modules.push('ssf'); return ssfPackage },
       sourceDirectoryEnabledBySettings: () => false,
       readFile: async (uri) => { assert.equal(uri, path); return bytes },
@@ -178,4 +185,31 @@ test('Android content URIs take the skin\'s declared name, not the encoded docum
   assert.equal(context.documentNameForPath(uri, nameless), 'a_b_c.bds')
   assert.equal(context.documentNameForPath('/skins/原文件名.bds', baidu), '原文件名.bds')
   assert.equal(skinFileName(undefined, 'bdi'), '未命名皮肤.bdi')
+})
+
+test('readBrowserSkinFile rejects oversized files before allocating and releases stream lock on error', async () => {
+  const MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
+  let released = 0
+  const context = run(declarations('readBrowserSkinFile'), {
+    MAX_ARCHIVE_BYTES,
+    showSkinLoadProgress: () => true,
+    updateFileOperationProgress: () => {},
+  })
+  await assert.rejects(
+    context.readBrowserSkinFile({ size: MAX_ARCHIVE_BYTES + 1, stream: () => assert.fail('must not read oversized file') }),
+    /超过 64 MB/,
+  )
+  await assert.rejects(
+    context.readBrowserSkinFile({
+      size: 10,
+      stream: () => ({
+        getReader: () => ({
+          read: async () => { throw new Error('disk error') },
+          releaseLock: () => { released++ },
+        }),
+      }),
+    }),
+    /disk error/,
+  )
+  assert.equal(released, 1, 'reader.releaseLock() runs in finally on stream failure')
 })

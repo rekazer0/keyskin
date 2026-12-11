@@ -40,3 +40,17 @@ test('unrepresentable GIF and 3D effects are reported, not silently converted', 
   assert.equal(rotate.id, undefined)
   assert.ok(rotate.warnings.some(w => w.includes('TYPE=5')))
 })
+
+test('non-numeric REPEAT_CNT falls back safely and comma-separated PRESS_ANIM/RELEASE_ANIM convert all IDs', () => {
+  const { output, id } = convert(
+    '[ANIM1]\nTYPE=0\nFROM=255\nTO=128\nDURATION=100\nREPEAT_CNT=invalid\n[ANIM2]\nTYPE=4\nFROM=100,100\nTO=90,90\nDURATION=120\n',
+    'PRESS_ANIM=1,2\nRELEASE_ANIM=2,1',
+  )
+  assert.ok(id)
+  const repeatValues = output.sections().map(s => output.get(s, 'REPEAT_COUNT')).filter(Boolean)
+  assert.ok(repeatValues.every(v => v !== 'NaN'), `unexpected NaN REPEAT_COUNT: ${repeatValues}`)
+  const downObjs = output.sections().map(s => output.get(s, 'DOWN_ANIM_OBJ')).find(Boolean)
+  const upObjs = output.sections().map(s => output.get(s, 'UP_ANIM_OBJ')).find(Boolean)
+  assert.equal(downObjs.split(',').length, 2)
+  assert.equal(upObjs.split(',').length, 2)
+})

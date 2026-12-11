@@ -22,7 +22,7 @@ test('drag frames keep each key background and foreground when press animations 
   const preview = Object.assign(Object.create(Preview.prototype), {
     keys, drawID: 0, panelWidth: 340, panelHeight: 100, panelTopInset: 0,
     theme: 'light', transparent: true, mode: 'edit', selected: new Set(), draftSections: new Set(),
-    legacyAnimationStates: new Map(), scenes: new Map(),
+    legacyAnimationStates: new Map(), legacyClipStates: [], nativePressHistory: [], scenes: new Map(),
     canvas: { width: 340, height: 100, getContext: () => context },
     resolver: {
       resolve: async () => undefined,
@@ -68,7 +68,7 @@ test('BDS paints mixed foregrounds in slot order in normal and pressed previews'
   const preview = Object.assign(Object.create(Preview.prototype), {
     keys, drawID: 0, panelWidth: 100, panelHeight: 100, panelTopInset: 0,
     theme: 'light', transparent: true, mode: 'edit', selected: new Set(), draftSections: new Set(),
-    legacyAnimationStates: new Map(), scenes: new Map(),
+    legacyAnimationStates: new Map(), legacyClipStates: [], nativePressHistory: [], scenes: new Map(),
     canvas: { width: 100, height: 100, getContext: () => context },
     resolver: {
       androidKeyLayers: true,
@@ -134,7 +134,7 @@ test('a short foreground fade stays faded while the other layers move and partic
   const preview = Object.assign(Object.create(Preview.prototype), {
     keys: [key], drawID: 0, panelWidth: 100, panelHeight: 100, panelTopInset: 0,
     theme: 'light', transparent: true, mode: 'preview', selected: new Set(), draftSections: new Set(),
-    legacyAnimationStates: new Map(), scenes: new Map(), draw() {},
+    legacyAnimationStates: new Map(), legacyClipStates: [], nativePressHistory: [], scenes: new Map(), draw() {},
     legacyAnimation: parseLegacyAnimation(styles, animations),
     canvas: { width: 100, height: 100, getContext: () => context },
     resolveVisual: async (style, pressed) => style && {
@@ -158,4 +158,72 @@ test('a short foreground fade stays faded while the other layers move and partic
   const afterMotion = await frame(500)
   assert.deepEqual(afterMotion.slice(0, 2), [['11', 1], ['12', 1]])
   assert.ok(afterMotion.some(([image]) => image === 'particle'))
+})
+
+test('Preview.destroy aborts listeners, cancels queued frames, ignores late scenes, and rendered settles cascades', async (t) => {
+  const origRaf = globalThis.requestAnimationFrame
+  const origCancel = globalThis.cancelAnimationFrame
+  const origResizeObserver = globalThis.ResizeObserver
+  const origWindow = globalThis.window
+  const frames = new Map()
+  const cancelled = []
+  let nextId = 1
+  globalThis.requestAnimationFrame = (cb) => { const id = nextId++; frames.set(id, cb); return id }
+  globalThis.cancelAnimationFrame = (id) => { cancelled.push(id); frames.delete(id) }
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} }
+  globalThis.window = { clearTimeout() {}, cancelAnimationFrame(id) { cancelled.push(id); frames.delete(id) } }
+  t.after(() => {
+    globalThis.requestAnimationFrame = origRaf
+    globalThis.cancelAnimationFrame = origCancel
+    globalThis.ResizeObserver = origResizeObserver
+    globalThis.window = origWindow
+  })
+  const signals = []
+  const canvas = {
+    dataset: {}, style: {}, width: 100, height: 100,
+    addEventListener(_type, _fn, opts) { signals.push(opts?.signal) },
+    getBoundingClientRect: () => ({ width: 100, height: 100 }),
+  }
+  const preview = new Preview(canvas, () => {}, () => {})
+  assert.equal(signals.length, 6)
+  assert.ok(signals.every(signal => signal && !signal.aborted))
+
+  // Cascaded redraws settle through rendered()
+  let renders = 0
+  preview.render = async () => {
+    renders++
+    if (renders < 3) preview.draw()
+  }
+  preview.draw()
+  await preview.rendered()
+  assert.equal(renders, 3, 'rendered() drains cascaded redraws')
+
+  // Late scene resolution after destroy() does not schedule another draw
+  let resolveScene
+  preview.setScene(() => new Promise(resolve => { resolveScene = resolve }))
+  preview.sceneForState()
+  preview.destroy()
+  assert.ok(signals.every(signal => signal.aborted), 'destroy() aborts all 6 canvas listeners')
+  const countBefore = renders
+  resolveScene(undefined)
+  await Promise.resolve()
+  for (const cb of [...frames.values()]) cb()
+  assert.equal(renders, countBefore)
+  await assert.rejects(() => preview.whenDrawn(), /已销毁/)
+
+  // setScene(undefined) clears drawnScene and cancels pending nativeFrame timer
+  let clearedTimers = 0
+  let scheduledTimers = 0
+  globalThis.window.clearTimeout = () => { clearedTimers++ }
+  globalThis.window.setTimeout = () => { scheduledTimers++; return 99 }
+  const preview2 = new Preview(canvas, () => {}, () => {})
+  preview2.drawnScene = { keys: [], effects: { panel: () => [] } }
+  preview2.nativeFrame = 42
+  preview2.setScene(undefined)
+  assert.equal(preview2.drawnScene, undefined)
+  assert.equal(preview2.nativeFrame, 0)
+  assert.ok(clearedTimers >= 1)
+  preview2.destroy()
+  assert.equal(preview2.destroyed, true)
+  assert.equal(scheduledTimers, 0)
 })

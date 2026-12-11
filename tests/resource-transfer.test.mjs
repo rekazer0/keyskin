@@ -9,12 +9,15 @@ const file = (name, bytes = png) => ({ name, arrayBuffer: async () => bytes.buff
 function uploadContext() {
   const commits = []
   const archive = { format: "bds", getBytes: () => undefined }
-  const context = run(declarations("uploadResourceFiles", "prepareResourceImage"), {
+  const context = run(declarations("uploadResourceFiles", "prepareResourceImage", "pngImage"), {
     archive, editing: true, Uint8Array, Blob, isFontFile, sanitizeFontFileName,
     theme: { value: "light" }, orientation: { value: "port" }, resourceSearch: { value: "" },
     isEditing: () => context.editing,
     currentSoundEntries: () => [], pickableImagePaths: () => ["light/skin/res/bg.png"],
-    createImageBitmap: async () => ({ close() {} }), isSoundPath,
+    createImageBitmap: async blob => {
+      if (blob.size < 4) throw new Error("Invalid image")
+      return { close() {} }
+    }, isSoundPath,
     commitBatch: changes => commits.push(changes), keySoundBuffers: new Map(),
     releaseKeySound() {}, openResources(kind) { context.resourceInspectorMode = kind }, renderResourceInspector() {}, syncResourceSelection() {}, updateDirty() {}, showStatus() {},
     renderResourceCatalogSearch() {}, refreshPreview() {}, validateFont: async bytes => { if (bytes[0] !== 137) throw new Error("Invalid font") },

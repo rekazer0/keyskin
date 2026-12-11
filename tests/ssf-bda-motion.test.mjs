@@ -20,6 +20,7 @@ test('Sogou to BDA retains both key bounce and the decoration resource', async (
   assert.ok(bindings.some(binding => ['scale', 'group'].includes(binding.kind)))
   assert.ok(bindings.some(binding => binding.kind === 'emitter'))
   const emitter = [...animation.effects.values()].find(effect => effect.kind === 'emitter')
-  assert.ok(output.getBytes(`light/skin/res/${emitter.resources[0].resourceID}`))
+  assert.ok(!/\.png$/i.test(emitter.resources[0].resourceID))
+  assert.ok(output.getBytes(`light/skin/res/${emitter.resources[0].resourceID}.png`))
   assert.ok(!result.warnings.some(w => w.includes('暂不转换为 BDA')))
 })

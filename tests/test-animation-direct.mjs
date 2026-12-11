@@ -83,6 +83,7 @@ try {
   assert.equal((await fingerprint()).undo, beforeTail.undo + 1, 'one tail gesture is one undo')
   assert.notEqual((await fingerprint()).text.match(/DURATION=(\d+)/)[1], '70')
   assert.equal(await page.locator('#animation-stage .ui-animation-curve').count(), 0, 'editing does not restore the docked curve')
+  await page.locator('#mobile-inspector-groups').getByRole('button', { name: '时间与循环', exact: true }).click()
   await page.locator('#document-fields [data-document-key="INTPOL"] select').first().selectOption('0')
   assert.match((await fingerprint()).text, /INTPOL=0,1/)
   const player = page.locator('#animation-stage .ui-animation-player')

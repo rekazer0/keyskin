@@ -24,7 +24,7 @@ export function fields(bytes: Uint8Array): ProtoField[] {
     const tag = varint()
     const number = Math.floor(tag / 8)
     const wire = tag & 7
-    if (!number) throw new Error("无效的 protobuf 字段")
+    if (number <= 0) throw new Error("无效的 protobuf 字段")
     if (wire === 0) result.push({ number, wire, varint: varint() })
     else if (wire === 1) {
       offset += 8

@@ -200,50 +200,45 @@ function calculateSSIMLocal(
   startX: number,
   startY: number
 ): number {
-  let mean1 = 0
-  let mean2 = 0
-  let count = 0
+  const count = SSIM_WINDOW * SSIM_WINDOW
+  let channelSum = 0
 
-  // Calculate means
-  for (let dy = 0; dy < SSIM_WINDOW; dy++) {
-    for (let dx = 0; dx < SSIM_WINDOW; dx++) {
-      const idx = ((startY + dy) * width + (startX + dx)) * 4
-      mean1 += data1[idx]
-      mean2 += data2[idx]
-      count++
+  for (let channel = 0; channel < 3; channel++) {
+    let mean1 = 0
+    let mean2 = 0
+    for (let dy = 0; dy < SSIM_WINDOW; dy++) {
+      for (let dx = 0; dx < SSIM_WINDOW; dx++) {
+        const idx = ((startY + dy) * width + (startX + dx)) * 4 + channel
+        mean1 += data1[idx]
+        mean2 += data2[idx]
+      }
     }
+    mean1 /= count
+    mean2 /= count
+
+    let var1 = 0
+    let var2 = 0
+    let covar = 0
+    for (let dy = 0; dy < SSIM_WINDOW; dy++) {
+      for (let dx = 0; dx < SSIM_WINDOW; dx++) {
+        const idx = ((startY + dy) * width + (startX + dx)) * 4 + channel
+        const diff1 = data1[idx] - mean1
+        const diff2 = data2[idx] - mean2
+        var1 += diff1 * diff1
+        var2 += diff2 * diff2
+        covar += diff1 * diff2
+      }
+    }
+    var1 /= count
+    var2 /= count
+    covar /= count
+
+    const numerator = (2 * mean1 * mean2 + SSIM_C1) * (2 * covar + SSIM_C2)
+    const denominator = (mean1 * mean1 + mean2 * mean2 + SSIM_C1) * (var1 + var2 + SSIM_C2)
+    channelSum += denominator > 0 ? numerator / denominator : 1
   }
 
-  mean1 /= count
-  mean2 /= count
-
-  // Calculate variance and covariance
-  let var1 = 0
-  let var2 = 0
-  let covar = 0
-
-  for (let dy = 0; dy < SSIM_WINDOW; dy++) {
-    for (let dx = 0; dx < SSIM_WINDOW; dx++) {
-      const idx = ((startY + dy) * width + (startX + dx)) * 4
-      const diff1 = data1[idx] - mean1
-      const diff2 = data2[idx] - mean2
-
-      var1 += diff1 * diff1
-      var2 += diff2 * diff2
-      covar += diff1 * diff2
-    }
-  }
-
-  var1 /= count
-  var2 /= count
-  covar /= count
-
-  // SSIM formula: (2*μ1*μ2 + C1)(2*σ12 + C2) / ((μ1^2 + μ2^2 + C1)(σ1^2 + σ2^2 + C2))
-  const numerator = (2 * mean1 * mean2 + SSIM_C1) * (2 * covar + SSIM_C2)
-  const denominator =
-    (mean1 * mean1 + mean2 * mean2 + SSIM_C1) * (var1 + var2 + SSIM_C2)
-
-  return denominator > 0 ? numerator / denominator : 1
+  return channelSum / 3
 }
 
 // ============================================================================
@@ -389,29 +384,21 @@ function floodFill(
   while (queue.length > 0) {
     const idx = queue.shift()!
     component.push(idx)
+    const x = idx % width
+    const y = Math.floor(idx / width)
 
-    // 4-connectivity neighbors
-    const neighbors = [
-      idx - width, // up
-      idx + width, // down
-      idx - 1, // left
-      idx + 1, // right
+    // 4-connectivity neighbors without wrapping across row boundaries
+    const neighbors: Array<[number, number]> = [
+      [x, y - 1],
+      [x, y + 1],
+      [x - 1, y],
+      [x + 1, y],
     ]
 
-    for (const nIdx of neighbors) {
-      const ny = Math.floor(nIdx / width)
-      const nx = nIdx % width
-
-      if (
-        nIdx >= 0 &&
-        nIdx < mask.length &&
-        nx >= 0 &&
-        nx < width &&
-        ny >= 0 &&
-        ny < height &&
-        mask[nIdx] === 1 &&
-        visited[nIdx] === 0
-      ) {
+    for (const [nx, ny] of neighbors) {
+      if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue
+      const nIdx = ny * width + nx
+      if (mask[nIdx] === 1 && visited[nIdx] === 0) {
         visited[nIdx] = 1
         queue.push(nIdx)
       }

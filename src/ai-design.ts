@@ -196,10 +196,23 @@ async function requestImage(config: AiDesignConfiguration, prompt: string, refer
   throw new Error("图片模型没有返回图片")
 }
 
+function decodeJwtPayload(token: string): Record<string, any> | undefined {
+  const segment = token.split(".")[1]
+  if (!segment) return undefined
+  try {
+    const normalized = segment.replace(/-/g, "+").replace(/_/g, "/")
+    const padded = normalized.padEnd(normalized.length + (4 - normalized.length % 4) % 4, "=")
+    const parsed = JSON.parse(new TextDecoder("utf-8").decode(base64ToBytes(padded)))
+    return parsed && typeof parsed === "object" ? parsed as Record<string, any> : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** A ChatGPT subscription draws on the Codex image routes with the signed-in account's token. */
 async function codexImage(config: AiDesignConfiguration, model: string, prompt: string, reference: string | undefined, signal?: AbortSignal): Promise<any> {
   const token = await invoke<string>("model_oauth_token", { provider: config.provider })
-  const claims = JSON.parse(atob(token.split(".")[1]?.replace(/-/g, "+").replace(/_/g, "/") ?? ""))
+  const claims = decodeJwtPayload(token)
   return responseJson(await nativeModelFetch(`${normalizedUrl(config.apiUrl)}/codex/images/${reference ? "edits" : "generations"}`, {
     method: "POST",
     headers: {
@@ -310,6 +323,46 @@ type AiDesignOptions = {
   onThinking?: (text: string) => void | Promise<void>
 }
 
+function canonicalHttpPrefix(raw: string): string | undefined {
+  const trimmed = normalizedUrl(raw)
+  if (!trimmed) return undefined
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined
+    const pathname = parsed.pathname.replace(/\/+$/, "")
+    return `${parsed.origin}${pathname}`
+  } catch {
+    return trimmed
+  }
+}
+
+function modelBasePrefixes(config: AiDesignConfiguration, imageModel?: AiDesignConfiguration): string[] {
+  const prefixes = new Set<string>()
+  for (const item of [config, imageModel]) {
+    if (!item) continue
+    const base = canonicalHttpPrefix(item.apiUrl)
+    if (!base) continue
+    prefixes.add(base)
+    if (MODEL_APIS[item.protocol] === "anthropic-messages") {
+      const stripped = base.replace(/\/v1$/, "")
+      if (stripped) prefixes.add(stripped)
+    }
+  }
+  return [...prefixes]
+}
+
+function matchesModelBase(url: string, prefixes: readonly string[]): boolean {
+  let candidate: string
+  try {
+    const parsed = new URL(url)
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false
+    candidate = `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`
+  } catch {
+    return false
+  }
+  return prefixes.some((prefix) => candidate === prefix || candidate.startsWith(`${prefix}/`))
+}
+
 export async function runAiSkinDesign(
   config: AiDesignConfiguration,
   project: AiDesignProject,
@@ -323,8 +376,12 @@ export async function runAiSkinDesign(
   if (!project.files.length) throw new Error("当前皮肤没有可供 AI 编辑的配置文件")
 
   const webviewFetch = globalThis.fetch
-  // one AI run is allowed at a time; replace fetch only for that run so every provider avoids WebView CORS.
-  globalThis.fetch = nativeModelFetch
+  const prefixes = modelBasePrefixes(config, options.imageModel)
+  // Route only active model/image-model requests through the native proxy so other fetches stay untouched.
+  globalThis.fetch = (input, init) => {
+    const url = input instanceof Request ? input.url : String(input)
+    return matchesModelBase(url, prefixes) ? nativeModelFetch(input, init) : webviewFetch.call(globalThis, input, init)
+  }
   try {
     const variantCount = Math.max(1, Math.min(AI_DESIGN_DIRECTIONS.length, Math.trunc(options.variantCount ?? 1)))
     if (variantCount === 1) return await runDesignAgent(config, project, prompt, options, true)

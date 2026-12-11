@@ -93,7 +93,7 @@ class ThemeResources {
   css(used?: ReadonlySet<string>): Uint8Array {
     const sections = this.styles.sections().filter((section) => /^STYLE\d+$/.test(section))
     if (used) this.styles.removeSections(sections.filter((section) => !used.has(section.slice(5))))
-    const count = String(used ? sections.reduce((max, section) => used.has(section.slice(5)) ? Math.max(max, Number(section.slice(5))) : max, 0) : sections.length)
+    const count = String(sections.reduce((max, section) => !used || used.has(section.slice(5)) ? Math.max(max, Number(section.slice(5))) : max, 0))
     if (this.styles.sections().includes("GLOBAL")) this.styles.set("GLOBAL", "STYLE_NUM", count)
     else this.styles.appendSection("GLOBAL", [{ key: "STYLE_NUM", value: count }])
     return strToU8(this.styles.toString())
@@ -307,7 +307,12 @@ class ThemeConverter {
     const [left, top, right, bottom] = look.labelBox
     // 长按栏只拉伸文字框内的横带，避免把气泡两侧的透明留白一起拉宽到文字下面。
     const barImage = (image: LookImage): LookImage => {
-      const [width, height] = pngSize(image.bytes)!
+      const dims = pngSize(image.bytes)
+      if (!dims) {
+        this.warnings.push(`气泡图片 ${image.id} 尺寸无效，跳过长按栏横带裁剪`)
+        return image
+      }
+      const [width, height] = dims
       const start = Math.min(width - 1, Math.round(left * width))
       const end = Math.max(start + 1, Math.round(right * width))
       return { ...image, id: `${image.id}|popup-bar:${start},${end}`, stretch: [start, end, image.stretch?.[2] ?? 0, image.stretch?.[3] ?? height] }

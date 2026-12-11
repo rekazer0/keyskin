@@ -22,10 +22,27 @@ export function declarations(...names) {
  * 在 vm 里运行截取的源码。源码里的 appState.x 读写映射到注入的同名全局 x，
  * 测试照旧用全局变量提供 / 观察状态。
  */
-export function run(code, globals = {}) {
+export function run(code, globals = {}, modules = {}) {
   const context = vm.createContext({ exports: {}, ...globals })
+  context.importForTest = async specifier => {
+    if (!Object.hasOwn(modules, specifier)) throw new Error(`Missing test module: ${specifier}`)
+    return modules[specifier](context)
+  }
   context.appState = new Proxy({}, { get: (_, key) => context[key], set: (_, key, value) => { context[key] = value; return true }, has: (_, key) => key in context })
-  vm.runInContext(ts.transpile(code, { target: ts.ScriptTarget.ES2022 }), context)
+  const { outputText } = ts.transpileModule(code, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+    transformers: { before: [transformation => source => {
+      const { factory } = transformation
+      const visit = node => {
+        if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+          return factory.updateCallExpression(node, factory.createIdentifier("importForTest"), node.typeArguments, node.arguments)
+        }
+        return ts.visitEachChild(node, visit, transformation)
+      }
+      return ts.visitNode(source, visit)
+    }] },
+  })
+  vm.runInContext(outputText, context)
   return context
 }
 

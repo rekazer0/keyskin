@@ -12,7 +12,9 @@ export function rawFields(bytes: Uint8Array): RawField[] {
     for (let count = 0; offset < bytes.length && count < 10; count++) {
       const byte = bytes[offset++]
       value |= BigInt(byte & 0x7f) << shift
-      if (!(byte & 0x80)) return Number(value)
+      if (!(byte & 0x80)) {
+        return value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : Number(BigInt.asIntN(32, value))
+      }
       shift += 7n
     }
     throw new Error("无效的 protobuf varint")
@@ -22,21 +24,23 @@ export function rawFields(bytes: Uint8Array): RawField[] {
     const tag = varint()
     const number = Math.floor(tag / 8)
     const wire = tag & 7
+    if (number <= 0) throw new Error("无效的 protobuf 字段")
     let payloadStart = offset
     let payloadEnd = offset
     let value: Pick<ProtoField, "varint" | "fixed32" | "bytes"> = {}
     if (wire === 0) {
-      const varintValue = varint()
+      value.varint = varint()
       payloadEnd = offset
-      value.varint = varintValue
     } else if (wire === 1) payloadEnd = offset += 8
     else if (wire === 2) {
       const length = varint()
+      if (length < 0 || length > bytes.length - offset) throw new Error("无效的 protobuf 字段长度")
       payloadStart = offset
       payloadEnd = offset += length
       value.bytes = bytes.slice(payloadStart, payloadEnd)
     } else if (wire === 5) {
       const fixedStart = offset
+      if (offset + 4 > bytes.length) throw new Error("不完整的 protobuf 字段")
       payloadEnd = offset += 4
       value.fixed32 = new DataView(bytes.buffer, bytes.byteOffset + fixedStart, 4).getFloat32(0, true)
     } else throw new Error(`不支持的 protobuf wire type：${wire}`)
@@ -47,7 +51,7 @@ export function rawFields(bytes: Uint8Array): RawField[] {
 }
 
 export function encodeVarint(value: number): Uint8Array {
-  let current = BigInt(value >>> 0)
+  let current = value < 0 ? BigInt.asUintN(64, BigInt(value | 0)) : BigInt(Math.trunc(value))
   const output: number[] = []
   do {
     let byte = Number(current & 0x7fn)
@@ -71,7 +75,6 @@ export function join(parts: Uint8Array[]): Uint8Array {
 export function encodedField(number: number, wire: 0 | 1 | 2 | 5, payload: Uint8Array): Uint8Array {
   return join([encodeVarint(number * 8 + wire), ...(wire === 2 ? [encodeVarint(payload.length)] : []), payload])
 }
-
 
 export function replaceField(bytes: Uint8Array, number: number, wire: 0 | 2, payload: Uint8Array): Uint8Array {
   const field = rawFields(bytes).find((item) => item.number === number)
@@ -344,20 +347,10 @@ export function updateBdaImageInnerRect(
     const atom = rawFields(style).find((item) => item.number === state)?.bytes
     if (!atom) throw new Error(`BDA 图片样式缺少${highlighted ? "按下" : "正常"}状态：${ref.key}`)
     const originalRect = rawFields(atom).find((item) => item.number === 2)?.bytes ?? new Uint8Array()
-    const originalPoint = rawFields(originalRect).find((item) => item.number === 1)?.bytes ?? new Uint8Array()
-    const originalSize = rawFields(originalRect).find((item) => item.number === 2)?.bytes ?? new Uint8Array()
-    const point = replaceField(
-      replaceField(originalPoint, 1, 0, encodeVarint(rect[0])),
-      2,
-      0,
-      encodeVarint(rect[1]),
-    )
-    const size = replaceField(
-      replaceField(originalSize, 1, 0, encodeVarint(rect[2])),
-      2,
-      0,
-      encodeVarint(rect[3]),
-    )
+    const originalPoint = removeFields(rawFields(originalRect).find((item) => item.number === 1)?.bytes ?? new Uint8Array(), new Set([3, 4]))
+    const originalSize = removeFields(rawFields(originalRect).find((item) => item.number === 2)?.bytes ?? new Uint8Array(), new Set([3, 4]))
+    const point = replaceField(replaceField(originalPoint, 1, 0, encodeVarint(rect[0])), 2, 0, encodeVarint(rect[1]))
+    const size = replaceField(replaceField(originalSize, 1, 0, encodeVarint(rect[2])), 2, 0, encodeVarint(rect[3]))
     const nextRect = replaceField(replaceField(originalRect, 1, 2, point), 2, 2, size)
     return replaceField(style, state, 2, replaceField(atom, 2, 2, nextRect))
   })

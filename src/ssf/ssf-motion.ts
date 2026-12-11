@@ -46,26 +46,38 @@ function backlightFrame({ clip, visuals }: LoadedBacklightClip, elapsed: number,
   }]
 }
 
-const videoElements = new WeakMap<Uint8Array, HTMLVideoElement>()
+const videoElements = new Map<Uint8Array, { video: HTMLVideoElement; url: string }>()
+
+export function releaseSsfBackgroundVideos(): void {
+  for (const { video, url } of videoElements.values()) {
+    video.pause()
+    video.removeAttribute("src")
+    video.load()
+    if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(url)
+  }
+  videoElements.clear()
+}
 
 function ssfBackgroundVideo(asset: VideoBgAsset): HTMLVideoElement | undefined {
   if (typeof document === "undefined" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return undefined
-  let video = videoElements.get(asset.bytes)
-  if (!video) {
-    video = document.createElement("video")
+  let entry = videoElements.get(asset.bytes)
+  if (!entry) {
+    const video = document.createElement("video")
     video.muted = true
     video.loop = true
     video.playsInline = true
     video.preload = "auto"
     const copy = new Uint8Array(asset.bytes.byteLength)
     copy.set(asset.bytes)
-    video.src = URL.createObjectURL(new Blob([copy], { type: asset.mime }))
-    videoElements.set(asset.bytes, video)
+    const url = URL.createObjectURL(new Blob([copy], { type: asset.mime }))
+    video.src = url
+    entry = { video, url }
+    videoElements.set(asset.bytes, entry)
   }
-  if (video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-    void video.play().catch(() => {})
+  if (entry.video.paused && entry.video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+    void entry.video.play().catch(() => {})
   }
-  return video
+  return entry.video
 }
 
 // AnimationTarget's anchors, as shares of the target: 0 (and none) the centre, 1–4 the left, top,

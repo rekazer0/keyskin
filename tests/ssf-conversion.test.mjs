@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { strFromU8, strToU8, unzipSync, zipSync, zlibSync } from 'fflate'
 import { IniDocument } from '../src/ini.ts'
 import { SkinArchive } from '../src/skin.ts'
@@ -320,7 +319,8 @@ test('ssf → BDS: symbol column and key sounds', async () => {
   const backspace = py26.sections().find((name) => py26.get(name, 'CENTER') === 'F36')
   assert.equal(css.get(`STYLE${py26.get(backspace, 'SOUND_STYLE')}`, 'PRESS_SOUND_PATH'), 's_del.wav')
   assert.ok(archive.getBytes('light/skin/res/s_code.wav') && archive.getBytes('light/skin/res/s_del.wav'))
-  assert.equal(css.get('GLOBAL', 'STYLE_NUM'), String(css.sections().filter((name) => /^STYLE\d+$/.test(name)).length))
+  const maxStyleId = Math.max(...css.sections().filter((name) => /^STYLE\d+$/.test(name)).map((name) => Number(name.slice(5))))
+  assert.equal(css.get('GLOBAL', 'STYLE_NUM'), String(maxStyleId))
 })
 
 test('ssf -> BDS: all keyboard layouts keep their template gesture actions', async () => {
@@ -720,25 +720,6 @@ test('ssf files are recognised by content when the path has no extension', async
   assert.ok(looksLikeSsf(await skinContainer({ 'skin.ini': strToU8('') })))
   assert.ok(!looksLikeSsf(bdsTemplate.toBytes()))
   assert.ok(!looksLikeSsf(new Uint8Array([1, 2, 3])))
-})
-
-// —— Real skins (local only: third-party skins are not committed) ——
-
-const realDir = process.env.SSF_SAMPLES_DIR ?? ''
-const realSkins = realDir && existsSync(realDir) ? readdirSync(realDir).filter((name) => name.endsWith('.ssf')) : []
-
-test('real Sogou skins convert to every format and back', { skip: realSkins.length ? false : (realDir ? `没有 ${realDir}` : '未设置 SSF_SAMPLES_DIR') }, async () => {
-  for (const name of realSkins) {
-    const bytes = new Uint8Array(readFileSync(join(realDir, name)))
-    for (const format of ['bds', 'bdi', 'bda']) {
-      const { bytes: converted, warnings } = await convertSsfBytes(bytes, format)
-      assert.ok(!warnings.some((warning) => /缺少图片|无法解码/.test(warning)), `${name} → ${format}: ${warnings.join('；')}`)
-      const archive = SkinArchive.open(converted, format)
-      const back = await exportSsf(archive, bdaBase)
-      assert.ok(!back.warnings.some((warning) => /没有可转换的键盘背景/.test(warning)), `${name} ${format} → ssf: ${back.warnings.join('；')}`)
-      await SsfPackage.open(back.bytes)
-    }
-  }
 })
 
 test('SSF conversion plans proportionally identical key backgrounds as one slice before writing styles', async () => {

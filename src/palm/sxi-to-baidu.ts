@@ -151,11 +151,18 @@ export function sxiBaiduFiles(skin: JsonObject): Map<string, string> {
   return files
 }
 
-// Menu items hold only strings and dicts.
+function escapeXml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+}
+
 function plistValue(value: Json): string {
-  if (typeof value === "string") return `<string>${value.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</string>`
+  if (typeof value === "string") return `<string>${escapeXml(value)}</string>`
+  if (typeof value === "boolean") return value ? "<true/>" : "<false/>"
+  if (typeof value === "number") {
+    return Number.isInteger(value) ? `<integer>${value}</integer>` : `<real>${Number.isFinite(value) ? value : 0}</real>`
+  }
   if (Array.isArray(value)) return `<array>${value.map(plistValue).join("")}</array>`
-  return `<dict>${Object.entries(asObject(value) ?? {}).map(([key, item]) => `<key>${key}</key>${plistValue(item)}`).join("")}</dict>`
+  return `<dict>${Object.entries(asObject(value) ?? {}).map(([key, item]) => `<key>${escapeXml(key)}</key>${plistValue(item)}`).join("")}</dict>`
 }
 
 function toolbarPlist(items: Json[]): string {

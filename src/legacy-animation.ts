@@ -259,7 +259,7 @@ function updateAnimNum(document: IniDocument, previousMax = maxAnimIndex(documen
 }
 
 export function isLegacyAnimationConfig(path: string): boolean {
-  return /^(?:light|dark)\/skin\/(?:res\/|(?:port|land)\/(?:res\/)?)anim\.ini$/i.test(path)
+  return /^(?:(?:light|dark)\/(?:skin\/)?)?(?:res\/|(?:port|land)\/(?:res\/)?)anim\.ini$/i.test(path)
 }
 
 /** Android reads only BUILD_NUM children and only animation IDs covered by ANIM_NUM. */

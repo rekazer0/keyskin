@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseHexColor, tintPixels } from '../src/ai-skin-images.ts'
+import { AiSkinImages, parseHexColor, tintPixels } from '../src/ai-skin-images.ts'
 
 test('tintPixels turns a blue key orange but keeps its white glyph, shading and alpha', () => {
   // blue, darker blue, white glyph, transparent
@@ -14,4 +14,41 @@ test('tintPixels turns a blue key orange but keeps its white glyph, shading and 
 test('parseHexColor accepts AARRGGBB and rejects junk', () => {
   assert.deepEqual(parseHexColor('#80FF7A00'), [255, 122, 0])
   assert.throws(() => parseHexColor('orange'))
+})
+
+test('AiSkinImages closes decoded ImageBitmaps across view, recolor, recolorMany, paint and errors', async (t) => {
+  const origCreate = globalThis.createImageBitmap
+  const origCanvas = globalThis.OffscreenCanvas
+  let opened = 0, closed = 0
+  globalThis.createImageBitmap = async () => {
+    opened++
+    return { width: 4, height: 4, close() { closed++ } }
+  }
+  globalThis.OffscreenCanvas = class {
+    constructor(width, height) { this.width = width; this.height = height }
+    getContext() {
+      const data = new Uint8ClampedArray(this.width * this.height * 4)
+      for (let i = 0; i < data.length; i += 4) { data[i] = 20; data[i + 1] = 100; data[i + 2] = 220; data[i + 3] = 255 }
+      return {
+        globalCompositeOperation: 'source-over',
+        drawImage() {},
+        clearRect() {},
+        getImageData: () => ({ data }),
+        putImageData() {},
+      }
+    }
+    async convertToBlob() { return new Blob([new Uint8Array([137, 80, 78, 71])]) }
+  }
+  t.after(() => {
+    globalThis.createImageBitmap = origCreate
+    globalThis.OffscreenCanvas = origCanvas
+  })
+  const images = new AiSkinImages([{ path: 'key.png', bytes: new Uint8Array([1, 2, 3]) }])
+  await images.view('key.png')
+  await images.recolor('key.png', '#FF6600')
+  await images.recolorMany('key.png', [{ color: '#00AAFF' }])
+  await images.paint('key.png', new Uint8Array([4, 5, 6]))
+  await assert.rejects(() => images.view('key.png', 99), /没有切片/)
+  assert.equal(opened, 6)
+  assert.equal(closed, opened, 'every decoded ImageBitmap is closed')
 })

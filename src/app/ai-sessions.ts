@@ -103,7 +103,11 @@ export function syncAiSessionControls(): void {
   aiSessionList.querySelectorAll<HTMLButtonElement>("button").forEach((item) => { item.disabled = disabled })
 }
 
+let aiSessionsWired = false
+
 export function wireAiSessions(): void {
+  if (aiSessionsWired) return
+  aiSessionsWired = true
   const filters = segmentedControl(
     [{ value: "all", label: "全部" }, { value: "applied", label: "已应用" }],
     { label: "历史筛选", value: "all", fill: true, onSelect: () => renderSessions() },
@@ -128,16 +132,23 @@ export function wireAiSessions(): void {
   const footer = element("footer")
   footer.append(clear)
   aiSessionList.after(footer)
+  let openingSessions = false
   aiNewSession.addEventListener("click", () => {
     if (!aiSessions.hidden) { closeSessions(); return }
+    if (openingSessions || !appState.archive) return
+    const archive = appState.archive
+    openingSessions = true
     void ensureAiChat().then(() => {
+      if (appState.archive !== archive) return
       if (!appState.aiSessionId) addSession()
       saveSession()
       renderSessions()
       aiSessions.hidden = false
       aiNewSession.setAttribute("aria-expanded", "true")
       aiSessionList.querySelector<HTMLElement>('[aria-selected="true"]')?.focus()
-    }).catch((error) => { aiDesignStatus.textContent = `无法打开会话：${String(error)}` })
+    }).catch((error) => {
+      if (appState.archive === archive) aiDesignStatus.textContent = `无法打开会话：${String(error)}`
+    }).finally(() => { openingSessions = false })
   })
   aiSessionsClose.addEventListener("click", closeSessions)
   document.addEventListener("pointerdown", (event) => {

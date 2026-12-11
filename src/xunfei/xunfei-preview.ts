@@ -35,11 +35,13 @@ interface KeyDefinition {
   label?: string
 }
 
-enum KeyboardState {
-  Idle = "idle",
-  Pressed = "pressed",
-  LongPressed = "long_pressed",
-}
+const KeyboardState = {
+  Idle: "idle",
+  Pressed: "pressed",
+  LongPressed: "long_pressed",
+  Disabled: "disabled",
+} as const
+type KeyboardState = (typeof KeyboardState)[keyof typeof KeyboardState]
 
 interface KeyState {
   keyId: string | number
@@ -306,6 +308,8 @@ export class XunfeiCanvasPreview {
       case KeyboardState.Pressed:
       case KeyboardState.LongPressed:
         return colors.pressed || colors.normal || colors.fallback || "#FF000000"
+      case KeyboardState.Disabled:
+        return colors.disabled || colors.normal || colors.fallback || "#FF000000"
       default:
         return colors.normal || colors.fallback || "#FF000000"
     }
@@ -371,11 +375,11 @@ export class XunfeiCanvasPreview {
   }
 
   /**
-   * Render entire keyboard layout in portrait orientation (1920x1080).
+   * Render entire keyboard layout in portrait orientation (1080x1920).
    */
   async renderPortrait(): Promise<ImageData> {
-    const width = 1920
-    const height = 1080
+    const width = 1080
+    const height = 1920
 
     if (this.canvas instanceof HTMLCanvasElement) {
       this.canvas.width = width
@@ -389,11 +393,11 @@ export class XunfeiCanvasPreview {
   }
 
   /**
-   * Render entire keyboard layout in landscape orientation (1080x1920).
+   * Render entire keyboard layout in landscape orientation (1920x1080).
    */
   async renderLandscape(): Promise<ImageData> {
-    const width = 1080
-    const height = 1920
+    const width = 1920
+    const height = 1080
 
     if (this.canvas instanceof HTMLCanvasElement) {
       this.canvas.width = width
@@ -431,7 +435,7 @@ export class XunfeiCanvasPreview {
     state: "normal" | "pressed" | "disabled"
   ): Promise<ImageData> {
     const keyboardState =
-      state === "pressed" ? KeyboardState.Pressed : state === "disabled" ? KeyboardState.Idle : KeyboardState.Idle
+      state === "pressed" ? KeyboardState.Pressed : state === "disabled" ? KeyboardState.Disabled : KeyboardState.Idle
 
     const keyDef = this.keyboardLayout.get(keyId)
     if (!keyDef) {

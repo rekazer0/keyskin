@@ -396,9 +396,13 @@ async function playDecodedSound(path: string, bytes: Uint8Array, audio: HTMLAudi
         if (!ogg) throw error
         const { OggVorbisDecoder } = await import("@wasm-audio-decoders/ogg-vorbis")
         const decoder = new OggVorbisDecoder()
+        let decoded: Awaited<ReturnType<typeof decoder.decodeFile>>
         await decoder.ready
-        const decoded = await decoder.decodeFile(bytes)
-        decoder.free()
+        try {
+          decoded = await decoder.decodeFile(bytes)
+        } finally {
+          try { decoder.free() } catch { /* decodeFile 内部 reset 可能已释放 */ }
+        }
         if (!decoded.samplesDecoded || !decoded.channelData.length) throw new Error("OGG 文件没有可播放的音频")
         buffer = appState.keySoundContext.createBuffer(decoded.channelData.length, decoded.samplesDecoded, decoded.sampleRate)
         decoded.channelData.forEach((channel, index) => buffer!.copyToChannel(new Float32Array(channel), index))

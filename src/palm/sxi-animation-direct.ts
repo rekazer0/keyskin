@@ -35,7 +35,7 @@ export function sxiDirectEdit(table: JsonObject, id: string, clip: PreviewClip,
   const track = clip.tracks[0]
   if (kind === "a1" && track) {
     const { t } = animationBase(model)
-    if (t !== undefined && !literal(t)) return
+    if (t === 5 || (t !== undefined && !literal(t))) return
     if (track.kind === "opacity") add("TO", "to", ["终止透明度"], "", { min: 0, max: 255 })
     if (track.kind === "rotate") add("TO", "to", ["终止角度"], "°")
     if (track.kind === "scale") add("TO", "to_p", ["缩放 X", "缩放 Y"], "%")

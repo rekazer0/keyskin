@@ -15,9 +15,8 @@ import { withDirectoryEntries } from "../skin-zip.ts"
 // screens, falling back to the widest available folder. Key geometry is not part of the package:
 // it is built into the Sogou app, so converters lay the skin onto a Baidu base layout instead.
 
-import { unzipSync } from "fflate"
 import { IniDocument } from "../ini.ts"
-import { MAX_FILES, MAX_UNPACKED_BYTES, parseZip, safePath, validateArchiveLimits } from "../skin-zip.ts"
+import { MAX_FILES, MAX_UNPACKED_BYTES, parseZip, safePath, unpackArchiveSync, validateArchiveLimits } from "../skin-zip.ts"
 import { normalizeArchive } from "../skin-zip-repair.ts"
 import { isSkinContainer, unpackSkinContainer } from "./ssf-container.ts"
 
@@ -58,7 +57,7 @@ export function ssfColor(value: string | undefined): string | undefined {
 function zipEntries(bytes: Uint8Array): Map<string, Uint8Array> {
   const normalized = normalizeArchive(bytes)
   validateArchiveLimits(normalized)
-  const unpacked = unzipSync(normalized)
+  const unpacked = unpackArchiveSync(normalized)
   const names = Object.keys(unpacked)
   if (names.length > MAX_FILES) throw new Error(`皮肤包含过多文件（${names.length}）`)
   const files = new Map<string, Uint8Array>()
@@ -73,7 +72,7 @@ function zipEntries(bytes: Uint8Array): Map<string, Uint8Array> {
 }
 
 /** The files of a ZIP or encrypted `.ssf`, before deciding what kind of skin they are. */
-export async function unpackSsf(bytes: Uint8Array): Promise<Map<string, Uint8Array>> {
+async function unpackSsf(bytes: Uint8Array): Promise<Map<string, Uint8Array>> {
   return isSkinContainer(bytes) ? unpackSkinContainer(bytes) : zipEntries(bytes)
 }
 

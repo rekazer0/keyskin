@@ -1,6 +1,7 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::net::IpAddr;
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -19,14 +20,116 @@ pub struct AdbSettings {
     port: String,
 }
 
+fn is_bare_adb_name(executable: &str) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        executable.eq_ignore_ascii_case("adb") || executable.eq_ignore_ascii_case("adb.exe")
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        executable == "adb"
+    }
+}
+
+fn is_expected_adb_filename(name: &str) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        name.eq_ignore_ascii_case("adb.exe") || name.eq_ignore_ascii_case("adb")
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        name == "adb"
+    }
+}
+
+fn validate_adb_executable(raw: &str) -> Result<(), String> {
+    let executable = raw.trim();
+    if executable.is_empty()
+        || executable.starts_with('-')
+        || raw.chars().any(char::is_control)
+    {
+        return Err("请在设置中填写 ADB 可执行文件路径".into());
+    }
+    if is_bare_adb_name(executable) {
+        return Ok(());
+    }
+    let path = Path::new(executable);
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|part| matches!(part, Component::CurDir | Component::ParentDir))
+    {
+        return Err("ADB 可执行文件路径必须为绝对路径或直接使用 adb".into());
+    }
+    let Some(file_name) = path.file_name().and_then(|value| value.to_str()) else {
+        return Err("ADB 可执行文件名必须为 adb".into());
+    };
+    if !is_expected_adb_filename(file_name) {
+        return Err(if cfg!(target_os = "windows") {
+            "ADB 可执行文件名必须为 adb.exe".into()
+        } else {
+            "ADB 可执行文件名必须为 adb".into()
+        });
+    }
+    Ok(())
+}
+
+fn resolve_adb_executable(raw: &str) -> Result<PathBuf, String> {
+    validate_adb_executable(raw)?;
+    let executable = raw.trim();
+    if is_bare_adb_name(executable) {
+        let binary_name = if cfg!(target_os = "windows") {
+            "adb.exe"
+        } else {
+            "adb"
+        };
+        if let Some(path_env) = std::env::var_os("PATH") {
+            for directory in std::env::split_paths(&path_env) {
+                if directory.as_os_str().is_empty() || !directory.is_absolute() {
+                    continue;
+                }
+                let candidate = directory.join(binary_name);
+                if candidate.is_file() {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        if fs::metadata(&candidate)
+                            .map(|meta| meta.permissions().mode() & 0o111 != 0)
+                            .unwrap_or(false)
+                        {
+                            return Ok(candidate);
+                        }
+                    }
+                    #[cfg(not(unix))]
+                    {
+                        return Ok(candidate);
+                    }
+                }
+            }
+        }
+        return Err("无法启动 ADB，请检查设置中的路径：在 PATH 中未找到 adb".into());
+    }
+    let path = PathBuf::from(executable);
+    if path.is_file() {
+        return Ok(path);
+    }
+    #[cfg(target_os = "windows")]
+    if path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case("adb"))
+    {
+        let with_exe = path.with_extension("exe");
+        if with_exe.is_file() {
+            return Ok(with_exe);
+        }
+    }
+    Err("无法启动 ADB，请检查设置中的路径：文件不存在".into())
+}
+
 impl AdbSettings {
     fn validate(&self) -> Result<(), String> {
-        if self.executable.trim().is_empty()
-            || self.executable.starts_with('-')
-            || self.executable.chars().any(char::is_control)
-        {
-            return Err("请在设置中填写 ADB 可执行文件路径".into());
-        }
+        validate_adb_executable(&self.executable)?;
         if self.serial.starts_with('-') || self.serial.chars().any(char::is_whitespace) {
             return Err("设备序列号不能包含空白或以 - 开头".into());
         }
@@ -156,8 +259,9 @@ fn network_endpoint(host: &str, port: &str) -> Result<String, String> {
 
 const ADB_TIMEOUT: Duration = Duration::from_secs(60);
 
-fn run_adb(executable: &str, args: &[&str]) -> Result<String, String> {
-    run_adb_input(executable, args, None, ADB_TIMEOUT, None)
+fn is_dump_command(args: &[&str]) -> bool {
+    args.windows(2)
+        .any(|pair| pair[0] == "shell" && matches!(pair[1], "dumpsys" | "cat"))
 }
 
 fn run_adb_input(
@@ -167,7 +271,8 @@ fn run_adb_input(
     timeout: Duration,
     cancel: Option<&AtomicBool>,
 ) -> Result<String, String> {
-    let mut command = Command::new(executable);
+    let resolved = resolve_adb_executable(executable)?;
+    let mut command = Command::new(resolved);
     command
         .args(args)
         .stdin(if input.is_some() {
@@ -224,6 +329,8 @@ fn run_adb_input(
             }
         }
     };
+    // Check timeout/cancel errors before joining pipe threads so an inherited adb daemon never hangs.
+    let status = status?;
     let output = stdout
         .join()
         .map_err(|_| "读取 ADB 输出失败")?
@@ -237,14 +344,14 @@ fn run_adb_input(
         String::from_utf8_lossy(&output),
         String::from_utf8_lossy(&errors)
     );
-    if !status?.success()
-        || text.lines().any(|line| {
+    let heuristic_error = !is_dump_command(args)
+        && text.lines().any(|line| {
             let line = line.trim();
             line.starts_with("Error:")
                 || line.starts_with("Error type")
                 || line.starts_with("Exception")
-        })
-    {
+        });
+    if !status.success() || heuristic_error {
         return Err(format!("ADB 执行失败：{}", text.trim()));
     }
     Ok(text)
@@ -280,11 +387,17 @@ fn select_device(output: &str, requested: &str) -> Result<String, String> {
     }
 }
 
-fn connect(settings: &AdbSettings) -> Result<String, String> {
+fn connect(settings: &AdbSettings, cancel: Option<&AtomicBool>) -> Result<String, String> {
     settings.validate()?;
+    let run = |args: &[&str]| {
+        if let Some(flag) = cancel {
+            ensure_not_cancelled(flag)?;
+        }
+        run_adb_input(&settings.executable, args, None, ADB_TIMEOUT, cancel)
+    };
     let target = settings.network_target()?;
     if let Some(target) = &target {
-        let result = run_adb(&settings.executable, &["connect", target])?;
+        let result = run(&["connect", target])?;
         if !result.lines().any(|line| {
             line.starts_with("connected to ") || line.starts_with("already connected to ")
         }) {
@@ -294,12 +407,9 @@ fn connect(settings: &AdbSettings) -> Result<String, String> {
             ));
         }
     }
-    let devices = run_adb(&settings.executable, &["devices"])?;
+    let devices = run(&["devices"])?;
     let serial = select_device(&devices, target.as_deref().unwrap_or(&settings.serial))?;
-    let installed = run_adb(
-        &settings.executable,
-        &["-s", &serial, "shell", "pm", "path", &settings.package],
-    )?;
+    let installed = run(&["-s", &serial, "shell", "pm", "path", &settings.package])?;
     if !installed.lines().any(|line| line.starts_with("package:")) {
         return Err(format!(
             "设备未安装 {}（{}），请检查设置中的输入法包名",
@@ -312,10 +422,12 @@ fn connect(settings: &AdbSettings) -> Result<String, String> {
 
 #[tauri::command]
 pub async fn pair_adb_device(
+    window: tauri::WebviewWindow,
     settings: AdbSettings,
     pair_port: String,
     code: String,
 ) -> Result<(), String> {
+    crate::ensure_main_window(&window)?;
     if !cfg!(any(target_os = "windows", target_os = "macos")) {
         return Err("ADB 配对仅支持 Windows 和 macOS 客户端".into());
     }
@@ -354,11 +466,15 @@ fn pair(settings: &AdbSettings, port: &str, code: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn test_adb_connection(settings: AdbSettings) -> Result<String, String> {
+pub async fn test_adb_connection(
+    window: tauri::WebviewWindow,
+    settings: AdbSettings,
+) -> Result<String, String> {
+    crate::ensure_main_window(&window)?;
     if !cfg!(any(target_os = "windows", target_os = "macos")) {
         return Err("ADB 分享仅支持 Windows 和 macOS 客户端".into());
     }
-    tauri::async_runtime::spawn_blocking(move || connect(&settings))
+    tauri::async_runtime::spawn_blocking(move || connect(&settings, None))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -438,13 +554,23 @@ fn ui_bounds_for_local_card(xml: &str, listing_name: Option<&str>) -> Option<(i3
     (numbers.len() == 4).then_some(((numbers[0] + numbers[2]) / 2, (numbers[1] + numbers[3]) / 2))
 }
 
+fn is_safe_ui_dump_path(path: &str) -> bool {
+    (path.starts_with("/sdcard/")
+        || path.starts_with("/data/local/tmp/")
+        || path.starts_with("/storage/emulated/0/"))
+        && !path.split('/').any(|part| part == ".." || part == ".")
+        && path
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"/_-.".contains(&byte))
+}
+
 fn ui_dump_path(output: &str) -> Option<&str> {
     output.lines().find_map(|line| {
         let marker = line
             .find("dumped to:")
             .map(|index| index + "dumped to:".len())?;
         let path = line[marker..].trim();
-        (!path.is_empty()).then_some(path)
+        is_safe_ui_dump_path(path).then_some(path)
     })
 }
 
@@ -576,13 +702,55 @@ fn ensure_not_cancelled(cancel: &AtomicBool) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-pub fn cancel_adb_share() {
-    if let Ok(active) = ACTIVE_SHARE_CANCEL.lock() {
-        if let Some(cancel) = active.as_ref() {
-            cancel.store(true, Ordering::SeqCst);
+struct ActiveShareGuard(std::sync::Arc<AtomicBool>);
+
+impl ActiveShareGuard {
+    fn acquire() -> Result<Self, String> {
+        let mut active = ACTIVE_SHARE_CANCEL
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if active.is_some() {
+            return Err("已有正在进行的 ADB 分享，请等待完成或先取消".into());
+        }
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        *active = Some(cancel.clone());
+        Ok(Self(cancel))
+    }
+
+    fn cancel_flag(&self) -> std::sync::Arc<AtomicBool> {
+        self.0.clone()
+    }
+}
+
+impl Drop for ActiveShareGuard {
+    fn drop(&mut self) {
+        let mut active = ACTIVE_SHARE_CANCEL
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if active
+            .as_ref()
+            .is_some_and(|current| std::sync::Arc::ptr_eq(current, &self.0))
+        {
+            *active = None;
         }
     }
+}
+
+fn cancel_active_share() {
+    let active = ACTIVE_SHARE_CANCEL
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if let Some(cancel) = active.as_ref() {
+        cancel.store(true, Ordering::SeqCst);
+    }
+}
+
+#[tauri::command]
+pub fn cancel_adb_share(window: tauri::WebviewWindow) {
+    if window.label() != "main" {
+        return;
+    }
+    cancel_active_share();
 }
 
 const BAIDU_IMPORT_TIMEOUT: Duration = Duration::from_secs(45);
@@ -663,7 +831,7 @@ fn share(
         return Err("皮肤文件名无效，请使用不含路径的皮肤文件名".into());
     }
     ensure_not_cancelled(cancel)?;
-    let serial = connect(&settings)?;
+    let serial = connect(&settings, Some(cancel))?;
     let adb_with_timeout = |timeout: Duration, args: &[&str]| {
         ensure_not_cancelled(cancel)?;
         let mut all = vec!["-s", serial.as_str()];
@@ -701,7 +869,7 @@ fn share(
     let remote = format!("{directory}/{name}");
     let pending = format!("{directory}/.{name}.pending");
     let (listing, bytes) = data.split_at(sogou_listing_length);
-    let listing_name = (!listing.is_empty()).then(|| name.trim_end_matches(".ssf"));
+    let listing_name = (!listing.is_empty()).then(|| name.strip_suffix(".ssf").unwrap_or(&name));
     let quote = |path: &str| format!("'{}'", path.replace('\'', "'\\''"));
     let mut listing_pushed = false;
     let mut pending_pushed = false;
@@ -825,6 +993,9 @@ pub async fn share_skin_adb(
     webview: tauri::Webview,
     request: tauri::ipc::Request<'_>,
 ) -> Result<Option<[u32; 2]>, String> {
+    if webview.label() != "main" {
+        return Err("仅主窗口可执行此操作".into());
+    }
     if !cfg!(any(target_os = "windows", target_os = "macos")) {
         return Err("ADB 分享仅支持 Windows 和 macOS 客户端".into());
     }
@@ -841,11 +1012,9 @@ pub async fn share_skin_adb(
     let data = crate::binary_ipc::bytes(request.body())?;
     let data = data.into_owned();
     let progress = args.progress.channel_on(webview);
-    let cancel = std::sync::Arc::new(AtomicBool::new(false));
-    if let Ok(mut active) = ACTIVE_SHARE_CANCEL.lock() {
-        *active = Some(cancel.clone());
-    }
-    let result = tauri::async_runtime::spawn_blocking(move || {
+    let _active_guard = ActiveShareGuard::acquire()?;
+    let cancel = _active_guard.cancel_flag();
+    tauri::async_runtime::spawn_blocking(move || {
         let executable = (args.format == "bds").then(|| args.settings.executable.clone());
         let serial = share(
             args.settings,
@@ -874,11 +1043,7 @@ pub async fn share_skin_adb(
         }))
     })
     .await
-    .map_err(|e| e.to_string())?;
-    if let Ok(mut active) = ACTIVE_SHARE_CANCEL.lock() {
-        *active = None;
-    }
-    result
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -1258,7 +1423,7 @@ mod tests {
             ..settings()
         };
         write("case \"$1\" in\nconnect) echo \"connected to $2\";;\ndevices) printf 'other-device\\tdevice\\n127.0.0.1:12345\\tdevice\\n';;\n-s) test \"$2\" = '127.0.0.1:12345' || exit 1; case \"$4\" in pm) echo package:/test.apk;; settings) echo com.baidu.input/.ImeService;; am) case \"$*\" in *\"--es name '测试 皮肤'\"*) :;; *) exit 1;; esac;; dumpsys) echo 'mCurId=com.baidu.input/.ImeService mBoundToMethod=true mInputShown=true';; uiautomator) echo 'UI hierarchy dumped to: /data/local/tmp/keyskin-window.xml';; cat) printf '%s' '<hierarchy><node resource-id=\"com.baidu.input:id/recycler_view\" bounds=\"[0,0][1080,1800]\"><node class=\"android.view.ViewGroup\" clickable=\"true\" bounds=\"[0,100][500,500]\"><node resource-id=\"com.baidu.input:id/skin_name\" text=\"测试 皮肤\" bounds=\"[0,100][500,150]\"/><node resource-id=\"com.baidu.input:id/tag_in_use\" text=\"已启用\" bounds=\"[0,150][500,200]\"/></node></node><node class=\"android.widget.EditText\" bounds=\"[0,0][100,100]\"/></hierarchy>';; esac;;\npair) test \"$#\" -eq 2 || exit 1; read -r code; test \"${#code}\" -eq 6 || exit 1; echo \"Successfully paired to $2\";;\nesac");
-        assert_eq!(connect(&config).unwrap(), "127.0.0.1:12345");
+        assert_eq!(connect(&config, None).unwrap(), "127.0.0.1:12345");
         let messages = std::cell::RefCell::new(Vec::new());
         assert!(share(
             config.clone(),
@@ -1302,7 +1467,9 @@ mod tests {
         )
         .is_ok());
         write("echo 'failed to connect'; exit 0");
-        assert!(connect(&config).unwrap_err().contains("网络 ADB 连接失败"));
+        assert!(connect(&config, None)
+            .unwrap_err()
+            .contains("网络 ADB 连接失败"));
         write("read -r code; echo \"Error: invalid $code\"; exit 1");
         let error = pair(&config, "23456", &code).unwrap_err();
         assert!(!error.contains(&code));
@@ -1357,12 +1524,14 @@ mod tests {
             .unwrap_err()
             .contains("已取消"));
         assert!(ensure_not_cancelled(&AtomicBool::new(false)).is_ok());
-        // 取消命令只置位当前这一次分享的开关。
-        let active = std::sync::Arc::new(AtomicBool::new(false));
-        *ACTIVE_SHARE_CANCEL.lock().unwrap() = Some(active.clone());
-        cancel_adb_share();
+        // 取消命令只置位当前这一次分享的开关，并发分享会被拒绝，守卫释放后才会清空。
+        let guard = ActiveShareGuard::acquire().unwrap();
+        assert!(ActiveShareGuard::acquire().is_err());
+        let active = guard.cancel_flag();
+        cancel_active_share();
         assert!(active.load(Ordering::SeqCst));
-        *ACTIVE_SHARE_CANCEL.lock().unwrap() = None;
+        drop(guard);
+        assert!(ACTIVE_SHARE_CANCEL.lock().unwrap().is_none());
     }
 
     #[cfg(unix)]
@@ -1439,6 +1608,145 @@ mod tests {
             ui_dump_path("UI hierarchy dumped to: /data/local/tmp/keyskin-window.xml"),
             Some("/data/local/tmp/keyskin-window.xml")
         );
+        for unsafe_output in [
+            "UI hierarchy dumped to: /etc/passwd",
+            "UI hierarchy dumped to: /sdcard/window.xml; id",
+            "UI hierarchy dumped to: /sdcard/../data/file.xml",
+            "UI hierarchy dumped to: /data/local/tmp/a b.xml",
+            "UI hierarchy dumped to: /sdcard/$(id).xml",
+        ] {
+            assert_eq!(ui_dump_path(unsafe_output), None, "{unsafe_output}");
+        }
+    }
+
+    #[test]
+    fn executable_validation_accepts_only_adb_binaries() {
+        assert!(validate_adb_executable("adb").is_ok());
+        #[cfg(not(target_os = "windows"))]
+        {
+            assert!(validate_adb_executable("/usr/local/bin/adb").is_ok());
+            assert!(validate_adb_executable("./adb").is_err());
+            assert!(validate_adb_executable("../adb").is_err());
+            assert!(validate_adb_executable("/usr/local/bin/../bin/adb").is_err());
+            assert!(validate_adb_executable("/bin/sh").is_err());
+            assert!(validate_adb_executable("sh").is_err());
+            assert!(validate_adb_executable("/tmp/adb.sh").is_err());
+        }
+        #[cfg(target_os = "windows")]
+        {
+            assert!(validate_adb_executable("adb.exe").is_ok());
+            assert!(validate_adb_executable(r"C:\platform-tools\adb.exe").is_ok());
+            assert!(validate_adb_executable(r"C:\platform-tools\adb").is_ok());
+            assert!(validate_adb_executable(r"C:\Windows\System32\cmd.exe").is_err());
+            assert!(validate_adb_executable(r".\adb.exe").is_err());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dump_commands_ignore_error_text_in_stdout_and_connect_respects_cancel() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!(
+            "keyskin-adb-dump-test-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&root).unwrap();
+        let executable = root.join("adb");
+        fs::write(
+            &executable,
+            "#!/bin/sh\necho 'Error: visible label on screen'\necho 'Exception in title'\n",
+        )
+        .unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(run_adb_input(
+            executable.to_str().unwrap(),
+            &["-s", "dev", "shell", "cat", "/data/local/tmp/keyskin-window.xml"],
+            None,
+            Duration::from_secs(5),
+            None
+        )
+        .is_ok());
+        assert!(run_adb_input(
+            executable.to_str().unwrap(),
+            &["-s", "dev", "shell", "dumpsys", "activity", "activities"],
+            None,
+            Duration::from_secs(5),
+            None
+        )
+        .is_ok());
+        assert!(run_adb_input(
+            executable.to_str().unwrap(),
+            &["-s", "dev", "shell", "am", "start"],
+            None,
+            Duration::from_secs(5),
+            None
+        )
+        .is_err());
+
+        // Verify connect() cancels promptly when cancel flag is set.
+        fs::write(&executable, "#!/bin/sh\nsleep 10\n").unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+        let config = AdbSettings {
+            executable: executable.to_str().unwrap().into(),
+            ..settings()
+        };
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let trigger = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(60));
+            trigger.store(true, Ordering::SeqCst);
+        });
+        let started = Instant::now();
+        let error = connect(&config, Some(&cancel)).unwrap_err();
+        assert!(error.contains("已取消"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(2));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sogou_listing_name_strips_only_single_ssf_suffix() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!(
+            "keyskin-sogou-suffix-test-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&root).unwrap();
+        let executable = root.join("adb");
+        fs::write(
+            &executable,
+            "#!/bin/sh\ncase \"$1\" in\ndevices) printf 'dev\\tdevice\\n';;\n-s) case \"$4\" in pm) echo package:/sogou.apk;; settings) echo com.sohu.inputmethod.sogou/.SogouIME;; uiautomator) echo 'UI hierarchy dumped to: /sdcard/keyskin-window.xml';; cat) echo '<hierarchy><node class=\"android.widget.ImageView\" clickable=\"true\" bounds=\"[100,0][200,100]\"/><node text=\"boss\"/><node text=\"立即启用\" bounds=\"[0,200][100,300]\"/></hierarchy>';; esac;;\nesac\n",
+        )
+        .unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+        let config = AdbSettings {
+            executable: executable.to_str().unwrap().into(),
+            directory: String::new(),
+            package: "com.sohu.inputmethod.sogou".into(),
+            ..settings()
+        };
+        assert_eq!(
+            share(
+                config,
+                "ssf".into(),
+                "boss.ssf".into(),
+                vec![1, 2],
+                1,
+                &AtomicBool::new(false),
+                |_| {}
+            )
+            .unwrap(),
+            "dev"
+        );
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

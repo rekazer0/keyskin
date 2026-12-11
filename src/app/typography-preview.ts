@@ -1,7 +1,7 @@
 import { canvasFont, canvasFontFamily, fontWeight, parseColor, retinaThumbnail, withTextShadow } from "../atlas.ts"
 import { element } from "../dom-element.ts"
 import { releaseOnRemove } from "../dom-lifecycle.ts"
-import { resolveFontChoice, type FontChoice } from "./font-choices"
+import { resolveFontChoice, type FontChoice } from "./font-choice-model.ts"
 
 /** 展示真实字段与字体；混合值或缺失字体明确提示，不用示例冒充当前文字。 */
 export function typographyPreview(options: {

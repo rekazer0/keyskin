@@ -1,8 +1,8 @@
 // 所有皮肤共用的文字属性顺序与控件；格式适配器只提供字段、单位和写回。
 import { element } from "../dom-element.ts"
-import { field, fieldCaption, fieldControl, type FieldSpec } from "./property-rows"
-import { SYSTEM_FONTS, type FontChoice } from "./font-choices"
-import { typographyPreview } from "./typography-preview"
+import { field, fieldCaption, fieldControl, type FieldSpec } from "./property-rows.ts"
+import { SYSTEM_FONTS, type FontChoice } from "./font-choice-model.ts"
+import { typographyPreview } from "./typography-preview.ts"
 
 type Attribute = "text" | "font" | "size" | "weight" | "bold" | "smooth" | "color" | "pressed" | "shadowColor" | "shadowSize"
 type Binding = { key: string; values: string[]; hint?: string; checked?: boolean }

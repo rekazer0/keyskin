@@ -58,3 +58,23 @@ test('invalid WAV leaves the source reference and reports a conversion failure',
   assert.match(strFromU8(files.get('res/default.css')), /tap\.wav/)
   assert.equal(files.get('res/tap.ogg'), undefined)
 })
+
+test('decodeAiffPcm rejects invalid SSND offset, invalid sampleRate, and excessive channels', () => {
+  const makeAiff = ({ channels = 1, frames = 4, bits = 16, exp = 16383 + 15, mantissaHi = 0xac440000, ssndOffset = 0 } = {}) => {
+    const dataLen = 8
+    const out = new Uint8Array(54 + dataLen)
+    const v = new DataView(out.buffer)
+    const put = (o, s) => { for (let i = 0; i < s.length; i++) out[o + i] = s.charCodeAt(i) }
+    put(0, 'FORM'); v.setUint32(4, out.length - 8); put(8, 'AIFF')
+    put(12, 'COMM'); v.setUint32(16, 18)
+    v.setUint16(20, channels); v.setUint32(22, frames); v.setUint16(26, bits)
+    v.setUint16(28, exp); v.setUint32(30, mantissaHi); v.setUint32(34, 0)
+    put(38, 'SSND'); v.setUint32(42, 8 + dataLen); v.setUint32(46, ssndOffset)
+    return out
+  }
+  assert.equal(decodeAiffPcm(makeAiff()).samplesDecoded, 4)
+  assert.throws(() => decodeAiffPcm(makeAiff({ ssndOffset: 999 })), /偏移无效/)
+  assert.throws(() => decodeAiffPcm(makeAiff({ channels: 16 })), /缺少可播放/)
+  assert.throws(() => decodeAiffPcm(makeAiff({ exp: 0, mantissaHi: 0 })), /缺少可播放/)
+  assert.throws(() => decodeAiffPcm(makeAiff({ exp: 16383 + 25 })), /缺少可播放/)
+})

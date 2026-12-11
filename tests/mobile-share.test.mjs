@@ -8,7 +8,7 @@ function sharing({ activation, native = false, supported = true, canShare = true
   let tapping = false
   const context = run(declarations('shareArchiveToMobile'), {
     archive: { format },
-    bdaPlatform: () => 'android',
+    bdaEditor: { bdaPlatform: () => 'android' },
     File, Uint8Array, DOMException,
     documentName: { textContent: `测试.${format}` },
     isIOSWeb: () => !native,

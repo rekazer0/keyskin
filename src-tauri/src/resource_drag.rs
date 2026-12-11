@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime};
 
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
@@ -67,11 +68,17 @@ define_class!(
                     let _ = std::fs::remove_dir_all(directory);
                 });
             }
-            SOURCES.with(|sources| {
+            let removed = SOURCES.with(|sources| {
+                let mut sources = sources.borrow_mut();
                 sources
-                    .borrow_mut()
-                    .retain(|source| !std::ptr::eq(&**source, self))
+                    .iter()
+                    .position(|source| std::ptr::eq(&**source, self))
+                    .map(|index| sources.swap_remove(index))
             });
+            if let Some(source) = removed {
+                // Keep `self` alive until AppKit drains the main-thread autorelease pool after `ended` returns.
+                let _ = Retained::autorelease_ptr(source);
+            }
         }
     }
 );
@@ -107,13 +114,51 @@ fn drag_file(name: &str, bytes: &[u8]) -> Result<(DragFiles, PathBuf), String> {
     Ok((files, path))
 }
 
+const STALE_DRAG_MAX_AGE: Duration = Duration::from_secs(10 * 60);
+
+pub(crate) fn cleanup_stale_drag_dirs() {
+    cleanup_stale_drag_dirs_in(&std::env::temp_dir(), STALE_DRAG_MAX_AGE);
+}
+
+fn cleanup_stale_drag_dirs_in(root: &Path, max_age: Duration) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    let now = SystemTime::now();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if !name
+            .to_str()
+            .is_some_and(|value| value.starts_with("keyskin-drag-"))
+        {
+            continue;
+        }
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_dir() {
+            continue;
+        }
+        let Ok(modified) = entry.metadata().and_then(|meta| meta.modified()) else {
+            continue;
+        };
+        if now.duration_since(modified).is_ok_and(|age| age >= max_age) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn start_resource_drag(
     window: tauri::WebviewWindow,
     name: String,
     bytes: Vec<u8>,
 ) -> Result<(), String> {
-    let (files, path) = drag_file(&name, &bytes)?;
+    super::ensure_main_window(&window)?;
+    let (files, path) =
+        tauri::async_runtime::spawn_blocking(move || drag_file(&name, &bytes))
+            .await
+            .map_err(|error| error.to_string())??;
     let (sender, mut receiver) = tauri::async_runtime::channel(1);
     let target = window.clone();
     window
@@ -164,7 +209,8 @@ pub async fn start_resource_drag(
 
 #[cfg(test)]
 mod tests {
-    use super::drag_file;
+    use super::{cleanup_stale_drag_dirs_in, drag_file};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     #[test]
     fn drag_files_are_isolated_and_cleaned_up() {
@@ -183,5 +229,37 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), [1, 2, 3]);
         drop(files);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn stale_drag_dir_cleanup_removes_only_old_drag_directories() {
+        let root = std::env::temp_dir().join(format!(
+            "keyskin-drag-sweep-test-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let stale = root.join("keyskin-drag-stale");
+        let fresh = root.join("keyskin-drag-fresh");
+        let unrelated = root.join("other-dir");
+        std::fs::create_dir(&stale).unwrap();
+        std::fs::create_dir(&fresh).unwrap();
+        std::fs::create_dir(&unrelated).unwrap();
+        std::thread::sleep(Duration::from_millis(30));
+        // Touch fresh directory by creating a file inside? Wait: testing max_age = 0 vs large.
+        cleanup_stale_drag_dirs_in(&root, Duration::from_secs(600));
+        assert!(stale.is_dir());
+        assert!(fresh.is_dir());
+        assert!(unrelated.is_dir());
+
+        cleanup_stale_drag_dirs_in(&root, Duration::from_millis(10));
+        assert!(!stale.exists());
+        assert!(!fresh.exists());
+        assert!(unrelated.is_dir());
+
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

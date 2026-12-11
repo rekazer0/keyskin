@@ -13,7 +13,7 @@ const ALPHA_THRESHOLD = 16
 
 type ColorBox = { colors: number[]; counts: Map<number, number> }
 
-function quantizePalette(frames: readonly GifRgbaFrame[]): Uint8Array {
+function quantizePalette(frames: readonly GifRgbaFrame[]): { palette: Uint8Array; colorCount: number } {
   // Sample RGBA pixels into 5-bit/channel buckets (32×32×32) for fast, smooth median-cut.
   const counts = new Map<number, number>()
   for (const { image } of frames) {
@@ -27,7 +27,7 @@ function quantizePalette(frames: readonly GifRgbaFrame[]): Uint8Array {
   }
   const palette = new Uint8Array(256 * 3)
   const keys = [...counts.keys()]
-  if (!keys.length) return palette
+  if (!keys.length) return { palette, colorCount: 0 }
 
   const channel = (key: number, axis: number) => axis === 0 ? (key >> 10) & 31 : axis === 1 ? (key >> 5) & 31 : key & 31
   const boxes: ColorBox[] = [{ colors: keys, counts }]
@@ -64,7 +64,8 @@ function quantizePalette(frames: readonly GifRgbaFrame[]): Uint8Array {
     )
   }
 
-  for (let i = 0; i < boxes.length && i < MAX_COLORS; i++) {
+  const colorCount = Math.min(boxes.length, MAX_COLORS)
+  for (let i = 0; i < colorCount; i++) {
     let r = 0, g = 0, b = 0, weight = 0
     for (const key of boxes[i].colors) {
       const w = boxes[i].counts.get(key) ?? 1
@@ -77,7 +78,7 @@ function quantizePalette(frames: readonly GifRgbaFrame[]): Uint8Array {
     palette[i * 3 + 1] = Math.round(g / weight)
     palette[i * 3 + 2] = Math.round(b / weight)
   }
-  return palette
+  return { palette, colorCount }
 }
 
 function mapFrameToIndices(image: RgbaImage, palette: Uint8Array, colorCount: number, cache: Int16Array): Uint8Array {
@@ -239,7 +240,8 @@ export function encodeAnimatedGif(
     image: options.ditherAlpha ? ditheredAlpha(image.width === width && image.height === height ? image : resizeImage(image, width, height)) : image.width === width && image.height === height ? image : resizeImage(image, width, height),
     delayMs,
   }))
-  const palette = quantizePalette(normalized)
+  const { palette, colorCount } = quantizePalette(normalized)
+  const searchColors = Math.max(1, colorCount)
   const colorCache = new Int16Array(32768).fill(-1)
 
   const parts: Uint8Array[] = []
@@ -264,8 +266,8 @@ export function encodeAnimatedGif(
 
   let exactTime = 0, encodedTime = 0
   for (const { image, delayMs } of normalized) {
-    exactTime += Math.max(20, delayMs) / 10
-    const centiseconds = Math.max(2, Math.round(exactTime) - encodedTime)
+    exactTime += Math.min(655350, Math.max(20, delayMs)) / 10
+    const centiseconds = Math.min(65535, Math.max(2, Math.round(exactTime) - encodedTime))
     encodedTime += centiseconds
     // Graphic Control Extension: disposal = 2 (restore to background), transparent flag = 1.
     parts.push(new Uint8Array([
@@ -278,7 +280,7 @@ export function encodeAnimatedGif(
       ...u16(width), ...u16(height),
       0x00,
     ]))
-    parts.push(lzwEncode(mapFrameToIndices(image, palette, MAX_COLORS, colorCache)))
+    parts.push(lzwEncode(mapFrameToIndices(image, palette, searchColors, colorCache)))
   }
   parts.push(new Uint8Array([0x3b])) // GIF Trailer
 
@@ -294,8 +296,13 @@ export function encodeAnimatedGif(
 
 /** Decodes a GIF into full-canvas composited RGBA frames without requiring DOM Canvas. */
 export function decodeGifRgbaFrames(bytes: Uint8Array): GifRgbaFrame[] {
-  const gif = parseGIF(new Uint8Array(bytes).buffer)
-  if (gif.header.signature !== "GIF" || !["87a", "89a"].includes(gif.header.version)) return []
+  let gif: ReturnType<typeof parseGIF>
+  try {
+    gif = parseGIF(new Uint8Array(bytes).buffer)
+  } catch {
+    return []
+  }
+  if (gif.header?.signature !== "GIF" || !["87a", "89a"].includes(gif.header.version)) return []
   const { width, height } = gif.lsd
   const images = gif.frames.filter((frame) => "image" in frame)
   if (!width || !height || width * height * images.length > 32_000_000) return []
@@ -303,7 +310,12 @@ export function decodeGifRgbaFrames(bytes: Uint8Array): GifRgbaFrame[] {
   const canvas = new Uint8Array(width * height * 4)
   const output: GifRgbaFrame[] = []
   for (const raw of images) {
-    const frame = decompressFrame(raw, gif.gct, true)
+    let frame
+    try {
+      frame = decompressFrame(raw, gif.gct, true)
+    } catch {
+      continue
+    }
     const { left, top, width: w, height: h } = frame.dims
     if (!w || !h || left < 0 || top < 0 || left + w > width || top + h > height) continue
     const previous = frame.disposalType === 3 ? canvas.slice() : undefined

@@ -100,11 +100,13 @@ export class BaiduSsfMotion {
     const easing = get("INTPOL") ?? "0"
     if (!/^[0-4]$/.test(easing)) this.warnings.push(`${section} 的插值器 ${easing} 无法映射，沿用匀速`)
     const repeat = get("REPEAT_CNT")
+    const repeatNumber = Number(repeat ?? 1)
+    const repeatCount = Number.isFinite(repeatNumber) ? Math.max(1, repeatNumber) : 1
     const animation = this.add("Anim", {
       TYPE: String(({ 0: 4, 1: 3, 2: 1, 3: 2, 4: 2 } as Record<number, number>)[type]),
       DURATION: get("DURATION") ?? "0", START_DELAY: get("DELAY") ?? "0", KEYFRAME: tracks.join(","),
       INTERPOLATOR: easing === "4" ? "6" : /^[0-3]$/.test(easing) ? easing : "0",
-      REPEAT_COUNT: repeat?.toLowerCase() === "inf" ? "-1" : String(Math.max(1, Number(repeat ?? 1)) * (get("REPEAT_MODE") === "1" ? 2 : 1) - 1),
+      REPEAT_COUNT: repeat?.toLowerCase() === "inf" ? "-1" : String(repeatCount * (get("REPEAT_MODE") === "1" ? 2 : 1) - 1),
       REPEAT_MODE: get("REPEAT_MODE") === "1" ? "2" : "1",
     })
     if (get("REMOVE") === "0") this.warnings.push(`${section} 的结束保持状态在搜狗按键动画中无法保留`)
@@ -186,13 +188,11 @@ export class BaiduSsfMotion {
         for (const event of ["SHOW_ANIM", "HIDE_ANIM", "FIRST_PRESS_PANEL_ANIM"]) {
           if (this.styles.get(`STYLE${id}`, event)) this.warnings.push(`STYLE${id} 的 ${event} 在搜狗按键动效中没有等价触发方式`)
         }
-        const pressAnim = this.styles.get(`STYLE${id}`, "PRESS_ANIM")?.trim()
-        if (pressAnim) {
+        for (const pressAnim of (this.styles.get(`STYLE${id}`, "PRESS_ANIM") ?? "").split(",").map((part) => part.trim()).filter(Boolean)) {
           const converted = convertById(pressAnim, downDecorations)
           if (converted.animation) downParts.push(converted)
         }
-        const releaseAnim = this.styles.get(`STYLE${id}`, "RELEASE_ANIM")?.trim()
-        if (releaseAnim) {
+        for (const releaseAnim of (this.styles.get(`STYLE${id}`, "RELEASE_ANIM") ?? "").split(",").map((part) => part.trim()).filter(Boolean)) {
           const converted = convertById(releaseAnim, upDecorations)
           if (converted.animation) upParts.push(converted)
         }
@@ -269,7 +269,13 @@ export function collectBaiduBacklightOp(
     if (!/\.gif$/i.test(file)) return undefined
     const bytes = readFile(file)
     if (!bytes) return undefined
-    const frames = decodeGifRgbaFrames(bytes)
+    let frames: ReturnType<typeof decodeGifRgbaFrames>
+    try {
+      frames = decodeGifRgbaFrames(bytes)
+    } catch {
+      warnings.push(`${file} GIF 解码失败，已跳过`)
+      return undefined
+    }
     if (!frames.length) return undefined
     const id = ++clipIndex
     const frameNames: string[] = []
@@ -301,9 +307,9 @@ export function collectBaiduBacklightOp(
       const styleIds = [layout.get(section, "BACK_ANIM_STYLE"), layout.get(section, "ANIM_STYLE"), layout.get(section, "BACK_STYLE")]
         .flatMap((value) => (value ?? "").split(",").map((part) => part.trim()).filter(Boolean))
       for (const styleId of styleIds) {
-        const animId = cssDoc.get(`STYLE${styleId}`, "PRESS_ANIM")?.trim()
-        if (!animId) continue
-        const files = collectFrameFiles(animDoc, animId)
+        const animIds = (cssDoc.get(`STYLE${styleId}`, "PRESS_ANIM") ?? "").split(",").map((part) => part.trim()).filter(Boolean)
+        if (!animIds.length) continue
+        const files = animIds.flatMap((animId) => collectFrameFiles(animDoc, animId))
         const clip = files.map(ensureGifClip).find(Boolean)
         if (clip) {
           setSsfKeyBacklight(op, theme, board, keyCode, clip, statusName)

@@ -570,6 +570,9 @@ export function animationPlayer({ clip, key, resolver, resourceParticles, readFi
     document.addEventListener("visibilitychange", syncThumbnail, { signal: thumbnailEvents.signal })
     timeline.inert = transport.inert = true
   }
+  const releaseSampleLayers = (layers: readonly { visual: Visual; animate: boolean }[]) => {
+    for (const layer of layers) layer.visual.image?.close?.()
+  }
   releaseOnRemove(root, () => {
     disposed = true
     stop(true)
@@ -579,6 +582,7 @@ export function animationPlayer({ clip, key, resolver, resourceParticles, readFi
     visuals.clear()
     images.clear()
     videos.clear()
+    releaseSampleLayers(sampleLayers)
     sampleLayers = []
     trails.length = 0
     trailPath = undefined
@@ -608,7 +612,10 @@ export function animationPlayer({ clip, key, resolver, resourceParticles, readFi
       hasContent = duration > 0
     }
     const artwork = clip.status === "unconfigured" ? undefined : await sample?.()
-    if (disposed) return
+    if (disposed) {
+      if (artwork) releaseSampleLayers(artwork.layers)
+      return
+    }
     if (artwork) {
       const missingTarget = tracks.length > 0 && !artwork.layers.some(layer => layer.animate)
       // A bound but undrawn layer cannot show the transform; use the visible key for a trial.

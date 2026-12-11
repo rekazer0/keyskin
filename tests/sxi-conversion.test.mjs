@@ -239,3 +239,24 @@ test('SXI → Baidu keeps a direction image that uses the shared slice coordinat
   }
   assert.equal(palm.getBytes(`${local}.til`), undefined, 'conversion does not modify the SXI')
 })
+
+test('SXI → Baidu XML-escapes plist keys and encodes numbers/booleans properly', async () => {
+  const palm = sxi()
+  const skin = JSON.parse(palm.getText('skin.json'))
+  skin.default.menu = [[{
+    Position: 'toolbar',
+    'A&B<Key>': 'val&<1>',
+    Enabled: true,
+    Disabled: false,
+    Order: 7,
+    Ratio: 1.5,
+  }]]
+  palm.setText('skin.json', JSON.stringify(skin))
+  const { bytes } = await convertSxiToBaidu(palm, 'bdi')
+  const plist = SkinArchive.open(bytes, 'bdi').getText('light/skin/res/logo/com.baidu.inputmethod.toolbarMenuItems.plist')
+  assert.ok(plist.includes('<key>A&amp;B&lt;Key&gt;</key><string>val&amp;&lt;1&gt;</string>'))
+  assert.ok(plist.includes('<key>Enabled</key><true/>'))
+  assert.ok(plist.includes('<key>Disabled</key><false/>'))
+  assert.ok(plist.includes('<key>Order</key><integer>7</integer>'))
+  assert.ok(plist.includes('<key>Ratio</key><real>1.5</real>'))
+})

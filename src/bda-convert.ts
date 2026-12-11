@@ -447,7 +447,7 @@ export function convertBdaArchive(source: SkinArchive, base: SkinArchive, format
             const key = names.map((name) => panel.keys.get(name)).find(Boolean)
             if (!key) continue
             const candidates = new Set([section, ...actions, ...names].map((value) => value.toUpperCase()))
-            const main = names.some((name) => /^KEY_[A-Z]$/.test(name))
+            const main = names.some((name) => /^KEY_[A-Z0-9']$/i.test(name))
             const hit = candidates.has(upper) || (semantic && (upper === "MAIN_KEY" ? main : !main))
             if (!hit) continue
             matched = true

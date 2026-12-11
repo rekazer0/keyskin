@@ -1,30 +1,11 @@
-import { embeddedFontPath, loadEmbeddedFont, type EmbeddedFont } from "../atlas.ts"
+import { embeddedFontPath, loadEmbeddedFont } from "../atlas.ts"
 import { isFontFile, skinFontFiles, skinStylePaths, themeOfPath } from "../font-files.ts"
 import { styleConfigPath } from "./config-context"
 import { theme } from "./dom"
 import { sogouDocuments } from "./format-modules"
 import { appState } from "./state"
+import { SYSTEM_FONTS, type FontChoice } from "./font-choice-model.ts"
 import { cachedIniDocument } from "./style-document"
-
-export const SYSTEM_FONTS = [
-  { value: "", label: "系统默认" }, { value: "sans-serif", label: "无衬线" }, { value: "serif", label: "衬线" }, { value: "monospace", label: "等宽" },
-]
-
-export type FontChoice = {
-  value: string
-  label: string
-  detail?: string
-  family?: string
-  load?: (preview?: AbortSignal) => EmbeddedFont | undefined
-  missing?: boolean
-}
-
-export async function resolveFontChoice(choice: FontChoice, preview?: AbortSignal): Promise<{ family?: string; loaded: boolean }> {
-  if (choice.missing) return { loaded: false }
-  if (!choice.load) return { family: choice.family, loaded: true }
-  const font = choice.load(preview)
-  return font && await font.ready ? { family: font.family, loaded: true } : { loaded: false }
-}
 
 /** 只有带 CSS 的百度皮肤（BDI/BDS）有字体文件与 FONT_PATH；BDA、搜狗、手心皮肤不显示这组控件。 */
 export function fontStylePaths(scope = theme.value): string[] {

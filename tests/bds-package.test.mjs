@@ -234,3 +234,31 @@ test('BDS 导出将前景偏移写入各外观、方向的原生位置表，保�
   assert.equal(dark.get('OFFSET1', 'POS'), '-50,0')
   assert.equal(ini('light/res/default.css').get('STYLE148', 'SHOW'), '11')
 })
+
+test('BDS 合图忽略非法 PNG，且大小写不敏感地重写 .pop 中的图片引用', async () => {
+  const smallPng = encodePng({ width: 2, height: 2, data: new Uint8Array(16).fill(0xff) })
+  const bigData = new Uint8Array(16 * 16 * 4)
+  for (let i = 0; i < bigData.length; i++) bigData[i] = (i * 37) & 255
+  const bigPng = encodePng({ width: 16, height: 16, data: bigData })
+  const til = strToU8('[GLOBAL]\nTILE_NUM=1\n[IMG1]\nSOURCE_RECT=0,0,2,2\n')
+  const files = {
+    'Info.txt': strToU8('Name=t\n'),
+    'light/res/default.css': strToU8('[GLOBAL]\nSTYLE_NUM=1\n[STYLE1]\nNM_IMG=MyBtn,1\n'),
+    'light/port/hint.pop': strToU8('[ICON1]\nNM_IMG=MYBTN,1\n'),
+    'light/res/corrupt.png': strToU8('NOT_A_PNG_WITH_AT_LEAST_24_BYTES_LONG'),
+    'light/res/corrupt.til': til,
+    'light/res/mybtn.png': smallPng,
+    'light/res/mybtn.til': til,
+  }
+  for (let i = 0; i < MAX_IMAGE_FILES; i++) {
+    files[`light/res/p${i}.png`] = bigPng
+    files[`light/res/p${i}.til`] = til
+  }
+  const out = unzipSync(await completeBdsBytes(zipSync(files), async (width, height) =>
+    encodePng({ width, height, data: new Uint8Array(width * height * 4).fill(0x80) })))
+  assert.ok(out['light/res/corrupt.png'], 'non-PNG file is skipped instead of crashing compose')
+  const popRef = IniDocument.parse(strFromU8(out['light/port/hint.pop'])).get('ICON1', 'NM_IMG')
+  const cssRef = IniDocument.parse(strFromU8(out['light/res/default.css'])).get('STYLE1', 'NM_IMG')
+  assert.equal(popRef, cssRef)
+  assert.match(popRef, /^keyskin_atlas\d+,\d+$/)
+})

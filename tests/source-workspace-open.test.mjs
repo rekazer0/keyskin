@@ -1,15 +1,21 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { strToU8, unzipSync } from 'fflate'
+import { base64ToBytes } from '../src/bytes.ts'
 import { SkinArchive } from '../src/skin.ts'
 import { exportFormatFromPath } from '../src/export.ts'
-import { declarations, run } from './helpers/app-source.mjs'
+import { declarations, run as runSource } from './helpers/app-source.mjs'
 import { consumeSourceWriteSnapshot, prefixedSourcePath, sourcePathLookup, writePendingSourcePaths } from '../src/source-tree.ts'
 import { ssfFixture } from './helpers/ssf-fixture.mjs'
 
+const run = (code, globals) => runSource(code, globals, {
+  './source-workspace': context => ({ decodeBase64Archive: context.decodeBase64Archive, sourceArchiveFromFiles: context.sourceArchiveFromFiles }),
+  '@tauri-apps/api/core': context => ({ invoke: context.invoke }),
+})
+
 function workspaceContext(files, loadArchive) {
   return run(declarations('loadSourceWorkspace', 'themeFolderPrefix', 'decodeBase64Archive', 'sourceArchiveFromFiles'), {
-    SkinArchive, Uint8Array, TextDecoder, atob, prefixedSourcePath, exportFormatFromPath,
+    SkinArchive, Uint8Array, TextDecoder, base64ToBytes, prefixedSourcePath, exportFormatFromPath,
     isAndroidTauri: () => false,
     showSkinLoadProgress: () => false,
     invoke: async (command) => command === 'skin_file_size' ? 1 : files,

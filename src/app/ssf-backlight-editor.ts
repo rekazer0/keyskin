@@ -68,7 +68,7 @@ export function commitSsfOpChange(change: (op: IniDocument) => void, refreshInsp
 
 const commitOpChange = commitSsfOpChange
 
-export function editSsfBacklightClip(clipSection: string): void {
+function editSsfBacklightClip(clipSection: string): void {
   if (!appState.archive?.isText(OP_PATH)) return
   selectFile(OP_PATH)
   const heading = [...document.querySelectorAll("#document-fields .document-section-code")]
@@ -85,7 +85,7 @@ function mountAnimationPlayer(build: (emptyClip: () => PreviewClip) => Parameter
 }
 
 /** Live `animationPlayer` preview of one `op.ini` backlight clip over the real selected key. */
-export function ssfBacklightPreview(clipSection: string, thumbnail: boolean): HTMLElement {
+function ssfBacklightPreview(clipSection: string, thumbnail: boolean): HTMLElement {
   const archive = appState.archive
   const pkg = ssfPackage()
   const op = ssfDocument(OP_PATH)
@@ -171,7 +171,7 @@ export function ssfOpVideoPreview(videoPath: string, placeholderPath: string | u
 }
 
 /** Opens the shared reference picker listing all backlight clips for the current theme. */
-export function openSsfBacklightPicker(
+function openSsfBacklightPicker(
   current: string,
   commit: (value: string) => void,
   options: { allowCreate?: boolean } = {},

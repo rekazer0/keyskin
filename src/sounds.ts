@@ -45,16 +45,19 @@ export function decodeAiffPcm(bytes: Uint8Array): DecodedSound {
       littleEndian = compression === "sowt"
     } else if (id === "SSND" && size >= 8) {
       const dataOffset = view.getUint32(start)
+      if (dataOffset > size - 8) throw new Error("AIFF 音频偏移无效")
       soundOffset = start + 8 + dataOffset
       soundLength = size - 8 - dataOffset
     }
     offset = start + size + (size & 1)
   }
-  if (!channels || !frames || !sampleRate || soundOffset < 0 || ![8, 16, 24, 32].includes(bits) && !(float && bits === 64)) {
+  if (!(channels > 0 && channels <= 8) || !frames || !Number.isFinite(sampleRate) || sampleRate <= 0 || sampleRate > 384000 || soundOffset < 0 || soundLength <= 0 || ![8, 16, 24, 32].includes(bits) && !(float && bits === 64)) {
     throw new Error("AIFF 缺少可播放的 PCM 数据")
   }
   const bytesPerSample = bits / 8
   const samplesDecoded = Math.min(frames, Math.floor(soundLength / (channels * bytesPerSample)))
+  if (samplesDecoded <= 0) throw new Error("AIFF 缺少可播放的 PCM 数据")
+  if (samplesDecoded * channels * 4 > 256 * 1024 * 1024) throw new Error("AIFF 解码后超过 256 MB")
   const channelData = Array.from({ length: channels }, () => new Float32Array(samplesDecoded))
   for (let frame = 0; frame < samplesDecoded; frame++) {
     for (let channel = 0; channel < channels; channel++) {
@@ -69,7 +72,8 @@ export function decodeAiffPcm(bytes: Uint8Array): DecodedSound {
           : bytes[offset] << 16 | bytes[offset + 1] << 8 | bytes[offset + 2]
         sample = ((value & 0x800000) ? value | 0xff000000 : value) / 8388608
       } else sample = view.getInt32(offset, littleEndian) / 2147483648
-      channelData[channel][frame] = sample
+      if (!Number.isFinite(sample)) throw new Error("AIFF 包含无效采样值")
+      channelData[channel][frame] = Math.max(-1, Math.min(1, sample))
     }
   }
   return { channelData, samplesDecoded, sampleRate }

@@ -654,7 +654,10 @@ export function renderSourceTree(openFolders: string[] = []): void {
         event.dataTransfer.effectAllowed = "copy"
         event.dataTransfer.setData("DownloadURL", `${mime}:${filename}:${url}`)
         event.dataTransfer.setData("text/uri-list", url)
-        button.addEventListener("dragend", () => URL.revokeObjectURL(url), { once: true })
+        let revoked = false
+        const revoke = () => { if (!revoked) { revoked = true; clearTimeout(fallback); URL.revokeObjectURL(url) } }
+        const fallback = setTimeout(revoke, 5 * 60_000)
+        button.addEventListener("dragend", () => { clearTimeout(fallback); setTimeout(revoke, 60_000) }, { once: true })
       })
       parent.append(button)
     }

@@ -19,7 +19,11 @@ import { SXI_SKIN_PATH } from "./skin-path"
 import { prepareResourceImage, renderResourceInspector } from "./resource-entry"
 import { drawAtlasTilePreview } from "./atlas-tile-preview"
 import { pngSize } from "../png-size.ts"
-import { bdaImageTiles, drawSliceLabel } from "./atlas-draft"
+import {
+  bdaImageTiles, buildSsfTileCommit, decodeAtlasDraftCanvas, drawSliceLabel,
+  isSsfSliceDirty, renderCroppedAtlasPng, restoreAtlasDraft, ssfInitialSlice,
+  stageAtlasChanges, stageSsfSlice,
+} from "./atlas-draft"
 import { bdaImageResourceID } from "./tile-editing-entry"
 export { bdaImageResourceID, bdaImageTiles }
 
@@ -52,9 +56,9 @@ export function tileGeometryEditable(): boolean {
 }
 
 function ssfSliceDirty(): boolean {
-  if (sliceStore() !== "ssf" || !atlasDraft) return false
+  if (sliceStore() !== "ssf") return false
   const [width, height] = atlasImageSize()
-  return atlasDraft.isSsfSliceDirty(appState.selectedResourcePath, width, height)
+  return isSsfSliceDirty(appState.selectedResourcePath, width, height)
 }
 
 /** 资源检查器只读取切片，不改变编辑中的图片或撤销历史。 */
@@ -116,15 +120,11 @@ function tileText(path: string): string {
   return appState.archive?.isText(path) ? appState.archive.getText(path) : ""
 }
 
-let atlasDraft: typeof import("./atlas-draft") | undefined
-
-export async function loadAtlasDraft(): Promise<void> {
-  atlasDraft ??= await import("./atlas-draft")
-}
+export async function loadAtlasDraft(): Promise<void> {}
 
 export function stepAtlasHistory(direction: "undo" | "redo"): void {
   if (!isEditing()) return
-  const restored = atlasDraft?.restoreAtlasDraft(direction)
+  const restored = restoreAtlasDraft(direction)
   if (restored) loadTiles(appState.selectedResourcePath, restored.selected)
 }
 
@@ -137,7 +137,7 @@ function commitAtlasBatch(changes: Exclude<Change, { kind: "batch" }>[]): void {
 function writeTileText(path: string, before: string, after: string, coalesce = false, image?: Extract<Change, { kind: "bytes" }>): void {
   const text = { kind: "text" as const, path, before, after }
   if (appState.atlasEdits) {
-    atlasDraft!.stageAtlasChanges(image ? [image, text] : [text], coalesce)
+    stageAtlasChanges(image ? [image, text] : [text], coalesce)
   } else if (image) commitAtlasBatch(before === after ? [image] : [image, text])
   else commitText(path, before, after, coalesce)
 }
@@ -199,7 +199,7 @@ export async function uploadAtlasImage(file: File): Promise<string | undefined> 
     if (!ssf && appState.slices.some(({ source: [x, y, w, h] }) => x < 0 || y < 0 || x + w > width || y + h > height)) {
       return "图片太小，无法容纳现有切片"
     }
-    canvas = atlasDraft!.decodeAtlasDraftCanvas(change.after)
+    canvas = decodeAtlasDraftCanvas(change.after)
   } catch (error) {
     return error instanceof Error && !(error instanceof DOMException) ? error.message : "无法读取 PNG 图片"
   }
@@ -208,10 +208,10 @@ export async function uploadAtlasImage(file: File): Promise<string | undefined> 
     const oldInner = appState.ssfAtlasSlice?.inner
     const inner = oldInner && oldInner[0] >= 0 && oldInner[1] >= 0 && oldInner[0] + oldInner[2] <= width && oldInner[1] + oldInner[3] <= height ? oldInner : undefined
     const slice: TileSlice = { index: 1, source: [0, 0, width, height], ...(inner ? { inner } : {}) }
-    atlasDraft!.stageSsfSlice(slice, imageChange)
+    stageSsfSlice(slice, imageChange)
     appState.slices = [slice]
     appState.selectedTileIndex = 1
-  } else atlasDraft!.stageAtlasChanges([imageChange])
+  } else stageAtlasChanges([imageChange])
   const draft = atlasEdits.get(path)
   if (draft?.kind !== "bytes") appState.expandedAtlasImage = undefined
   else if (draft.after === change.after) appState.expandedAtlasImage = { bytes: change.after, canvas }
@@ -261,7 +261,7 @@ export function drawAtlas(): void {
   if (appState.atlasDrawFrame) cancelAnimationFrame(appState.atlasDrawFrame)
   appState.atlasDrawFrame = 0
   if (sliceStore() === "ssf" && !appState.slices.length && workspaceImage.complete && workspaceImage.naturalWidth > 0) {
-    const slice = atlasDraft?.ssfInitialSlice(appState.selectedResourcePath, workspaceImage.naturalWidth, workspaceImage.naturalHeight)
+    const slice = ssfInitialSlice(appState.selectedResourcePath, workspaceImage.naturalWidth, workspaceImage.naturalHeight)
     if (slice) {
       appState.ssfAtlasSlice = slice
       appState.slices = [slice]
@@ -478,7 +478,7 @@ export function loadTiles(path: string, selected?: number): void {
     const bytes = tileImageBytes(path)
     const expanded = expandedAtlasCanvas()
     const [width, height] = expanded ? [expanded.width, expanded.height] : (bytes && pngSize(bytes)) ?? (workspaceImage.complete ? [workspaceImage.naturalWidth, workspaceImage.naturalHeight] : [0, 0])
-    const slice = appState.ssfAtlasSlice ?? atlasDraft?.ssfInitialSlice(path, width, height)
+    const slice = appState.ssfAtlasSlice ?? ssfInitialSlice(path, width, height)
     appState.ssfAtlasSlice = slice
     appState.slices = slice ? [slice] : []
     appState.selectedTileIndex = slice ? 1 : undefined
@@ -521,7 +521,7 @@ function commitBdaTileInnerRect(rect: TileRect): void {
   const before = staged?.kind === "bytes" ? staged.after ?? info.bytes : info.bytes
   const after = bdaEditor!.updateBdaImageInnerRect(before, usage.ref, usage.highlighted, rect)
   if (appState.atlasEdits) {
-    atlasDraft!.stageAtlasChanges([{ kind: "bytes", path: info.path, before, after }])
+    stageAtlasChanges([{ kind: "bytes", path: info.path, before, after }])
     slice.inner = rect
     populateTileInspector()
     drawAtlas()
@@ -557,12 +557,12 @@ export function commitTiles(slices: TileSlice[], keepSelection: boolean, coalesc
   const [width, height] = atlasImageSize()
   if (!width || !height) return
   if (sliceStore() === "ssf") {
-    const built = atlasDraft!.buildSsfTileCommit({ path, slice: slices[0], width, height, sourceImage: expandedAtlasCanvas() ?? workspaceImage, beforeBytes: tileImageBytes() })
+    const built = buildSsfTileCommit({ path, slice: slices[0], width, height, sourceImage: expandedAtlasCanvas() ?? workspaceImage, beforeBytes: tileImageBytes() })
     if (built.error) return showTileFeedback(built.error)
     if (!built.slice) return
     appState.atlasFeedback = ""
     if (built.expanded) appState.expandedAtlasImage = built.expanded
-    if (appState.atlasEdits) atlasDraft!.stageSsfSlice(built.slice, built.image, coalesce)
+    if (appState.atlasEdits) stageSsfSlice(built.slice, built.image, coalesce)
     else if (built.image?.after) { commitBytes(path, built.image.before, built.image.after); showImage(path); renderResourceInspector() }
     appState.ssfAtlasSlice = built.slice
     appState.slices = [built.slice]
@@ -587,7 +587,7 @@ export function commitTiles(slices: TileSlice[], keepSelection: boolean, coalesc
     const before = tileImageBytes()
     if (!before) return
     try {
-      expanded = atlasDraft!.renderCroppedAtlasPng(expandedAtlasCanvas() ?? workspaceImage, left, top, newWidth, newHeight)
+      expanded = renderCroppedAtlasPng(expandedAtlasCanvas() ?? workspaceImage, left, top, newWidth, newHeight)
       image = { kind: "bytes", path, before, after: expanded.bytes }
     } catch {
       return showTileFeedback("无法扩展图片，原图和切片未修改")
@@ -749,7 +749,7 @@ export async function deleteSelectedTile(): Promise<void> {
     const next = text.replace(reference, (_, prefix: string, index: string) => prefix + (shifted.get(index) ?? index))
     if (next !== text) changes.push({ kind: "text", path, before: text, after: next })
   }
-  if (appState.atlasEdits) atlasDraft!.stageAtlasChanges(changes)
+  if (appState.atlasEdits) stageAtlasChanges(changes)
   else commitBatch(changes)
   setSourceValue(appState.tileDocument.toString())
   appState.slices = tileSlices(appState.tileDocument)

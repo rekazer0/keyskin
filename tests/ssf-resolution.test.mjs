@@ -1,4 +1,5 @@
 // BDI/BDS exports preserve the actual SSF canvas instead of substituting a Baidu layout.
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -21,6 +22,17 @@ const bda = SkinArchive.open(read('../public/default-template.bda'), 'bda')
 const skeleton = convertBdaArchive(bda, SkinArchive.open(read('../public/bda-base.bds'))).archive
 const templates = { bda, sogou: SkinArchive.open(read('../public/sogou-template.bds')) }
 const open = async (bytes) => SkinArchive.open(await ssfDocumentBytes(bytes), 'ssf')
+const fixture = open(ssfFixture())
+const exportsByFormat = new Map()
+function exportFixture(format) {
+  if (!exportsByFormat.has(format)) {
+    exportsByFormat.set(format, fixture.then(async archive => {
+      const { bytes } = await convertSsfDocument(archive, format, templates)
+      return SkinArchive.open(bytes, format)
+    }))
+  }
+  return exportsByFormat.get(format)
+}
 const size = (archive, path) => IniDocument.parse(archive.getText(path)).get('PANEL', 'SIZE')
 const layouts = (output) => output.names()
   .filter((name) => /\/(?:port|land)\/[^/]+\.ini$/.test(name) && !/\/(?:gen|logo)\.ini$/.test(name))
@@ -34,13 +46,11 @@ test('SSF export uses the Sogou canvas skeleton at 1080', () => {
 })
 
 test('SSF → BDI and BDS reopen with every preview layout, toolbar, image and font unchanged', async () => {
-  const fixture = await open(ssfFixture())
-  const pkg = documentPackage(fixture)
+  const pkg = documentPackage(await fixture)
   for (const format of ['bdi', 'bds']) {
     // The export packs key artwork into an atlas, so the preview must use the same mode to stay comparable.
     const preview = ssfToBaiduFiles(pkg, templates.sogou, Number(pkg.resolution), format, true).files
-    const { bytes } = await convertSsfDocument(fixture, format, templates)
-    const output = SkinArchive.open(bytes, format)
+    const output = await exportFixture(format)
     for (const theme of ['light', 'dark']) {
       assert.equal(size(output, `${theme}/skin/port/gen.ini`), '1080,642', `${format} ${theme} port`)
       assert.equal(size(output, `${theme}/skin/land/gen.ini`), '1920,570', `${format} ${theme} land`)
@@ -68,6 +78,8 @@ test('SSF → BDI and BDS reopen with every preview layout, toolbar, image and f
         }
       }
     }
+    const expectedFiles = new Map(preview)
+    await adaptPackageSounds(expectedFiles, format)
     for (const [path, bytes] of preview) {
       // Both platforms use Baidu's native F14 container; the CND is checked in ssf-native-toolbar.test.mjs.
       if (path.endsWith('.cnd')) continue
@@ -83,8 +95,6 @@ test('SSF → BDI and BDS reopen with every preview layout, toolbar, image and f
         const id = added.get('GLOBAL', 'STYLE_NUM')
         added.removeSections([`STYLE${id}`])
         added.set('GLOBAL', 'STYLE_NUM', String(Number(id) - 1))
-        const expectedFiles = new Map(preview)
-        await adaptPackageSounds(expectedFiles, format)
         assert.equal(added.toString(), IniDocument.parse(strFromU8(expectedFiles.get(path))).toString(), `${format}: ${path}`)
       } else if (/\.(?:png|til|ttf)$/.test(path)) assert.deepEqual(output.getBytes(path), bytes, `${format}: ${path}`)
     }
@@ -103,16 +113,47 @@ test('SSF → BDI and BDS reopen with every preview layout, toolbar, image and f
 })
 
 test('SSF → BDI and BDS share keys and resources and preserve toolbar placement across platform-specific anchors and artwork', async () => {
-  const fixture = await open(ssfFixture())
   const trees = {}
   for (const format of ['bdi', 'bds']) {
-    const { bytes } = await convertSsfDocument(fixture, format, templates)
-    const output = SkinArchive.open(bytes, format)
+    const output = await exportFixture(format)
     trees[format] = new Map(output.names()
       .filter((name) => /\.(?:ini|cnd|css|til|png|ttf)$/i.test(name))
       .map((name) => [name, output.getBytes(name)]))
   }
-  for (const name of trees.bdi.keys()) if (!trees.bds.has(name)) assert.match(name, /\/res\/logo\/ssf-(?:toolbar|menu)-.*\.png$/)
+  // The iOS composing row adds its own raster. Compare shared styles by the
+  // content they reference, since the extra raster shifts generated atlas IDs.
+  const generatedAtlas = /\/res\/ssf\d+\.(?:png|til)$/
+  const document = (format, path) => IniDocument.parse(strFromU8(trees[format].get(path)))
+  const entryValues = (doc, section) => doc.entries(section).map(({ key, value }) => [key, value])
+  const composingStyles = {}
+  const soundStyles = {}
+  for (const format of ['bdi', 'bds']) {
+    composingStyles[format] = new Map()
+    soundStyles[format] = new Map()
+    for (const name of trees[format].keys()) {
+      const match = name.match(/^(.*\/skin\/)(?:port|land)\/gen\.ini$/)
+      if (!match) continue
+      const gen = document(format, name)
+      const css = document(format, match[1] + 'res/default.css')
+      const input = gen.get('INPUT', 'BACK_STYLE')
+      const sound = gen.get('PANEL', 'SOUND_STYLE')
+      composingStyles[format].set(match[1], input)
+      soundStyles[format].set(match[1], sound)
+      if (format === 'bdi') {
+        assert.equal(gen.get('SCAND', 'BACK_STYLE'), input)
+        assert.equal(gen.get('SCAND', 'INPUT_STYLE'), gen.get('INPUT', 'FORE_STYLE'))
+        const raster = css.get('STYLE' + input, 'NM_IMG').split(',')[0]
+        assert.ok(trees.bdi.has(match[1] + 'res/' + raster + '.png'))
+        assert.ok(trees.bdi.has(match[1] + 'res/' + raster + '.til'))
+      } else {
+        assert.match(css.get('STYLE' + input, 'NM_COLOR'), /^[0-9a-f]{8}$/i)
+      }
+      assert.match(css.get('STYLE' + sound, 'PRESS_SOUND_PATH'), /^s_code\.(?:aiff|ogg)$/)
+    }
+  }
+  for (const name of trees.bdi.keys()) if (!trees.bds.has(name) && !generatedAtlas.test(name)) {
+    assert.match(name, /\/res\/logo\/ssf-(?:toolbar|menu)-.*\.png$/)
+  }
   for (const [name, bytes] of trees.bds) {
     if (trees.bdi.has(name)) continue
     // Android loads direction-local styles: BDS repeats the shared res/default.css in port/ and land/.
@@ -145,16 +186,36 @@ test('SSF → BDI and BDS share keys and resources and preserve toolbar placemen
         if (candidate === ios) candidate.remove(section, 'FIX_SIZE')
       }
       assert.equal(ios.toString(), android.toString(), name)
+    } else if (name.endsWith('/gen.ini')) {
+      const sharedFields = format => document(format, name).entries().filter(({ section, key }) =>
+        section !== 'SCAND' && !(section === 'INPUT' && key === 'BACK_STYLE') &&
+        !(section === 'PANEL' && key === 'SOUND_STYLE'))
+      assert.deepEqual(sharedFields('bdi'), sharedFields('bds'), name)
     } else if (name.endsWith('.css')) {
-      const normalise = value => strFromU8(value).replace(/(_SOUND_PATH=.+)\.(?:aiff|ogg)$/gm, '$1.native')
-      assert.equal(normalise(converted), normalise(bytes), name)
-    } else assert.ok(converted.length === bytes.length && converted.every((byte, offset) => byte === bytes[offset]), name)
+      const root = name.replace(/res\/default\.css$/, '')
+      const sharedStyles = format => {
+        const css = document(format, name)
+        const local = new Set([composingStyles, soundStyles].map(styles => 'STYLE' + styles[format].get(root)))
+        const atlasContent = (_match, stem) => {
+          const hash = createHash('sha256')
+          for (const extension of ['png', 'til']) hash.update(trees[format].get(root + 'res/' + stem + '.' + extension))
+          return hash.digest('hex') + ','
+        }
+        return css.sections().filter(section => !local.has(section)).map(section => [
+          section, entryValues(css, section).map(([key, value]) => [
+            key, value.replace(/^(ssf\d+),/, atlasContent).replace(/\.(?:aiff|ogg)$/, '.native'),
+          ]),
+        ])
+      }
+      assert.deepEqual(sharedStyles('bdi'), sharedStyles('bds'), name)
+    } else if (!generatedAtlas.test(name)) {
+      assert.ok(converted.length === bytes.length && converted.every((byte, offset) => byte === bytes[offset]), name)
+    }
   }
 })
 
 test('SSF → BDS paints the Sogou keyboard background on every board', async () => {
-  const { bytes } = await convertSsfDocument(await open(ssfFixture()), 'bds', templates)
-  const output = SkinArchive.open(bytes, 'bds')
+  const output = await exportFixture('bds')
   for (const theme of ['light', 'dark']) for (const orientation of ['port', 'land']) {
     const panel = IniDocument.parse(output.getText(`${theme}/skin/${orientation}/gen.ini`)).get('PANEL', 'BACK_STYLE')
     assert.ok(panel, `${theme}/${orientation}: no background`)

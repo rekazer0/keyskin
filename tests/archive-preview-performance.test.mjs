@@ -6,6 +6,7 @@ import ts from 'typescript'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { SkinArchive } from '../src/skin.ts'
 import { AtlasResolver } from '../src/atlas.ts'
+import { declaredSkinPlatform } from '../src/export.ts'
 import { IniDocument } from '../src/ini.ts'
 import { bdaPlatform, convertBdaPlatform } from '../src/bda-platform.ts'
 import { decodeBdaAppearance, decodeBdaSoundConfig } from '../src/bda-decode.ts'
@@ -86,6 +87,7 @@ test('BDA conversion creates its result without an intermediate ZIP round trip',
   const exports = {}
   const context = vm.createContext({ exports, require: name => {
     if (name === 'fflate') return { strFromU8, strToU8, zipSync: (...args) => { packs++; return zipSync(...args) } }
+    if (name === './export.ts') return { declaredSkinPlatform }
     if (name === './skin.ts') return { SkinArchive: {
       open: (...args) => { opens++; return SkinArchive.open(...args) },
       fromFiles: (...args) => SkinArchive.fromFiles(...args),
@@ -191,8 +193,8 @@ test('preview refresh reuses decoded BDA animations and preserves playback until
   }), 'bda')
   const appState = { archive }
   let selectedPath = 'light/skin/port/animationConfig'
-  const context = vm.createContext({ appState, preview, theme: { value: 'light' }, orientation: { value: 'port' }, bdaConfigPath: () => selectedPath,
-    decodeBdaAnimation: bytes => { decodes++; return { bytes } } })
+  const context = vm.createContext({ appState, preview, theme: { value: 'light' }, orientation: { value: 'port' }, bdaEditor: { bdaConfigPath: () => selectedPath,
+      decodeBdaAnimation: bytes => { decodes++; return { bytes } } } })
   vm.runInContext(ts.transpile(`${cache.getText(source)}\nfunction update() { ${statements.slice(start, end).map(node => node.getText(source)).join('\n')} }`, { target: ts.ScriptTarget.ES2022 }), context)
   context.update()
   preview.startedAt = 42

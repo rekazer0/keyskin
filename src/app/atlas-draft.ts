@@ -15,7 +15,7 @@ export type AtlasDraftSnapshot = {
   ssfSlice?: TileSlice
 }
 
-export function cloneTileSlice(slice?: TileSlice): TileSlice | undefined {
+function cloneTileSlice(slice?: TileSlice): TileSlice | undefined {
   if (!slice) return
   return {
     index: slice.index,
@@ -24,7 +24,7 @@ export function cloneTileSlice(slice?: TileSlice): TileSlice | undefined {
   }
 }
 
-export function sameTileSlice(a?: TileSlice, b?: TileSlice): boolean {
+function sameTileSlice(a?: TileSlice, b?: TileSlice): boolean {
   if (!a || !b) return a === b
   return a.index === b.index
     && a.source.every((value, index) => value === b.source[index])
