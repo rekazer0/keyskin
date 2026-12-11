@@ -115,7 +115,7 @@ export async function loadArchive(
   appState.aiDesignConversation = []
   aiDesignStatus.textContent = ""
   aiDesignPanel.dataset.state = "idle"
-  aiWorkspace?.setAiDesignDraft(undefined)
+  aiWorkspace?.clearAiDesignVariants()
   appState.aiChatController?.clear()
   aiSessions.hidden = true
   aiNewSession.setAttribute("aria-expanded", "false")

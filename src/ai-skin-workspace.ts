@@ -21,7 +21,7 @@ export type AiSkinDraftChange = AiSkinTextDraft | AiSkinImageDraft
 
 const defaultLimits: AiSkinWorkspaceLimits = {
   maxChangedFiles: 8,
-  maxReadChars: 40_000,
+  maxReadChars: 16_000,
   maxTotalChars: 2_000_000,
 }
 
@@ -121,6 +121,32 @@ export class AiSkinWorkspace {
     if (!document.set(section, key, value)) return "unchanged"
     this.applyMutation(file, document.toString())
     return created ? "created" : "updated"
+  }
+
+  setIniValues(
+    path: string,
+    changes: readonly { section: string; key: string; value: string }[],
+  ): { created: number; updated: number; unchanged: number } {
+    const file = this.requireFile(path)
+    if (file.syntax !== "ini") throw new Error("该工具只能修改 INI 配置")
+    this.requireRead(path)
+    const document = IniDocument.parse(file.text)
+    const existing = new Set(document.sections())
+    let created = 0
+    let updated = 0
+    let unchanged = 0
+    for (const { section, key, value } of changes) {
+      if (/\r|\n|\[|\]/.test(section)) throw new Error("配置节名称无效")
+      singleLine("配置键", key, 512)
+      singleLine("配置值", value)
+      if (section && !existing.has(section)) throw new Error(`配置节不存在：${section}`)
+      const isNew = document.get(section, key) === undefined
+      if (!document.set(section, key, value)) unchanged += 1
+      else if (isNew) created += 1
+      else updated += 1
+    }
+    if (created || updated) this.applyMutation(file, document.toString())
+    return { created, updated, unchanged }
   }
 
   removeIniValue(path: string, section: string, key: string): boolean {
@@ -228,6 +254,40 @@ export class AiSkinWorkspace {
     if (next === file.text) return "unchanged"
     this.applyMutation(file, next)
     return created ? "created" : "updated"
+  }
+
+  /** Applies multiple JSON path writes in one parse/serialize pass. */
+  setJsonValues(
+    path: string,
+    changes: readonly { pointer: string; valueJson: string }[],
+  ): { created: number; updated: number; unchanged: number } {
+    const file = this.requireFile(path)
+    this.requireRead(path)
+    const root = this.jsonRoot(path)
+    let created = 0
+    let updated = 0
+    let unchanged = 0
+    for (const { pointer, valueJson } of changes) {
+      const found = jsonSlot(root, pointer)
+      if (!found || found.key === undefined) throw new Error(`JSON 路径无效：${pointer}`)
+      const parent = found.parent as Record<string, unknown>
+      if (Array.isArray(parent) && !Object.hasOwn(parent, found.key)) throw new Error(`数组下标不存在：${pointer}`)
+      let value: unknown
+      try {
+        value = JSON.parse(valueJson)
+      } catch {
+        throw new Error("valueJson 不是有效 JSON")
+      }
+      const isNew = !Object.hasOwn(parent, found.key)
+      const previous = isNew ? undefined : JSON.stringify(parent[found.key])
+      parent[found.key] = value
+      if (!isNew && previous === JSON.stringify(value)) unchanged += 1
+      else if (isNew) created += 1
+      else updated += 1
+    }
+    const next = JSON.stringify(root, null, 2)
+    if (next !== file.text) this.applyMutation(file, next)
+    return { created, updated, unchanged }
   }
 
   changes(): AiSkinTextDraft[] {

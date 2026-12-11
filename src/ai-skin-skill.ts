@@ -25,12 +25,12 @@ const INI_SKILL = `## 皮肤格式技能（BDI/BDS）
 2. 按上面的规则换算出样式节名，用 read_ini_sections 直接读取样式表中的这些节（样式表很大时不要分页通读）。
 3. 找到真正提供目标字段（SHOW、颜色、字体…）的那个节再修改；画布上看到的文字或图标要先在样式节里找到来源。
 4. 样式节可能被多个按键、多个面板共享（拼音与英文 9 键常共用字母样式）。修改前在当前布局中确认还有哪些按键引用同一节，在总结里说明受影响的按键，并提醒可能影响其他面板；需要只改一处时，可用 add_ini_section 复制出新的 STYLEn 并改该按键的引用。
-5. 改完复读被改的节确认结果。`
+5. 修改多个键或样式时，优先用 set_ini_values 一次批量写入；确认返回状态无误即可，不要逐节重复复读。`
 
 const BDA_SKILL = `## 皮肤格式技能（BDA）
 - 当前面板的 appearanceConfig 是一个 JSON 文件，按键、候选栏以及 imageStyles / textStyles / colorStyles 样式表都在同一个文件里。
 - 按键通过样式引用（type 为 image/text/color，key 为样式表中的序号）指向样式；按键显示文字、字体、颜色要到被引用的 textStyles / colorStyles 条目中修改，不要改按键的动作字段。
-- 用 read_project_file 读取后，用 replace_project_text 做唯一、精确的小片段替换；同一样式可能被多个按键共享，需在总结中说明影响范围。`
+- 优先用 read_json_paths 定位需要改动的样式条目（例如 textStyles/N、colorStyles/N），再用 set_json_values / set_json_value 修改；仅在路径不便表达时再用 read_project_file + replace_project_text 做精确小片段替换。同一样式可能被多个按键共享，需在总结中说明影响范围。`
 
 // 规则须与 ssf/ssf-parts.ts、ssf/ssf-keymap.ts 的实际解析保持一致。
 const SSF_SKILL = `## 皮肤格式技能（搜狗 SSF）
@@ -57,8 +57,7 @@ const SSF_SKILL = `## 皮肤格式技能（搜狗 SSF）
 ### 推荐工作流
 1. 用 read_ini_sections 读取目标按键类，按上面的规则找到真正提供背景、前景或颜色的段，再读取那个段。
 2. 共享段（默认背景、TextStyle）会影响同类的所有按键；只改一个键时，用 add_ini_section 复制出新段（如 SMA_Key_A），再让该按键类的 BG_IMAGES 指向它，或把 TEXT_COLOR 写进按键类自己的节。
-3. 图片颜色要改像素时，按段里的文件名用 view_image / recolor_image 修改对应 PNG。
-4. 改完复读被改的节确认结果，在总结中说明影响范围。`
+3. 图片颜色要改像素时，按段里的文件名用 view_image / recolor_image / recolor_images 修改对应 PNG；多处 INI 修改优先用 set_ini_values 合并写入，确认返回无误即可，无需逐节复读。`
 
 const SXI_SKILL = `## 皮肤格式技能（SXI 手心皮肤）
 - 唯一数据源是 skin.json，按片段授权给你，路径形如 \`skin.json/<主题>/<段>/...\`（default 为浅色，night 为深色），全部是 JSON：
@@ -68,7 +67,7 @@ const SXI_SKILL = `## 皮肤格式技能（SXI 手心皮肤）
 - 当前选择里的配置节 KEYn 对应布局片段 keys 中 id 为 "n" 的按键，TIPn 对应 key_fix/n。
 - 样式引用：b.base_b=N 是背景样式 ss_1/N；b.base_f=[A,B,…] 每个数字 N 依次查 ss_1/N，再查 ss_1/⌊N/100⌋ 作为字体与颜色回退；b.base_o 是对应的偏移。
 - 样式条目字段：s_1 文字（text 显示文字，f_s 字号，f_w 字重，f_n 字体，c_normal / c_hl 常态 / 按下颜色，RRGGBB 或 AARRGGBB）；s_2 图片（normal / hl 为 \`图片名,切片序号\`）；s_3 边框（size、color）。
-- 工作流：在布局片段里找到按键的 b，再用 read_json_paths 直接读取样式片段的 ss_1/N（不要分页通读整张样式表），确认后用 set_json_value 改具体字段（例如 ss_1/118/s_1/c_normal）。样式可能被多个按键、多个面板共享，在总结里说明影响。
+- 工作流：在布局片段里找到按键的 b，再用 read_json_paths 直接读取样式片段的 ss_1/N（不要分页通读整张样式表），确认后用 set_json_values（多处）或 set_json_value（单处）改具体字段（例如 ss_1/118/s_1/c_normal）。样式可能被多个按键、多个面板共享，在总结里说明影响。
 - 不能新增或删除按键、样式条目与文件；图片像素用图片工具修改。`
 
 export function aiSkinSkill(format: ExportFormat): string {

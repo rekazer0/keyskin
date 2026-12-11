@@ -7,10 +7,10 @@ import { type ExportFormat, exportName } from "../export.ts"
 import type { BdaPlatform } from "../bda-platform.ts"
 import { skinPlatform } from "./document-context"
 import { appState } from "./state"
-import { element } from "../dom-element.ts"
+import { disclosure, element } from "../dom-element.ts"
 import { createIcon } from "../icons.ts"
 import { closeDialog } from "../motion"
-import { bindDialog } from "./ask"
+import { bindDialog } from "../dialog.ts"
 import { openResourceInventory, resourcePreflight } from "./resource-inventory"
 import { inspectSkin } from "../skin-preflight.ts"
 import { flushNumberInputWheel } from "../number-input-wheel.ts"
@@ -29,16 +29,13 @@ function setupFormatCheck() {
   const status = Object.assign(element("p", "ui-field-note"), { tabIndex: -1 })
   status.setAttribute("role", "status")
   const resources = element("p", "ui-field-note")
-  const details = element("details", "ui-disclosure")
-  const disclosure = element("summary", "ui-button")
-  disclosure.dataset.variant = "quiet"
+  const list = element("ul")
+  list.setAttribute("role", "list")
+  const details = disclosure("", list)
   const disclosureLabel = element("span")
   const total = element("span", "ui-badge")
   total.dataset.variant = "pill"
-  disclosure.append(createIcon("chevron-right", 14), disclosureLabel, total)
-  const list = element("ul")
-  list.setAttribute("role", "list")
-  details.append(disclosure, list)
+  details.querySelector("summary")!.append(disclosureLabel, total)
   const repair = Object.assign(element("button", "ui-button"), { type: "button", textContent: "一键修复", hidden: true })
   const inventory = Object.assign(element("button", "ui-button"), { type: "button", textContent: "查看资源清单" })
   inventory.dataset.variant = "quiet"
@@ -105,10 +102,6 @@ function setupFormatCheck() {
   repair.addEventListener("click", () => {
     const archive = appState.archive
     if (!archive || appState.fileOperationRunning) return
-    if (appState.aiDraftPreview) {
-      feedback("未执行修复：请先应用或取消 AI 草稿预览", "warn")
-      return
-    }
     try {
       const before = inspect(archive)
       if (!before.changes.length) {

@@ -1,3 +1,4 @@
+import { bytesToBase64 } from "./bytes.ts"
 import type { TileRect, TileSlice } from "./tiles.ts"
 
 export type AiSkinImageFile = {
@@ -11,7 +12,8 @@ export type AiSkinImageDraft = { path: string; syntax: "png"; before: Uint8Array
 
 type Rgb = [number, number, number]
 
-const MAX_VIEW_SIDE = 512
+const MAX_VIEW_SIDE = 384
+const MAX_VIEW_SLICES = 24
 const NEUTRAL_SATURATION = 0.15
 
 export function parseHexColor(value: string): Rgb {
@@ -76,9 +78,7 @@ export function tintPixels(data: Uint8ClampedArray, color: Rgb, preserveNeutral 
 }
 
 export function base64(bytes: Uint8Array): string {
-  let binary = ""
-  for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000))
-  return btoa(binary)
+  return bytesToBase64(bytes)
 }
 
 async function decode(bytes: Uint8Array): Promise<ImageBitmap> {
@@ -160,8 +160,17 @@ export class AiSkinImages {
     const averageColor = sum[3]
       ? sum.slice(0, 3).map((value) => Math.round(value / sum[3]).toString(16).padStart(2, "0")).join("").toUpperCase()
       : "透明"
+    const allSlices = slice === undefined ? this.slices(path) : undefined
+    const slices = allSlices && allSlices.length > MAX_VIEW_SLICES ? allSlices.slice(0, MAX_VIEW_SLICES) : allSlices
     return {
-      info: { path, imageSize: [image.width, image.height], rect: [x, y, width, height], averageColor, slices: slice === undefined ? this.slices(path) : undefined },
+      info: {
+        path,
+        imageSize: [image.width, image.height],
+        rect: [x, y, width, height],
+        averageColor,
+        slices,
+        ...(allSlices && allSlices.length > MAX_VIEW_SLICES ? { sliceCount: allSlices.length, slicesTruncated: true } : {}),
+      },
       png: base64(await encode(canvas)),
     }
   }
@@ -178,6 +187,36 @@ export class AiSkinImages {
     context.putImageData(region, x, y)
     this.current.set(path, await encode(canvas))
     return changed
+  }
+
+  async recolorMany(
+    path: string,
+    entries: readonly { slice?: number; color: string; preserveNeutral?: boolean }[],
+  ): Promise<{ slices: number; recoloredPixels: number; unchangedSlices: number[] }> {
+    const parsed = entries.map((entry) => ({
+      slice: entry.slice,
+      rgb: parseHexColor(entry.color),
+      preserveNeutral: entry.preserveNeutral ?? true,
+    }))
+    const image = await decode(this.bytes(path))
+    const regions = parsed.map((entry) => ({ ...entry, rect: this.rect(path, image, entry.slice) }))
+    const [canvas, context] = canvas2d(image.width, image.height)
+    context.drawImage(image, 0, 0)
+    let recoloredPixels = 0
+    const unchangedSlices: number[] = []
+    for (const entry of regions) {
+      const [x, y, width, height] = entry.rect
+      const region = context.getImageData(x, y, width, height)
+      const changed = tintPixels(region.data, entry.rgb, entry.preserveNeutral)
+      if (changed) {
+        context.putImageData(region, x, y)
+        recoloredPixels += changed
+      } else if (entry.slice !== undefined) {
+        unchangedSlices.push(entry.slice)
+      }
+    }
+    if (recoloredPixels) this.current.set(path, await encode(canvas))
+    return { slices: regions.length, recoloredPixels, unchangedSlices }
   }
 
   /** Draws a generated picture over the image or slice (cover fit); keepShape clips it to the original alpha. */

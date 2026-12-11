@@ -1,8 +1,8 @@
 import type { AiChatSnapshot } from "../ai-chat"
 import type { AiDesignConversation } from "../ai-design"
-import { bindListboxKeys, element, emptyState } from "../dom-element"
+import { actionButton, bindListboxKeys, element, emptyState, segmentedControl } from "../dom-element"
 import { createIcon } from "../icons"
-import { ask } from "./ask"
+import { confirmDeletion } from "./ask"
 import { aiNewSession, aiSessionCreate, aiSessionList, aiSessions, aiSessionsClose, aiDesignPanel, aiDesignStatus } from "./dom"
 import { appState } from "./state"
 import { ensureAiChat, syncAiDesignControls } from "./ai-panel"
@@ -74,7 +74,7 @@ export function recordAiApplication(files: number): void {
 }
 
 function selectSession(id: string): void {
-  if (appState.aiDesignBusy || appState.aiDesignDraft || id === appState.aiSessionId) return
+  if (appState.aiDesignBusy || appState.aiDesignVariants || id === appState.aiSessionId) return
   const session = appState.aiSessions.find((item) => item.id === id)
   if (!session) return
   saveSession()
@@ -96,7 +96,7 @@ function closeSessions(): void {
 }
 
 export function syncAiSessionControls(): void {
-  const disabled = appState.aiDesignBusy || Boolean(appState.aiDesignDraft)
+  const disabled = appState.aiDesignBusy || Boolean(appState.aiDesignVariants)
   aiSessionCreate.disabled = disabled
   const clear = aiSessions.querySelector<HTMLButtonElement>("[data-session-clear]")
   if (clear) clear.disabled = disabled || appState.aiSessions.length < 2
@@ -104,34 +104,27 @@ export function syncAiSessionControls(): void {
 }
 
 export function wireAiSessions(): void {
-  const filters = element("div", "ui-segmented")
-  filters.dataset.fill = ""
-  filters.setAttribute("aria-label", "历史筛选")
-  for (const [value, label] of [["all", "全部"], ["applied", "已应用"]]) {
-    const button = Object.assign(element("button"), { type: "button", textContent: label })
-    button.dataset.sessionFilter = value
-    button.setAttribute("aria-pressed", String(value === "all"))
-    button.addEventListener("click", () => {
-      for (const item of filters.children) item.setAttribute("aria-pressed", String(item === button))
-      renderSessions()
-    })
-    filters.append(button)
+  const filters = segmentedControl(
+    [{ value: "all", label: "全部" }, { value: "applied", label: "已应用" }],
+    { label: "历史筛选", value: "all", fill: true, onSelect: () => renderSessions() },
+  )
+  for (const button of filters.querySelectorAll<HTMLButtonElement>("button")) {
+    button.dataset.sessionFilter = button.dataset.segmentValue!
   }
   aiSessionList.before(filters)
-  const clear = Object.assign(element("button", "ui-button"), { type: "button", textContent: "清理记录" })
-  clear.dataset.variant = "quiet"
-  clear.prepend(createIcon("trash-2", 14))
-  clear.dataset.sessionClear = ""
-  clear.addEventListener("click", () => {
-    if (appState.aiDesignBusy || appState.aiDesignDraft) return
-    void ask({ title: "清理 AI 历史？", detail: "保留当前会话，其余记录将从本次会话中移除，此操作无法撤销", actions: [
-      { value: "cancel", label: "取消" }, { value: "clear", label: "清理记录", variant: "danger" },
-    ] }).then(choice => {
-      if (choice !== "clear" || appState.aiDesignBusy || appState.aiDesignDraft) return
-      appState.aiSessions = appState.aiSessions.filter(session => session.id === appState.aiSessionId)
-      renderSessions()
-    })
+  const clear = actionButton("清理记录", {
+    icon: "trash-2",
+    variant: "quiet",
+    onClick: () => {
+      if (appState.aiDesignBusy || appState.aiDesignVariants) return
+      void confirmDeletion("清理 AI 历史？", "保留当前会话，其余记录将从本次会话中移除，此操作无法撤销", "清理记录").then(confirmed => {
+        if (!confirmed || appState.aiDesignBusy || appState.aiDesignVariants) return
+        appState.aiSessions = appState.aiSessions.filter(session => session.id === appState.aiSessionId)
+        renderSessions()
+      })
+    },
   })
+  clear.dataset.sessionClear = ""
   const footer = element("footer")
   footer.append(clear)
   aiSessionList.after(footer)
@@ -159,7 +152,7 @@ export function wireAiSessions(): void {
   })
   bindListboxKeys(aiSessionList, (item) => selectSession(item.dataset.session!))
   aiSessionCreate.addEventListener("click", () => {
-    if (appState.aiDesignBusy || appState.aiDesignDraft) return
+    if (appState.aiDesignBusy || appState.aiDesignVariants) return
     saveSession()
     appState.aiChatController?.clear()
     addSession()

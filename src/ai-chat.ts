@@ -99,6 +99,7 @@ function configureAppearance(chat: DeepChat): void {
   const text = "var(--text)"
   const muted = "var(--tertiary)"
   const secondary = "var(--secondary)"
+  const panel = "var(--material-panel)"
   const control = "var(--control)"
   const sunken = "var(--material-content)"
   const line = "var(--line)"
@@ -131,7 +132,7 @@ function configureAppearance(chat: DeepChat): void {
   chat.inputAreaStyle = {
     width: "auto",
     alignSelf: "end",
-    margin: "0 16px 16px",
+    margin: "0 var(--_chat-right) var(--_chat-bottom) var(--_chat-left)",
     border: "0",
     backgroundColor: "transparent",
     boxShadow: "none",
@@ -139,16 +140,16 @@ function configureAppearance(chat: DeepChat): void {
   // The box grows with its text and its top edge drags it taller; the bottom band holds the model picker
   // (overlaid from the panel) and the send button.
   chat.textInput = {
-    placeholder: { text: "描述想改的地方，例如：把回车键换成亮青色…", style: { color: muted } },
+    placeholder: { text: "想改哪里？", style: { color: muted } },
     characterLimit: 8_000,
     styles: {
-      text: { color: text, fontSize: sm, lineHeight: "1.6", padding: "12px 12px 0",
+      text: { color: text, fontSize: "var(--_chat-input-font, var(--font-size-sm))", lineHeight: "1.5", padding: "var(--_chat-input-padding)",
         boxSizing: "border-box", minHeight: "var(--ai-chat-input-min-height)", maxHeight: "var(--ai-chat-input-max-height)", overflowY: "auto" },
       container: {
         width: "100%", boxSizing: "border-box", margin: "0", paddingBottom: "var(--ai-chat-input-footer)",
         height: "auto", maxHeight: "none", overflow: "hidden",
-        border: `1px solid ${lineStrong}`, borderRadius: radiusLg, backgroundColor: control,
-        boxShadow: "var(--shadow-sm)",
+        border: `1px solid ${lineStrong}`, borderRadius: "var(--_chat-input-radius, var(--radius-lg))", backgroundColor: "var(--_composer-surface, var(--control))",
+        boxShadow: "var(--_chat-input-shadow, var(--shadow-sm))",
       },
       focus: { borderColor: secondary },
     },
@@ -159,6 +160,7 @@ function configureAppearance(chat: DeepChat): void {
   // conversation keeps its voice. The reference is a task timeline — steps and
   // reasoning as quiet left-aligned rows, no chat bubbles around prose.
   chat.auxiliaryStyle = `
+    :where(:focus, :focus-visible) { outline: none; }
     #chat-view { grid-template-rows: minmax(0, 1fr) auto; }
     #messages { min-height: 0; }
     .outer-message-container { padding: 0 16px; }
@@ -168,41 +170,46 @@ function configureAppearance(chat: DeepChat): void {
     .ai-run-holder .message-bubble { max-width: 100%; padding: 0; border: 0;
       border-radius: 0; background: transparent; box-shadow: none; color: ${text}; }
 
-    .intro-panel { position: static; flex-direction: column; justify-content: flex-start;
+    .intro-panel { position: static; display: flex; flex-direction: column; justify-content: center;
       box-sizing: border-box; width: 100%; height: auto; min-height: 100%; margin: 0; }
-    .ai-welcome { display: grid; gap: var(--space-sm); box-sizing: border-box; width: 100%;
-      padding: var(--space-xl) var(--space-lg); text-align: left; color: ${text}; }
-    .ai-welcome h2 { margin: 0; font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); }
+    .ai-welcome { display: grid; gap: var(--space-xl); box-sizing: border-box; width: 100%; max-width: 400px;
+      margin: auto; padding: var(--space-xl) var(--space-lg); text-align: left; color: ${text}; }
+    .ai-welcome-head { display: grid; gap: var(--space-md); }
+    .ai-welcome-mark { display: grid; place-items: center; width: 40px; height: 40px;
+      border-radius: ${radiusLg}; background: ${accentSoft}; color: ${accent}; }
+    .ai-welcome-mark svg { display: block; width: var(--icon-size-lg); height: var(--icon-size-lg); }
+    .ai-welcome-copy { display: grid; gap: var(--space-xs); }
+    .ai-welcome h2 { margin: 0; font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); line-height: 1.3; }
     .ai-welcome p { margin: 0; color: ${secondary}; font-size: ${sm}; line-height: 1.6; }
-    .ai-welcome h3 { margin: var(--space-md) 0 0; font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); }
+    .ai-welcome-group { display: grid; gap: var(--space-sm); }
+    .ai-welcome h3 { margin: 0; color: ${muted}; font-size: ${xs}; font-weight: var(--font-weight-medium); }
     .ai-suggestions { display: grid; gap: var(--space-sm); }
-    .ai-suggestions[data-layout="grid"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .ai-suggestions[data-layout="chips"] { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
-    .ai-suggestions button { display: grid; gap: var(--space-2xs); min-width: 0; padding: var(--space-sm);
+    .ai-suggestions button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+      gap: var(--space-md); min-width: 0; padding: var(--space-sm) var(--space-md);
       font: inherit; text-align: left; color: ${text}; background: ${control};
-      border: 1px solid ${line}; border-radius: ${radiusLg}; cursor: pointer;
-      transition: background-color ${fast}, border-color ${fast}; }
-    .ai-suggestions[data-layout="chips"] button { padding: var(--space-xs) var(--space-sm); background: ${sunken}; border-color: transparent; border-radius: ${radiusFull}; }
-    .ai-suggestions strong { font-size: ${sm}; font-weight: var(--font-weight-semibold); }
-    .ai-suggestions button > span:not(.ai-keys) { color: ${secondary}; font-size: ${xs}; }
-    [data-palette="neon"] { --_key: var(--ai-neon-key); --_ink: var(--ai-neon-ink); --_accent: var(--ai-neon-accent); }
-    [data-palette="cream"] { --_key: var(--ai-cream-key); --_ink: var(--ai-cream-ink); --_accent: var(--ai-cream-accent); }
-    [data-palette="glass"] { --_key: var(--ai-glass-key); --_ink: var(--ai-glass-ink); --_accent: var(--ai-glass-accent); }
-    [data-palette="gold"] { --_key: var(--ai-gold-key); --_ink: var(--ai-gold-ink); --_accent: var(--ai-gold-accent); }
-    [data-palette="matcha"] { --_key: var(--ai-matcha-key); --_ink: var(--ai-matcha-ink); --_accent: var(--ai-matcha-accent); }
-    [data-palette="typewriter"] { --_key: var(--ai-typewriter-key); --_ink: var(--ai-typewriter-ink); --_accent: var(--ai-typewriter-accent); }
-    .ai-keys { display: flex; align-items: center; justify-content: center; gap: var(--space-xs); padding: var(--space-sm) 0;
-      margin-bottom: var(--space-xs); border-radius: ${radiusMd}; background: color-mix(in srgb, var(--_key) 78%, var(--_accent)); }
-    .ai-keys kbd { display: grid; place-items: center; width: var(--space-xl); height: var(--space-xl); border-radius: ${radiusSm};
-      background: var(--_key); color: var(--_ink); box-shadow: 0 2px 0 color-mix(in srgb, var(--_ink) 25%, transparent);
-      font: var(--font-weight-medium) var(--font-size-sm) var(--font-mono); }
-    .ai-keys kbd:last-child { width: var(--space-2xl); background: var(--_accent); color: var(--_key); }
+      border: 1px solid ${line}; border-radius: ${radiusLg}; cursor: default;
+      transition: background-color ${fast}, border-color ${fast}, transform ${fast}; }
+    .ai-suggestion-icon { display: grid; place-items: center; width: var(--control-height-lg); height: var(--control-height-lg);
+      border-radius: ${radiusMd}; background: ${sunken}; color: ${secondary};
+      transition: background-color ${fast}, color ${fast}; }
+    .ai-suggestion-icon svg { display: block; width: var(--icon-size-md); height: var(--icon-size-md); }
+    .ai-suggestion-copy { display: grid; gap: var(--space-2xs); min-width: 0; }
+    .ai-suggestion-copy strong { font-size: ${sm}; font-weight: var(--font-weight-medium); color: ${text};
+      transition: color ${fast}; }
+    .ai-suggestion-copy span { color: ${muted}; font-size: ${xs}; line-height: 1.4; }
+    .ai-suggestion-arrow { display: grid; place-items: center; color: ${muted}; opacity: 0.5;
+      transition: color ${fast}, opacity ${fast}, transform ${fast}; }
+    .ai-suggestion-arrow svg { display: block; width: var(--icon-size-sm); height: var(--icon-size-sm); }
     @media (hover: hover) {
-      .ai-suggestions button:hover { border-color: ${line}; background: ${accentSoft}; }
-      .ai-suggestions button:hover strong { color: ${accent}; }
+      .ai-suggestions button:hover {
+        border-color: color-mix(in srgb, ${accent} 24%, ${line});
+        background: color-mix(in srgb, ${accentSoft} 55%, ${control});
+      }
+      .ai-suggestions button:hover .ai-suggestion-icon { background: ${accentSoft}; color: ${accent}; }
+      .ai-suggestions button:hover .ai-suggestion-copy strong { color: ${accent}; }
+      .ai-suggestions button:hover .ai-suggestion-arrow { color: ${accent}; opacity: 1; transform: translate(1px, -1px); }
     }
-    .ai-suggestions button:active { background: color-mix(in srgb, ${text} 10%, transparent); }
-    .ai-suggestions button:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
+    .ai-suggestions button:active { background: color-mix(in srgb, ${text} 8%, ${control}); transform: scale(0.99); }
 
     /* A pending draft replaces the composer until it is applied or discarded. */
     :host([data-draft]) #input { display: none; }
@@ -213,7 +220,6 @@ function configureAppearance(chat: DeepChat): void {
       margin: 0; padding: 4px 0; border: 0; background: none; font: inherit;
       color: ${muted}; cursor: default; text-align: left; }
     @media (hover: hover) { .ai-run-head:hover { color: ${secondary}; } }
-    .ai-run-head:focus-visible { outline: 0; box-shadow: var(--focus-ring); border-radius: ${radiusSm}; }
     .ai-run-spark { display: grid; place-items: center; width: 16px; height: 16px; color: ${accent}; }
     .ai-run-spark svg { width: 14px; height: 14px; }
     .ai-run-label { font-size: ${sm}; font-variant-numeric: tabular-nums; }
@@ -240,7 +246,6 @@ function configureAppearance(chat: DeepChat): void {
     .ai-run-think > summary::-webkit-details-marker { display: none; }
     .ai-run-think > summary::before { content: "▸ "; }
     .ai-run-think[open] > summary::before { content: "▾ "; }
-    .ai-run-think > summary:focus-visible { outline: 0; box-shadow: var(--focus-ring); border-radius: ${radiusSm}; }
     .ai-run-think-text { max-height: 240px; margin: 4px 0 0; overflow: auto;
       padding: 0 0 0 12px; border-left: 1px solid ${line};
       color: ${muted}; font-family: ${mono}; font-size: ${xs}; line-height: 1.7;
@@ -263,7 +268,6 @@ function configureAppearance(chat: DeepChat): void {
 
     /* The visible composer action is a native KeySkin button outside the shadow root. */
     .input-button[role="button"] { visibility: hidden; }
-    #text-input:focus-visible { outline: none; }
     /* Pasted / dropped attachments sit above the text, inside the composer. */
     #text-input-container { flex-wrap: wrap; transition: border-color ${fast}, box-shadow ${fast}; }
     .ai-attachments { display: flex; flex: 0 0 100%; flex-wrap: wrap; gap: 6px; box-sizing: border-box; padding: 12px 12px 0; }
@@ -276,7 +280,6 @@ function configureAppearance(chat: DeepChat): void {
     .ai-attachment button { display: grid; place-items: center; width: 20px; height: 20px; padding: 0;
       border: 0; border-radius: ${radiusSm}; background: none; color: ${muted}; font: inherit; cursor: default; }
     @media (hover: hover) { .ai-attachment button:hover { color: ${text}; background: ${hover}; } }
-    .ai-attachment button:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
     #text-input-container[data-dropping] { border-color: ${accent} !important; }
 
     /* Top-edge grip: the composer is anchored to the bottom, so it grows upward. */
@@ -287,16 +290,34 @@ function configureAppearance(chat: DeepChat): void {
       transition: opacity ${fast}; }
     #text-input-container:hover .ai-resize::after, .ai-resize:focus-visible::after,
     .ai-resize[data-dragging]::after { opacity: 1; }
-    .ai-resize:focus-visible { outline: none; }
     #text-input:empty::before { font-weight: 400; }
     #scroll-button { padding: 8px; border: 1px solid ${line}; border-radius: ${radiusFull};
       background: ${control}; box-shadow: var(--shadow-md); }
     #scroll-button svg { width: 12px; height: 12px; color: ${secondary}; }
 
     @media (max-width: 760px) {
+      :host {
+        --_composer-surface: ${panel};
+        --_chat-input-font: var(--font-size-chat-input);
+        --_chat-input-radius: var(--radius-xl);
+        --_chat-input-shadow: none;
+      }
       .ai-resize { display: none; }
-      .ai-welcome { padding-block: var(--space-md); }
-      .ai-suggestions[data-layout="chips"] button { align-items: center; min-height: var(--control-height-lg); }
+      .ai-welcome { max-width: none; margin: auto 0 0; padding: 0; }
+      .ai-welcome :is(.ai-welcome-head, h3, .ai-suggestion-arrow, .ai-suggestion-copy > span) { display: none; }
+      .ai-suggestions { display: flex; overflow-x: auto; scrollbar-width: none;
+        padding: var(--space-xs) var(--_chat-right) var(--space-xs) var(--_chat-left); }
+      .ai-suggestions button { display: flex; flex: none; gap: var(--space-xs); min-height: var(--control-height-lg);
+        padding: 0 var(--space-sm); background: transparent; border-radius: ${radiusFull}; }
+      .ai-suggestion-icon { width: auto; height: auto; background: transparent; }
+      .ai-suggestions button:hover .ai-suggestion-icon { background: transparent; }
+      .outer-message-container { padding-inline: var(--_chat-left) var(--_chat-right); }
+      .ai-run-head, .ai-run-think > summary { min-height: var(--control-height-lg); }
+      .ai-run-think > summary { align-content: center; }
+      #scroll-button { min-width: var(--control-height-lg); min-height: var(--control-height-lg); }
+      .ai-attachments { flex-wrap: nowrap; overflow-x: auto; padding: var(--space-xs) var(--space-sm) 0; }
+      .ai-attachment { flex: none; height: var(--control-height-lg); }
+      .ai-attachment button { flex: none; min-width: var(--control-height-lg); min-height: var(--control-height-lg); }
     }
 
     @media (prefers-reduced-motion: reduce) {

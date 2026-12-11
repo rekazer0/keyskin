@@ -100,12 +100,6 @@ export class Preview {
   }
   joinedSelection = false
   selected = new Set<string>()
-  /**
-   * Sections touched by an unconfirmed AI draft. Drawn in the selection orange
-   * so the canvas shows what a pending change would affect before it is
-   * committed.
-   */
-  private draftSections = new Set<string>()
   private pressed?: { section: string; timeout: number }
   mobileMultiSelect = false
   selectionAnchor?: string
@@ -343,19 +337,6 @@ export class Preview {
   /** Settles once the render already in flight (if any) has drawn the canvas. */
   rendered(): Promise<void> {
     return this.renderInFlight.catch(() => undefined)
-  }
-
-  /** Marks (or clears) the keys a pending AI draft would change. */
-  setDraftSections(sections: readonly string[]): void {
-    const next = new Set(sections)
-    if (next.size === this.draftSections.size && [...next].every((section) => this.draftSections.has(section))) return
-    this.draftSections = next
-    void this.draw()
-  }
-
-  itemDrafted(item: PreviewItem): boolean {
-    if (!this.draftSections.size) return false
-    return item.sections.some((section) => this.draftSections.has(section))
   }
 
   setResolver(resolver?: VisualResolver): void {

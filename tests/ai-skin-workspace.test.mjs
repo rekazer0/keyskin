@@ -49,3 +49,28 @@ test('JSON path tools read and edit single values inside large JSON files', () =
   assert.throws(() => workspace.setJsonValue('skin.json/default/s_port', 'keys/0/id', '{'), /有效 JSON/)
   assert.deepEqual(JSON.parse(workspace.changes()[0].after).ss_1['118'].s_1, { c_normal: 'FF0000', c_hl: '00FF00' })
 })
+
+test('batch INI and JSON writes apply multiple updates in one pass', () => {
+  const css = '[STYLE1]\nSHOW=A\nNM_COLOR=111111\n[STYLE2]\nNM_COLOR=222222\n'
+  const json = JSON.stringify({ ss_1: { 1: { s_1: { c_normal: '111111' } }, 2: { s_1: { c_normal: '222222' } } } }, null, 2)
+  const workspace = new AiSkinWorkspace([
+    { path: 'default.css', syntax: 'ini', text: css },
+    { path: 'skin.json/default/s_port', syntax: 'json', text: json },
+  ])
+  workspace.readIniSections('default.css', ['STYLE1', 'STYLE2'])
+  assert.deepEqual(workspace.setIniValues('default.css', [
+    { section: 'STYLE1', key: 'NM_COLOR', value: 'AA0000' },
+    { section: 'STYLE1', key: 'HL_COLOR', value: 'BB0000' },
+    { section: 'STYLE2', key: 'NM_COLOR', value: '222222' },
+  ]), { created: 1, updated: 1, unchanged: 1 })
+  workspace.readJsonPaths('skin.json/default/s_port', ['ss_1/1/s_1', 'ss_1/2/s_1'])
+  assert.deepEqual(workspace.setJsonValues('skin.json/default/s_port', [
+    { pointer: 'ss_1/1/s_1/c_normal', valueJson: '"AA0000"' },
+    { pointer: 'ss_1/2/s_1/c_hl', valueJson: '"BB0000"' },
+    { pointer: 'ss_1/2/s_1/c_normal', valueJson: '"222222"' },
+  ]), { created: 1, updated: 1, unchanged: 1 })
+  const [iniDraft, jsonDraft] = workspace.changes()
+  assert.match(iniDraft.after, /NM_COLOR=AA0000/)
+  assert.match(iniDraft.after, /HL_COLOR=BB0000/)
+  assert.equal(JSON.parse(jsonDraft.after).ss_1['2'].s_1.c_hl, 'BB0000')
+})

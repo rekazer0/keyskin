@@ -416,6 +416,12 @@ export const aiDesignThinking = $("#ai-design-thinking") as HTMLSelectElement
 
 export const aiDesignIntensity = $("#ai-design-intensity") as HTMLSelectElement
 
+export const aiDesignOptions = $("#ai-design-options")
+
+export const aiDesignOptionsOpen = $("#ai-design-options-open") as HTMLButtonElement
+
+export const aiDesignOptionsSheet = $("#ai-design-options-sheet") as HTMLDialogElement
+
 export const aiDesignScope = $("#ai-design-scope") as HTMLButtonElement
 
 export const aiContextKey = $("#ai-context-key")
@@ -427,8 +433,6 @@ export const aiDraftPanel = $("#ai-draft-panel") as HTMLElement
 export const aiDraftSummary = $("#ai-draft-summary") as HTMLElement
 
 export const aiDraftFiles = $("#ai-draft-files") as HTMLElement
-
-export const aiDraftApply = $("#ai-draft-apply") as HTMLButtonElement
 
 export const aiDraftCancel = $("#ai-draft-cancel") as HTMLButtonElement
 

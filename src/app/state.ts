@@ -8,7 +8,7 @@ import type { UnwatchFn } from "@tauri-apps/plugin-fs"
 import type { IniDocument } from "../ini.ts"
 import type { Change } from "../history.ts"
 import type { AtlasDraftSnapshot } from "./atlas-draft"
-import type { AiDraft } from "./types"
+import type { AiDesignVariants } from "./types"
 import type { ModelConfiguration } from "../model-settings.ts"
 import type { AiDesignConversation } from "../ai-design.ts"
 import type { AiChatController } from "../ai-chat.ts"
@@ -103,9 +103,7 @@ export const appState = {
   undoStack: [] as Change[],
   redoStack: [] as Change[],
   aiDesignConversationTarget: undefined as SkinArchive | undefined,
-  aiDesignDraft: undefined as AiDraft | undefined,
-  /** Draft changes written into the archive so the canvas shows them; kept out of undo history until accepted. */
-  aiDraftPreview: undefined as { target: SkinArchive; changes: Change[] } | undefined,
+  aiDesignVariants: undefined as AiDesignVariants | undefined,
   aiDesignBusy: false,
   savedModels: [] as ModelConfiguration[],
   savedImageModel: undefined as ModelConfiguration | undefined,

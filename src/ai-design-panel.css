@@ -8,6 +8,11 @@
  */
 
 #ai-design-panel:not([hidden]) {
+  --_chat-left: var(--space-lg);
+  --_chat-right: var(--space-lg);
+  --_chat-bottom: var(--space-lg);
+  --_chat-action-inset: var(--space-sm);
+  --_chat-input-padding: var(--space-md) var(--space-lg) var(--space-xs);
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
@@ -19,31 +24,25 @@
 }
 #ai-design-panel[hidden] { display: none; }
 
-#ai-design-panel :is(button, select, summary):focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-#ai-design-panel button:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
-
 /* —— 上下文条：模型这一轮能看到什么 —— */
 #ai-design-panel .ai-bar {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   padding: var(--space-sm) var(--space-lg);
   position: relative;
   border-bottom: 1px solid transparent;
 }
-#ai-design-panel .ai-context { display: flex; flex: 1; gap: 6px; min-width: 0; }
+#ai-design-panel .ai-context { display: flex; flex: 1; align-items: center; gap: var(--space-sm); min-width: 0; }
 #ai-design-panel .ai-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
   max-width: 100%;
-  height: 22px;
-  padding: 0 8px;
+  height: var(--control-height-sm);
+  padding: 0 var(--space-sm);
   overflow: hidden;
   border-radius: var(--radius-full);
   background: var(--material-content);
@@ -66,19 +65,25 @@
 /* 范围是唯一可点的标签：当前面板 ↔ 整个皮肤 */
 #ai-design-panel .ai-scope {
   flex: none;
-  border: 0;
-  font: inherit;
+  border: 1px solid var(--line);
+  background: var(--control);
+  color: var(--text);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-medium);
   cursor: default;
-  transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+  transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
 }
 #ai-design-panel .ai-scope::before { border-radius: var(--radius-sm); background: var(--secondary); }
-#ai-design-panel .ai-scope[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+#ai-design-panel .ai-scope[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
 #ai-design-panel .ai-scope[aria-pressed="true"]::before { background: var(--accent); }
+#ai-design-panel .ai-scope:active:not(:disabled) { transform: scale(0.96); }
 @media (hover: hover) {
-#ai-design-panel .ai-scope:hover:not(:disabled) { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
-#ai-design-panel .ai-scope[aria-pressed="true"]:hover:not(:disabled) { color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+#ai-design-panel .ai-scope:hover:not(:disabled) { border-color: var(--line-strong); color: var(--text); background: var(--hover); }
+#ai-design-panel .ai-scope[aria-pressed="true"]:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 36%, transparent); color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
 }
 
 #ai-design-panel:has(.ai-sessions:not([hidden]))::after {
@@ -139,11 +144,11 @@
 #ai-design-panel .ai-design-toolbar {
   position: absolute;
   z-index: 1;
-  inset-inline: calc(var(--space-lg) + var(--space-2xs) + var(--space-xs));
-  bottom: calc(var(--space-lg) + var(--space-2xs) + var(--space-xs));
+  inset-inline: calc(var(--_chat-left) + var(--_chat-action-inset)) calc(var(--_chat-right) + var(--_chat-action-inset));
+  bottom: calc(var(--_chat-bottom) + var(--_chat-action-inset));
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-xs);
   height: var(--control-height-lg);
   pointer-events: none;
 }
@@ -151,65 +156,63 @@
 #ai-design-send { flex: none; margin-inline-start: auto; }
 #ai-design-send [data-pen-icon="square"] { fill: currentColor; width: var(--icon-size-xs); height: var(--icon-size-xs); }
 #ai-design-chat[data-draft] + .ai-design-toolbar { display: none; }
+#ai-design-options-open,
+#ai-design-panel .ai-design-settings[hidden] { display: none; }
+#ai-design-panel .ai-design-toolbar > #ai-design-options {
+  display: flex;
+  gap: var(--space-xs);
+  align-items: center;
+  min-width: 0;
+}
+#ai-design-options > label:has(> select[hidden]) { display: none; }
+#ai-design-panel .ai-design-toolbar #ai-design-options > label:not(:has(> select[hidden])) { display: contents; }
+#ai-design-panel .ai-design-toolbar #ai-design-options > label > span { display: none; }
 #ai-design-panel .ai-design-toolbar select {
   max-width: 100%;
-  height: 26px;
-  padding: 0 24px 0 8px;
+  height: var(--control-height-md);
+  padding: 0 6px 0 var(--space-sm);
   border: 0;
   border-radius: var(--radius-sm);
   background-color: transparent;
   color: var(--secondary);
   font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
   text-overflow: ellipsis;
   /* Size to the chosen option, not the longest one, so the chevron hugs the label. */
   field-sizing: content;
   flex: none;
   min-width: 0;
   cursor: default;
+  transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 /* 模型名最长，空间不够时只有它收缩 */
 #ai-design-panel .ai-design-toolbar #ai-design-model { flex: 0 1 auto; }
-#ai-design-panel .ai-design-toolbar select:is(:focus, :focus-visible) { outline: none; }
+#ai-design-panel .ai-design-toolbar select:focus { outline: none; }
 @media (hover: hover) {
-#ai-design-panel .ai-design-toolbar select:hover:not(:disabled) { background-color: var(--material-content); color: var(--text); }
-}
-#ai-design-panel .ai-design-toolbar select[hidden],
-#ai-design-panel .ai-design-settings[hidden] { display: none; }
-#ai-design-panel .ai-design-settings {
-  height: 26px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--accent) 9%, transparent);
-  color: var(--accent);
-  font: 500 var(--font-size-xs) var(--font-ui);
-  cursor: default;
-}
-@media (hover: hover) {
-#ai-design-panel .ai-design-settings:hover { background: color-mix(in srgb, var(--accent) 15%, transparent); }
+#ai-design-panel .ai-design-toolbar select:hover:not(:disabled) { background-color: var(--hover); color: var(--text); }
 }
 
-/* —— 修改草稿：唯一需要用户做决定的地方 —— */
+/* —— 设计方向：3 个方向模式等待用户挑选一个后直接应用 —— */
 #ai-design-panel .ai-draft-panel:not([hidden]) {
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
   min-height: 0;
   max-height: 62%;
-  margin: 0 16px 16px;
+  margin: 0 var(--space-lg) var(--space-lg);
   overflow: hidden;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
   background: var(--material-panel);
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--text) 8%, transparent);
+  box-shadow: var(--shadow-md);
 }
 #ai-design-panel .ai-draft-head {
   display: flex;
   flex: none;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
-  padding: 12px 12px 8px;
+  gap: var(--space-sm);
+  padding: var(--space-md) var(--space-md) var(--space-sm);
 }
 #ai-design-panel .ai-draft-head h3 { flex: none; margin: 0; color: var(--text); font-size: var(--font-size-sm); font-weight: 600; }
 #ai-design-panel #ai-draft-summary { color: var(--secondary); font-size: var(--font-size-xs); }
@@ -231,56 +234,16 @@
   border-radius: var(--radius-md);
   background: var(--material-panel);
 }
-#ai-design-panel .ai-draft-files > li > details { padding: 8px 8px; }
-#ai-design-panel .ai-draft-file-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text);
-  font-size: var(--font-size-xs);
-  cursor: default;
-}
-#ai-design-panel .ai-draft-file-head > span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: var(--font-mono); }
-#ai-design-panel .ai-draft-file-head > em { flex: none; color: var(--tertiary); font: normal var(--font-size-xs) var(--font-mono); }
-#ai-design-panel .ai-draft-diff {
-  max-height: 200px;
-  margin: 6px 0 0;
-  padding: 6px 8px;
-  overflow: auto;
-  border-radius: var(--radius-sm);
-  background: var(--material-content);
-  color: var(--secondary);
-  font: var(--font-size-xs)/1.6 var(--font-mono);
-  white-space: pre;
-}
-#ai-design-panel .ai-draft-diff > ins { color: var(--state-ok); text-decoration: none; }
-#ai-design-panel .ai-draft-diff > del { color: var(--state-danger); text-decoration: none; }
-#ai-design-panel .ai-draft-images { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
-#ai-design-panel .ai-draft-images figure { margin: 0; padding: 6px; border-radius: var(--radius-sm); background: var(--material-content); text-align: center; }
-#ai-design-panel .ai-draft-images img { display: block; width: 100%; max-height: 140px; object-fit: contain; }
-#ai-design-panel .ai-draft-images figcaption { margin-top: 4px; color: var(--tertiary); font-size: var(--font-size-xs); }
-#ai-design-panel .ai-draft-full { margin-top: 6px; color: var(--secondary); font-size: var(--font-size-xs); }
-#ai-design-panel .ai-draft-full > summary { color: var(--accent); cursor: default; }
-#ai-design-panel .ai-draft-full h4 { margin: 12px 0 4px; font-size: var(--font-size-xs); }
-#ai-design-panel .ai-draft-full pre {
-  max-height: 240px;
-  margin: 0;
-  padding: 8px;
-  overflow: auto;
-  border-radius: var(--radius-sm);
-  background: var(--material-content);
-  font: var(--font-size-xs)/1.7 var(--font-mono);
-}
 
-/* 设计方向：先选一个，再进入逐文件审阅。 */
+/* 设计方向：点击任意方案直接应用。 */
 #ai-design-panel .ai-variant-card { overflow: hidden; }
 #ai-design-panel .ai-variant-select {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   width: 100%;
   min-height: 48px;
-  padding: 8px 12px;
+  padding: var(--space-sm) var(--space-md);
   border: 0;
   background: transparent;
   color: var(--text);
@@ -300,7 +263,7 @@
   color: var(--on-accent);
   font: 600 var(--font-size-xs) var(--font-mono);
 }
-#ai-design-panel .ai-variant-copy { display: grid; flex: 1; gap: 2px; min-width: 0; }
+#ai-design-panel .ai-variant-copy { display: grid; flex: 1; gap: var(--space-2xs); min-width: 0; }
 #ai-design-panel .ai-variant-copy strong { font-size: var(--font-size-sm); font-weight: 600; }
 #ai-design-panel .ai-variant-copy small { color: var(--secondary); font-size: var(--font-size-xs); }
 #ai-design-panel .ai-variant-note { margin: 0; padding: 0 12px 12px 40px; color: var(--secondary); font-size: var(--font-size-xs); line-height: 1.5; }
@@ -309,32 +272,15 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-md);
   position: relative;
   border-top: 1px solid transparent;
-  background: var(--material-content);
+  background: var(--material-panel);
 }
 #ai-design-panel .ai-draft-note { flex: 1; min-width: 0; margin: 0; color: var(--tertiary); font-size: var(--font-size-xs); line-height: 1.4; }
-#ai-design-panel .ai-draft-actions > button {
-  flex: none;
-  height: 28px;
-  padding: 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  background: var(--material-panel);
-  color: var(--text);
-  font: 500 var(--font-size-sm) var(--font-ui);
-  cursor: default;
-}
+#ai-design-panel .ai-draft-actions > button { flex: none; }
 #ai-design-panel .ai-draft-actions > .ai-draft-cancel { margin-left: auto; }
-@media (hover: hover) {
-#ai-design-panel .ai-draft-actions > button:hover:not(:disabled) { background: var(--hover); }
-}
-#ai-design-panel .ai-draft-actions > .ai-draft-apply { border-color: transparent; background: var(--accent); color: var(--on-accent); }
-@media (hover: hover) {
-#ai-design-panel .ai-draft-actions > .ai-draft-apply:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--text)); }
-}
 
 @container (max-width: 300px) {
   #ai-design-panel .ai-draft-note { display: none; }
@@ -346,11 +292,35 @@
 /* Phones: the panel shares half the screen with the canvas, so the frame gives
    every spare pixel to the conversation. */
 @media (max-width: 760px) {
-  #ai-design-panel .ai-bar { align-items: center; padding: var(--space-sm) var(--mobile-page-gutter) var(--space-2xs); }
-  #ai-design-panel .ai-context { align-items: center; }
-  #ai-design-panel .ai-scope { height: var(--control-height-lg); }
+  #ai-design-panel:not([hidden]) {
+    --_chat-left: max(var(--space-md), var(--safe-area-left));
+    --_chat-right: max(var(--space-md), var(--safe-area-right));
+    --_chat-bottom: max(var(--space-sm), var(--safe-area-bottom));
+    --_chat-action-inset: var(--space-xs);
+    --_chat-left-action: var(--control-height-lg);
+    --_chat-input-v-padding: calc(var(--space-md) + var(--space-2xs));
+    --_chat-input-padding: var(--_chat-input-v-padding) calc(var(--control-height-lg) + var(--space-sm)) var(--_chat-input-v-padding) calc(var(--_chat-left-action) + var(--space-sm));
+  }
+  #ai-design-panel:has(.ai-design-settings:not([hidden])) {
+    --_chat-left-action: calc(4 * var(--font-size-sm) + var(--space-xl));
+  }
+  #ai-design-panel .ai-bar { gap: 0; padding: 0 var(--_chat-right) 0 var(--_chat-left); border: 0; }
+  #ai-design-panel .ai-bar::after { display: none; }
+  #ai-design-panel .ai-chip { padding-inline: 0; background: transparent; }
+  #ai-design-panel .ai-scope { height: var(--control-height-lg); padding-inline: var(--space-sm); margin-inline-start: calc(-1 * var(--space-sm)); border-color: transparent; }
+  #ai-design-panel .ai-scope:not([aria-pressed="true"])::before { display: none; }
+  #ai-design-panel .ai-design-status { margin: 0 var(--_chat-right) var(--space-xs) var(--_chat-left); padding: var(--space-xs) var(--space-sm); }
   #ai-design-panel .ai-design-composer { min-height: 0; }
-  #ai-design-panel .ai-design-toolbar :is(select, .ai-design-settings) { height: var(--control-height-lg); }
+  #ai-design-panel .ai-design-toolbar > #ai-design-options { display: none; }
+  #ai-design-options-open:not([hidden]) { display: inline-flex; }
+  #ai-design-panel .ai-design-settings { min-width: var(--_chat-left-action); padding-inline: var(--space-sm); }
+  #ai-design-send { border-radius: var(--radius-full); }
+  #ai-design-options-sheet #ai-design-options { display: grid; gap: var(--space-sm); }
+  #ai-design-options-sheet .ui-dialog-header > .ui-icon-button,
+  #ai-design-panel .ai-sessions :is(.ui-segmented > button, .ui-list-item, footer > button) { min-height: var(--control-height-lg); }
+  #ai-design-options-sheet .ui-dialog-header > .ui-icon-button { min-width: var(--control-height-lg); }
+  #ai-design-panel .ai-sessions:not([hidden]) { padding: var(--space-sm) var(--_chat-right) var(--_chat-bottom) var(--space-md); overflow-y: auto; }
+  #ai-design-panel .ai-sessions #ai-session-list { min-height: var(--control-height-lg); }
   #ai-design-panel .ai-draft-actions > button { min-height: var(--control-height-lg); }
   #ai-design-panel .ai-design-composer:has(#ai-design-chat[data-draft]) { display: none; }
   #ai-design-panel .ai-draft-panel:not([hidden]) { flex: 1; max-height: none; margin: 0 var(--space-md) var(--space-sm); }
@@ -362,6 +332,10 @@
 
 @media (max-width: 760px) and (orientation: portrait) {
   :root[data-mobile-page="ai"] main > .workspace { visibility: hidden; pointer-events: none; }
+  :root:is([data-mobile-page="edit"], [data-mobile-page="ai"]) #ai-design-panel {
+    --_chat-left: var(--mobile-page-left);
+    --_chat-right: var(--mobile-page-right);
+  }
 }
 
 /* 弱分隔线独立绘制，不改变面板外形或控件尺寸。 */

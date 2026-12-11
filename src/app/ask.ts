@@ -139,10 +139,10 @@ export function ask(options: { title: string; prompt?: string; detail?: string; 
   }, { once: true }))
 }
 
-export async function confirmDeletion(title: string, detail = "删除后可撤销恢复。"): Promise<boolean> {
+export async function confirmDeletion(title: string, detail = "删除后可撤销恢复。", confirmLabel = "删除"): Promise<boolean> {
   if (document.querySelector('dialog[open][data-delete-confirmation]')) return false
   return await ask({ title, detail, deletion: true, actions: [
-    { value: "cancel", label: "取消" }, { value: "delete", label: "删除", variant: "danger" },
+    { value: "cancel", label: "取消" }, { value: "delete", label: confirmLabel, variant: "danger" },
   ] }) === "delete"
 }
 

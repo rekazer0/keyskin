@@ -7,30 +7,18 @@ import { type TileSlice } from "../tiles.ts"
 import { type BdaStyleRef } from "../bda.ts"
 
 
-/**
- * A finished AI run held for confirmation. Nothing reaches the archive until
- * the user applies it, so a draft can be discarded without side effects.
- */
-export type AiDraft = {
-  target: SkinArchive
-  changes: Change[]
-  drafts: AiSkinDraftChange[]
-  sections: string[]
-  conversation: AiDesignConversation
-  response: string
-  variants?: AiDraftVariant[]
-  excludedPaths?: Set<string>
-  excludedEdits?: Map<string, Set<string>>
-}
-
 export type AiDraftVariant = {
   id: string
   title: string
   changes: Change[]
   drafts: AiSkinDraftChange[]
-  sections: string[]
   conversation: AiDesignConversation
   response: string
+}
+
+export type AiDesignVariants = {
+  target: SkinArchive
+  variants: AiDraftVariant[]
 }
 
 export type StyleImagePickerTarget = {

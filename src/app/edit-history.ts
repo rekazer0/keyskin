@@ -7,7 +7,6 @@ import { flushSourceAutosave, scheduleSourceAutosave } from "./source-workspace-
 import { showError } from "./file-operations"
 import { keySoundBuffers, recordChange, mobilePortraitQuery, pendingSourcePaths, releaseKeySound } from "./canvas-interaction"
 import { saveArchive, currentExportFormat } from "./archive-io"
-import { aiWorkspace } from "./ai-workspace"
 import { type Change } from "../history.ts"
 import { insertedTextRange } from "../highlight.ts"
 import { IniDocument } from "../ini.ts"
@@ -94,7 +93,6 @@ export function updateHistoryButtons(): void {
 
 export function commitText(path: string, before: string, after: string, coalesce = false): void {
   if (!appState.archive || before === after) return
-  aiWorkspace?.acceptAiDraftPreview()
   appState.sourceHistoryHighlight = undefined
   appState.archive.setText(path, after)
   recordChange(appState.undoStack, { kind: "text", path, before, after }, numberInputGesture(), coalesce)
@@ -105,7 +103,6 @@ export function commitText(path: string, before: string, after: string, coalesce
 
 export function commitBytes(path: string, before: Uint8Array | undefined, after: Uint8Array): void {
   if (!appState.archive || before && before.length === after.length && before.every((byte, index) => byte === after[index])) return
-  aiWorkspace?.acceptAiDraftPreview()
   appState.archive.setBytes(path, after)
   recordChange(appState.undoStack, { kind: "bytes", path, before, after }, numberInputGesture())
   appState.redoStack = []
@@ -115,7 +112,6 @@ export function commitBytes(path: string, before: Uint8Array | undefined, after:
 
 export function commitBatch(changes: Change[]): void {
   if (!appState.archive || !changes.length) return
-  aiWorkspace?.acceptAiDraftPreview()
   for (const change of changes) {
     if (change.kind === "text") appState.archive.setText(change.path, change.after)
     else if (change.kind === "bytes") {
@@ -234,7 +230,6 @@ function refreshHistorySelection(): void {
 
 export function undo(): void {
   flushNumberInputWheel()
-  if (appState.aiDraftPreview) return aiWorkspace?.discardAiDesignDraft("已撤销 AI 草稿预览 · 未修改皮肤")
   const change = appState.undoStack.pop()
   if (!change) return
   appState.sourceHistoryHighlight = undefined
@@ -245,7 +240,6 @@ export function undo(): void {
 
 export function redo(): void {
   flushNumberInputWheel()
-  if (appState.aiDraftPreview) aiWorkspace?.discardAiDesignDraft("AI 草稿预览已丢弃")
   const change = appState.redoStack.pop()
   if (!change) return
   appState.sourceHistoryHighlight = undefined

@@ -51,7 +51,6 @@ const buildSxiZipAsync = (...args: Parameters<typeof import("../palm/palm-export
 
 async function exportArchiveBytes(format: ExportFormat, targetBdaPlatform?: Exclude<BdaPlatform, "unknown">): Promise<PackagedResult> {
   if (!appState.archive) throw new Error("当前没有可保存的皮肤")
-  if (appState.aiDraftPreview) throw new Error("请先应用或丢弃 AI 修改草稿")
   updateFileOperationProgress(22, `正在生成 ${format.toUpperCase()} 皮肤包…`)
   await waitForInterfacePaint()
   if (appState.archive.format === "ssf" && format === "sxi" || appState.archive.format === "sxi" && format === "ssf") {

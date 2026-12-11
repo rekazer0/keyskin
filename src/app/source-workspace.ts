@@ -1,11 +1,11 @@
 import { bdaEditor } from "./format-modules"
+import { base64ToBytes, bytesToBase64 } from "../bytes.ts"
 import { appState } from "./state"
 import { sourcePathLookup, type SourceWriteSnapshot, writePendingSourcePaths, consumeSourceWriteSnapshot } from "../source-tree.ts"
 import { sourceWriteSnapshots, pendingSourcePaths, pendingSourceWatchPaths, isAndroidTauri, isTauri, LAST_SOURCE_WORKSPACE_KEY } from "./canvas-interaction"
 import { SkinArchive } from "../skin.ts"
 import type { ExportFormat } from "../export.ts"
 import { type SourceFilePayload, type SourceChangePayload } from "./types"
-import { aiWorkspace } from "./ai-workspace"
 import { invoke, Channel } from "@tauri-apps/api/core"
 import { showError, showStatus } from "./file-operations"
 import { updateHistoryButtons, updateDirty } from "./edit-history"
@@ -48,18 +48,11 @@ export function sourceFilesPayload(value: SkinArchive): SourceFilePayload[] {
 }
 
 export function encodeBase64(bytes: Uint8Array): string {
-  let binary = ""
-  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
-  }
-  return btoa(binary)
+  return bytesToBase64(bytes)
 }
 
 export function decodeBase64Archive(value: string): Uint8Array {
-  const binary = atob(value)
-  const bytes = new Uint8Array(binary.length)
-  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index)
-  return bytes
+  return base64ToBytes(value)
 }
 
 function bdaWorkspaceData(path: string, bytes: Uint8Array): Uint8Array {
@@ -84,7 +77,7 @@ export async function sourceArchiveFromFiles(files: Array<{ path: string; data: 
 }
 
 export async function flushSourceAutosave(force = true): Promise<void> {
-  if (force && appState.aiDraftPreview) aiWorkspace?.discardAiDesignDraft("保存源码前已丢弃未应用的 AI 草稿")
+  void force
   if (appState.sourceAutosaveTimer !== undefined) {
     clearTimeout(appState.sourceAutosaveTimer)
     appState.sourceAutosaveTimer = undefined
@@ -94,11 +87,6 @@ export async function flushSourceAutosave(force = true): Promise<void> {
     const value = appState.archive
     appState.sourceSyncQueue = appState.sourceSyncQueue.catch(() => {}).then(async () => {
       if (appState.archive !== value || appState.sourceWorkspacePath !== workspace || !pendingSourcePaths.size) return
-      // A draft may have opened while this write was waiting in the queue.
-      if (appState.aiDraftPreview) {
-        if (!force) return scheduleSourceAutosave([])
-        aiWorkspace?.discardAiDesignDraft("保存源码前已丢弃未应用的 AI 草稿")
-      }
       appState.sourceWriteInProgress = true
       try {
         await writePendingSourcePaths(pendingSourcePaths, async (paths) => {
@@ -146,9 +134,6 @@ async function refreshExternalSourceFiles(workspace: string, paths: string[]): P
       sourceWriteSnapshots, key, change.data ? new Uint8Array(change.data) : null,
     ))
   }))
-  if (appState.aiDraftPreview && changes.some(change => !ignored.has(change))) {
-    aiWorkspace?.discardAiDesignDraft("源码文件在外部被修改，AI 草稿已丢弃")
-  }
   const affected = new Set<string>()
   const present = new Set(changes.filter(change => !change.directory && change.data).map(change => resolvePath(change.path)))
   for (const change of changes) {

@@ -31,6 +31,7 @@
   --font-size-sm: 12px;  /* 正文、控件、列表行 */
   --font-size-md: 13px;  /* 分组标题、强调、搜索框 */
   --font-size-lg: 15px;  /* 面板/对话框标题 */
+  --font-size-chat-input: 16px; /* 手机对话输入，避免 iOS 聚焦缩放 */
   --font-size-homehero: 26px; /* 桌面首页欢迎语 */
   --font-size-homecard: var(--font-size-sm); /* 桌面首页卡片名称 */
   --font-size-xl: 20px;  /* 页面标题 */
@@ -108,25 +109,6 @@
   --animation-card-width: 104px;
   --animation-curve-height: 48px;
   --ai-chat-input-min-height: 56px;
-  /* 风格样张展示预设本身，不随编辑器主题换色。 */
-  --ai-neon-key: #302C4E;
-  --ai-neon-ink: #AACDFF;
-  --ai-neon-accent: #59EDDD;
-  --ai-cream-key: #FFF4E6;
-  --ai-cream-ink: #714659;
-  --ai-cream-accent: #CA839D;
-  --ai-glass-key: #E8F0FB;
-  --ai-glass-ink: #445E81;
-  --ai-glass-accent: #648AB4;
-  --ai-gold-key: #282628;
-  --ai-gold-ink: #F4DDBA;
-  --ai-gold-accent: #D5AF71;
-  --ai-matcha-key: #F4F2DD;
-  --ai-matcha-ink: #475940;
-  --ai-matcha-accent: #84996A;
-  --ai-typewriter-key: #F3E2C8;
-  --ai-typewriter-ink: #624B3F;
-  --ai-typewriter-accent: #A95743;
   --ai-chat-input-max-height: 60vh;
   --ai-chat-input-footer: calc(var(--control-height-lg) + var(--space-md));
 
@@ -325,7 +307,11 @@
   :root, :root.macos { --titlebar-height: calc(48px + var(--safe-area-top)); }
   /* 手机：控件抬到手指尺寸（44 触控目标）。与桌面同名同档，不另起一套控件 */
   :root { --tool-tile-min-width: 76px; --control-height-sm: 28px; --control-height-md: 36px; --control-height-lg: 44px; --mobile-workspace-height: calc(var(--viewport-height) - var(--titlebar-height)); --mobile-inspector-split: min(calc(var(--mobile-workspace-height) / 2), 324px); --mobile-page-gutter: 20px; --mobile-preview-height: var(--mobile-inspector-split); --style-card-width: 158px; --style-reference-height: 104px; --style-reference-meta-width: 48px; }
-  :root { --ai-chat-input-min-height: var(--control-height-lg); --ai-chat-input-max-height: 30vh; }
+  :root {
+    --ai-chat-input-min-height: calc(var(--control-height-lg) + var(--space-sm));
+    --ai-chat-input-max-height: calc(var(--control-height-lg) * 2 + var(--space-md));
+    --ai-chat-input-footer: 0px;
+  }
 }
 
 @media (max-width: 760px) and (orientation: portrait) {

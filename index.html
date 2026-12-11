@@ -753,14 +753,14 @@
         <div id="ai-design-panel" hidden>
           <header class="ai-bar">
             <div class="ai-context">
-              <button id="ai-design-scope" class="ai-chip ai-scope" type="button" aria-pressed="false" title="AI 只修改当前面板及其引用的样式，点击改为整个皮肤">当前面板</button>
+              <button id="ai-design-scope" class="ui-button ai-chip ai-scope" data-size="lg" type="button" aria-pressed="false" title="AI 只修改当前面板及其引用的样式，点击改为整个皮肤">当前面板</button>
               <span id="ai-context-preview" class="ai-chip" title="每次请求都会附带当前画布预览图">画布</span>
               <span id="ai-context-key" class="ai-chip" title="当前选中的按键会告诉模型" hidden></span>
             </div>
-            <button id="ai-new-session" class="ui-button" data-variant="quiet" type="button" aria-controls="ai-sessions" aria-expanded="false"><span class="system-symbol" data-icon="message-square" aria-hidden="true"></span>会话</button>
+            <button id="ai-new-session" class="ui-button" data-variant="quiet" data-size="lg" type="button" aria-controls="ai-sessions" aria-expanded="false"><span class="system-symbol" data-icon="message-square" aria-hidden="true"></span>会话</button>
           </header>
           <section id="ai-sessions" class="ai-sessions" aria-label="会话" hidden>
-            <header class="ui-pane-header"><h2>会话记录</h2><span class="ui-pane-header-actions"><button id="ai-sessions-close" class="ui-icon-button" type="button" aria-label="关闭会话列表"><span class="system-symbol" data-icon="x" aria-hidden="true"></span></button></span></header>
+            <header class="ui-pane-header"><h2>会话记录</h2><span class="ui-pane-header-actions"><button id="ai-sessions-close" class="ui-icon-button" data-size="lg" type="button" aria-label="关闭会话列表"><span class="system-symbol" data-icon="x" aria-hidden="true"></span></button></span></header>
             <button id="ai-session-create" class="ui-button" data-variant="primary" data-size="lg" type="button"><span class="system-symbol" data-icon="plus" aria-hidden="true"></span>新建会话</button>
             <div id="ai-session-list" class="ui-listbox" role="listbox" aria-label="会话列表" data-size="fill"></div>
           </section>
@@ -768,44 +768,49 @@
           <div class="ai-design-composer">
             <deep-chat id="ai-design-chat" aria-label="AI 设计对话">
               <section class="ai-welcome" aria-label="开始设计">
-                <h2>设计你的键盘</h2>
-                <p>选一种风格，或写下你的想法。草稿确认后才会应用。</p>
-                <h3>风格灵感</h3>
-                <div class="ai-suggestions" data-layout="grid">
-                  <button type="button" data-palette="neon" data-ai-prompt="整体换成赛博霓虹风：近黑的深色底板，按键用深灰蓝底，字母键文字用青色，功能键用洋红，回车键用亮青色底；按下态发光提亮，候选栏同步深色。保留布局。"><span class="ai-keys" aria-hidden="true"><kbd>A</kbd><kbd>S</kbd><kbd>↵</kbd></span><strong>赛博霓虹</strong><span>深色底 · 霓虹高亮</span></button>
-                  <button type="button" data-palette="cream" data-ai-prompt="整体换成奶油马卡龙风：奶白底板，字母键用浅粉、薄荷、淡黄分组，功能键用同色系稍深一档，文字用深可可色，按下态加深一档，候选栏同步奶白。保留布局。"><span class="ai-keys" aria-hidden="true"><kbd>A</kbd><kbd>S</kbd><kbd>↵</kbd></span><strong>奶油马卡龙</strong><span>柔和粉彩 · 圆润</span></button>
-                  <button type="button" data-palette="glass" data-ai-prompt="整体换成磨砂玻璃风：浅灰蓝底板，按键为半透明白色带细描边，文字深灰，功能键略深，按下态更亮，候选栏与键盘融为一体。保留布局。"><span class="ai-keys" aria-hidden="true"><kbd>A</kbd><kbd>S</kbd><kbd>↵</kbd></span><strong>磨砂玻璃</strong><span>半透明 · 柔光</span></button>
-                  <button type="button" data-palette="gold" data-ai-prompt="整体换成黑金风：黑色底板，按键深炭灰，文字和图标用香槟金，回车键用金色底黑字，按下态提亮一档，候选栏黑底金字。保留布局。"><span class="ai-keys" aria-hidden="true"><kbd>A</kbd><kbd>S</kbd><kbd>↵</kbd></span><strong>暗夜鎏金</strong><span>黑底 · 香槟金</span></button>
-                  <button type="button" data-palette="matcha" data-ai-prompt="整体换成森系抹茶风：米白底板，字母键抹茶绿与奶油白搭配，功能键深墨绿，文字深绿棕，按下态加深，候选栏浅抹茶色。保留布局。"><span class="ai-keys" aria-hidden="true"><kbd>A</kbd><kbd>S</kbd><kbd>↵</kbd></span><strong>森系抹茶</strong><span>米白 · 抹茶绿</span></button>
-                  <button type="button" data-palette="typewriter" data-ai-prompt="整体换成复古打字机风：暖米黄底板，按键奶咖色带深棕描边，文字深棕，功能键砖红色，按下态加深，候选栏暖米黄。保留布局。"><span class="ai-keys" aria-hidden="true"><kbd>A</kbd><kbd>S</kbd><kbd>↵</kbd></span><strong>复古打字机</strong><span>暖米黄 · 砖红</span></button>
-                </div>
-                <h3>局部调整</h3>
-                <div class="ai-suggestions" data-layout="chips">
-                  <button type="button" data-ai-prompt="适当增大按键文字，提高所有按键文字与背景的对比度，常态与按下态都要清晰。保留现有配色风格和布局。"><strong>让文字更清晰</strong></button>
-                  <button type="button" data-ai-prompt="让回车、空格和删除键在视觉上更突出：回车用强调色底，空格和删除与字母键明显区分，按下态同步调整。其余按键不变。"><strong>突出功能键</strong></button>
-                  <button type="button" data-ai-prompt="只优化当前选中的按键视觉样式，参考画布预览调整背景、文字颜色和字号；不要修改其他按键、动作或布局。"><strong>优化当前按键</strong></button>
+                <header class="ai-welcome-head">
+                  <span class="ai-welcome-mark" data-icon="sparkles" data-icon-size="20" aria-hidden="true"></span>
+                  <div class="ai-welcome-copy">
+                    <h2>设计你的键盘</h2>
+                    <p>描述想改的配色、文字或样式，修改会直接生效，随时可撤销。</p>
+                  </div>
+                </header>
+                <div class="ai-welcome-group">
+                  <h3>局部调整</h3>
+                  <div class="ai-suggestions">
+                    <button type="button" data-ai-prompt="适当增大按键文字，提高所有按键文字与背景的对比度，常态与按下态都要清晰。保留现有配色风格和布局。"><span class="ai-suggestion-icon" data-icon="type" data-icon-size="16" aria-hidden="true"></span><span class="ai-suggestion-copy"><strong>让文字更清晰</strong><span>增大字号并提升对比度，保留原配色</span></span><span class="ai-suggestion-arrow" data-icon="arrow-up-right" data-icon-size="14" aria-hidden="true"></span></button>
+                    <button type="button" data-ai-prompt="让回车、空格和删除键在视觉上更突出：回车用强调色底，空格和删除与字母键明显区分，按下态同步调整。其余按键不变。"><span class="ai-suggestion-icon" data-icon="keyboard" data-icon-size="16" aria-hidden="true"></span><span class="ai-suggestion-copy"><strong>突出功能键</strong><span>强化回车、空格与删除键的视觉区分</span></span><span class="ai-suggestion-arrow" data-icon="arrow-up-right" data-icon-size="14" aria-hidden="true"></span></button>
+                    <button type="button" data-ai-prompt="只优化当前选中的按键视觉样式，参考画布预览调整背景、文字颜色和字号；不要修改其他按键、动作或布局。"><span class="ai-suggestion-icon" data-icon="wand-sparkles" data-icon-size="16" aria-hidden="true"></span><span class="ai-suggestion-copy"><strong>优化当前按键</strong><span>按画布效果调整所选按键的背景与文字</span></span><span class="ai-suggestion-arrow" data-icon="arrow-up-right" data-icon-size="14" aria-hidden="true"></span></button>
+                  </div>
                 </div>
               </section>
             </deep-chat>
             <footer class="ai-design-toolbar">
-              <select id="ai-design-intensity" aria-label="设计力度" title="设计力度：精修只改点名的地方；大胆会重塑整体风格；3 个方向会并行生成三套方案供选择" disabled hidden><option value="refine">精修</option><option value="balanced">均衡</option><option value="bold">大胆</option><option value="variants">3 个方向</option></select>
-              <select id="ai-design-model" aria-label="选择对话模型" title="对话模型" disabled hidden><option value="">请先配置模型</option></select>
-              <select id="ai-design-thinking" aria-label="思考强度" title="模型支持的思考等级" disabled hidden><option value="medium" selected>medium</option></select>
-              <button class="ai-design-settings" type="button" data-settings-entry="model">配置模型</button>
+              <div id="ai-design-options">
+                <label class="ui-field"><span>对话模型</span><select id="ai-design-model" aria-label="选择对话模型" disabled hidden><option value="">请先配置模型</option></select></label>
+                <label class="ui-field"><span>设计力度</span><select id="ai-design-intensity" aria-label="设计力度" title="设计力度：精修只改点名的地方；大胆会重塑整体风格；3 个方向会并行生成三套方案供选择" disabled hidden><option value="refine">精修</option><option value="balanced">均衡</option><option value="bold">大胆</option><option value="variants">3 个方向</option></select></label>
+                <label class="ui-field"><span>思考强度</span><select id="ai-design-thinking" aria-label="思考强度" title="模型支持的思考等级" disabled hidden><option value="medium" selected>medium</option></select></label>
+              </div>
+              <button id="ai-design-options-open" class="ui-icon-button" data-size="lg" type="button" aria-label="设计选项" aria-haspopup="dialog" aria-controls="ai-design-options-sheet" title="设计选项" data-icon="sliders-horizontal" hidden></button>
+              <button class="ui-button ai-design-settings" data-variant="quiet" data-size="lg" type="button" data-settings-entry="model">配置模型</button>
               <button id="ai-design-send" class="ui-icon-button" data-size="lg" data-variant="filled" type="button" aria-label="发送消息" title="发送消息" disabled><span class="system-symbol" data-icon="arrow-up" data-icon-size="16" aria-hidden="true"></span></button>
             </footer>
           </div>
-          <section id="ai-draft-panel" class="ai-draft-panel" aria-label="AI 修改草稿" hidden>
+          <dialog id="ai-design-options-sheet" class="ui-dialog ui-mobile-sheet" aria-labelledby="ai-design-options-title">
+            <form method="dialog" class="ui-form">
+              <header class="ui-dialog-header"><div><h2 id="ai-design-options-title">设计选项</h2></div></header>
+              <div class="ui-dialog-body" data-layout="stack"></div>
+            </form>
+          </dialog>
+          <section id="ai-draft-panel" class="ai-draft-panel" aria-label="AI 设计方向" hidden>
             <header class="ai-draft-head">
-              <h3>修改草稿</h3>
-              <span id="ai-draft-summary" role="status">涉及 0 个文件</span>
+              <h3>设计方向</h3>
+              <span id="ai-draft-summary" role="status"></span>
             </header>
             <ul id="ai-draft-files" class="ai-draft-files"></ul>
             <footer class="ai-draft-actions">
-              <p class="ai-draft-note">应用后可撤销</p>
-              <button id="ai-draft-compare" type="button" aria-pressed="false">查看原稿</button>
-              <button id="ai-draft-cancel" type="button" class="ai-draft-cancel">丢弃</button>
-              <button id="ai-draft-apply" type="button" class="ai-draft-apply">应用到皮肤</button>
+              <p class="ai-draft-note">选择后直接修改，可撤销</p>
+              <button id="ai-draft-cancel" class="ui-button ai-draft-cancel" type="button">取消</button>
             </footer>
           </section>
         </div>

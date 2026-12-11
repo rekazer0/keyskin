@@ -1,109 +1,69 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import vm from 'node:vm'
-import ts from 'typescript'
-import { appSource, declarations, run } from './helpers/app-source.mjs'
-import { selectedDraftChanges } from '../src/ai-draft-selection.ts'
+import { declarations, run } from './helpers/app-source.mjs'
 
-const reviewSource = readFileSync(new URL('../src/ai-draft-review.ts', import.meta.url), 'utf8')
-const review = vm.createContext({ exports: {} })
-vm.runInContext(ts.transpile(reviewSource, { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }), review)
-const { changedJsonSections, draftExcerpt } = review.exports
+const directFunctions = ['applyAiChanges', 'validatedAiChanges', 'sameBytes']
+const functions = declarations(...directFunctions)
 
-test('compact BDA JSON reports only modified, added and removed blocks', () => {
-  assert.equal(JSON.stringify(changedJsonSections('{"a":1,"b":2,"gone":true}', '{"a":1,"b":3,"new":true}')), '["b","gone","new"]')
-})
-test('escaped JSON keys do not throw and unchanged JSON yields no sections', () => {
-  const before = JSON.stringify({ 'key"name': 'old' })
-  const after = JSON.stringify({ 'key"name': 'new' })
-  assert.equal(changedJsonSections(before, after)[0], 'key"name')
-  assert.equal(changedJsonSections(before, before).length, 0)
-})
-test('review excerpt preserves final changes instead of silently showing only four lines', () => {
-  const before = 'same\n' + Array.from({ length: 12 }, (_, i) => `old${i}`).join('\n') + '\nend'
-  const after = before.replaceAll('old', 'new')
-  const result = draftExcerpt(before, after)
-  assert.match(result.text, /new11/)
-  assert.equal(result.omitted, false)
-})
-test('large and long-line diffs explicitly disclose truncation', () => {
-  assert.equal(draftExcerpt('a', 'x'.repeat(501)).omitted, true)
-  const result = draftExcerpt('', Array.from({ length: 80 }, (_, i) => String(i)).join('\n'))
-  assert.equal(result.omitted, true)
-  assert.match(result.text, /完整内容/)
-})
-
-const draftFunctions = ['applyAiDesignDraft', 'validatedAiChanges', 'writeAiDraftChanges', 'previewAiDraft', 'revertAiDraftPreview', 'acceptAiDraftPreview', 'sameBytes']
-const functions = declarations(...draftFunctions)
 function setup(editing = true, stale = false) {
   const files = new Map([['keys.ini', stale ? 'manual edit' : 'old']])
-  const target = { format: 'bdi', getBytes: () => undefined, getText: path => files.get(path), setText: (path, text) => files.set(path, text) }
-  const draft = { target, changes: [{}], drafts: [{ path: 'keys.ini', syntax: 'ini', before: 'old', after: 'new' }], conversation: ['accepted'] }
+  const target = {
+    format: 'bdi',
+    getBytes: () => undefined,
+    getText: path => files.get(path),
+    setText: (path, text) => files.set(path, text),
+  }
+  const drafts = [{ path: 'keys.ini', syntax: 'ini', before: 'old', after: 'new' }]
   let commits = 0
   let applications = 0
+  let refreshed = 0
   const context = run(functions, {
-    archive: target, aiDesignDraft: undefined, aiDraftPreview: undefined, aiDesignBusy: false, aiDesignConversation: [],
+    archive: target, aiDesignVariants: undefined, aiDesignBusy: false, aiDesignConversation: [],
     aiDesignStatus: { textContent: '' }, aiDesignPanel: { dataset: {} },
     isEditing: () => editing, source: { commit() {} },
     aiEditableProjectFiles: () => [{ path: 'keys.ini', syntax: 'ini', text: files.get('keys.ini') }],
     aiEditableProjectImages: () => [{ path: 'keys.png' }],
-    commitBatch: () => { commits++ },
+    commitBatch: (changes) => {
+      commits++
+      for (const change of changes) if (change.kind === 'text') target.setText(change.path, change.after)
+    },
     aiDesignErrorMessage: error => error.message,
-    selectedDraftChanges,
     recordAiApplication: () => { applications++ },
-    refreshAfterAiDraft() {},
+    refreshAfterAiChanges: () => { refreshed++ },
   })
-  vm.runInContext('function setAiDesignDraft(value) { revertAiDraftPreview(); aiDesignDraft = value; if (value) previewAiDraft(value) }', context)
-  context.setAiDesignDraft(draft)
-  return { context, draft, text: () => files.get('keys.ini'), commits: () => commits, applications: () => applications }
+  return { context, target, drafts, text: () => files.get('keys.ini'), commits: () => commits, applications: () => applications, refreshed: () => refreshed }
 }
-test('draft is previewed on the canvas before it is applied', () => {
+
+test('validated AI changes apply directly in one undoable batch and advance conversation', () => {
   const s = setup()
-  assert.equal(s.text(), 'new')
-  assert.equal(s.commits(), 0)
-})
-test('discarding a draft restores the previewed files', () => {
-  const s = setup()
-  s.context.setAiDesignDraft(undefined)
-  assert.equal(s.text(), 'old')
-  assert.equal(s.commits(), 0)
-})
-test('stale draft is not previewed or applied and keeps manual edits', () => {
-  const s = setup(true, true)
-  assert.equal(s.text(), 'manual edit')
-  assert.match(s.context.aiDesignStatus.textContent, /文件已变化/)
-  s.context.applyAiDesignDraft()
-  assert.equal(s.commits(), 0)
-  assert.equal(s.context.aiDesignDraft, s.draft)
-  assert.equal(s.context.aiDesignConversation.length, 0)
-})
-test('read-only mode cannot apply a draft', () => {
-  const s = setup(false)
-  s.context.applyAiDesignDraft()
-  assert.equal(s.commits(), 0)
-  assert.equal(s.context.aiDesignDraft, s.draft)
-})
-test('accepted draft commits once and advances the conversation', () => {
-  const s = setup()
-  s.context.applyAiDesignDraft()
-  s.context.applyAiDesignDraft()
+  const changes = s.context.validatedAiChanges(s.target, s.drafts)
+  s.context.applyAiChanges(s.target, changes, ['applied'])
   assert.equal(s.commits(), 1)
   assert.equal(s.applications(), 1)
+  assert.equal(s.refreshed(), 1)
   assert.equal(s.text(), 'new')
-  assert.equal(s.context.aiDesignDraft, undefined)
-  assert.equal(s.context.aiDesignConversation[0], 'accepted')
-})
-test('project switch drops old draft without writing to new project', () => {
-  const s = setup()
-  s.context.archive = {}
-  s.context.applyAiDesignDraft()
-  assert.equal(s.commits(), 0)
-  assert.equal(s.text(), 'old')
-  assert.equal(s.context.aiDesignDraft, undefined)
+  assert.equal(s.context.aiDesignConversation[0], 'applied')
+  assert.match(s.context.aiDesignStatus.textContent, /撤销/)
 })
 
-test('image drafts become byte changes and are rejected once the PNG changed', () => {
+test('stale AI changes are rejected without overwriting manual edits', () => {
+  const s = setup(true, true)
+  assert.throws(() => s.context.validatedAiChanges(s.target, s.drafts), /文件已变化/)
+  assert.equal(s.text(), 'manual edit')
+  assert.equal(s.commits(), 0)
+  assert.equal(s.context.aiDesignConversation.length, 0)
+})
+
+test('project switch prevents applying changes to another archive', () => {
+  const s = setup()
+  const changes = s.context.validatedAiChanges(s.target, s.drafts)
+  s.context.archive = {}
+  s.context.applyAiChanges(s.target, changes, ['applied'])
+  assert.equal(s.commits(), 0)
+  assert.equal(s.text(), 'old')
+})
+
+test('image changes become byte changes and are rejected once the PNG changed', () => {
   const { context } = setup()
   const png = new Uint8Array([1, 2, 3])
   const target = { format: 'bdi', getBytes: () => png }

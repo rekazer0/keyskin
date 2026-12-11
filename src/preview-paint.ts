@@ -694,20 +694,6 @@ function beginCanvas(self: Preview, canvas = self.canvas): CanvasRenderingContex
 function strokeSelection(self: Preview, context: CanvasRenderingContext2D, key: PreviewItem, scene?: NativeScene): void {
   if (previewSelectionVisible(self.mode, !self.joinedSelection && self.itemSelected(key))) {
     drawKeySelection(self, context, key, scene)
-  } else if (self.mode === "edit" && self.itemDrafted(key)) {
-    // Unconfirmed AI draft: dashed orange, distinct from any solid selection.
-    const inset = 3
-    context.save()
-    context.strokeStyle = "#ff6b2c"
-    context.lineWidth = 3
-    context.setLineDash([9, 6])
-    context.strokeRect(
-      key.rect.x + inset,
-      key.rect.y + inset,
-      Math.max(0, key.rect.width - inset * 2),
-      Math.max(0, key.rect.height - inset * 2),
-    )
-    context.restore()
   }
 }
 

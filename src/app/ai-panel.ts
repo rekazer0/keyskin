@@ -1,9 +1,10 @@
-import { sogouDocuments } from "./format-modules"
+import { bdaEditor, palmInspector, sogouDocuments } from "./format-modules"
 import { SkinArchive } from "../skin.ts"
 import { type AiSkinEditableFile, type AiSkinDraftChange } from "../ai-skin-workspace.ts"
 import { bdaConfigPath } from "../bda.ts"
 import { bdaDecodedSourceEditable, decodedBdaEditorSource, applyDecodedBdaSource } from "../bda-source.ts"
-import { $, theme, orientation, previewCanvas, selectedKeyName, aiContextKey, aiContextPreview, aiDesignModel, aiDesignPanel, aiDesignStatus, documentName, layout, device, aiDesignThinking, aiDraftPanel, aiDesignChat, aiDesignSend, aiDraftFiles, aiDraftSummary, aiNewSession, aiDraftApply, aiDraftCancel, aiModelSettings, aiDesignIntensity, aiDesignScope } from "./dom"
+import { theme, orientation, previewCanvas, selectedKeyName, aiContextKey, aiContextPreview, aiDesignModel, aiDesignPanel, aiDesignStatus, documentName, layout, device, aiDesignThinking, aiDraftPanel, aiDesignChat, aiDesignSend, aiDraftFiles, aiDraftSummary, aiNewSession, aiDraftCancel, aiModelSettings, aiDesignIntensity, aiDesignScope } from "./dom"
+import { aiDesignOptions, aiDesignOptionsOpen, aiDesignOptionsSheet } from "./dom"
 import { appState } from "./state"
 import { refreshBdaLayout } from "./bda-documents"
 import { preferredPath } from "./document-context"
@@ -11,11 +12,10 @@ import { genConfigPath, styleConfigPath, effectiveKeyValue } from "./config-cont
 import { type AiSkinImageFile } from "../ai-skin-images.ts"
 import { type Change } from "../history.ts"
 import { type AiChatRunHooks, type AiChatRunResult, type AiChatController } from "../ai-chat.ts"
-import { isTauri, source, currentDeviceValue, preview } from "./canvas-interaction"
+import { isTauri, source, currentDeviceValue } from "./canvas-interaction"
 import { isEditing, commitBatch, updateDirty } from "./edit-history"
-import { type AiDraftVariant, type AiDraft } from "./types"
-import { changedJsonSections, createDraftReview } from "../ai-draft-review"
-import { draftEdits, selectedDraftChanges } from "../ai-draft-selection.ts"
+import { type AiDesignVariants, type AiDraftVariant } from "./types"
+import { type AiDesignConversation, type AiDesignUsage } from "../ai-design.ts"
 import { IniDocument } from "../ini.ts"
 import { renderFiles } from "./file-tree"
 import { selectFile } from "./navigation"
@@ -24,6 +24,8 @@ import { populateKeyInspector } from "./key-inspector"
 import { type ModelConfiguration, groupModelConfigurations, modelHost, modelConfigurationKey } from "../model-settings.ts"
 import { modelProviderPreset } from "../model-providers.ts"
 import { symbolSpan } from "../icons"
+import { bindDialog } from "../dialog.ts"
+import { sameBytes } from "../bytes.ts"
 
 import { SXI_SKIN_PATH, applySxiFragments, parseSkinJson, sxiAddressPointer, sxiFragment, sxiFragmentPath } from "../palm/sxi-json.ts"
 import { sxiPartAddresses } from "../palm/sxi-panel-copy.ts"
@@ -94,7 +96,7 @@ function skinOf(target: SkinArchive) {
 }
 
 /** PNGs beside the panel's style sheet (or every PNG for project scope), with their slices. */
-export function aiEditableProjectImages(target: SkinArchive, scope: "panel" | "project" = "project"): AiSkinImageFile[] {
+function aiEditableProjectImages(target: SkinArchive, scope: "panel" | "project" = "project"): AiSkinImageFile[] {
   if (target.format === "bda") return []
   const folders = target.format === "ssf" ? [sogouDocuments!.ssfThemeFolder() ?? ""]
     : target.format === "sxi" ? [`${theme.value}/skin/${orientation.value}/res/`, `${theme.value}/skin/res/`]
@@ -124,15 +126,51 @@ function setAiDesignScope(project: boolean): void {
   aiDesignScope.title = project ? "AI 可以修改整个皮肤的所有面板，点击改为只改当前面板" : "AI 只修改当前面板及其引用的样式，点击改为整个皮肤"
 }
 
+const MAX_AI_PREVIEW_SIDE = 768
+let fallbackCacheSessionId = crypto.randomUUID()
+
+function formatTokenCount(tokens: number): string {
+  return tokens >= 1000 ? `${(tokens / 1000).toFixed(tokens >= 100_000 ? 0 : 1)}k` : String(tokens)
+}
+
+function formatAiUsage(usage?: AiDesignUsage): string {
+  if (!usage || !usage.totalTokens) return ""
+  const promptTokens = usage.input + usage.cacheRead
+  const cacheNote = usage.cacheRead > 0 && promptTokens > 0
+    ? `（缓存 ${Math.round(usage.cacheRead * 100 / promptTokens)}%）`
+    : ""
+  return `本轮 ${formatTokenCount(usage.totalTokens)} tokens${cacheNote}`
+}
+
+function joinSummary(...parts: Array<string | undefined>): string | undefined {
+  const text = parts.filter(Boolean).join(" · ")
+  return text || undefined
+}
+
 function aiPreviewImage(): { type: "image"; data: string; mimeType: string } | undefined {
   try {
     const snapshot = keyboardSnapshot(theme.value === "dark" ? "#17191f" : "#f6f7f9")
-    const url = snapshot?.toDataURL("image/png")
+    if (!snapshot) return
+    const longest = Math.max(snapshot.width, snapshot.height)
+    let target = snapshot
+    if (longest > MAX_AI_PREVIEW_SIDE) {
+      const scale = MAX_AI_PREVIEW_SIDE / longest
+      const scaled = document.createElement("canvas")
+      scaled.width = Math.max(1, Math.round(snapshot.width * scale))
+      scaled.height = Math.max(1, Math.round(snapshot.height * scale))
+      const context = scaled.getContext("2d")
+      if (context) {
+        context.drawImage(snapshot, 0, 0, scaled.width, scaled.height)
+        target = scaled
+      }
+    }
+    const url = target.toDataURL("image/jpeg", 0.78)
     // 编码完立即清空位图，WebKit 不会及时回收画布显存。
-    if (snapshot) snapshot.width = snapshot.height = 0
-    const comma = url?.indexOf(",") ?? -1
-    if (!url || comma < 0) return
-    return { type: "image", mimeType: "image/png", data: url.slice(comma + 1) }
+    if (target !== snapshot) target.width = target.height = 0
+    snapshot.width = snapshot.height = 0
+    const comma = url.indexOf(",")
+    if (comma < 0) return
+    return { type: "image", mimeType: "image/jpeg", data: url.slice(comma + 1) }
   } catch {
     return
   }
@@ -200,10 +238,6 @@ export function validatedAiChanges(target: SkinArchive, drafts: readonly AiSkinD
   return [...changes, { kind: "text", path: SXI_SKIN_PATH, before, after: applySxiFragments(before, fragments) }]
 }
 
-export function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
-  return left.length === right.length && left.every((byte, index) => byte === right[index])
-}
-
 export function aiDesignErrorMessage(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error)
   const normalized = raw.toLowerCase()
@@ -233,7 +267,7 @@ async function runAiDesignRequest(prompt: string, hooks: AiChatRunHooks, files: 
   }
   if (!prompt.trim()) throw new Error("请填写设计要求。")
   if (appState.aiDesignBusy) throw new Error("上一轮设计尚未结束，请稍候。")
-  if (appState.aiDesignDraft) throw new Error("请先应用或丢弃待确认的草稿，再继续对话。")
+  if (appState.aiDesignVariants) throw new Error("请先选择一个设计方向或取消，再继续对话。")
   const imageTest = files.length === 0 ? /^(?:请\s*)?(?:测试(?:一下)?\s*生图模型|试试生图模型|生图模型测试)(?:\s*[:：]\s*([\s\S]+)|[。！!？?]?)$/.exec(prompt) : null
   if (!imageTest && isEditing()) source.commit()
   const target = appState.archive
@@ -246,6 +280,7 @@ async function runAiDesignRequest(prompt: string, hooks: AiChatRunHooks, files: 
   if (appState.aiDesignConversationTarget !== target) {
     appState.aiDesignConversationTarget = target
     appState.aiDesignConversation = []
+    fallbackCacheSessionId = crypto.randomUUID()
   }
   appState.aiDesignBusy = true
   // Progress lives in the conversation timeline; the status line only reports outcomes.
@@ -264,8 +299,9 @@ async function runAiDesignRequest(prompt: string, hooks: AiChatRunHooks, files: 
       aiDesignPanel.dataset.state = "done"
       return { fallback: "生图模型已返回测试图片，没有修改皮肤。", files: [{ type: "image", name: "生图测试.png", src }] }
     }
-    if (aiWantsWholeProject(prompt)) setAiDesignScope(true)
-    const panelScope = aiDesignScope.getAttribute("aria-pressed") === "true" ? "project" as const : "panel" as const
+    const panelScope = aiDesignScope.getAttribute("aria-pressed") === "true" || aiWantsWholeProject(prompt)
+      ? "project" as const
+      : "panel" as const
     const mode = aiDesignIntensity.value
     const variantCount = mode === "variants" || aiWantsVariants(prompt) ? 3 : 1
     const sxiPanel = sxiPointer(appState.layoutPath)
@@ -294,6 +330,7 @@ async function runAiDesignRequest(prompt: string, hooks: AiChatRunHooks, files: 
       imageModel: appState.savedImageModel,
       attachments,
       history: appState.aiDesignConversation,
+      sessionId: appState.aiSessionId || fallbackCacheSessionId,
       variantCount,
       intensity: mode === "refine" || mode === "bold" ? mode : "balanced",
       thinkingLevel: aiDesignThinking.value as ThinkingLevel,
@@ -306,17 +343,18 @@ async function runAiDesignRequest(prompt: string, hooks: AiChatRunHooks, files: 
       onThinking: hooks.onThinking,
     })
     if (hooks.signal.aborted) throw new DOMException("AI 设计已取消", "AbortError")
-    if (appState.archive !== target) throw new Error("AI 运行期间已切换皮肤项目，本轮草稿未应用")
+    if (appState.archive !== target) throw new Error("AI 运行期间已切换皮肤项目，本轮修改未应用")
+    const usageText = formatAiUsage(result.usage)
     if (previewOnly) {
       appState.aiDesignConversation = result.conversation
       aiDesignPanel.dataset.state = "done"
       aiDesignStatus.textContent = "交互预览仅支持 AI 分析，不能修改皮肤"
       return {
         fallback: result.response || (result.notice ? "" : "AI 分析完成。交互预览不能修改皮肤。"),
-        summary: result.notice && (result.changes.length ? "本轮未完成；交互预览未保留任何修改。" : result.notice),
+        summary: joinSummary(result.notice && (result.changes.length ? "本轮未完成；交互预览未保留任何修改。" : result.notice), usageText),
       }
     }
-    if (!isEditing()) throw new Error("已退出编辑模式，本轮草稿未应用")
+    if (!isEditing()) throw new Error("已退出编辑模式，本轮修改未应用")
     if (result.variants?.length) {
       const variants = result.variants.flatMap<AiDraftVariant>((variant) => {
         try {
@@ -326,7 +364,6 @@ async function runAiDesignRequest(prompt: string, hooks: AiChatRunHooks, files: 
             title: variant.title,
             changes,
             drafts: variant.changes,
-            sections: aiDraftSections(variant.changes),
             conversation: variant.conversation,
             response: variant.response,
           }]
@@ -334,38 +371,22 @@ async function runAiDesignRequest(prompt: string, hooks: AiChatRunHooks, files: 
           throw new Error(`${variant.title}：${aiDesignErrorMessage(error)}`)
         }
       })
-      setAiDesignDraft({
-        target,
-        changes: [],
-        drafts: [],
-        sections: [],
-        conversation: [],
-        response: "",
-        variants,
-      })
+      setAiDesignVariants({ target, variants })
       return {
-        fallback: `已生成 ${variants.length} 个设计方向，请选择一个方案预览并应用。`,
-        summary: "方案已就绪 · 选择后才会写入皮肤",
+        fallback: `已生成 ${variants.length} 个设计方向，点击即可直接应用并支持撤销。`,
+        summary: joinSummary("方案已就绪 · 选择后直接应用", usageText),
       }
     }
     const changes = validatedAiChanges(target, result.changes)
     if (!changes.length) {
       appState.aiDesignConversation = result.conversation
       aiDesignPanel.dataset.state = "done"
-      return { fallback: result.response || (result.notice ? "" : "本轮没有修改皮肤。"), summary: result.notice }
+      return { fallback: result.response || (result.notice ? "" : "本轮没有修改皮肤。"), summary: joinSummary(result.notice, usageText) }
     }
-    // Keep the committed conversation unchanged until the user accepts the draft.
-    setAiDesignDraft({
-      target,
-      changes,
-      drafts: result.changes,
-      sections: aiDraftSections(result.changes),
-      conversation: result.conversation,
-      response: result.response,
-    })
+    applyAiChanges(target, changes, result.conversation)
     return {
       fallback: result.response,
-      summary: result.notice ?? `已生成 ${changes.length} 个文件的草稿，审阅后应用。`,
+      summary: joinSummary(result.notice ?? `已修改 ${changes.length} 个文件，可撤销。`, usageText),
     }
   } catch (error) {
     if (appState.archive === target) {
@@ -381,36 +402,6 @@ async function runAiDesignRequest(prompt: string, hooks: AiChatRunHooks, files: 
   }
 }
 
-/**
- * Derives the canvas sections an AI draft would touch, by comparing the INI
- * sections (or JSON keys) present before and after each proposed file change.
- */
-function aiDraftSections(changes: readonly AiSkinDraftChange[]): string[] {
-  const sections = new Set<string>()
-  for (const change of changes) {
-    if (change.syntax === "png") continue
-    if (change.syntax === "json") {
-      for (const key of changedJsonSections(change.before, change.after)) sections.add(key)
-      continue
-    }
-    const before = new Map(iniSectionTexts(change.before))
-    const after = new Map(iniSectionTexts(change.after))
-    for (const [name, text] of after) {
-      if (before.get(name) !== text) sections.add(name)
-    }
-    for (const name of before.keys()) if (!after.has(name)) sections.add(name)
-  }
-  return [...sections]
-}
-
-function iniSectionTexts(source: string): Array<[string, string]> {
-  const headers = [...source.matchAll(/^\s*\[([^\]]+)][^\n]*$/gm)]
-  return headers.map((header, index) => [
-    header[1],
-    source.slice(header.index ?? 0, headers[index + 1]?.index ?? source.length),
-  ])
-}
-
 function createAiVariantReview(variant: AiDraftVariant, index: number): HTMLLIElement {
   const item = document.createElement("li")
   item.className = "ai-variant-card"
@@ -421,7 +412,7 @@ function createAiVariantReview(variant: AiDraftVariant, index: number): HTMLLIEl
   button.innerHTML = `<span class="ai-variant-index">${index + 1}</span><span class="ai-variant-copy"><strong></strong><small></small></span>`
   button.append(symbolSpan("chevron-right"))
   button.querySelector("strong")!.textContent = variant.title
-  button.querySelector("small")!.textContent = `${variant.changes.length} 个文件 · ${variant.sections.length} 个配置块`
+  button.querySelector("small")!.textContent = `${variant.changes.length} 个文件`
   button.addEventListener("click", () => chooseAiVariant(variant.id))
   item.append(button)
   if (variant.response.trim()) {
@@ -434,189 +425,84 @@ function createAiVariantReview(variant: AiDraftVariant, index: number): HTMLLIEl
 }
 
 function chooseAiVariant(id: string): void {
-  const draft = appState.aiDesignDraft
-  const variant = draft?.variants?.find((item) => item.id === id)
-  if (!draft || !variant) return
-  draft.changes = variant.changes
-  draft.drafts = variant.drafts
-  draft.sections = variant.sections
-  draft.conversation = variant.conversation
-  draft.response = variant.response
-  draft.variants = undefined
-  setAiDesignDraft(draft)
-  aiDesignStatus.textContent = `已选择「${variant.title}」· 请核对修改后应用`
-}
-
-export function setAiDesignDraft(draft: AiDraft | undefined): void {
-  revertAiDraftPreview()
-  appState.aiDesignDraft = draft
-  aiDraftPanel.hidden = !draft
-  // The draft card takes the composer's place until it is applied or discarded.
-  aiDesignChat.toggleAttribute("data-draft", Boolean(draft))
-  const compare = $("#ai-draft-compare")
-  compare.setAttribute("aria-pressed", "false")
-  compare.textContent = "查看原稿"
-  if (draft && !draft.variants?.length) draft.sections = aiDraftSections(selectedDraftChanges(draft.drafts, draft.excludedPaths, draft.excludedEdits))
-  preview.setDraftSections(draft?.sections ?? [])
-  syncAiDesignControls()
-  if (draft) {
-    aiDesignPanel.dataset.state = "review"
-    aiDesignStatus.textContent = ""
-  }
-  if (!draft) {
-    aiDraftFiles.replaceChildren()
-    return
-  }
-  if (draft.variants?.length) {
-    aiDraftSummary.textContent = `${draft.variants.length} 个设计方向 · 选择一个继续`
-    aiDraftFiles.replaceChildren(...draft.variants.map((variant, index) => createAiVariantReview(variant, index)))
-    return
-  }
-  const selected = selectedDraftChanges(draft.drafts, draft.excludedPaths, draft.excludedEdits)
-  const selectedPaths = new Set(selected.map(change => change.path))
-  const totalEdits = draft.drafts.flatMap(change => draftEdits(change))
-  const selectedEdits = draft.drafts.reduce((count, change) => count + (draft.excludedPaths?.has(change.path) ? 0
-    : draftEdits(change).filter(edit => !draft.excludedEdits?.get(change.path)?.has(edit.id)).length), 0)
-  aiDraftSummary.textContent = totalEdits.length
-    ? `已选 ${selectedEdits} / ${totalEdits.length} 项 · ${selected.length} / ${draft.drafts.length} 文件`
-    : `已选 ${selected.length} / ${draft.drafts.length} 个文件`
-  aiDraftFiles.replaceChildren(...draft.drafts.map(change => createDraftReview(change, {
-    checked: selectedPaths.has(change.path),
-    indeterminate: selectedPaths.has(change.path) && Boolean(draft.excludedEdits?.get(change.path)?.size),
-    toggle(checked) {
-      draft.excludedPaths ??= new Set()
-      if (checked) draft.excludedPaths.delete(change.path)
-      else draft.excludedPaths.add(change.path)
-      if (checked) draft.excludedEdits?.delete(change.path)
-      setAiDesignDraft(draft)
-      Array.from(aiDraftFiles.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
-        .find(input => input.getAttribute("aria-label") === `应用 ${change.path} 的修改`)?.focus()
-    },
-    edits: draftEdits(change).map(edit => ({
-      label: edit.label,
-      checked: !draft.excludedPaths?.has(change.path) && !draft.excludedEdits?.get(change.path)?.has(edit.id),
-      toggle(checked) {
-        draft.excludedEdits ??= new Map()
-        const excluded = draft.excludedEdits.get(change.path) ?? new Set<string>()
-        if (draft.excludedPaths?.has(change.path)) for (const item of draftEdits(change)) excluded.add(item.id)
-        draft.excludedPaths?.delete(change.path)
-        if (checked) excluded.delete(edit.id)
-        else excluded.add(edit.id)
-        draft.excludedEdits.set(change.path, excluded)
-        setAiDesignDraft(draft)
-        Array.from(aiDraftFiles.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
-          .find(input => input.getAttribute("aria-label") === `应用 ${change.path} · ${edit.label} 的修改`)?.focus()
-      },
-    })),
-  })))
-  previewAiDraft(draft)
-}
-
-export function writeAiDraftChanges(target: SkinArchive, changes: readonly Change[], side: "before" | "after"): void {
-  for (const change of side === "before" ? [...changes].reverse() : changes) {
-    if (change.kind === "text") target.setText(change.path, change[side])
-    else if (change.kind === "bytes") {
-      const bytes = change[side]
-      if (bytes) target.setBytes(change.path, bytes)
-      else target.delete(change.path)
-    }
-  }
-}
-
-/** Shows a draft on the canvas by writing it into the archive without recording history. */
-export function previewAiDraft(draft: AiDraft): void {
-  if (appState.archive !== draft.target) return
-  try {
-    source.commit()
-    // Revalidate before writing: never overwrite edits made since generation.
-    draft.changes = validatedAiChanges(draft.target, selectedDraftChanges(draft.drafts, draft.excludedPaths, draft.excludedEdits))
-  } catch (error) {
-    aiDesignStatus.textContent = `${aiDesignErrorMessage(error)}。无法在画布预览，请丢弃后重新生成。`
-    return
-  }
-  writeAiDraftChanges(draft.target, draft.changes, "after")
-  appState.aiDraftPreview = { target: draft.target, changes: draft.changes }
-  refreshAfterAiDraft(draft.target)
-}
-
-export function revertAiDraftPreview(): void {
-  const current = appState.aiDraftPreview
-  if (!current) return
-  appState.aiDraftPreview = undefined
-  writeAiDraftChanges(current.target, current.changes, "before")
-  if (appState.archive === current.target) refreshAfterAiDraft(current.target)
-}
-
-/** 在同一份画布切换原稿与已勾选草稿，不写入撤销记录。 */
-function toggleAiDraftComparison(): void {
-  const draft = appState.aiDesignDraft
-  if (!draft || draft.variants?.length || appState.aiDesignBusy) return
-  const original = Boolean(appState.aiDraftPreview)
-  if (original) revertAiDraftPreview()
-  else previewAiDraft(draft)
-  preview.setDraftSections(original ? [] : draft.sections)
-  const compare = $("#ai-draft-compare")
-  compare.setAttribute("aria-pressed", String(original))
-  compare.textContent = original ? "查看草稿" : "查看原稿"
-}
-
-/** Turns the previewed draft into a normal undoable edit; the archive already holds its content. */
-export function acceptAiDraftPreview(): void {
-  const current = appState.aiDraftPreview
-  if (!current) return
-  appState.aiDraftPreview = undefined
-  commitBatch(current.changes)
-  if (appState.aiDesignDraft) appState.aiDesignConversation = appState.aiDesignDraft.conversation
-  setAiDesignDraft(undefined)
-  aiDesignPanel.dataset.state = "done"
-  aiDesignStatus.textContent = `已应用 ${current.changes.length} 个文件的修改，可使用撤销恢复。`
-  recordAiApplication(current.changes.length)
-}
-
-export function discardAiDesignDraft(message: string): void {
-  if (!appState.aiDesignDraft) return
-  setAiDesignDraft(undefined)
-  aiDesignPanel.dataset.state = "idle"
-  aiDesignStatus.textContent = message
-}
-
-export function refreshAfterAiDraft(target: SkinArchive): void {
-  if (target.format === "bda") refreshBdaLayout(appState.layoutPath)
-  else if (target.isText(appState.layoutPath)) appState.layoutDocument = IniDocument.parse(target.getText(appState.layoutPath))
-  renderFiles()
-  if (appState.selectedPath && target.getBytes(appState.selectedPath)) selectFile(appState.selectedPath, appState.sidebarView, "document", true)
-  refreshPreview()
-  populateKeyInspector()
-  updateDirty()
-}
-
-export function applyAiDesignDraft(): void {
-  const draft = appState.aiDesignDraft
-  if (!draft) return
-  if (appState.archive !== draft.target) {
-    setAiDesignDraft(undefined)
-    aiDesignStatus.textContent = "皮肤项目已切换，草稿已丢弃。"
+  const choice = appState.aiDesignVariants
+  const variant = choice?.variants.find((item) => item.id === id)
+  if (!choice || !variant) return
+  if (appState.archive !== choice.target) {
+    setAiDesignVariants(undefined)
+    aiDesignStatus.textContent = "皮肤项目已切换，方案已取消。"
     return
   }
   if (!isEditing() || appState.aiDesignBusy) {
-    aiDesignStatus.textContent = "请在编辑模式下应用草稿，并等待生成结束。"
+    aiDesignStatus.textContent = "请在编辑模式下应用方案，并等待生成结束。"
     return
   }
-  if (!draft.changes.length || !draft.drafts.length) {
-    aiDesignStatus.textContent = "请先选择一个设计方案。"
-    return
-  }
-  if (!appState.aiDraftPreview) {
-    previewAiDraft(draft)
-  }
-  if (!appState.aiDraftPreview) {
-    aiDesignPanel.dataset.state = "error"
-    aiDesignStatus.textContent = "草稿无法在画布预览，请丢弃后重新生成。"
-    return
-  }
-  // A pending source edit is committed first and accepts the preview on its own.
   source.commit()
-  acceptAiDraftPreview()
+  let changes: Change[]
+  try {
+    changes = validatedAiChanges(choice.target, variant.drafts)
+  } catch (error) {
+    aiDesignPanel.dataset.state = "error"
+    aiDesignStatus.textContent = `${aiDesignErrorMessage(error)}。方案未应用，请取消后重新生成。`
+    return
+  }
+  setAiDesignVariants(undefined)
+  if (!changes.length) {
+    appState.aiDesignConversation = variant.conversation
+    aiDesignPanel.dataset.state = "done"
+    aiDesignStatus.textContent = `「${variant.title}」没有产生皮肤修改。`
+    return
+  }
+  applyAiChanges(choice.target, changes, variant.conversation, `已应用「${variant.title}」的 ${changes.length} 个文件修改，可使用撤销恢复`)
+}
+
+export function setAiDesignVariants(choice: AiDesignVariants | undefined): void {
+  appState.aiDesignVariants = choice
+  aiDraftPanel.hidden = !choice
+  aiDesignChat.toggleAttribute("data-draft", Boolean(choice))
+  syncAiDesignControls()
+  if (!choice) {
+    aiDraftFiles.replaceChildren()
+    return
+  }
+  aiDesignPanel.dataset.state = "review"
+  aiDesignStatus.textContent = ""
+  aiDraftSummary.textContent = `${choice.variants.length} 个设计方向 · 点击直接应用`
+  aiDraftFiles.replaceChildren(...choice.variants.map((variant, index) => createAiVariantReview(variant, index)))
+}
+
+export function clearAiDesignVariants(): void {
+  setAiDesignVariants(undefined)
+}
+
+function applyAiChanges(
+  target: SkinArchive,
+  changes: Change[],
+  conversation: AiDesignConversation,
+  statusText = `已修改 ${changes.length} 个文件，可使用撤销恢复`,
+): void {
+  if (appState.archive !== target || !changes.length) return
+  commitBatch(changes)
+  appState.aiDesignConversation = conversation
+  aiDesignPanel.dataset.state = "done"
+  aiDesignStatus.textContent = statusText
+  recordAiApplication(changes.length)
+  refreshAfterAiChanges(target)
+}
+
+function refreshAfterAiChanges(target: SkinArchive): void {
+  if (target.format === "bda") refreshBdaLayout(appState.layoutPath)
+  else if (target.isText(appState.layoutPath)) appState.layoutDocument = IniDocument.parse(target.getText(appState.layoutPath))
+  renderFiles()
+  if (appState.selectedPath && (
+    target.getBytes(appState.selectedPath) || bdaEditor?.isBdaAppearancePartPath(appState.selectedPath) ||
+    palmInspector?.sxiPointer(appState.selectedPath) || sogouDocuments?.isSsfBoardPath(appState.selectedPath)
+  )) {
+    selectFile(appState.selectedPath, appState.sidebarView, "document", true)
+  }
+  refreshPreview()
+  populateKeyInspector()
+  updateDirty()
 }
 
 export function ensureAiChat(): Promise<AiChatController> {
@@ -640,15 +526,14 @@ export function syncAiDesignControls(): void {
   const fetchingThinking = Boolean(configuration && appState.aiThinkingPending.has(configuration))
   aiDesignThinking.disabled ||= fetchingThinking
   aiDesignScope.disabled = appState.aiDesignBusy
-  aiNewSession.disabled = appState.aiDesignBusy || Boolean(appState.aiDesignDraft)
+  aiDesignOptionsOpen.hidden = !appState.savedModels.length
+  aiDesignOptionsOpen.disabled = aiDesignModel.disabled
+  aiNewSession.disabled = appState.aiDesignBusy || Boolean(appState.aiDesignVariants)
   syncAiSessionControls()
-  // A pending draft must be applied or discarded first; deep-chat keeps its stop
+  // Pending direction choices wait for a selection or cancel; deep-chat keeps its stop
   // button during a run, so only the idle submit state is affected.
-  appState.aiChatController?.setEnabled(!appState.aiDesignDraft && !fetchingThinking && appState.savedModels.length > 0)
-  aiDraftApply.disabled = appState.aiDesignBusy || !isEditing() || Boolean(appState.aiDesignDraft?.variants?.length)
-    || Boolean(appState.aiDesignDraft && !selectedDraftChanges(appState.aiDesignDraft.drafts, appState.aiDesignDraft.excludedPaths, appState.aiDesignDraft.excludedEdits).length)
+  appState.aiChatController?.setEnabled(!appState.aiDesignVariants && !fetchingThinking && appState.savedModels.length > 0)
   aiDraftCancel.disabled = appState.aiDesignBusy
-  ;($("#ai-draft-compare") as HTMLButtonElement).disabled = appState.aiDesignBusy || !appState.aiDesignDraft || Boolean(appState.aiDesignDraft.variants?.length)
 }
 
 const AI_DESIGN_MODEL_KEY = "ai-design-model"
@@ -729,6 +614,14 @@ export function syncModelProfiles(all: ModelConfiguration[]): void {
 }
 
 export function wireAiPanel(): void {
+  const toolbar = aiDesignOptions.parentElement!
+  const optionsBody = aiDesignOptionsSheet.querySelector(".ui-dialog-body")!
+  bindDialog(aiDesignOptionsSheet)
+  aiDesignOptionsOpen.addEventListener("click", () => {
+    optionsBody.append(aiDesignOptions)
+    aiDesignOptionsSheet.showModal()
+  })
+  aiDesignOptionsSheet.addEventListener("close", () => toolbar.prepend(aiDesignOptions))
   aiDesignThinking.addEventListener("change", () => localStorage.setItem("ai-thinking-level", aiDesignThinking.value))
   aiDesignIntensity.value = localStorage.getItem("ai-design-intensity") || "balanced"
   if (!aiDesignIntensity.value) aiDesignIntensity.value = "balanced"
@@ -736,10 +629,10 @@ export function wireAiPanel(): void {
   aiDesignScope.addEventListener("click", () => setAiDesignScope(aiDesignScope.getAttribute("aria-pressed") !== "true"))
   aiDesignModel.addEventListener("change", rememberAiDesignModel)
   wireAiSessions()
-  aiDraftApply.addEventListener("click", () => applyAiDesignDraft())
-  $("#ai-draft-compare").addEventListener("click", toggleAiDraftComparison)
   aiDraftCancel.addEventListener("click", () => {
-    discardAiDesignDraft("草稿已丢弃 · 本轮未修改皮肤，可调整要求后重试")
+    setAiDesignVariants(undefined)
+    aiDesignPanel.dataset.state = "idle"
+    aiDesignStatus.textContent = "已取消选择 · 本轮未修改皮肤，可调整要求后重试"
   })
   syncAiDesignContext()
 }

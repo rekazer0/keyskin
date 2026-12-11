@@ -1,4 +1,4 @@
-import { Agent, type AgentEvent, type AgentMessage, type AgentTool, type ThinkingLevel } from "@earendil-works/pi-agent-core"
+import { Agent, type AgentMessage, type AgentTool, type ThinkingLevel } from "@earendil-works/pi-agent-core"
 import {
   Type,
   createModels,
@@ -15,12 +15,36 @@ import { openAICodexResponsesApi } from "@earendil-works/pi-ai/api/openai-codex-
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy"
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy"
 import { Channel, invoke } from "@tauri-apps/api/core"
-import { AI_DESIGN_DIRECTIONS, SUBAGENT_GUIDE, SUBAGENT_RULES, aiDesignSystemPrompt, contextText, type AiDesignIntensity, type AiDesignProject } from "./ai-design-prompt.ts"
+import { base64ToBytes } from "./bytes.ts"
+import {
+  AI_DESIGN_DIRECTIONS,
+  SUBAGENT_GUIDE,
+  SUBAGENT_RULES,
+  aiDesignSubagentContext,
+  aiDesignSystemPrompt,
+  aiDesignTurnContext,
+  contextText,
+  type AiDesignIntensity,
+  type AiDesignProject,
+} from "./ai-design-prompt.ts"
+import {
+  compactAgentContext,
+  eventStatus,
+  jsonResult,
+  mergeDesignUsage,
+  recentConversation,
+  sumAgentUsage,
+  toolsFor,
+  type AiDesignUsage,
+  type StatusKind,
+} from "./ai-design-tools.ts"
 import { AiSkinImages, base64, previewImageDataUrl } from "./ai-skin-images.ts"
 import { AiSkinWorkspace, type AiSkinDraftChange } from "./ai-skin-workspace.ts"
 import { MODEL_APIS, modelProviderPreset, type ModelProtocol } from "./model-providers.ts"
 import { modelThinking, modelThinkingLevel } from "./model-thinking.ts"
 import type { ModelConfiguration } from "./model-settings.ts"
+
+export type { AiDesignUsage }
 
 type AiDesignConfiguration = ModelConfiguration
 
@@ -29,6 +53,7 @@ type AiDesignResult = {
   response: string
   toolCalls: number
   conversation: AiDesignConversation
+  usage: AiDesignUsage
   notice?: string
   variants?: AiDesignVariant[]
 }
@@ -40,6 +65,7 @@ type AiDesignVariant = {
   response: string
   toolCalls: number
   conversation: AiDesignConversation
+  usage: AiDesignUsage
 }
 
 export type AiDesignConversation = AgentMessage[]
@@ -74,18 +100,10 @@ export async function aiDesignAttachments(files: readonly File[]): Promise<AiDes
   return { images, text: texts.join("\n\n") }
 }
 
-type StatusKind = "thinking" | "reading" | "editing" | "done" | "error"
 type ModelHttpEvent =
   | { type: "headers"; status: number; headers: Array<[string, string]> }
   | { type: "chunk"; body: number[] }
   | { type: "end" }
-
-function jsonResult(details: unknown) {
-  return {
-    content: [{ type: "text" as const, text: JSON.stringify(details) }],
-    details,
-  }
-}
 
 function normalizedUrl(value: string): string {
   return value.trim().replace(/\/+$/, "")
@@ -123,217 +141,8 @@ function configuredModel(config: AiDesignConfiguration, thinkingLevel: ThinkingL
   }
 }
 
-function toolsFor(workspace: AiSkinWorkspace, images: AiSkinImages, imageModel?: AiDesignConfiguration): AgentTool[] {
-  const readFileSchema = Type.Object({
-    path: Type.String({ description: "系统提示中已授权的项目相对路径" }),
-    offset: Type.Optional(Type.Integer({ minimum: 0 })),
-    limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 40_000 })),
-  })
-  const readFile: AgentTool<typeof readFileSchema> = {
-    name: "read_project_file",
-    label: "读取皮肤配置",
-    description: "分页读取一个已授权配置文件，单次最多返回 40000 字符。",
-    parameters: readFileSchema,
-    executionMode: "sequential",
-    execute: async (_id, { path, offset, limit }) => {
-      return jsonResult(workspace.readFile(path, offset, limit))
-    },
-  }
-
-  const readIniSectionsSchema = Type.Object({
-    path: Type.String({ description: "已授权的 INI/CSS 配置路径" }),
-    sections: Type.Array(Type.String(), { minItems: 1, maxItems: 40, description: "配置节名称，例如 STYLE72" }),
-  })
-  const readIniSections: AgentTool<typeof readIniSectionsSchema> = {
-    name: "read_ini_sections",
-    label: "读取配置节",
-    description: "按名称读取 INI/CSS 配置节的全部键值，返回不存在的节名列表。",
-    parameters: readIniSectionsSchema,
-    executionMode: "sequential",
-    execute: async (_id, { path, sections }) => {
-      return jsonResult({ path, ...workspace.readIniSections(path, sections) })
-    },
-  }
-
-  const setIniValueSchema = Type.Object({
-    path: Type.String({ description: "已授权的 INI/CSS 配置路径" }),
-    section: Type.String({ description: "已有配置节名称；全局配置用空字符串" }),
-    key: Type.String({ description: "配置键名称" }),
-    value: Type.String({ description: "新的单行配置值" }),
-  })
-  const setIniValue: AgentTool<typeof setIniValueSchema> = {
-    name: "set_ini_value",
-    label: "设置皮肤配置值",
-    description: "在已有 INI 配置节中新增键或修改键值；不能创建配置节或文件。",
-    parameters: setIniValueSchema,
-    executionMode: "sequential",
-    execute: async (_id, { path, section, key, value }) => {
-      return jsonResult({ status: workspace.setIniValue(path, section, key, value), path, section, key })
-    },
-  }
-
-  const removeIniValueSchema = Type.Object({
-    path: Type.String({ description: "已授权的 INI/CSS 配置路径" }),
-    section: Type.String({ description: "已有配置节名称；全局配置用空字符串" }),
-    key: Type.String({ description: "要删除的配置键名称" }),
-  })
-  const removeIniValue: AgentTool<typeof removeIniValueSchema> = {
-    name: "remove_ini_value",
-    label: "删除皮肤配置值",
-    description: "删除已有 INI 配置键；仅在用户明确要求删除该属性时使用，不能删除节或文件。",
-    parameters: removeIniValueSchema,
-    executionMode: "sequential",
-    execute: async (_id, { path, section, key }) => {
-      return jsonResult({ removed: workspace.removeIniValue(path, section, key), path, section, key })
-    },
-  }
-
-  const addIniSectionSchema = Type.Object({
-    path: Type.String({ description: "已授权的 INI/CSS 配置路径" }),
-    section: Type.String({ description: "新配置节名称，例如 KEY15 或 STYLE300" }),
-    entries: Type.Array(Type.Object({ key: Type.String(), value: Type.String() }), { maxItems: 80, description: "按顺序写入的键值" }),
-  })
-  const addIniSection: AgentTool<typeof addIniSectionSchema> = {
-    name: "add_ini_section",
-    label: "新增配置节",
-    description: "在 INI/CSS 末尾新增一个配置节（新按键 KEYn、新样式 STYLEn 等）。KEY 节会自动连续编号并同步 [PANEL] KEY_NUM，STYLE 节会同步 STYLE_NUM；返回实际节名。",
-    parameters: addIniSectionSchema,
-    executionMode: "sequential",
-    execute: async (_id, { path, section, entries }) => {
-      return jsonResult({ section: workspace.addIniSection(path, section, entries), path })
-    },
-  }
-
-  const removeIniSectionsSchema = Type.Object({
-    path: Type.String({ description: "已授权的 INI/CSS 配置路径" }),
-    sections: Type.Array(Type.String(), { minItems: 1, maxItems: 80 }),
-  })
-  const removeIniSections: AgentTool<typeof removeIniSectionsSchema> = {
-    name: "remove_ini_sections",
-    label: "删除配置节",
-    description: "删除已有配置节（例如重排布局时去掉多余按键）。KEY 节删除后会重新连续编号并同步 KEY_NUM，返回 旧节名→新节名 映射。",
-    parameters: removeIniSectionsSchema,
-    executionMode: "sequential",
-    execute: async (_id, { path, sections }) => {
-      return jsonResult({ renamed: workspace.removeIniSections(path, sections), path })
-    },
-  }
-
-  const readJsonPathsSchema = Type.Object({
-    path: Type.String({ description: "已授权的 JSON 配置路径" }),
-    paths: Type.Array(Type.String(), { minItems: 1, maxItems: 40, description: "用 / 分隔的键路径，例如 keys/3 或 ss_1/118；空字符串表示整个文件" }),
-  })
-  const readJsonPaths: AgentTool<typeof readJsonPathsSchema> = {
-    name: "read_json_paths",
-    label: "读取 JSON 路径",
-    description: "按路径读取 JSON 配置中的若干值，返回不存在的路径列表。",
-    parameters: readJsonPathsSchema,
-    executionMode: "sequential",
-    execute: async (_id, { path, paths }) => {
-      return jsonResult({ path, ...workspace.readJsonPaths(path, paths) })
-    },
-  }
-
-  const setJsonValueSchema = Type.Object({
-    path: Type.String({ description: "已授权的 JSON 配置路径" }),
-    pointer: Type.String({ minLength: 1, description: "用 / 分隔的键路径，例如 ss_1/118/s_1/c_normal" }),
-    valueJson: Type.String({ maxLength: 50_000, description: "新值的 JSON 文本，例如 \"FF2080FF\"、42 或 [[0,0],[10,10]]" }),
-  })
-  const setJsonValue: AgentTool<typeof setJsonValueSchema> = {
-    name: "set_json_value",
-    label: "设置 JSON 值",
-    description: "替换 JSON 配置中一个已有路径的值，或给已有对象新增成员；不能新增数组元素或文件。",
-    parameters: setJsonValueSchema,
-    executionMode: "sequential",
-    execute: async (_id, { path, pointer, valueJson }) => {
-      return jsonResult({ status: workspace.setJsonValue(path, pointer, valueJson), path, pointer })
-    },
-  }
-
-  const replaceProjectTextSchema = Type.Object({
-    path: Type.String({ description: "已授权的 JSON 配置路径" }),
-    oldText: Type.String({ minLength: 1, maxLength: 50_000 }),
-    newText: Type.String({ maxLength: 50_000 }),
-    expectedOccurrences: Type.Integer({ minimum: 1, maximum: 20 }),
-  })
-  const replaceProjectText: AgentTool<typeof replaceProjectTextSchema> = {
-    name: "replace_project_text",
-    label: "精确修改 JSON",
-    description: "只对已授权 JSON 配置做精确小片段替换。替换后必须仍是有效 JSON，不能重写整个文件。",
-    parameters: replaceProjectTextSchema,
-    executionMode: "sequential",
-    execute: async (_id, { path, oldText, newText, expectedOccurrences }) => {
-      const file = workspace.listFiles().find((entry) => entry.path === path)
-      if (file?.syntax !== "json") throw new Error("精确文本替换只允许用于 JSON 配置")
-      return jsonResult({
-        replacements: workspace.replaceText(path, oldText, newText, expectedOccurrences),
-        path,
-      })
-    },
-  }
-
-  const tools: AgentTool[] = [readFile, readIniSections, setIniValue, removeIniValue, addIniSection, removeIniSections, readJsonPaths, setJsonValue, replaceProjectText]
-  if (!images.paths().length) return tools
-
-  const imagePath = Type.String({ description: "已授权的 PNG 路径" })
-  const slice = Type.Optional(Type.Integer({ minimum: 0, description: "切片序号（.til 中 IMGn 的 n）；省略表示整张图" }))
-  const viewImageSchema = Type.Object({ path: imagePath, slice })
-  const viewImage: AgentTool<typeof viewImageSchema> = {
-    name: "view_image",
-    label: "查看图片",
-    description: "查看 PNG 或其中一个切片：返回尺寸、切片列表、平均色和缩略图。",
-    parameters: viewImageSchema,
-    executionMode: "sequential",
-    execute: async (_id, { path, slice }) => {
-      const { info, png } = await images.view(path, slice)
-      return { content: [{ type: "text" as const, text: JSON.stringify(info) }, { type: "image" as const, data: png, mimeType: "image/png" }], details: info }
-    },
-  }
-
-  const recolorImageSchema = Type.Object({
-    path: imagePath,
-    slice,
-    color: Type.String({ description: "目标颜色 RRGGBB" }),
-    preserveNeutral: Type.Optional(Type.Boolean({ description: "默认 true：保留灰、白、黑像素（图标、文字、阴影）" })),
-  })
-  const recolorImage: AgentTool<typeof recolorImageSchema> = {
-    name: "recolor_image",
-    label: "图片改色",
-    description: "把整张 PNG 或一个切片改成目标颜色，保留明暗、光泽和透明度。",
-    parameters: recolorImageSchema,
-    executionMode: "sequential",
-    execute: async (_id, { path, slice, color, preserveNeutral }) => {
-      const pixels = await images.recolor(path, color, slice, preserveNeutral ?? true)
-      return jsonResult({ path, slice, color, recoloredPixels: pixels, note: pixels ? undefined : "没有可着色的彩色像素；如需改灰白图请设 preserveNeutral=false" })
-    },
-  }
-  if (!imageModel) return [...tools, viewImage, recolorImage]
-
-  const generateImageSchema = Type.Object({
-    path: imagePath,
-    slice,
-    prompt: Type.String({ minLength: 1, maxLength: 2_000, description: "画面描述（英文效果更好），说明主体、配色、质感，以及纯色或透明背景" }),
-    keepShape: Type.Optional(Type.Boolean({ description: "默认 true：按原图透明轮廓裁剪（保持圆角按键形状）" })),
-  })
-  const generateImage: AgentTool<typeof generateImageSchema> = {
-    name: "generate_image",
-    label: "生成图片",
-    description: "调用图片生成模型绘制新图，缩放填入整张 PNG 或一个切片。",
-    parameters: generateImageSchema,
-    executionMode: "sequential",
-    execute: async (_id, { path, slice, prompt, keepShape }, signal) => {
-      // Gemini and ChatGPT edit the current picture; the plain images endpoint only draws from text.
-      const reference = imageModel.protocol === "google" || imageModel.protocol === "openai-codex" ? (await images.view(path, slice)).png : undefined
-      const picture = await requestImage(imageModel, prompt, reference, signal)
-      await images.paint(path, picture, slice, keepShape ?? true)
-      return jsonResult({ path, slice, painted: true })
-    },
-  }
-  return [...tools, viewImage, recolorImage, generateImage]
-}
-
 function decodeBase64(data: string): Uint8Array {
-  return Uint8Array.from(atob(data), (char) => char.charCodeAt(0))
+  return base64ToBytes(data)
 }
 
 async function responseJson(response: Response): Promise<any> {
@@ -405,35 +214,6 @@ async function codexImage(config: AiDesignConfiguration, model: string, prompt: 
   }))
 }
 
-const TOOL_LABELS: Record<string, string> = {
-  read_project_file: "读取当前面板配置",
-  read_ini_sections: "读取样式配置节",
-  set_ini_value: "写入 INI 样式草稿",
-  remove_ini_value: "写入删除属性草稿",
-  add_ini_section: "新增配置节草稿",
-  remove_ini_sections: "删除配置节草稿",
-  read_json_paths: "读取 JSON 配置",
-  set_json_value: "写入 JSON 配置草稿",
-  replace_project_text: "写入 JSON 精确替换草稿",
-  dispatch_subagents: "派发子代理并行处理",
-  view_image: "查看图片",
-  recolor_image: "图片改色草稿",
-  generate_image: "生成图片草稿",
-}
-const EDIT_TOOLS = new Set(["set_ini_value", "remove_ini_value", "add_ini_section", "remove_ini_sections", "set_json_value", "replace_project_text", "recolor_image", "generate_image"])
-
-function eventStatus(event: AgentEvent): { kind: StatusKind; text: string } | undefined {
-  if (event.type === "tool_execution_start") {
-    const path = typeof event.args?.path === "string" ? ` · ${event.args.path}` : ""
-    return { kind: EDIT_TOOLS.has(event.toolName) ? "editing" : "reading", text: `AI ${TOOL_LABELS[event.toolName] ?? "处理项目"}${path}…` }
-  }
-  // A successful tool end only repeats its start step; failures are worth a row.
-  if (event.type === "tool_execution_end" && event.isError) {
-    return { kind: EDIT_TOOLS.has(event.toolName) ? "editing" : "reading", text: `AI 操作失败：${TOOL_LABELS[event.toolName] ?? event.toolName}` }
-  }
-  return undefined
-}
-
 function subagentTool(
   run: (tasks: Array<{ title: string; instructions: string }>, signal?: AbortSignal) => Promise<unknown>,
 ): AgentTool {
@@ -441,12 +221,12 @@ function subagentTool(
     tasks: Type.Array(Type.Object({
       title: Type.String({ description: "子任务的简短标题" }),
       instructions: Type.String({ description: "完整、自包含的子任务说明：负责的文件与配置节、具体修改和目标效果" }),
-    }), { minItems: 1, maxItems: 4 }),
+    }), { minItems: 1, maxItems: 3 }),
   })
   const tool: AgentTool<typeof schema> = {
     name: "dispatch_subagents",
     label: "派发子代理",
-    description: "把互不重叠的子任务并行派发给子代理，子代理拥有与你相同的读写工具并共享草稿；返回每个子任务的汇报。",
+    description: "把互不重叠的大型子任务并行派发给子代理，子代理拥有与你相同的读写工具并共享草稿；返回每个子任务的汇报。",
     parameters: schema,
     executionMode: "sequential",
     execute: async (_id, { tasks }, signal) => jsonResult({ results: await run(tasks, signal) }),
@@ -462,16 +242,6 @@ function finalResponse(agent: Agent): string {
 
 function assistantText(message: Extract<AgentMessage, { role: "assistant" }>): string {
   return message.content.flatMap((content) => content.type === "text" ? [content.text] : []).join("\n").trim()
-}
-
-function recentConversation(messages: readonly AgentMessage[]): AgentMessage[] {
-  const conversational = messages.flatMap<AgentMessage>((message) => {
-    if (message.role === "user") return [message]
-    if (message.role !== "assistant" || message.stopReason !== "stop") return []
-    const content = message.content.filter((part) => part.type === "text")
-    return content.length ? [{ ...message, content }] : []
-  })
-  return conversational.slice(-6)
 }
 
 async function nativeModelFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
@@ -526,6 +296,7 @@ export async function generateAiImagePreview(config: AiDesignConfiguration, prom
 
 type AiDesignOptions = {
   history?: readonly AgentMessage[]
+  sessionId?: string
   variantCount?: number
   intensity?: AiDesignIntensity
   thinkingLevel?: ThinkingLevel
@@ -556,8 +327,8 @@ export async function runAiSkinDesign(
   globalThis.fetch = nativeModelFetch
   try {
     const variantCount = Math.max(1, Math.min(AI_DESIGN_DIRECTIONS.length, Math.trunc(options.variantCount ?? 1)))
-    if (variantCount === 1) return await runDesignAgent(config, project, prompt, options)
-    // Directions are independent drafts, so they run side by side.
+    if (variantCount === 1) return await runDesignAgent(config, project, prompt, options, true)
+    // Directions are independent drafts, so they run side by side without nested subagents.
     const settled = await Promise.allSettled(AI_DESIGN_DIRECTIONS.slice(0, variantCount).map(async ({ id, title, brief }, index): Promise<AiDesignVariant> => {
       const result = await runDesignAgent(config, project, `${prompt.trim()}\n\n请制作第 ${index + 1} 个独立方案「${title}」：${brief}。和其他方案拉开明显差异；只修改当前授权范围，保留用户明确要求保留的布局和动作。`, {
         ...options,
@@ -566,8 +337,8 @@ export async function runAiSkinDesign(
         onTextDelta: undefined,
         onThinking: undefined,
         onStatus: (kind, text) => options.onStatus?.(kind, `方案 ${index + 1} · ${text}`),
-      })
-      return { id, title, changes: result.changes, response: [result.response, result.notice].filter(Boolean).join("\n\n"), toolCalls: result.toolCalls, conversation: result.conversation }
+      }, false)
+      return { id, title, changes: result.changes, response: [result.response, result.notice].filter(Boolean).join("\n\n"), toolCalls: result.toolCalls, conversation: result.conversation, usage: result.usage }
     }))
     if (options.signal?.aborted) throw new DOMException("AI 设计已取消", "AbortError")
     // One failed direction should not throw away the others.
@@ -577,7 +348,14 @@ export async function runAiSkinDesign(
       return []
     })
     if (!variants.length) throw (settled[0] as PromiseRejectedResult).reason
-    return { changes: [], response: "", toolCalls: variants.reduce((sum, variant) => sum + variant.toolCalls, 0), conversation: [], variants }
+    return {
+      changes: [],
+      response: "",
+      toolCalls: variants.reduce((sum, variant) => sum + variant.toolCalls, 0),
+      conversation: [],
+      usage: mergeDesignUsage(...variants.map((variant) => variant.usage)),
+      variants,
+    }
   } finally {
     globalThis.fetch = webviewFetch
   }
@@ -588,6 +366,7 @@ async function runDesignAgent(
   project: AiDesignProject,
   prompt: string,
   options: AiDesignOptions,
+  allowSubagents: boolean,
 ): Promise<AiDesignResult> {
   const workspace = new AiSkinWorkspace(project.files)
   const thinkingLevel = modelThinkingLevel(config, options.thinkingLevel ?? "medium")
@@ -604,13 +383,24 @@ async function runDesignAgent(
   }))
 
   const imageAssets = new AiSkinImages(project.images ?? [])
-  const tools = toolsFor(workspace, imageAssets, options.imageModel)
+  const imageModel = options.imageModel
+  const generateImageFn = imageModel
+    ? async (path: string, slice: number | undefined, imagePrompt: string, signal?: AbortSignal) => {
+      // Gemini and ChatGPT edit the current picture; the plain images endpoint only draws from text.
+      const reference = imageModel.protocol === "google" || imageModel.protocol === "openai-codex" ? (await imageAssets.view(path, slice)).png : undefined
+      return requestImage(imageModel, imagePrompt, reference, signal)
+    }
+    : undefined
+  const tools = toolsFor(workspace, imageAssets, generateImageFn)
   let toolCalls = 0
+  const subagentUsages: AiDesignUsage[] = []
   const createAgent = (systemPrompt: string, agentTools: AgentTool[], messages: AgentMessage[]) => {
     const allowedTools = new Set(agentTools.map((tool) => tool.name))
     return new Agent({
       initialState: { systemPrompt, model, thinkingLevel, tools: agentTools, messages },
       streamFn: models.streamSimple.bind(models),
+      sessionId: options.sessionId,
+      transformContext: async (currentMessages) => compactAgentContext(currentMessages),
       // Subscription tokens expire within hours; the native side refreshes them when needed.
       getApiKey: () => modelProviderPreset(config.provider).subscription
         ? invoke<string>("model_oauth_token", { provider: config.provider })
@@ -626,8 +416,10 @@ async function runDesignAgent(
       maxRetryDelayMs: 10_000,
     })
   }
-  const baseSystemPrompt = aiDesignSystemPrompt(project, Boolean(options.imageModel), options.intensity ?? "balanced")
-  const images = [...(project.preview ? [project.preview] : []), ...(options.attachments?.images ?? [])]
+  const baseSystemPrompt = aiDesignSystemPrompt(project.format, Boolean(project.images?.length), Boolean(imageModel))
+  const attachmentImages = options.attachments?.images ?? []
+  const images = [...(project.preview ? [project.preview] : []), ...attachmentImages]
+  const subagentContext = aiDesignSubagentContext(project)
   const subagents = subagentTool(async (tasks, signal) => Promise.all(tasks.map(async (task, index) => {
     // Subagents share this run's workspace, so their edits land in the same draft.
     const child = createAgent(`${baseSystemPrompt}\n\n${SUBAGENT_RULES}`, tools, [])
@@ -639,14 +431,20 @@ async function runDesignAgent(
     const abortChild = () => child.abort()
     signal?.addEventListener("abort", abortChild, { once: true })
     try {
-      await child.prompt(`子任务：${task.title}\n\n${task.instructions}`, images.length ? images : undefined)
+      await child.prompt(`${subagentContext}\n\n子任务：${task.title}\n\n${task.instructions}`, attachmentImages.length ? attachmentImages : undefined)
+      subagentUsages.push(sumAgentUsage(child.state.messages, 0, 1))
       return { title: task.title, error: child.state.errorMessage || undefined, report: finalResponse(child) }
     } finally {
       signal?.removeEventListener("abort", abortChild)
       unsubscribeChild()
     }
   })))
-  const agent = createAgent(`${baseSystemPrompt}\n\n${SUBAGENT_GUIDE}`, [...tools, subagents], [...(options.history ?? [])])
+  const history = [...(options.history ?? [])]
+  const agent = createAgent(
+    allowSubagents ? `${baseSystemPrompt}\n\n${SUBAGENT_GUIDE}` : baseSystemPrompt,
+    allowSubagents ? [...tools, subagents] : tools,
+    history,
+  )
   let thinking = ""
   const unsubscribe = agent.subscribe(async (event) => {
     if (event.type === "message_update" && event.assistantMessageEvent.type === "thinking_delta") {
@@ -663,9 +461,10 @@ async function runDesignAgent(
   if (options.signal?.aborted) abort()
   else options.signal?.addEventListener("abort", abort, { once: true })
   try {
-    const referenceCount = options.attachments?.images.length ?? 0
+    const referenceCount = attachmentImages.length
     const referenceNote = referenceCount ? `用户附带了 ${referenceCount} 张参考图片${project.preview ? "（排在当前画布预览图之后）" : ""}。` : ""
-    const text = [prompt.trim(), referenceNote, options.attachments?.text].filter(Boolean).join("\n\n")
+    const turnContext = aiDesignTurnContext(project, options.intensity ?? "balanced")
+    const text = [turnContext, prompt.trim(), referenceNote, options.attachments?.text].filter(Boolean).join("\n\n")
     options.signal?.throwIfAborted()
     options.onStatus?.("thinking", "AI 正在理解你的需求…")
     await agent.prompt(text, images.length ? images : undefined)
@@ -684,17 +483,19 @@ async function runDesignAgent(
     const last = agent.state.messages.at(-1)
     const interrupted = agent.state.errorMessage === "Stream ended without finish_reason"
     const truncated = last?.role === "assistant" && last.stopReason === "length"
-    if (interrupted && !changes.length) throw new Error("模型回复中断，没有生成草稿。请重试，或调低思考强度后再试。")
+    if (interrupted && !changes.length) throw new Error("模型回复中断，没有生成修改。请重试，或调低思考强度后再试。")
     if (agent.state.errorMessage && !interrupted) throw new Error(agent.state.errorMessage)
     const reason = interrupted ? "模型回复中断。" : truncated ? "模型输出达到长度上限，可以调低思考强度或拆小需求后重试。" : ""
-    if (reason && changes.length) options.onStatus?.("editing", "本轮未完成，正在校验已生成的草稿…")
-    else if (changes.length) options.onStatus?.("done", "正在校验草稿…")
+    if (reason && changes.length) options.onStatus?.("editing", "本轮未完成，正在校验已生成的修改…")
+    else if (changes.length) options.onStatus?.("done", "正在校验修改…")
+    const usage = mergeDesignUsage(sumAgentUsage(agent.state.messages, history.length), ...subagentUsages)
     return {
       changes,
       response: finalResponse(agent),
-      notice: reason ? `${reason}${changes.length ? "已保留部分草稿，请核对后应用。" : "本轮没有生成草稿。"}` : undefined,
+      notice: reason ? `${reason}${changes.length ? "已应用部分修改，可撤销恢复。" : "本轮没有修改皮肤。"}` : undefined,
       toolCalls,
       conversation: recentConversation(agent.state.messages),
+      usage,
     }
   } finally {
     options.signal?.removeEventListener("abort", abort)
