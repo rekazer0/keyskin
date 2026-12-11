@@ -1,7 +1,6 @@
 import { appState } from "./state"
 import { $, documentName, dirty, previewLayout } from "./dom"
-import { nativeSettings } from "./platform"
-import { latestRecentFile, openRecentFile, queueRecentPreview, recentFileExtension } from "./recent-files"
+import { stripSkinExtension } from "./skin-path"
 import { archivePreviewImage, releaseArchivePreview, renderBuiltInTemplatePreview, showMissingPreview } from "../template-preview"
 import type { SkinArchive } from "../skin.ts"
 
@@ -17,25 +16,23 @@ function releasePreview(node: HTMLCanvasElement | HTMLImageElement | undefined):
 }
 
 export function wireMobileHome(): void {
-  const card = $("#mobile-welcome-current")
-  card.addEventListener("click", () => {
-    if (appState.fileOperationRunning) return
-    if (appState.archive) void import("./recent-actions").then(actions => actions.resumeCurrentDocument())
-    else if (nativeSettings) {
-      const recent = latestRecentFile()
-      if (recent && recent.path === card.dataset.recent) openRecentFile(recent)
+  $("#mobile-welcome-current").addEventListener("click", () => {
+    if (appState.archive && !appState.fileOperationRunning) {
+      void import("./recent-actions").then(actions => actions.resumeCurrentDocument())
     }
   })
 }
 
 export function syncMobileHome(): void {
   const archive = appState.archive
-  const recent = !archive && nativeSettings ? latestRecentFile() : undefined
-  const empty = !archive && !recent
+  const recents = document.querySelector(".welcome-recent:not([data-platform-hidden]) #welcome-recent-grid")
+  const currentPath = appState.currentTemplatePath || (appState.unsavedNew ? "" : appState.currentPath)
+  const listed = currentPath && recents?.querySelector(`[data-recent="${CSS.escape(currentPath)}"]`)
+  const current = listed ? undefined : archive
+  const empty = !archive && !recents?.childElementCount
   $("#mobile-home-empty").hidden = !empty
-  const example = $("#mobile-welcome-example")
-  example.hidden = !empty
-  if (!example.hidden) {
+  $(".mobile-supported").hidden = !empty
+  if (empty) {
     const host = $("#mobile-welcome-example-preview")
     if (!host.dataset.preview) {
       host.dataset.preview = "loading"
@@ -45,12 +42,10 @@ export function syncMobileHome(): void {
     }
   }
 
-  const container = $("#mobile-current-card")
-  const card = $<HTMLButtonElement>("#mobile-welcome-current")
-  container.hidden = !archive && !recent
-  card.hidden = false
+  $("#mobile-current-card").hidden = !current
+  const card = $("#mobile-welcome-current")
   let host = card.querySelector<HTMLElement>("[data-recent-preview]")!
-  if (card.dataset.recent !== recent?.path || appState.mobileHomeSkin?.archive !== archive) {
+  if (appState.mobileHomeSkin?.archive !== current) {
     // 分开每个皮肤的预览节点，旧的异步取图结束后只会更新已移除的节点。
     const next = host.cloneNode(false) as HTMLElement
     next.removeAttribute("aria-busy")
@@ -59,31 +54,20 @@ export function syncMobileHome(): void {
     host = next
     releasePreview(appState.mobileHomeSkin?.preview)
     appState.mobileHomeSkin = undefined
-    if (recent) card.dataset.recent = recent.path
-    else delete card.dataset.recent
   }
-  const name = (archive ? documentName.textContent ?? "" : recent?.name ?? "").replace(/\.(?:bdi|bds|bda|ssf|mssf|sxi|it|itx)$/i, "")
-  const format = archive?.format ?? (recent ? recentFileExtension(recent) : "")
+  if (!current) return
+  const name = stripSkinExtension(documentName.textContent ?? "")
   card.setAttribute("aria-label", `继续处理 ${name}`)
   setText($("#mobile-welcome-current-name"), name || "未命名皮肤")
-  const formatBadge = $("#mobile-welcome-current-format")
-  setText(formatBadge, format.toUpperCase())
-  formatBadge.hidden = !format
+  setText($("#mobile-welcome-current-format"), current.format.toUpperCase())
   const meta = $("#mobile-welcome-current-meta")
   const layout = previewLayout.selectedOptions[0]?.textContent?.trim() || ""
-  const saved = dirty.hidden ? "已保存" : "有未保存的修改"
-  setText(meta, [format.toUpperCase(), layout, saved].filter(Boolean).join(" · "))
-  if (!archive) {
-    if (recent && !host.dataset.preview) {
-      host.setAttribute("aria-busy", "true")
-      queueRecentPreview(card)
-    }
-    return
-  }
-  if (appState.mobileHomeSkin?.archive === archive) return
-  appState.mobileHomeSkin = { archive }
+  const saved = dirty.hidden ? "已保存" : "未保存"
+  setText(meta, [layout, saved].filter(Boolean).join(" · "))
+  if (appState.mobileHomeSkin?.archive === current) return
+  appState.mobileHomeSkin = { archive: current }
   host.setAttribute("aria-busy", "true")
-  void showCurrentSkin(archive, host)
+  void showCurrentSkin(current, host)
 }
 
 async function showCurrentSkin(archive: SkinArchive, host: HTMLElement): Promise<void> {

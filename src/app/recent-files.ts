@@ -2,7 +2,7 @@ import { loadEditor } from "./editor-loader"
 import { type RecentFile, type RecentThumb } from "./types"
 import { appState } from "./state"
 import { builtInProjectTemplateExtension } from "../operations"
-import { symbolSpan, createIcon } from "../icons"
+import { symbolSpan } from "../icons"
 import { isTauri, mobilePortraitQuery, LAST_SOURCE_WORKSPACE_KEY } from "./platform"
 import { $, canvasWrap, welcomeScroller } from "./dom"
 import { bindListActionKeys, bindListboxKeys, iconButton } from "../dom-element"
@@ -10,6 +10,7 @@ import { ask, confirmDeletion } from "./ask"
 import { openActionMenu } from "./context-menu"
 import { cssTimeMs, playPageSlide } from "../motion"
 import { renderBlobPreview, archiveDemoImage, MissingPreviewImageError, renderBuiltInTemplatePreview, releaseArchivePreview, showMissingPreview } from "../template-preview"
+import { syncMobileHome } from "./mobile-home"
 
 const recentFilesKey = "recent-files"
 
@@ -19,7 +20,6 @@ export function recentTemplateId(path: string): string | undefined {
   return path.startsWith(templatePrefix) ? path.slice(templatePrefix.length).split(":", 1)[0] : undefined
 }
 
-const mobileRecentPageSize = 9
 const desktopRecentRows = 3
 const defaultFileRetentionLimit = 27
 const fileRetentionLimitKey = "recent-history-limit"
@@ -50,10 +50,6 @@ function readRecentFiles(): RecentFile[] {
   } catch {
     return []
   }
-}
-
-export function latestRecentFile(): RecentFile | undefined {
-  return readRecentFiles()[0]
 }
 
 export function recentSourceForPath(path: string): string | undefined {
@@ -95,7 +91,7 @@ function formatRecentTime(at: number): string {
   return new Date(at).toLocaleDateString("zh-CN")
 }
 
-export async function openRecentFile(item: RecentFile): Promise<void> {
+async function openRecentFile(item: RecentFile): Promise<void> {
   try {
     const [, actions] = await Promise.all([loadEditor(), import("./recent-actions")])
     actions.openRecentFile(item)
@@ -111,7 +107,7 @@ function recentFolderLabel(path: string): string {
   return folder.length > 2 ? `…/${folder.slice(-2).join("/")}` : folder.join("/")
 }
 
-export function recentFileExtension(item: RecentFile): string {
+function recentFileExtension(item: RecentFile): string {
   const template = recentTemplateId(item.path)
   if (template !== undefined) return builtInProjectTemplateExtension(template)
   const name = item.path.startsWith("content://") ? item.name : item.path
@@ -121,7 +117,7 @@ export function recentFileExtension(item: RecentFile): string {
 function recentCard(item: RecentFile, previousPreview?: Element | null): HTMLButtonElement {
   const card = document.createElement("button")
   card.type = "button"
-  card.className = "ui-project-card template-card recent-card ui-skin-entry"
+  card.className = "ui-project-card template-card recent-card"
   card.dataset.variant = "recent"
   card.dataset.recent = item.path
   const template = recentTemplateId(item.path)
@@ -150,7 +146,8 @@ function recentCard(item: RecentFile, previousPreview?: Element | null): HTMLBut
   const format = document.createElement("em")
   format.textContent = recentFileExtension(item) || "皮肤"
   const time = document.createElement("span")
-  time.textContent = formatRecentTime(item.at)
+  const elapsed = formatRecentTime(item.at)
+  time.textContent = elapsed
   meta.append(time)
   const folder = template !== undefined ? "内置模板" : item.path.startsWith("content://") ? "" : recentFolderLabel(item.path)
   if (folder) {
@@ -162,14 +159,11 @@ function recentCard(item: RecentFile, previousPreview?: Element | null): HTMLBut
   meta.append(format)
   foot.append(nameRow, meta)
   const mobileMeta = document.createElement("span")
-  mobileMeta.className = "ui-skin-entry-meta"
+  mobileMeta.className = "recent-mobile-meta"
   const extension = format.textContent.replace(/^\./, "").toUpperCase()
-  mobileMeta.textContent = `${formatRecentTime(item.at)} · ${extension}${template === undefined ? "" : " · 内置模板"}`
+  mobileMeta.textContent = [elapsed, extension, template === undefined ? "" : "内置模板"].filter(Boolean).join(" · ")
   foot.append(mobileMeta)
   card.append(preview, foot)
-  const chevron = createIcon("chevron-right", 20)
-  chevron.classList.add("ui-skin-entry-chevron")
-  card.append(chevron)
   return card
 }
 
@@ -282,7 +276,7 @@ async function drainRecentPreviews(): Promise<void> {
           const { invoke } = await import("@tauri-apps/api/core")
           const fileStamp = await invoke<number[]>("skin_file_stamp", { path })
           stamp = fileStamp.join(":")
-          const meta = card.querySelector<HTMLElement>(".ui-skin-entry-meta")
+          const meta = card.querySelector<HTMLElement>(".recent-mobile-meta")
           if (meta) meta.textContent += ` · ${(fileStamp[0] / 1024 / 1024).toFixed(1)} MB`
         }
         if (cached?.stamp === stamp) {
@@ -312,7 +306,7 @@ async function drainRecentPreviews(): Promise<void> {
   }
 }
 
-export function queueRecentPreview(card: HTMLButtonElement): void {
+function queueRecentPreview(card: HTMLButtonElement): void {
   if (recentPreviewQueued.has(card)) return
   recentPreviewQueued.add(card)
   recentPreviewQueue.push(card)
@@ -342,26 +336,44 @@ function observeRecentPreviews(): void {
   }
 }
 
+// 预览图加载后只调整卡片占用的行数，保留卡片节点和焦点。
+const recentCardSizes = new ResizeObserver((entries) => {
+  const card = entries[0]?.target
+  if (!card?.parentElement) return
+  const { gridAutoRows, columnGap } = getComputedStyle(card.parentElement)
+  const rowHeight = parseFloat(gridAutoRows)
+  const gap = parseFloat(columnGap)
+  if (!rowHeight) return
+  for (const entry of entries) {
+    const rows = Math.ceil((entry.borderBoxSize[0]!.blockSize + gap) / rowHeight)
+    ;(entry.target as HTMLElement).style.gridRowEnd = `span ${rows}`
+  }
+})
+
 function renderRecentPage(items: RecentFile[]): void {
   recentPreviewObserver?.disconnect()
+  recentCardSizes.disconnect()
   recentPreviewQueue.length = 0
   recentPreviewQueued.clear()
+  const mobile = mobilePortraitQuery.matches
   const { recentPageSize } = appState
-  const pageCount = Math.ceil(items.length / recentPageSize)
-  appState.recentPage = Math.min(appState.recentPage, Math.max(0, pageCount - 1))
-  const index = appState.recentPage
+  const pageCount = mobile ? 1 : Math.ceil(items.length / recentPageSize)
+  if (!mobile) appState.recentPage = Math.min(appState.recentPage, Math.max(0, pageCount - 1))
+  const index = mobile ? 0 : appState.recentPage
   const start = index * recentPageSize
   const grid = $("#welcome-recent-grid")
   const previews = new Map([...grid.querySelectorAll<HTMLButtonElement>(".recent-card")].map(card => [
     card.dataset.recent, card.querySelector("[data-recent-preview]")?.firstElementChild,
   ]))
-  const cards = items.slice(start, start + recentPageSize).map((item, position) => {
+  const visibleItems = mobile ? items : items.slice(start, start + recentPageSize)
+  const cards = visibleItems.map((item, position) => {
     const card = recentCard(item, previews.get(item.path))
     card.role = "option"
     card.tabIndex = position === 0 ? 0 : -1
     return card
   })
   grid.replaceChildren(...cards)
+  if (mobile) for (const card of cards) recentCardSizes.observe(card, { box: "border-box" })
   $("#recent-viewport").hidden = !items.length
   $("#welcome-recent-empty").hidden = Boolean(items.length)
   syncRecentSelection()
@@ -587,10 +599,11 @@ export function wireRecentPage(): void {
   }
   previous.addEventListener("click", () => turnPage(-1, previous, next))
   next.addEventListener("click", () => turnPage(1, next, previous))
+  mobilePortraitQuery.addEventListener("change", renderRecentFiles)
   new ResizeObserver(([entry]) => {
-    if (!entry?.contentRect.width) return
+    if (mobilePortraitQuery.matches || !entry?.contentRect.width) return
     const columns = getComputedStyle(grid).gridTemplateColumns.split(" ").length
-    const size = mobilePortraitQuery.matches ? mobileRecentPageSize : columns * desktopRecentRows
+    const size = columns * desktopRecentRows
     if (size === appState.recentPageSize) return
     const focused = document.activeElement
     const cards = [...grid.querySelectorAll<HTMLButtonElement>(".recent-card")]
@@ -630,6 +643,7 @@ export function renderRecentFiles(): void {
     if (!items.length) appState.recentSelection = undefined
   }
   renderRecentPage(items)
+  if (mobilePortraitQuery.matches && welcomeVisible()) syncMobileHome()
   // 预览图按路径缓存，这里裁掉已不在列表里的条目并释放它们占用的 blob URL
   const listed = new Set(items.map((item) => item.path))
   for (const [path, cached] of [...recentPreviewCache]) {

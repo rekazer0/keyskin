@@ -241,30 +241,32 @@
                   <div><h1>键设</h1><p>键盘皮肤编辑器</p></div>
                 </div>
                 <div class="mobile-home-actions">
-                  <button id="mobile-welcome-open" class="ui-icon-button" data-variant="filled" data-size="lg" type="button" aria-label="打开皮肤" title="打开皮肤"><span data-icon="folder-open" aria-hidden="true"></span></button>
-                  <button id="mobile-welcome-new" class="ui-icon-button" data-variant="primary" data-size="lg" type="button" aria-label="新建皮肤" title="新建皮肤"><span data-icon="plus" aria-hidden="true"></span></button>
+                  <button id="mobile-welcome-open" class="ui-icon-button" data-variant="filled" data-size="lg" type="button" aria-label="导入皮肤" title="导入皮肤"><span data-icon="folder-open" aria-hidden="true"></span></button>
+                  <button id="mobile-welcome-new" class="ui-icon-button" data-variant="primary" data-size="lg" type="button" aria-label="内置模板" title="内置模板"><span data-icon="plus" aria-hidden="true"></span></button>
                 </div>
               </header>
               <section id="mobile-current-card" class="mobile-current-card" hidden>
                 <button id="mobile-welcome-current" class="mobile-current-button" type="button">
                   <span class="mobile-current-preview ui-checker"><span class="ui-empty" data-recent-preview aria-hidden="true"></span></span>
                   <span class="mobile-current-copy">
-                    <span class="mobile-current-name-row"><strong id="mobile-welcome-current-name"></strong><span id="mobile-welcome-current-format" class="ui-badge" data-variant="pill"></span></span>
-                    <small id="mobile-welcome-current-meta"></small>
+                    <span class="mobile-current-info">
+                      <span class="mobile-current-name-row"><strong id="mobile-welcome-current-name"></strong><span id="mobile-welcome-current-format" class="ui-badge" data-variant="pill"></span></span>
+                      <small id="mobile-welcome-current-meta"></small>
+                    </span>
                     <span class="mobile-current-cta"><span data-icon="pen-line" aria-hidden="true"></span>继续编辑</span>
                   </span>
                 </button>
               </section>
               <div id="mobile-home-empty" class="mobile-home-empty" hidden>
-                <div class="mobile-home-intro"><h2>制作第一款皮肤</h2><p>从内置模板开始，或打开已有的皮肤文件。</p></div>
+                <div class="mobile-home-intro"><h2>制作第一款皮肤</h2><p>从内置模板开始，或导入已有的皮肤文件。</p></div>
                 <div id="mobile-welcome-example" class="mobile-template-card">
                   <span class="mobile-template-badges"><span class="ui-badge" data-variant="pill">内置模板</span><span class="ui-badge" data-variant="pill">BDS</span></span>
                   <span id="mobile-welcome-example-preview" class="mobile-template-preview ui-checker" aria-hidden="true"></span>
                   <span class="mobile-template-info"><strong>小米统一圆角</strong><small>9 键 · 深浅两套</small></span>
                 </div>
                 <div class="mobile-home-actions-row">
-                  <button id="mobile-empty-new" class="ui-button" data-variant="primary" type="button"><span data-icon="plus" aria-hidden="true"></span>新建皮肤</button>
-                  <button id="mobile-empty-open" class="ui-button" type="button"><span data-icon="folder-open" aria-hidden="true"></span>打开皮肤</button>
+                  <button id="mobile-empty-new" class="ui-button" data-variant="primary" type="button"><span data-icon="plus" aria-hidden="true"></span>内置模板</button>
+                  <button id="mobile-empty-open" class="ui-button" type="button"><span data-icon="folder-open" aria-hidden="true"></span>导入皮肤</button>
                 </div>
               </div>
               <header class="welcome-hero">
@@ -293,12 +295,14 @@
               </section>
               <section id="file-project-chooser" class="welcome-section" aria-label="新建项目"></section>
 
-              <section class="mobile-supported" aria-labelledby="mobile-supported-title">
+              <section class="mobile-supported" aria-labelledby="mobile-supported-title" hidden>
                 <header><h2 id="mobile-supported-title">支持的文件</h2><small>4 类格式</small></header>
-                <div class="ui-list-item"><span class="ui-workbench-icon" data-icon="layers" aria-hidden="true"></span><span class="ui-list-item-text"><strong>百度输入法</strong><small>经典皮肤 · iOS / Android</small></span><span class="ui-badge">BDI / BDS</span></div>
-                <div class="ui-list-item"><span class="ui-workbench-icon" data-icon="file-code" aria-hidden="true"></span><span class="ui-list-item-text"><strong>百度输入法</strong><small>新版皮肤 · iOS / Android</small></span><span class="ui-badge">BDA</span></div>
-                <div class="ui-list-item"><span class="ui-workbench-icon" data-icon="file-archive" aria-hidden="true"></span><span class="ui-list-item-text"><strong>搜狗输入法</strong><small>手机版皮肤</small></span><span class="ui-badge">SSF / MSSF</span></div>
-                <div class="ui-list-item"><span class="ui-workbench-icon" data-icon="file" aria-hidden="true"></span><span class="ui-list-item-text"><strong>手心输入法</strong><small>手机版皮肤</small></span><span class="ui-badge">SXI</span></div>
+                <div class="mobile-supported-list">
+                  <div class="ui-list-item"><span class="mobile-supported-icon" data-icon="layers" aria-hidden="true"></span><span class="ui-list-item-text"><strong>百度输入法</strong><small>经典皮肤 · iOS / Android</small></span><span class="ui-badge">BDI / BDS</span></div>
+                  <div class="ui-list-item"><span class="mobile-supported-icon" data-icon="file-code" aria-hidden="true"></span><span class="ui-list-item-text"><strong>百度输入法</strong><small>新版皮肤 · iOS / Android</small></span><span class="ui-badge">BDA</span></div>
+                  <div class="ui-list-item"><span class="mobile-supported-icon" data-icon="file-archive" aria-hidden="true"></span><span class="ui-list-item-text"><strong>搜狗输入法</strong><small>手机版皮肤</small></span><span class="ui-badge">SSF / MSSF</span></div>
+                  <div class="ui-list-item"><span class="mobile-supported-icon" data-icon="file" aria-hidden="true"></span><span class="ui-list-item-text"><strong>手心输入法</strong><small>手机版皮肤</small></span><span class="ui-badge">SXI</span></div>
+                </div>
                 <p class="ui-field-note">文件始终在本机处理，不会上传到服务器。</p>
               </section>
               <div class="welcome-note">

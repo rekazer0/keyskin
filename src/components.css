@@ -1239,7 +1239,7 @@ body {
 
 /* 手机悬浮控件与底部面板。 */
 .ui-project-card[data-variant="recent"] { user-select: none; -webkit-touch-callout: none; }
-.ui-skin-entry-meta, .ui-skin-entry-chevron { display: none; }
+.recent-mobile-meta { display: none; }
 .ui-mobile-back, .mobile-dialog-intro, .mobile-dialog-note, .ui-mobile-form-field { display: none; }
 @media (max-width: 760px) and (orientation: portrait) {
   .ui-dialog { --_dialog-travel: none; }
@@ -1260,19 +1260,14 @@ body {
   .ui-direction-pad > :where([data-direction="center"]) { box-shadow: var(--shadow-sm); }
   .ui-style-ref { border-color: var(--mobile-control-border); box-shadow: var(--mobile-card-shadow); transition: transform var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard); }
   .ui-style-ref:has(> .ui-style-ref-open:active) { transform: scale(0.985); }
-  .ui-skin-entry[data-variant] { position: relative; display: flex; flex-direction: row; align-items: center; gap: var(--space-lg); width: 100%; min-width: 0; min-height: 72px; padding: calc(var(--space-md) - var(--space-2xs)) var(--space-md); border: 0; border-radius: 0; outline: 0; background: var(--panel); color: var(--text); font: inherit; text-align: left; animation: none; transition: transform var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard); }
-  .ui-skin-entry[data-variant] > .template-preview { flex: none; width: var(--mobile-control-height); height: var(--mobile-control-height); padding: 0; border-radius: var(--radius-homepreview); background: var(--content); }
-  .ui-skin-entry[data-variant] .template-preview > img { display: block; width: 100%; height: 100%; object-fit: contain; }
-  .ui-skin-entry[data-variant] .template-foot { flex: 1; gap: var(--space-sm); }
-  .ui-skin-entry[data-variant] .template-name { font-size: var(--font-size-homeaction); font-weight: 500; }
-  .ui-skin-entry[data-variant] .template-name-row > .template-go, .ui-skin-entry[data-variant] .template-meta { display: none; }
-  .ui-skin-entry[data-variant] .ui-skin-entry-meta { display: block; overflow: hidden; color: var(--secondary); font-size: var(--font-size-xs); line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
-  .ui-skin-entry[data-variant] > .ui-skin-entry-chevron { display: block; flex: none; color: var(--secondary); }
-  .ui-skin-entry[data-variant="recent"] + .ui-skin-entry { border-top: 1px solid transparent; }
-  .ui-skin-entry[data-variant="recent"] + .ui-skin-entry::before { content: ""; position: absolute; inset: -1px var(--space-md) auto; height: 1px; background: var(--line-soft); border-radius: var(--radius-full); pointer-events: none; }
-  .ui-skin-entry[data-variant]:focus-visible { outline: 0; box-shadow: var(--focus-ring); }
-  .ui-skin-entry[data-variant][aria-selected="true"] { background: var(--accent-soft); }
-  .ui-skin-entry[data-variant]:active { transform: scale(.99); }
+  .ui-project-card[data-variant="recent"] { width: 100%; gap: 0; padding: 0; overflow: hidden; border-color: var(--mobile-control-border); box-shadow: none; }
+  .ui-project-card[data-variant="recent"] > .template-preview { height: auto; min-height: var(--mobile-control-height); border-bottom: 1px solid var(--line-soft); border-radius: 0; }
+  .ui-project-card[data-variant="recent"] > .template-preview:not(:has(img)) { height: calc(var(--mobile-control-height) * 2); }
+  .ui-project-card[data-variant="recent"] > .template-preview > img { height: auto; max-height: var(--mobile-home-preview-height); }
+  .ui-project-card[data-variant="recent"] .template-foot { gap: var(--space-2xs); padding: var(--space-sm) var(--space-md); }
+  .ui-project-card[data-variant="recent"] .template-name { font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
+  .ui-project-card[data-variant="recent"] :is(.template-go, .template-meta) { display: none; }
+  .recent-mobile-meta { display: block; overflow: hidden; color: var(--tertiary); font-size: var(--font-size-xs); line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
   .ui-dialog:where(:not(.picker-dialog, .ui-mobile-sheet, .ui-image-editor, [data-variant="tools"])) { position: fixed; inset: 0; width: 100%; height: var(--viewport-height); max-width: none; max-height: none; margin: 0; padding: var(--safe-area-top) var(--mobile-page-gutter) var(--safe-area-bottom); border: 0; border-radius: 0; background: var(--window); }
   .ui-dialog:where(:not(.picker-dialog, .ui-mobile-sheet, .ui-image-editor, [data-variant="tools"])) > form { display: flex; flex-direction: column; gap: var(--space-xl); height: 100%; max-height: none; }
   .ui-dialog:is([data-variant="typography"], [data-variant="font"], [data-variant="layer-preview"]) > form { height: 100%; max-height: none; }
