@@ -1,0 +1,19 @@
+# Ignore generated, snapshot, and large binary/lock artifacts from code search & AI indexing
+.tmp/
+.ui-baseline/
+.ui-current/
+.worktrees/
+.release/
+artifacts/
+dist/
+dist-release/
+docs/
+test-results/
+screenshots/
+src-tauri/gen/
+src-tauri/target/
+public/templates/
+*.pen
+*.apk
+*.apk.idsig
+package-lock.json

@@ -57,6 +57,9 @@ src-tauri/gen/
 /.mcp.json
 /INSPECTOR_REDESIGN_PLAN.md
 /research/*.md
+/research/*.json
+/scripts/extract-sogou-template.mjs
+/scripts/extract-bda-base.ts
 /harness.html
 /harness.ts
 /inspector-flat-demo.html
