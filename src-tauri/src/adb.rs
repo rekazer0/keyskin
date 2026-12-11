@@ -409,9 +409,9 @@ fn ui_bounds_for_label(xml: &str, label: &str) -> Option<(i32, i32)> {
     (numbers.len() == 4).then_some(((numbers[0] + numbers[2]) / 2, (numbers[1] + numbers[3]) / 2))
 }
 
-fn ui_bounds_for_local_card(xml: &str) -> Option<(i32, i32)> {
-    let marker = "text=\"(本地)\"";
-    let start = xml.find(marker)?;
+fn ui_bounds_for_local_card(xml: &str, listing_name: Option<&str>) -> Option<(i32, i32)> {
+    let marker = format!("text=\"{}\"", listing_name.unwrap_or("(本地)"));
+    let start = xml.find(&marker)?;
     let image_marker = "class=\"android.widget.ImageView\"";
     let clickable_marker = "clickable=\"true\"";
     let mut cursor = start;
@@ -483,22 +483,12 @@ fn tap_ui_text(
     Ok(false)
 }
 
-fn tap_ui_local_card(
-    adb: &impl Fn(&[&str]) -> Result<String, String>,
-    xml: &str,
-) -> Result<bool, String> {
-    if let Some((x, y)) = ui_bounds_for_local_card(xml) {
-        adb(&["shell", "input", "tap", &x.to_string(), &y.to_string()])?;
-        return Ok(true);
-    }
-    Ok(false)
-}
-
 /// 搜狗的深链有时落在首页而不是「我的皮肤」，用首页的「皮肤」入口兜底。
 fn open_sogou_skins(
     adb: &impl Fn(&[&str]) -> Result<String, String>,
     package: &str,
-) -> Result<String, String> {
+    listing_name: Option<&str>,
+) -> Result<(i32, i32), String> {
     // CLEAR_TASK 让深链从任何残留页面（详情/试打页）都能重新落到「我的皮肤」。
     let deep_link = [
         "shell",
@@ -525,8 +515,8 @@ fn open_sogou_skins(
             std::thread::sleep(Duration::from_secs(2));
         }
         let xml = dump_ui(adb)?;
-        if ui_bounds_for_local_card(&xml).is_some() {
-            return Ok(xml);
+        if let Some(point) = ui_bounds_for_local_card(&xml, listing_name) {
+            return Ok(point);
         }
         if ui_bounds_for_label(&xml, "我的制作").is_none() {
             tap_ui_text(adb, &xml, "皮肤")?;
@@ -541,28 +531,29 @@ fn open_sogou_skins(
     Err("未能打开搜狗输入法的「我的皮肤」页面，请确认设备已解锁后重试".into())
 }
 
-/// 打开第一张「(本地)」皮肤并点「立即启用」，顺带处理音效确认弹窗。
+/// 打开本地皮肤并点「立即启用」，顺带处理音效确认弹窗。
 fn apply_sogou_skin(
     adb: &impl Fn(&[&str]) -> Result<String, String>,
-    xml: &str,
+    (x, y): (i32, i32),
+    before_install: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
-    if !tap_ui_local_card(adb, xml)? {
-        return Err("搜狗输入法的「我的皮肤」里没有本地皮肤，请确认皮肤已推送".into());
-    }
+    adb(&["shell", "input", "tap", &x.to_string(), &y.to_string()])?;
     let started = Instant::now();
-    let mut opened = false;
-    while started.elapsed() < Duration::from_secs(12) {
+    let (x, y) = loop {
         let xml = dump_ui(adb)?;
-        if tap_ui_text(adb, &xml, "立即启用")? || tap_ui_text(adb, &xml, "启用")? {
-            opened = true;
-            break;
+        if let Some(point) =
+            ui_bounds_for_label(&xml, "立即启用").or_else(|| ui_bounds_for_label(&xml, "启用"))
+        {
+            break point;
+        }
+        if started.elapsed() >= Duration::from_secs(12) {
+            return Err("搜狗皮肤详情页没有「立即启用」，请重试".into());
         }
         tap_ui_text(adb, &xml, "暂不定制")?;
         std::thread::sleep(Duration::from_millis(400));
-    }
-    if !opened {
-        return Err("搜狗皮肤详情页没有「立即启用」，请重试".into());
-    }
+    };
+    before_install()?;
+    adb(&["shell", "input", "tap", &x.to_string(), &y.to_string()])?;
     // 带音效的皮肤会额外询问是否开启播放；没有弹窗就直接继续。
     for _ in 0..3 {
         let xml = dump_ui(adb)?;
@@ -641,11 +632,18 @@ fn share(
     format: String,
     name: String,
     data: Vec<u8>,
+    sogou_listing_length: usize,
     cancel: &AtomicBool,
     progress: impl Fn(&str),
 ) -> Result<String, String> {
     let target = SkinTarget::of(&settings.package);
-    if data.is_empty() || data.len() > 64 * 1024 * 1024 {
+    const MAX_SKIN_BYTES: usize = 64 * 1024 * 1024;
+    if !matches!(
+        data.len().checked_sub(sogou_listing_length),
+        Some(1..=MAX_SKIN_BYTES)
+    ) || sogou_listing_length > MAX_SKIN_BYTES
+        || (sogou_listing_length > 0 && target != SkinTarget::Sogou)
+    {
         return Err("无效的 Android 皮肤包（最大 64 MB）".into());
     }
     if !target.formats().contains(&format.as_str()) {
@@ -701,21 +699,41 @@ fn share(
     let local = temporary.join(&name);
     let directory = skin_directory(&settings);
     let remote = format!("{directory}/{name}");
+    let pending = format!("{directory}/.{name}.pending");
+    let (listing, bytes) = data.split_at(sogou_listing_length);
+    let listing_name = (!listing.is_empty()).then(|| name.trim_end_matches(".ssf"));
+    let quote = |path: &str| format!("'{}'", path.replace('\'', "'\\''"));
+    let mut listing_pushed = false;
+    let mut pending_pushed = false;
     let result = (|| {
-        fs::write(&local, data).map_err(|e| e.to_string())?;
+        fs::write(&local, bytes).map_err(|e| e.to_string())?;
         adb(&["shell", "mkdir", "-p", &directory])?;
-        adb(&["push", local.to_str().ok_or("临时文件路径无效")?, &remote])?;
+        let local_path = local.to_str().ok_or("临时文件路径无效")?;
+        if listing_name.is_some() {
+            pending_pushed = true;
+            adb(&["push", local_path, &pending])?;
+            fs::write(&local, listing).map_err(|e| e.to_string())?;
+            listing_pushed = true;
+        }
+        adb(&["push", local_path, &remote])?;
         progress(&format!(
             "皮肤已推送，正在启动{}导入；若设备弹出提示，请先在设备端处理",
             target.name()
         ));
         // 搜狗只扫描 wallpaper 目录得到本地皮肤，再在「我的皮肤」里启用。
-        let mut sogou_ui = None;
         if target == SkinTarget::Sogou {
-            sogou_ui = Some(
-                open_sogou_skins(&adb, &settings.package)
-                    .map_err(|e| format!("皮肤已推送到 {remote}，但{e}"))?,
-            );
+            let point = open_sogou_skins(&adb, &settings.package, listing_name)
+                .map_err(|e| format!("无法启用推送到 {remote} 的皮肤：{e}"))?;
+            progress("正在搜狗「我的皮肤」里启用刚推送的皮肤…");
+            apply_sogou_skin(&adb, point, || {
+                if listing_pushed {
+                    // 详情页已载入本地卡片。点启用之前替换成含完整原生配置的正式包。
+                    adb(&["shell", "mv", &quote(&pending), &quote(&remote)])?;
+                    listing_pushed = false;
+                    pending_pushed = false;
+                }
+                Ok(())
+            })?;
         } else {
             // ACTION_VIEW 与 Android 客户端的分享入口一致；仅传递校验过的参数，绝不执行自定义 shell。
             let uri = device_file_uri(&remote);
@@ -769,12 +787,23 @@ fn share(
             let adb_fast = |args: &[&str]| adb_with_timeout(Duration::from_secs(10), args);
             wait_for_baidu_import(&adb_fast, &settings.package, import_activity, target.name())?;
         }
-        if let Some(xml) = sogou_ui {
-            progress("正在搜狗「我的皮肤」里启用刚推送的皮肤…");
-            apply_sogou_skin(&adb, &xml)?;
-        }
         Ok(serial.clone())
     })();
+    for path in [
+        listing_pushed.then_some(&remote),
+        pending_pushed.then_some(&pending),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let _ = run_adb_input(
+            &settings.executable,
+            &["-s", &serial, "shell", "rm", "-f", &quote(path)],
+            None,
+            Duration::from_secs(3),
+            None,
+        );
+    }
     let _ = fs::remove_dir_all(temporary);
     // 设备上的皮肤保留到下次分享覆盖，避免输入法异步读取时文件已被删除。
     result
@@ -805,12 +834,11 @@ pub async fn share_skin_adb(
         format: String,
         name: String,
         progress: tauri::ipc::JavaScriptChannelId,
+        #[serde(default, rename = "sogouListingLength")]
+        sogou_listing_length: usize,
     }
     let args: Arguments = crate::binary_ipc::arguments(request.headers())?;
     let data = crate::binary_ipc::bytes(request.body())?;
-    if data.is_empty() || data.len() > 64 * 1024 * 1024 {
-        return Err("无效的 Android 皮肤包（最大 64 MB）".into());
-    }
     let data = data.into_owned();
     let progress = args.progress.channel_on(webview);
     let cancel = std::sync::Arc::new(AtomicBool::new(false));
@@ -824,6 +852,7 @@ pub async fn share_skin_adb(
             args.format,
             args.name,
             data,
+            args.sogou_listing_length,
             &cancel,
             |detail| {
                 let _ = progress.send(detail.to_owned());
@@ -957,6 +986,7 @@ mod tests {
             "bds".into(),
             "a.bds".into(),
             vec![1],
+            0,
             &AtomicBool::new(false),
             |_| {}
         )
@@ -968,6 +998,7 @@ mod tests {
             "ssf".into(),
             "a.ssf".into(),
             vec![1],
+            0,
             &AtomicBool::new(false),
             |_| {}
         )
@@ -1012,6 +1043,7 @@ mod tests {
                 "sxi".into(),
                 "keyskin-test.piska".into(),
                 vec![1],
+                0,
                 &AtomicBool::new(false),
                 |detail| messages.borrow_mut().push(detail.to_owned())
             )
@@ -1037,7 +1069,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn sogou_share_starts_its_own_import_entry_with_wildcard_mime() {
+    fn sogou_share_swaps_the_listing_for_the_full_skin_before_enabling() {
         use std::os::unix::fs::PermissionsExt;
         let root = std::env::temp_dir().join(format!(
             "keyskin-sogou-test-{}-{}",
@@ -1053,7 +1085,7 @@ mod tests {
         fs::write(
             &executable,
             format!(
-                "#!/bin/sh\necho \"$@\" >> '{}'\ncase \"$1\" in\ndevices) printf 'dev\\tdevice\\n';;\n-s) case \"$4\" in pm) echo package:/sogou.apk;; settings) echo com.sohu.inputmethod.sogou/.SogouIME;; dumpsys) echo 'mCurId=com.sohu.inputmethod.sogou/.SogouIME mBoundToMethod=true mInputShown=true';; uiautomator) echo 'UI hierchary dumped to: /sdcard/keyskin-window.xml';; cat) echo '<hierarchy><node class=\"android.widget.ImageView\" clickable=\"true\" bounds=\"[0,0][100,100]\"/><node text=\"(本地)\" bounds=\"[0,100][100,200]\"/><node text=\"立即启用\" bounds=\"[0,200][100,300]\"/><node class=\"android.widget.EditText\" bounds=\"[0,300][100,400]\"/></hierarchy>';; esac;;\nesac\n",
+                "#!/bin/sh\necho \"$@\" >> '{}'\ncase \"$1\" in\ndevices) printf 'dev\\tdevice\\n';;\n-s) case \"$4\" in pm) echo package:/sogou.apk;; settings) echo com.sohu.inputmethod.sogou/.SogouIME;; uiautomator) echo 'UI hierchary dumped to: /sdcard/keyskin-window.xml';; cat) echo '<hierarchy><node class=\"android.widget.ImageView\" clickable=\"true\" bounds=\"[0,0][100,100]\"/><node text=\"(本地)\"/><node class=\"android.widget.ImageView\" clickable=\"true\" bounds=\"[100,0][200,100]\"/><node text=\"keyskin-test\"/><node text=\"立即启用\" bounds=\"[0,200][100,300]\"/></hierarchy>';; esac;;\nesac\n",
                 calls.display()
             ),
         )
@@ -1069,8 +1101,9 @@ mod tests {
             share(
                 config,
                 "ssf".into(),
-                "测试.ssf".into(),
-                vec![1],
+                "keyskin-test.ssf".into(),
+                vec![1, 2],
+                1,
                 &AtomicBool::new(false),
                 |_| {}
             )
@@ -1087,6 +1120,10 @@ mod tests {
             written.contains("/sdcard/Android/data/com.sohu.inputmethod.sogou/files/sga/wallpaper")
         );
         assert!(!written.contains("exhibit"));
+        let staged = written.find("shell input tap 150 50").unwrap();
+        let replaced = written.find("shell mv ").unwrap();
+        let enabled = written.find("shell input tap 50 250").unwrap();
+        assert!(staged < replaced && replaced < enabled);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1228,6 +1265,7 @@ mod tests {
             "bds".into(),
             "测试 皮肤.bds".into(),
             vec![1],
+            0,
             &AtomicBool::new(false),
             |detail| messages.borrow_mut().push(detail.to_owned())
         )
@@ -1246,6 +1284,7 @@ mod tests {
             "bds".into(),
             "test.bds".into(),
             vec![1],
+            0,
             &AtomicBool::new(false),
             |_| {}
         )
@@ -1279,7 +1318,7 @@ mod tests {
             <node text="(本地)" bounds="[110,220][180,260]" />
         </hierarchy>"#;
         assert_eq!(ui_bounds_for_label(xml, "立即启用"), None);
-        assert_eq!(ui_bounds_for_local_card(xml), Some((60, 120)));
+        assert_eq!(ui_bounds_for_local_card(xml, None), Some((60, 120)));
     }
 
     #[test]
@@ -1305,8 +1344,8 @@ mod tests {
                 _ => Ok(String::new()),
             }
         };
-        let xml = open_sogou_skins(&adb, "com.sohu.inputmethod.sogou").unwrap();
-        apply_sogou_skin(&adb, &xml).unwrap();
+        let point = open_sogou_skins(&adb, "com.sohu.inputmethod.sogou", None).unwrap();
+        apply_sogou_skin(&adb, point, || Ok(())).unwrap();
         assert_eq!(dumps.get(), 3);
         assert_eq!(taps.get(), 3);
     }
@@ -1361,6 +1400,7 @@ mod tests {
             "bds".into(),
             "测试.bds".into(),
             vec![1],
+            0,
             &cancel,
             |detail| {
                 if detail.contains("皮肤已推送") {
@@ -1516,6 +1556,7 @@ mod tests {
             request["format"].as_str().unwrap().into(),
             request["name"].as_str().unwrap().into(),
             data,
+            request["sogouListingLength"].as_u64().unwrap_or_default() as usize,
             &AtomicBool::new(false),
             |detail| println!("{detail}"),
         )

@@ -116,11 +116,19 @@ export function wireAdbShare(): void {
       const result = await (await import("./archive-io")).exportArchive(format, format === "bda" ? "android" : undefined)
       if (!result || cancelRequested) return false
       let bytes = result.bytes
+      let sogouListingLength = 0
       if (format === "ssf") {
         logShareExport("正在生成搜狗安装包")
         const prepared = (await import("../adb-package.ts")).prepareSogouShare(bytes)
         bytes = prepared.bytes
         name = prepared.name
+        if (prepared.listing) {
+          sogouListingLength = prepared.listing.length
+          const payload = new Uint8Array(bytes.length + sogouListingLength)
+          payload.set(prepared.listing)
+          payload.set(bytes, sogouListingLength)
+          bytes = payload
+        }
       } else if (format === "sxi") {
         logShareExport("正在生成手心安装包")
         const prepared = await (await import("../adb-package.ts")).prepareShouXinShare(bytes)
@@ -131,8 +139,8 @@ export function wireAdbShare(): void {
       const progress = new Channel<string>()
       progress.onmessage = (detail) => updateFileOperationProgress(94, detail)
       updateFileOperationProgress(92, "正在通过 ADB 推送皮肤…")
-      logShareExport(`推送文件：${name} · ${bytes.byteLength} bytes`)
-      const screen = await invokeBinary<[number, number] | null>("share_skin_adb", bytes, { settings: config, name, format, progress })
+      logShareExport(`推送文件：${name} · ${bytes.byteLength - sogouListingLength} bytes`)
+      const screen = await invokeBinary<[number, number] | null>("share_skin_adb", bytes, { settings: config, name, format, progress, sogouListingLength })
       if (format === "bds" && !cancelRequested) {
         ;(await import("./preview-render")).setAdbPreviewScreen(screen ?? undefined)
         if (screen) logShareExport(`目标屏幕：${screen.join(" × ")}`)

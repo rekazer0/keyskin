@@ -1,7 +1,8 @@
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate"
+import { strToU8, unzipSync, zipSync } from "fflate"
 import { IniDocument } from "./ini.ts"
 import { parseZip, patchZip, withDirectoryEntries } from "./skin-zip.ts"
 import { loadBuiltInProjectTemplate } from "./operations.ts"
+import { decodeSsfText } from "./ssf/ssf-package.ts"
 
 /** 搜狗、手心需要显式目录；补目录和元数据时不解压或重压图片、字体和音效。 */
 function patchShareZip(bytes: Uint8Array, files: Map<string, Uint8Array>): Uint8Array {
@@ -18,19 +19,30 @@ function patchShareZip(bytes: Uint8Array, files: Map<string, Uint8Array>): Uint8
   return patchZip(source, files)
 }
 
-export function prepareSogouShare(bytes: Uint8Array): { bytes: Uint8Array; name: string } {
+export function prepareSogouShare(bytes: Uint8Array): { bytes: Uint8Array; name: string; listing?: Uint8Array } {
   const theme = unzipSync(bytes, { filter: ({ name }) => name === "phoneTheme.ini" })["phoneTheme.ini"]
   if (!theme) throw new Error("搜狗皮肤缺少 phoneTheme.ini，无法分享到手机")
   const id = `keyskin-${Date.now().toString(36)}`
-  const metadata = IniDocument.parse(strFromU8(theme))
+  const metadata = IniDocument.parse(decodeSsfText(theme))
   metadata.set("General", "skin_id", id)
   metadata.set("General", "local_skin_id", id)
   metadata.set("General", "local_ugc", "true")
-  // 运营皮肤标记会让搜狗把本地皮肤当成云端皮肤，详情页打不开也就无法启用。
-  metadata.remove("General", "operational_skin")
+  const themeBytes = strToU8(metadata.toString())
+  const operational = Number(metadata.get("General", "operational_skin"))
   const skinType = Number(metadata.get("General", "skin_type"))
-  if (Number.isInteger(skinType) && (skinType & 2048) !== 0) metadata.set("General", "skin_type", String(skinType & ~2048))
-  return { bytes: patchShareZip(bytes, new Map([["phoneTheme.ini", strToU8(metadata.toString())]])), name: `${id}.ssf` }
+  let listing: Uint8Array | undefined
+  if ((operational & 32) || (skinType & 2048)) {
+    // 列表用位 32 判定云端详情，键盘也用它加载 op.ini。只在临时卡片清除分类位。
+    metadata.set("General", "skin_name", id)
+    if (operational & 32) metadata.set("General", "operational_skin", String(operational & ~32))
+    if (skinType & 2048) metadata.set("General", "skin_type", String(skinType & ~2048))
+    const previews = new Set([metadata.get("General", "preview_square"), metadata.get("General", "preview_comp")])
+    const files = unzipSync(bytes, { filter: ({ name }) => previews.has(name) && name !== "phoneTheme.ini" })
+    listing = zipSync(Object.fromEntries(withDirectoryEntries([
+      ["phoneTheme.ini", strToU8(metadata.toString())], ...Object.entries(files),
+    ])))
+  }
+  return { bytes: patchShareZip(bytes, new Map([["phoneTheme.ini", themeBytes]])), name: `${id}.ssf`, listing }
 }
 
 /** 手心 Android 的 .piska 入口要求旧版校验文件，渲染仍读取 SXI 的 skin.json 和主题资源。 */

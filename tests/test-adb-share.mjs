@@ -187,9 +187,8 @@ try {
         document.querySelector('#adb-directory').value = '/sdcard/Android/data/com.baidu.input/files/KeySkin'
         document.querySelector('#document-name').textContent = '测试 皮肤.ssf'
       }, [...(() => {
-        // 运营皮肤标记会让搜狗把本地皮肤按云端皮肤处理，分享时必须清掉。
         const files = unzipSync(ssfFixture())
-        const theme = `${strFromU8(files['phoneTheme.ini'])}operational_skin=32\n`
+        const theme = `${strFromU8(files['phoneTheme.ini'])}operational_skin=288\n`
         return zipSync({ ...files, 'phoneTheme.ini': strToU8(theme) })
       })()])
       const share = async count => {
@@ -211,10 +210,14 @@ try {
       const sogouTheme = await page.evaluate(async () => {
         const { args } = window.adbCalls.filter(call => call.cmd === 'share_skin_adb').at(-1)
         const { unzipSync, strFromU8 } = await import('/node_modules/fflate/esm/browser.js')
-        return strFromU8(unzipSync(args.data)['phoneTheme.ini'])
+        return {
+          final: strFromU8(unzipSync(args.data.subarray(args.sogouListingLength))['phoneTheme.ini']),
+          listing: strFromU8(unzipSync(args.data.subarray(0, args.sogouListingLength))['phoneTheme.ini']),
+        }
       })
-      assert.ok(!sogouTheme.includes('operational_skin'), 'Sogou share drops the cloud-only operational_skin flag')
-      assert.match(sogouTheme, new RegExp(`skin_id=${sogou.name.slice(0, -4)}`))
+      assert.match(sogouTheme.listing, /operational_skin=256/)
+      assert.match(sogouTheme.final, /operational_skin=288/)
+      assert.match(sogouTheme.final, new RegExp(`skin_id=${sogou.name.slice(0, -4)}`))
       assert.equal(await page.locator('#adb-package').inputValue(), 'com.baidu.input', 'automatic routing does not rewrite preferences')
       assert.equal(await page.evaluate(() => localStorage.getItem('adb-package')), null)
       assert.equal(await page.locator('#ask-dialog').isVisible(), false, 'same-format SSF sharing never asks to convert to BDS')

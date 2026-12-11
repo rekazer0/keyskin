@@ -7,7 +7,9 @@ import { parseZip } from '../src/skin-zip.ts'
 
 test('搜狗分享只改元数据和目录，保留资源的原始压缩数据', () => {
   const input = zipSync({
-    'phoneTheme.ini': strToU8('[General]\nskin_name=中文😀\nskin_type=2051\noperational_skin=32\n'),
+    'phoneTheme.ini': strToU8('[General]\nskin_name=中文😀\nskin_type=2051\noperational_skin=288\npreview_square=square.png\n'),
+    'op.ini': strToU8('[General]\ntheme_bg_type=4\n'),
+    'square.png': new Uint8Array([1, 2, 3]),
     '1080/resource.bin': new Uint8Array(1024 * 1024).fill(123),
   }, { level: 0 })
   const result = prepareSogouShare(input)
@@ -15,10 +17,17 @@ test('搜狗分享只改元数据和目录，保留资源的原始压缩数据',
   assert.match(result.name, /^keyskin-[a-z0-9]+\.ssf$/)
   const theme = strFromU8(files['phoneTheme.ini'])
   assert.match(theme, /skin_name=中文😀/)
-  assert.match(theme, /skin_type=3/)
+  assert.match(theme, /skin_type=2051/)
   assert.match(theme, /local_ugc=true/)
   assert.ok(theme.includes(`skin_id=${result.name.slice(0, -4)}`))
-  assert.doesNotMatch(theme, /operational_skin/)
+  assert.match(theme, /operational_skin=288/)
+  assert.equal(strFromU8(files['op.ini']), '[General]\ntheme_bg_type=4\n')
+  const listing = unzipSync(result.listing)
+  assert.deepEqual(Object.keys(listing).sort(), ['phoneTheme.ini', 'square.png'])
+  const temporary = strFromU8(listing['phoneTheme.ini'])
+  assert.ok(temporary.includes(`skin_name=${result.name.slice(0, -4)}`))
+  assert.match(temporary, /operational_skin=256/)
+  assert.match(temporary, /skin_type=3/)
   assert.ok(files['1080/'])
   assert.ok(Object.keys(files).indexOf('1080/') < Object.keys(files).indexOf('1080/resource.bin'), '目录位于内容之前')
   const resource = (bytes) => parseZip(bytes).entries.find(({ name }) => name === '1080/resource.bin').local
