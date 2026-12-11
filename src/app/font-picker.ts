@@ -1,7 +1,7 @@
 import { canvasFontFamily, retinaThumbnail } from "../atlas.ts"
-import { bindListboxKeys, element, emptyState, searchField } from "../dom-element.ts"
+import { bindListboxKeys, bindOptionActivation, element, emptyState, searchField } from "../dom-element.ts"
 import { releaseOnRemove } from "../dom-lifecycle.ts"
-import { bindDialog } from "./ask.ts"
+import { createDialog } from "../dialog.ts"
 import { createIcon } from "../icons.ts"
 import { SYSTEM_FONTS, resolveFontChoice, type FontChoice } from "./font-choices.ts"
 
@@ -100,15 +100,11 @@ export function lazyFontSample(choice: FontChoice, sample?: string): HTMLElement
 
 /** 单击选中、确认后写回；取消、搜索和方向键浏览不会修改文档。 */
 function openFontPicker(title: string, choices: FontChoice[], current: string | undefined, commit: (value: string) => void): void {
-  const dialog = element("dialog", "ui-dialog")
-  dialog.dataset.variant = "font"
-  dialog.setAttribute("aria-label", title)
-  const form = element("form")
-  form.method = "dialog"
-  const header = element("header", "ui-dialog-header")
-  header.append(Object.assign(element("h2"), { textContent: title }))
-  const body = element("div", "ui-dialog-body")
-  body.dataset.layout = "stack"
+  const { dialog, body, footer, focusDefault } = createDialog({
+    title,
+    variant: "font",
+    bodyLayout: "stack",
+  })
   const list = element("div", "ui-listbox")
   list.dataset.variant = "font"
   list.setAttribute("role", "listbox")
@@ -139,10 +135,7 @@ function openFontPicker(title: string, choices: FontChoice[], current: string | 
       row.setAttribute("aria-label", [choice.label, choice.detail].filter(Boolean).join(" · "))
       row.append(lazyFontSample(choice, "键设 Aa"), Object.assign(element("small"), { textContent: choice.label }), createIcon("check"))
       row.addEventListener("click", () => choose(row))
-      row.addEventListener("dblclick", () => apply.click())
-      row.addEventListener("keydown", event => {
-        if (event.key === "Enter") { event.preventDefault(); choose(row); apply.click() }
-      })
+      bindOptionActivation(row, () => { choose(row); apply.click() })
       return row
     }))
     if (!visible.length) list.append(emptyState("search-x"))
@@ -150,19 +143,14 @@ function openFontPicker(title: string, choices: FontChoice[], current: string | 
   }
   const search = searchField({ label: "搜索字体", onInput: render })
   bindListboxKeys(list, choose)
-  const footer = element("footer", "ui-dialog-footer")
   const cancel = Object.assign(element("button", "ui-button"), { textContent: "取消", value: "cancel" })
   footer.append(cancel, apply)
   body.append(search, list)
-  form.append(header, body, footer)
-  dialog.append(form)
-  bindDialog(dialog)
   dialog.addEventListener("close", () => {
     if (dialog.returnValue === "apply" && selected !== undefined && choices.some(choice => choice.value === selected)) commit(selected)
-    dialog.remove()
   }, { once: true })
   document.body.append(dialog)
-  dialog.showModal()
   render()
-  cancel.focus()
+  dialog.showModal()
+  focusDefault()
 }

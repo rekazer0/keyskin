@@ -4,7 +4,7 @@
 // copied resolution folder.
 
 import { panelSizeFrom } from "./panel-size"
-import { bindDialog } from "./ask"
+import { bindDialog } from "../dialog.ts"
 import { closeDialog } from "../motion"
 import { panelScaleForm } from "./dom"
 import { runFileOperation } from "./file-operations"
@@ -133,6 +133,7 @@ function defaultTarget(source: string, paths: readonly string[]): string {
 }
 
 export function openPanelCopyDialog(): void {
+  wirePanelCopy()
   if (!appState.archive) return
   const paths = archivePathOptions(panelCopyNames())
   if (!paths.length) {
@@ -252,21 +253,27 @@ export async function copyPanel(): Promise<boolean> {
   return true
 }
 
-bindDialog(panelScaleDialog)
-panelCopySource.addEventListener("input", () => {
-  panelTargetWidth.value = ""
-  panelTargetHeight.value = ""
-  updatePanelCopyForm()
-})
-panelCopyTarget.addEventListener("input", updatePanelCopyForm)
-panelScaleEnabled.addEventListener("change", updatePanelCopyForm)
-mobilePanelScaleMode.addEventListener("change", () => {
-  panelScaleEnabled.checked = mobilePanelScaleMode.value === "scale"
-  updatePanelCopyForm()
-})
-panelScaleForm.addEventListener("submit", (event) => {
-  if ((event.submitter as HTMLButtonElement | null)?.value !== "copy") return
-  event.preventDefault()
-  closeDialog(panelScaleDialog)
-  void runFileOperation("复制面板", copyPanel)
-})
+let wiredPanelCopy = false
+
+function wirePanelCopy(): void {
+  if (wiredPanelCopy) return
+  wiredPanelCopy = true
+  bindDialog(panelScaleDialog)
+  panelCopySource.addEventListener("input", () => {
+    panelTargetWidth.value = ""
+    panelTargetHeight.value = ""
+    updatePanelCopyForm()
+  })
+  panelCopyTarget.addEventListener("input", updatePanelCopyForm)
+  panelScaleEnabled.addEventListener("change", updatePanelCopyForm)
+  mobilePanelScaleMode.addEventListener("change", () => {
+    panelScaleEnabled.checked = mobilePanelScaleMode.value === "scale"
+    updatePanelCopyForm()
+  })
+  panelScaleForm.addEventListener("submit", (event) => {
+    if ((event.submitter as HTMLButtonElement | null)?.value !== "copy") return
+    event.preventDefault()
+    void closeDialog(panelScaleDialog)
+    void runFileOperation("复制面板", copyPanel)
+  })
+}

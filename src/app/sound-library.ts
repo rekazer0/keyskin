@@ -1,4 +1,4 @@
-import { bindListboxKeys, element, emptyState, iconButton, listToolbar } from "../dom-element"
+import { bindListboxKeys, element, emptyState, iconButton, listToolbar, pickFiles } from "../dom-element"
 import { createIcon } from "../icons"
 import { decodeSound, SOUND_ACCEPT } from "../sounds"
 import { appState } from "./state"
@@ -21,21 +21,12 @@ export function renderSoundLibrary(entries: SoundEntry[], onSelect: () => void, 
   resourceCount.textContent = query ? `${visible.length} / ${entries.length}` : String(entries.length)
   const library = element("div", "ui-sound-library")
   const chooseFile = () => {
-    const input = element("input")
-    input.type = "file"
-    input.accept = SOUND_ACCEPT
-    input.hidden = true
-    library.append(input)
     const archive = appState.archive
-    input.addEventListener("change", () => {
-      const file = input.files?.[0]
-      input.remove()
+    void pickFiles({ accept: SOUND_ACCEPT, host: library }).then(([file]) => {
       if (file && appState.archive === archive && library.isConnected) {
         void runFileOperation("添加按键音效", () => uploadKeySound(file))
       }
-    }, { once: true })
-    input.addEventListener("cancel", () => input.remove(), { once: true })
-    input.click()
+    })
   }
   const toolbar = listToolbar({ create: { label: "添加音效", title: "添加音效（OGG / WAV / AIFF / MP3）", run: () => chooseFile(), disabled: !isEditing() } })
   const list = element("div", "ui-sound-list")
@@ -83,9 +74,14 @@ export function renderSoundLibrary(entries: SoundEntry[], onSelect: () => void, 
     }
   }
   const updateSelection = () => {
-    for (const { entry, select } of rows) select.setAttribute("aria-selected", String(appState.selectedResourceGalleryPaths.includes(entry.id)))
+    for (const { entry, row, select } of rows) {
+      const active = appState.selectedResourceGalleryPaths.includes(entry.id)
+      select.setAttribute("aria-selected", String(active))
+      row.dataset.selected = String(active)
+    }
     detail.replaceChildren()
     const selected = entries.find(entry => entry.id === appState.selectedSoundID)
+    detail.dataset.empty = String(!selected)
     if (!selected) {
       detail.append(emptyState("audio-lines"))
       return
@@ -179,6 +175,7 @@ export function renderSoundLibrary(entries: SoundEntry[], onSelect: () => void, 
     target.select.focus()
   })
   // 无结果只放图标；清除用搜索框尾部的 x。
+  list.dataset.empty = String(!visible.length)
   if (!visible.length) list.append(emptyState(query ? "search-x" : "audio-lines"))
   library.append(toolbar, list)
   if (previewHost) previewHost.replaceChildren(detail)

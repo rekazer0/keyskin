@@ -3,7 +3,7 @@ import type { Api, Model, ModelThinkingLevel } from "@earendil-works/pi-ai"
 import { ANTHROPIC_MODELS } from "@earendil-works/pi-ai/providers/anthropic.models"
 import { OPENAI_CODEX_MODELS } from "@earendil-works/pi-ai/providers/openai-codex.models"
 import { invoke } from "@tauri-apps/api/core"
-import { bindMenuKeys } from "./dom-element"
+import { bindDropdownMenu } from "./dom-element"
 import { IMAGE_MODEL_PRESETS, MODEL_PROVIDER_PRESETS, MODEL_THINKING_LEVELS, imageModelPreset, modelProviderPreset, type ModelProtocol } from "./model-providers"
 
 export interface ModelConfiguration {
@@ -216,13 +216,7 @@ export function initializeModelSettings(section: HTMLElement, options: {
     separator,
     ...services.map(menuItem("plug")),
   )
-  bindMenuKeys(addMenu)
-  addMenu.addEventListener("click", (event) => {
-    if ((event.target as Element).closest("button")) addMenu.open = false
-  })
-  document.addEventListener("pointerdown", (event) => {
-    if (addMenu.open && !addMenu.contains(event.target as Node)) addMenu.open = false
-  })
+  bindDropdownMenu(addMenu)
   imageProvider.replaceChildren(new Option("不使用", ""), ...IMAGE_MODEL_PRESETS.map((preset) => new Option(preset.label, preset.id)))
 
   const notify = () => section.dispatchEvent(new Event("change", { bubbles: true }))

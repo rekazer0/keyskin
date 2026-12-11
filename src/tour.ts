@@ -1,5 +1,5 @@
 import { createIcon } from "./icons.ts"
-import { iconButton } from "./dom-element.ts"
+import { actionButton, element, iconButton } from "./dom-element.ts"
 
 /** 引导里的一步。 */
 export interface TourStep {
@@ -50,13 +50,6 @@ function visibleTarget(selectors: string[] | undefined): HTMLElement | undefined
   return undefined
 }
 
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag)
-  if (className) node.className = className
-  if (text) node.textContent = text
-  return node
-}
-
 function place(node: HTMLElement, x: number, y: number, width: number, height: number): void {
   node.style.left = `${x}px`
   node.style.top = `${y}px`
@@ -94,11 +87,8 @@ export function runTour(steps: TourStep[], options: { busy: () => boolean; onEnd
   const action = element("p", "ui-tour-action")
   const actionText = element("span")
   action.append(createIcon("pointer"), actionText)
-  const back = element("button", "ui-button", "上一步")
-  back.type = "button"
-  back.dataset.variant = "quiet"
-  const next = element("button", "ui-button")
-  next.type = "button"
+  const back = actionButton("上一步", { variant: "quiet" })
+  const next = actionButton("")
   const footer = element("footer")
   footer.append(back, next)
   card.append(header, title, body, action, footer)

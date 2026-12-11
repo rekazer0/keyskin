@@ -1,20 +1,13 @@
-import { bindListboxKeys, element, emptyState, searchField } from "../dom-element.ts"
-import { closeDialog } from "../motion.ts"
+import { bindListboxKeys, bindOptionActivation, element, emptyState, searchField } from "../dom-element.ts"
+import { createDialog } from "../dialog.ts"
 import { actionDescription, knownFunctionCodes, knownSkinStates } from "../actions.ts"
-import { bindDialog } from "./ask"
 import { isEditing } from "./edit-history"
 
 export function openGestureChooser(input: HTMLInputElement): void {
-  const dialog = element("dialog", "ui-dialog")
-  dialog.dataset.size = "sm"
-  dialog.setAttribute("aria-label", "选择动作码")
-  const form = element("form")
-  form.addEventListener("submit", event => { event.preventDefault(); apply.click() })
-  const header = element("header", "ui-dialog-header")
-  const heading = element("div")
-  heading.append(Object.assign(element("h2"), { textContent: "选择动作码" }))
-  header.append(heading)
-  const body = element("div", "ui-dialog-body")
+  const { dialog, body, footer, focusDefault } = createDialog({
+    title: "选择动作码",
+    size: "sm",
+  })
   const code = element("input", "ui-input")
   code.setAttribute("aria-label", "动作码")
   code.value = input.value
@@ -44,10 +37,7 @@ export function openGestureChooser(input: HTMLInputElement): void {
       row.tabIndex = value === code.value || index === 0 && !visible.includes(code.value) ? 0 : -1
       row.textContent = value ? `${value} · ${actionDescription(value) || value}` : "未设置"
       row.addEventListener("click", () => choose(row))
-      row.addEventListener("dblclick", () => apply.click())
-      row.addEventListener("keydown", event => {
-        if (event.key === "Enter") { event.preventDefault(); choose(row); apply.click() }
-      })
+      bindOptionActivation(row, () => { choose(row); apply.click() })
       return row
     }))
     if (!visible.length) list.append(emptyState("search-x"))
@@ -56,26 +46,19 @@ export function openGestureChooser(input: HTMLInputElement): void {
   code.addEventListener("input", () => render(search.querySelector("input")!.value.trim()))
   bindListboxKeys(list, choose)
   body.append(search, list, code)
-  const footer = element("footer", "ui-dialog-footer")
-  const cancel = Object.assign(element("button", "ui-button"), { type: "button", textContent: "取消" })
-  cancel.addEventListener("click", () => closeDialog(dialog, "cancel"))
-  const apply = Object.assign(element("button", "ui-button"), { type: "button", textContent: "绑定" })
+  const cancel = Object.assign(element("button", "ui-button"), { value: "cancel", textContent: "取消" })
+  const apply = Object.assign(element("button", "ui-button"), { value: "apply", textContent: "绑定" })
   apply.dataset.variant = "primary"
-  apply.addEventListener("click", () => closeDialog(dialog, "apply"))
   footer.append(cancel, apply)
-  form.append(header, body, footer)
-  dialog.append(form)
-  bindDialog(dialog)
   dialog.addEventListener("close", () => {
     if (dialog.returnValue === "apply" && input.isConnected && !input.disabled && !input.readOnly && isEditing()) {
       input.value = code.value.trim()
       input.dispatchEvent(new Event("input", { bubbles: true }))
       if (input.isConnected) input.dispatchEvent(new Event("change", { bubbles: true }))
     }
-    dialog.remove()
   }, { once: true })
   render()
   document.body.append(dialog)
   dialog.showModal()
-  cancel.focus()
+  focusDefault()
 }

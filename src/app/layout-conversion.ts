@@ -1,12 +1,13 @@
-import { element, iconButton } from "../dom-element.ts"
+import { actionButton, element, iconButton, selectControl } from "../dom-element.ts"
 import { closeDialog } from "../motion.ts"
+import { createDialog } from "../dialog.ts"
 import type { SkinArchive } from "../skin.ts"
 import { MAX_ARCHIVE_BYTES } from "../skin-zip.ts"
 import { conversionLayoutPaths, convertLayout, readConversionLayout } from "../layout-conversion.ts"
 import { sxiAddressPointer } from "../palm/sxi-json.ts"
 import { palmBoardLabel } from "../palm/palm-labels.ts"
 import { boardFileName } from "../palm/sxi-layout.ts"
-import { ask, bindDialog } from "./ask.ts"
+import { confirmDeletion } from "./ask.ts"
 import { deleteLayoutTemplate, layoutTemplates, loadLayoutTemplate, saveLayoutTemplate, type LayoutTemplate } from "../layout-templates.ts"
 import { source } from "./canvas-interaction"
 import { commitText, commitTextChanges, isEditing } from "./edit-history"
@@ -29,44 +30,32 @@ export function openLayoutConversionDialog(): void {
     showStatus(reason instanceof Error ? reason.message : String(reason))
     return
   }
-  const dialog = element("dialog", "ui-dialog")
-  dialog.id = "layout-conversion-dialog"
-  dialog.dataset.size = "sm"
-  dialog.setAttribute("aria-label", "布局转换")
-  const form = element("form", "ui-form")
-  form.method = "dialog"
-  const header = element("header", "ui-dialog-header")
-  const heading = element("div")
-  heading.append(Object.assign(element("h2"), { textContent: "布局转换" }))
-  header.append(heading)
-  const body = element("div", "ui-dialog-body")
-  const current = element("p", "ui-field-note")
-  current.textContent = `当前布局：${layoutName(path)}`
-  heading.append(current)
-  const templates = element("select", "ui-select")
-  templates.id = "layout-conversion-template"
-  templates.disabled = true
+  let request = 0
+  const { dialog, form, body, footer, focusDefault } = createDialog({
+    id: "layout-conversion-dialog",
+    title: "布局转换",
+    subtitle: `当前布局：${layoutName(path)}`,
+    size: "sm",
+    formClass: "ui-form",
+  })
+  dialog.querySelector(".ui-dialog-header p")!.className = "ui-field-note"
+  const { root: templateField, select: templates } = selectControl([], { id: "layout-conversion-template", disabled: true })
   const templateLabel = element("label", "ui-field")
-  templateLabel.append(Object.assign(element("span"), { textContent: "模板" }), templates)
+  templateLabel.append(Object.assign(element("span"), { textContent: "模板" }), templateField)
   const file = element("input")
   file.type = "file"
   file.id = "layout-conversion-file"
   file.accept = ".bds,.bdi,.sxi"
   file.hidden = true
-  const upload = element("button", "ui-button")
-  upload.type = "button"
-  upload.textContent = "上传模板…"
-  upload.addEventListener("click", () => file.click())
+  const upload = actionButton("上传模板…", { onClick: () => file.click() })
   const remove = iconButton("trash-2", "删除模板")
   remove.id = "layout-conversion-delete"
   remove.disabled = true
   const actions = element("div", "ui-list-toolbar")
   actions.append(upload, remove)
   const label = element("label", "ui-field")
-  const select = element("select", "ui-select")
-  select.id = "layout-conversion-layout"
-  select.disabled = true
-  label.append(Object.assign(element("span"), { textContent: "布局" }), select)
+  const { root: layoutField, select } = selectControl([], { id: "layout-conversion-layout", disabled: true })
+  label.append(Object.assign(element("span"), { textContent: "布局" }), layoutField)
   const summary = element("p", "ui-field-note")
   summary.setAttribute("aria-live", "polite")
   summary.textContent = ""
@@ -75,24 +64,13 @@ export function openLayoutConversionDialog(): void {
   scope.title = "模板保存在本机，重启后仍可使用。横竖屏自动匹配，尺寸随当前布局适配。"
   const error = element("p", "ui-field-error")
   error.setAttribute("role", "alert")
-  const footer = element("footer", "ui-dialog-footer")
-  const cancel = element("button", "ui-button")
-  cancel.type = "button"
-  cancel.textContent = "取消"
-  cancel.addEventListener("click", () => closeDialog(dialog, "cancel"))
-  const apply = element("button", "ui-button")
+  const cancel = actionButton("取消", { onClick: () => void closeDialog(dialog, "cancel") })
+  const apply = actionButton("更换布局", { type: "submit", variant: "primary", disabled: true })
   apply.id = "layout-conversion-apply"
-  apply.type = "submit"
-  apply.dataset.variant = "primary"
-  apply.textContent = "更换布局"
-  apply.disabled = true
   footer.append(cancel, apply)
   body.append(templateLabel, actions, file, label, summary, scope, error)
-  form.append(header, body, footer)
-  dialog.append(form)
   let template: SkinArchive | undefined
   let library: LayoutTemplate[] = []
-  let request = 0
   const validTarget = () => archive === appState.archive && path === appState.layoutPath && isEditing() && !appState.fileOperationRunning
   const update = () => {
     apply.disabled = true
@@ -157,8 +135,7 @@ export function openLayoutConversionDialog(): void {
     const item = library.find(item => item.id === templates.value)
     if (!item || item.builtin) return
     void (async () => {
-      const decision = await ask({ title: "删除布局模板？", detail: `“${item.name}”将从本机删除，已转换的布局不受影响。`, actions: [{ value: "cancel", label: "取消" }, { value: "delete", label: "删除", variant: "danger" }] })
-      if (decision !== "delete") return
+      if (!await confirmDeletion("删除布局模板？", `“${item.name}”将从本机删除，已转换的布局不受影响。`)) return
       remove.disabled = true
       try {
         await deleteLayoutTemplate(item.id)
@@ -215,17 +192,16 @@ export function openLayoutConversionDialog(): void {
         refreshSxiDocument()
       } else commitTextChanges([change, ...change.styles ? [change.styles] : []])
       showStatus(`已更换${layoutName(path)}的布局，可撤销`)
-      closeDialog(dialog, "apply")
+      void closeDialog(dialog, "apply")
     } catch (reason) {
       error.textContent = reason instanceof Error ? reason.message : String(reason)
       apply.disabled = !validTarget()
     }
   })
-  bindDialog(dialog)
-  dialog.addEventListener("close", () => { request++; dialog.remove() }, { once: true })
+  dialog.addEventListener("close", () => { request++ }, { once: true })
   document.body.append(dialog)
   dialog.showModal()
-  cancel.focus()
+  focusDefault()
   const initialRequest = ++request
   void refreshLibrary().then(() => { if (initialRequest === request && dialog.open) return load() }).catch(reason => {
     error.textContent = reason instanceof Error ? reason.message : String(reason)

@@ -5,7 +5,7 @@ import { IniDocument } from "../ini.ts"
 import { isListCell } from "../layout.ts"
 import { STYLE_ANIM_FIELDS, STYLE_ANIM_FIELD_LABELS } from "../legacy-animation.ts"
 import { readAnimationBinding, writeAnimationBindings } from "../legacy-animation-binding.ts"
-import { bindDialog } from "./ask"
+import { createDialog } from "../dialog.ts"
 import { preview } from "./canvas-interaction"
 import { currentSkinState, styleConfigPath } from "./config-context"
 import { canvasWrap, candidateArea, candidateComposition, previewCanvas, previewPanelViewport, toolbarStrip } from "./dom"
@@ -95,13 +95,13 @@ function chooseTrigger(id: string, target: Target): void {
   const palm = archive?.format === "sxi", before = palm && archive.getText("skin.json")
   const binding = palm ? sxiAnimationInspector?.palmDropBinding(id, target.path, target.sections) : legacyDropBinding(id, target)
   if (!binding) return showStatus("找不到当前布局中的动画或目标，请重新选择")
-  const dialog = element("dialog", "ui-dialog"), form = element("form"), header = element("header", "ui-dialog-header"), heading = element("div")
-  dialog.dataset.size = "sm"
-  dialog.setAttribute("aria-label", "应用动画")
-  form.method = "dialog"
-  heading.append(Object.assign(element("h2"), { textContent: "应用动画" }), Object.assign(element("p"), { textContent: `动画 ${id} → ${target.label}` }))
-  header.append(heading)
-  const body = element("div", "ui-dialog-body"), list = element("div", "ui-listbox")
+  const { dialog, body, footer, focusDefault } = createDialog({
+    title: "应用动画",
+    subtitle: `动画 ${id} → ${target.label}`,
+    size: "sm",
+    bodyLayout: "stack",
+  })
+  const list = element("div", "ui-listbox")
   list.dataset.size = "fill"
   list.setAttribute("role", "radiogroup")
   list.setAttribute("aria-label", "触发方式")
@@ -114,20 +114,18 @@ function chooseTrigger(id: string, target: Target): void {
     input.addEventListener("change", () => { selected = event })
     row.append(createIcon(icon, 16), text, input); list.append(row)
   }
-  body.dataset.layout = "stack"
   body.append(Object.assign(element("strong"), { textContent: "触发方式" }), list)
-  const footer = element("footer", "ui-dialog-footer"), cancel = Object.assign(element("button", "ui-button"), { value: "cancel", textContent: "取消" })
+  const cancel = Object.assign(element("button", "ui-button"), { value: "cancel", textContent: "取消" })
   const apply = Object.assign(element("button", "ui-button"), { value: "apply", textContent: "应用" }); apply.dataset.variant = "primary"
-  footer.append(cancel, apply); form.append(header, body, footer); dialog.append(form); bindDialog(dialog)
+  footer.append(cancel, apply)
   dialog.addEventListener("close", () => {
-    dialog.remove()
     if (dialog.returnValue !== "apply" || !isEditing()) return
     const changed = archive !== appState.archive || selectedPath !== appState.selectedPath || layoutPath !== appState.layoutPath
       || state !== currentSkinState() || (palm ? before !== archive.getText("skin.json") : !appState.selectedDocument?.sections().includes(`ANIM${id}`))
     if (changed) return showStatus("目标已变化，请重新拖动动画")
     binding.apply(selected)
   }, { once: true })
-  document.body.append(dialog); dialog.showModal(); cancel.focus()
+  document.body.append(dialog); dialog.showModal(); focusDefault()
 }
 
 export function wireAnimationDrop(): void {

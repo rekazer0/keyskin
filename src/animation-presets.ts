@@ -1,8 +1,8 @@
-import { bindListboxKeys, element, emptyState } from "./dom-element.ts"
+import { bindListboxKeys, bindOptionActivation, element, emptyState, segmentedControl } from "./dom-element.ts"
 import { IniDocument } from "./ini.ts"
 import { iniPreviewClip } from "./animation-preview-model.ts"
 import { animationPlayer } from "./animation-player.ts"
-import { bindDialog } from "./app/ask.ts"
+import { createDialog } from "./dialog.ts"
 import { closeDialog } from "./motion.ts"
 import type { BdaAnimationKind } from "./bda.ts"
 
@@ -49,27 +49,18 @@ export function bdaPresetFields(preset: AnimationPreset, kind: BdaAnimationKind)
 
 /** 预览只读临时配置；直到点击应用才交给原生格式适配器写回。 */
 export function openAnimationPresets(items: readonly AnimationPreset[], apply: (preset: AnimationPreset) => void, applyLabel = "应用"): void {
-  const dialog = element("dialog", "ui-dialog")
-  dialog.dataset.variant = "ask"
-  dialog.setAttribute("aria-label", "动效预设")
-  const form = element("form")
-  form.method = "dialog"
-  const header = element("header", "ui-dialog-header")
-  const heading = element("div")
-  heading.append(Object.assign(element("h2"), { textContent: "动效预设" }))
-  header.append(heading)
-  const body = element("div", "ui-dialog-body")
-  body.dataset.layout = "stack"
-  const filters = element("div", "ui-segmented")
-  filters.dataset.fill = ""
+  const { dialog, body, footer, focusDefault } = createDialog({
+    title: "动效预设",
+    scrollable: true,
+    bodyLayout: "stack",
+  })
   const list = element("div", "ui-listbox")
   list.setAttribute("role", "listbox")
   list.setAttribute("aria-label", "动效预设")
   const preview = element("div")
   const note = Object.assign(element("p", "ui-field-note"), { textContent: "预设写入原生动画参数，可一步撤销。粒子预设应用后需选择粒子图片，并绑定到按键样式。" })
-  const footer = element("footer", "ui-dialog-footer")
-  const cancel = Object.assign(element("button", "ui-button"), { type: "button", textContent: "取消" })
-  cancel.addEventListener("click", () => closeDialog(dialog))
+  const cancel = Object.assign(element("button", "ui-button"), { type: "button", value: "cancel", textContent: "取消" })
+  cancel.addEventListener("click", () => closeDialog(dialog, "cancel"))
   const confirm = Object.assign(element("button", "ui-button"), { type: "button", textContent: applyLabel })
   confirm.dataset.variant = "primary"
   let selected = items[0]
@@ -93,35 +84,25 @@ export function openAnimationPresets(items: readonly AnimationPreset[], apply: (
       row.dataset.presetId = item.id
       row.setAttribute("role", "option")
       row.addEventListener("click", () => select(row))
-      row.addEventListener("dblclick", () => confirm.click())
-      row.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); confirm.click() } })
+      bindOptionActivation(row, () => confirm.click())
       return row
     }))
     const first = list.firstElementChild as HTMLElement | null
     if (first) select(first)
     else { list.append(emptyState("list")); preview.replaceChildren(); confirm.disabled = true }
   }
-  for (const [value, label] of [["press", "按下"], ["particle", "粒子"], ["loop", "循环"]] as const) {
-    const button = Object.assign(element("button"), { type: "button", textContent: label })
-    button.disabled = !items.some(item => item.category === value)
-    button.setAttribute("aria-pressed", String(category === value))
-    button.addEventListener("click", () => {
-      category = value
-      for (const child of filters.children) child.setAttribute("aria-pressed", String(child === button))
-      render()
-    })
-    filters.append(button)
-  }
+  const filters = segmentedControl(
+    [["press", "按下"], ["particle", "粒子"], ["loop", "循环"]].map(([value, label]) => ({
+      value, label, disabled: !items.some(item => item.category === value),
+    })),
+    { label: "预设分类", value: category, fill: true, onSelect: value => { category = value as AnimationPreset["category"]; render() } },
+  )
   confirm.addEventListener("click", () => { if (selected) { apply(selected); closeDialog(dialog) } })
   bindListboxKeys(list, select)
   footer.append(cancel, confirm)
   body.append(filters, list, preview, note)
-  form.append(header, body, footer)
-  dialog.append(form)
-  bindDialog(dialog)
-  dialog.addEventListener("close", () => dialog.remove(), { once: true })
   document.body.append(dialog)
   render()
   dialog.showModal()
-  cancel.focus()
+  focusDefault()
 }

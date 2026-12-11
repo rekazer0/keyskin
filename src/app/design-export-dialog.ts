@@ -1,6 +1,5 @@
-import { element } from "../dom-element.ts"
-import { closeDialog } from "../motion.ts"
-import { bindDialog } from "./ask.ts"
+import { element, selectControl } from "../dom-element.ts"
+import { createDialog } from "../dialog.ts"
 import { designChoices, exportDesignPsd } from "./design-export"
 import { runFileOperation } from "./file-operations"
 import { appState } from "./state"
@@ -9,24 +8,20 @@ export function openDesignExportDialog(): void {
   const choices = designChoices()
   const currentIndex = choices.findIndex(choice => choice.kind === "keyboard" && choice.path === appState.layoutPath)
   if (currentIndex > 0) choices.unshift(...choices.splice(currentIndex, 1))
-  const dialog = element("dialog", "ui-dialog ui-mobile-sheet")
-  dialog.dataset.variant = "psd-export"
-  dialog.setAttribute("aria-label", "导出 PSD 设计稿")
-  const form = element("form", "ui-form")
-  form.method = "dialog"
-  const header = element("header", "ui-dialog-header")
-  const title = element("div")
-  title.append(Object.assign(element("h2"), { textContent: "导出 PSD 设计稿" }))
-  header.append(title)
-  const body = element("div", "ui-dialog-body")
-  body.dataset.layout = "stack"
-  const mode = element("select", "ui-select")
-  mode.id = "psd-export-mode"
-  mode.add(new Option("合并到一份 PSD", "merged"))
-  mode.add(new Option("每个布局一份 PSD", "split"))
+  const { dialog, body, footer, focusDefault } = createDialog({
+    title: "导出 PSD 设计稿",
+    variant: "psd-export",
+    mobileSheet: true,
+    formClass: "ui-form",
+    bodyLayout: "stack",
+  })
+  const { root: modeWrap, select: mode } = selectControl(
+    [["merged", "合并到一份 PSD"], ["split", "每个布局一份 PSD"]],
+    { id: "psd-export-mode" },
+  )
   const field = element("label", "ui-field")
   field.htmlFor = mode.id
-  field.append(Object.assign(element("span"), { textContent: "导出方式" }), mode)
+  field.append(Object.assign(element("span"), { textContent: "导出方式" }), modeWrap)
   const note = element("p", "ui-field-note")
   note.setAttribute("role", "status")
   const toggleAll = Object.assign(element("button", "ui-button"), { type: "button" })
@@ -61,7 +56,6 @@ export function openDesignExportDialog(): void {
     list.append(row)
     return input
   })
-  const footer = element("footer", "ui-dialog-footer")
   const cancel = Object.assign(element("button", "ui-button"), { textContent: "取消", value: "cancel" })
   const submit = Object.assign(element("button", "ui-button"), { textContent: "导出", value: "export" })
   submit.dataset.variant = "primary"
@@ -91,17 +85,13 @@ export function openDesignExportDialog(): void {
   sync()
   body.append(field, note, toggleAll, list)
   footer.append(cancel, submit)
-  form.append(header, body, footer)
-  dialog.append(form)
-  bindDialog(dialog, () => { void closeDialog(dialog, "cancel") })
   dialog.addEventListener("close", () => {
     const selected = choices.filter((_, index) => inputs[index].checked)
-    dialog.remove()
     if (dialog.returnValue === "export" && selected.length) {
       void runFileOperation("导出", () => exportDesignPsd(selected, mode.value === "split"))
     }
   }, { once: true })
   document.body.append(dialog)
   dialog.showModal()
-  cancel.focus()
+  focusDefault()
 }
