@@ -147,9 +147,49 @@ test('INV-S05 [FIXED]: compactGestureChanges preserves forward and backward repl
   assert.equal(bwd2.get('deleted'), 'X')
 })
 
-test('INV-S06 [COUNTEREXAMPLE]: safePath permits NUL byte injection and Windows trailing-space dot-dot', () => {
-  assert.equal(safePath('a/b\0c.png'), true)
-  assert.equal(safePath('a/.. /b.png'), true)
+test('INV-S06 [FIXED]: safePath rejects NUL, control chars, dot/dot-dot, and Windows trailing space/dot segments while accepting valid paths', () => {
+  for (const unsafe of [
+    'a/b\0c.png',
+    'a/\x01b.png',
+    'a/\nb.png',
+    'a/\rb.png',
+    'a/\tb.png',
+    'a/\x1fb.png',
+    'a/\x7fb.png',
+    '.',
+    '..',
+    'a/./b.png',
+    'a/../b.png',
+    'a/ . /b.png',
+    'a/.. /b.png',
+    'a/ ../b.png',
+    'a/\t..\t/b.png',
+    'a/dir /b.png',
+    'a/dir./b.png',
+    'a/file.png ',
+    'a/file.png.',
+    'a/.../b.png',
+    '',
+    '/abs/path.png',
+    '\\abs\\path.png',
+    'C:foo.png',
+    'C:/foo.png',
+  ]) {
+    assert.equal(safePath(unsafe), false, `expected safePath(${JSON.stringify(unsafe)}) to be false`)
+  }
+
+  for (const valid of [
+    'Info.txt',
+    'res/a.png',
+    'light/skin/port/gen.ini',
+    'res/dir/',
+    'light/skin/res/my file (1).png',
+    'res/.hidden',
+    'res/v1.2.3/icon.png',
+    'a/b..c/d.png',
+  ]) {
+    assert.equal(safePath(valid), true, `expected safePath(${JSON.stringify(valid)}) to be true`)
+  }
 })
 
 test('INV-S07 [FIXED]: operationLogText redacts private paths preceded by colons, brackets, and other delimiters', () => {

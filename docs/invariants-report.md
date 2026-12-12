@@ -1,7 +1,7 @@
 # KeySkin Implicit Invariants: Formal Proofs & Counterexample Audit
 
 **Scope**: Critical non-UI subsystems of KeySkin (`src/` TypeScript codecs, parsers, geometry, state/security modules, and `src-tauri/src/` native path security).
-**Audited**: **46** load-bearing implicit invariants — **19 formally PROVEN**, **27 REFUTED** with minimal executable counterexamples verified live against the codebase.
+**Audited**: **46** load-bearing implicit invariants — **33 PROVEN** (**19 originally PROVEN + 14 High-severity FIXED & PROVEN**), **0 High-severity REFUTED**, **13 Medium-severity REFUTED** with minimal executable counterexamples verified live against the codebase.
 
 ## Verification Artifacts
 
@@ -11,30 +11,31 @@
 | `tests/invariants-codecs.test.mjs` | Bounded exhaustive checks & documented counterexamples (Subsystem 2: 14 invariants) | `node --test tests/invariants-codecs.test.mjs` |
 | `tests/invariants-geometry.test.mjs` | Bounded exhaustive checks & documented counterexamples (Subsystem 3: 8 invariants) | `node --test tests/invariants-geometry.test.mjs` |
 | `tests/invariants-state-security.test.mjs` | Bounded exhaustive checks & documented counterexamples (Subsystem 4: 10 invariants) | `node --test tests/invariants-state-security.test.mjs` |
-| `scripts/repro-invariants.mjs` | Standalone live reproducer for all 27 refuted invariants (`--strict` exits 1 on violation) | `node scripts/repro-invariants.mjs` |
+| `scripts/repro-invariants.mjs` | Standalone live reproducer for the 27 originally refuted invariants (14/14 High now `[HELD]`, 13/13 Medium `[REFUTED]`; `--strict` exits 1 on violation) | `node scripts/repro-invariants.mjs` |
 
 ## Executive Summary
 
-| Subsystem | Audited | Proven | Refuted | High-Severity Refutations |
+| Subsystem | Audited | Proven (Orig + Fixed) | Refuted | Remaining Refutations |
 |---|---:|---:|---:|---:|
-| 1. Parsers & Serializers | 14 | 5 | 9 | 6 (`INV-P08`–`INV-P12`, `INV-P14`) |
-| 2. Binary Codecs & Converters | 14 | 6 | 8 | 4 (`INV-C07`–`INV-C09`, `INV-C12`) |
-| 3. Geometry, Atlas & Slice Math | 8 | 4 | 4 | 0 (4 Medium) |
-| 4. State Machines, History & Security | 10 | 4 | 6 | 4 (`INV-S05`–`INV-S07`, `INV-S09`) |
-| **Total** | **46** | **19** | **27** | **14 High, 13 Medium** |
+| 1. Parsers & Serializers | 14 | 11 (5 + 6) | 3 | 0 High, 3 Medium (`INV-P06`, `P07`, `P13`) |
+| 2. Binary Codecs & Converters | 14 | 10 (6 + 4) | 4 | 0 High, 4 Medium (`INV-C10`, `C11`, `C13`, `C14`) |
+| 3. Geometry, Atlas & Slice Math | 8 | 4 (4 + 0) | 4 | 0 High, 4 Medium (`INV-G05`–`G08`) |
+| 4. State Machines, History & Security | 10 | 8 (4 + 4) | 2 | 0 High, 2 Medium (`INV-S08`, `S10`) |
+| **Total** | **46** | **33 (19 + 14)** | **13** | **0 High, 13 Medium** |
 
-### Top High-Severity Counterexamples
-1. **`INV-P11` (`src/skin-zip-repair.ts:199-217`)**: `normalizeArchive` reads ZIP64 extra-field values without checking `content + size <= end`, throwing an uncaught `RangeError: Offset is outside the bounds of the DataView` on any crafted 4-byte extra field (`id=1, size=0xFFFF`).
-2. **`INV-P14` (`src/skin.ts:146-150,173-175,427-473`)**: In `bds-single` layout, `setBytes("light/skin/Info.txt", ...)` maps via `rawPath` to `"Info.txt"`, silently clobbering root `"Info.txt"`. Deleting `"light/skin/Info.txt"` then deletes raw `"Info.txt"`, breaking `path ∈ names() ⇔ hasFile(path)` so `getText("Info.txt")` throws.
-3. **`INV-P12` (`src/skin-zip.ts:652-678`, `src/skin-file-index.ts:41-52`)**: Neither `unpackArchiveSync` nor `indexSkinFiles` checks CRC-32 checksums on unpacked entries, silently returning bit-corrupted skin assets.
-4. **`INV-P09` & `INV-P10` (`src/xml-plist.ts:15-23,44-66,102-113`)**: `parseXmlPlist` throws uncaught `RangeError` on `&#999999999;`, silently truncates all remaining `<dict>`/`<array>` entries after `<true></true>`, ignores `&#x...;` hex entities, and allows `<key>__proto__</key>` prototype mutation.
-5. **`INV-C07` & `INV-C08` (`src/png-codec.ts:271-276,341-368`)**: `resizeImage(img, 0, 0)` infinitely recurses (`Math.round(1/2) === 1 > 0`), overflowing the call stack; `nineSliceImage` with `inner ⊈ source` produces non-monotonic `dx[2] > dx[3]` and crashes with OOB `RangeError`.
-6. **`INV-C09` (`src/bda-encode.ts:53-63`, `src/bda.ts:295-308`)**: `encodeVarint(-2147483649)` silently flips sign to `+2147483647` via `value | 0`; `bdaStyleID({ type: "image", key: 1_000_005 })` collides with `{ type: "color", key: 5 }`.
-7. **`INV-C12` (`src/palm/palm-vfs.ts:81-90`)**: `comparePalmDirectoryPaths` returns `0` when one path is a prefix of the other, violating transitivity of equivalence (`cmp("a/b","a")=0 ∧ cmp("a","a/c")=0 ∧ cmp("a/b","a/c")≠0`).
-8. **`INV-S05` (`src/gesture-history.ts:4-22`)**: Keying gesture compaction by `${kind}:${path}` reorders mixed `text`/`bytes` edits on the same path (`text(A→B), bytes(B→C), text(C→D)` compacts to `[text(A→D), bytes(B→C)]`), corrupting forward replay to `C`.
-9. **`INV-S06` (`src/skin-zip.ts:446-454`)**: `safePath` allows embedded NUL bytes (`"a/b\0c.png"`) and Windows trailing-space dot-dot (`"a/.. /b.png"`).
-10. **`INV-S07` (`src/operations.ts:2-11`)**: `operationLogText` leaks private absolute paths preceded by `:` or `[` (e.g., `"ENOENT:/Users/alice/secret.bds"`).
-11. **`INV-S09` (`src/image-rename.ts:70-80`)**: `imageRenameChanges` parses BDS `default.css` in `"first"` mode instead of `"last"` mode, overwriting an unrelated earlier `NM_IMG` declaration and leaving a dangling reference to the renamed image.
+### High-Severity Counterexamples (All 14 Fixed & Proven)
+1. **`INV-P11` [FIXED] (`src/skin-zip-repair.ts:213-234`)**: `normalizeArchive` previously read ZIP64 extra-field values without checking `content + size <= end`; now bounds-checked across `zip64Values` and all central/local header repair loops.
+2. **`INV-P14` [FIXED] (`src/skin.ts:155-182, 229, 252-261, 437-505`)**: `rawPath` now verifies round-trip `canonicalPath(candidate) === path` across single/dual/BDA/SXI layouts, and `rawToCanonical` is maintained 1-to-1 with `canonicalToRaw` across `setBytes`/`delete`.
+3. **`INV-P12` [FIXED] (`src/skin-zip.ts:671-683`, `src/skin-file-index.ts:36-53`)**: Both `unpackArchiveSync` (rethrowing without `Unzip` fallback) and `indexSkinFiles` lazy `read()` now verify `crc32(data) === expectedCrc`.
+4. **`INV-P08` [FIXED] (`src/ini.ts:168-194, 324-326, 508-514`)**: `IniDocument.set()` and `appendSection()` validate values, keys, and section headers atomically before `detach()`, throwing `RangeError` on CR/LF injection, `=`, comment prefixes, or malformed sections.
+5. **`INV-P09` & `INV-P10` [FIXED] (`src/xml-plist.ts:15-150`)**: Single-pass `decodeEntities` decodes named/decimal/hex entities without double-unescaping and rejects invalid/surrogate/zero code points cleanly; `<true></true>`/`<false></false>` consume closing tags; `<dict>` defines own properties via `Object.defineProperty`; recursion depth is capped at `MAX_PLIST_DEPTH = 256`.
+6. **`INV-C07` & `INV-C08` [FIXED] (`src/png-codec.ts:510-521, 611-658`)**: `resizeImage` validates positive integer source/target dimensions, `MAX_PIXELS`, and buffer length; `axis` and `nineSliceImage` clamp `inner` to `[0, sw]`/`[0, sh]` and guarantee monotonic slices and in-bounds writes.
+7. **`INV-C09` [FIXED] (`src/bda-encode.ts:69-72`, `src/bda-decode.ts:24`, `src/bda.ts:295-326`)**: `encodeVarint` rejects non-finite/unsafe integers and encodes negatives as 64-bit two's complement paired with `BigInt.asIntN(64, big)` in `readProtoVarint`; `bdaStyleID`/`bdaStyleRef` bijectively encode `key >= 1_000_000` at `>= 10_000_000` while preserving `[1_000_000..3_999_999]`.
+8. **`INV-C12` [FIXED] (`src/palm/palm-vfs.ts:66-95`)**: `comparePalmDirectoryNames` and `comparePalmDirectoryPaths` break prefix ties by length, restoring strict weak ordering while preserving APFS directory order.
+9. **`INV-S05` [FIXED] (`src/gesture-history.ts:4-21`)**: `compactGestureChanges` tracks `lastByPath` per path, folding consecutive same-kind edits while appending new entries across `text`↔`bytes` switches so forward/undo replay is exact.
+10. **`INV-S06` [FIXED] (`src/skin-zip.ts:426-436`)**: `safePath` rejects ASCII control characters (`[\x00-\x1f\x7f]`), `.`/`..` segments (including whitespace-padded variants), and Windows trailing space/dot segments.
+11. **`INV-S07` [FIXED] (`src/operations.ts:2-11`)**: `operationLogText` broadens leading path delimiters (including `:`, `,`, `;`, `[`, `{`, `<`, `` ` ``, `@`, full-width punctuation) and optional `\\?\` prefixes without breaking `[origin]/...` URLs.
+12. **`INV-S09` [FIXED] (`src/image-rename.ts:8-51, 114-121`)**: `renameIniReferences` rewrites matching INI/CSS `key=value` lines in place (preserving line endings, whitespace, comments, and section gating), updating every matching duplicate declaration without touching unrelated earlier entries.
 
 ---
 
@@ -121,8 +122,8 @@
 - **Root Cause**: `entryId(section, key) = `${section}\0${key}`` is non-injective when section or key contains NUL (`\0`).
 - **Suggested Fix**: Use a two-level `Map<string, Map<string, Line>>` keyed first by `section`, then by `key`.
 
-### INV-P08 — INI `set()` Re-Parse Round-Trip Integrity **[REFUTED — High]**
-- **Location**: `src/ini.ts:105-145`
+### INV-P08 — INI `set()` Re-Parse Round-Trip Integrity **[FIXED & PROVEN — High]**
+- **Location**: `src/ini.ts:168-194, 323-326, 508-514`
 - **Invariant Claimed**: After `doc.set(s, k, v)`, `IniDocument.parse(doc.toString()).get(s, k) === v` and no unrelated keys/sections are created.
 - **Counterexample**:
   ```js
@@ -133,9 +134,10 @@
   ```
 - **Root Cause**: `set()` interpolates `value` verbatim into `line.raw` without rejecting or escaping `\r`/`\n`. Similarly `appendSection` does not reject `]`/`\n` in section names or `=`/`\n` in keys.
 - **Suggested Fix**: Reject or strip `\r`/`\n` in `set()` values (and `=`/`\r`/`\n` in keys, `]`/`\r`/`\n` in section names).
+- **[FIXED]**: Added `assertValidIniValue`, `assertValidIniKey`, and `assertValidIniSection` (`src/ini.ts:168-194`), invoked atomically before `detach()` in `IniDocument.set()` (`src/ini.ts:324-326`) and `IniDocument.appendSection()` (`src/ini.ts:508-514`), throwing `RangeError` on CR/LF, `=`, leading/trailing whitespace, comment prefixes, or malformed section headers.
 
-### INV-P09 — Total Non-Throwing XML Plist Parser & Entity Completeness **[REFUTED — High]**
-- **Location**: `src/xml-plist.ts:15-23, 123-129`
+### INV-P09 — Total Non-Throwing XML Plist Parser & Entity Completeness **[FIXED & PROVEN — High]**
+- **Location**: `src/xml-plist.ts:15-44, 46-47, 98-99, 107-110, 121-124, 140-141`
 - **Invariant Claimed**: `parseXmlPlist(bytes)` never throws on malformed XML (returning `undefined`) and decodes standard XML character references.
 - **Counterexample**:
   ```js
@@ -146,9 +148,10 @@
   ```
 - **Root Cause**: Line 21 calls `String.fromCodePoint(Number(code))` without checking `0 <= cp <= 0x10FFFF`, and hex entities `&#x[0-9a-fA-F]+;` are unhandled.
 - **Suggested Fix**: Guard `cp >= 0 && cp <= 0x10ffff` (returning match or failing cleanly) and add hex entity decoding `&#x([0-9a-fA-F]+);`.
+- **[FIXED]**: Replaced multi-pass entity decoding with single-pass `decodeEntities` (`src/xml-plist.ts:25-44`) supporting named, decimal (`&#...;`), and hex (`&#x...;`/`&#X...;`) entities without double-unescaping, returning `undefined` on out-of-range, zero, or surrogate code points (`0xd800..0xdfff`) without throwing; added `MAX_PLIST_DEPTH = 256` recursion guard (`src/xml-plist.ts:15, 47, 99`).
 
-### INV-P10 — Well-Formed XML Plist Preservation & Prototype Safety **[REFUTED — High]**
-- **Location**: `src/xml-plist.ts:44-66, 102-113`
+### INV-P10 — Well-Formed XML Plist Preservation & Prototype Safety **[FIXED & PROVEN — High]**
+- **Location**: `src/xml-plist.ts:73-78, 144-149`
 - **Invariant Claimed**: Valid XML `<true></true>` parses identically to `<true/>`, and `<dict>` keys are stored as own properties without prototype mutation.
 - **Counterexample**:
   ```js
@@ -159,20 +162,23 @@
   ```
 - **Root Cause**: Line 51 returns immediately on `tag === "true" || tag === "false"` without checking `selfClosing`; the stray `</true>` is then read by the parent `<dict>` loop as `raw.startsWith("/")` (line 44), terminating the parent early. Line 103 uses `{}` and bracket assignment `result[k] = value`.
 - **Suggested Fix**: Consume `</true>`/`</false>` when `!selfClosing`, and construct dict objects with `Object.create(null)` or `Object.defineProperty`.
+- **[FIXED]**: Non-self-closing `<true></true>` and `<false></false>` now consume their matching closing tag (`src/xml-plist.ts:73-78`), and `<dict>` entries are assigned via `Object.defineProperty` (`src/xml-plist.ts:144-149`) so `__proto__` becomes a safe own enumerable property without mutating the prototype chain.
 
-### INV-P11 — Bounds-Safe ZIP64 Extra Field Parsing in `normalizeArchive` **[REFUTED — High]**
-- **Location**: `src/skin-zip-repair.ts:199-217`
+### INV-P11 — Bounds-Safe ZIP64 Extra Field Parsing in `normalizeArchive` **[FIXED & PROVEN — High]**
+- **Location**: `src/skin-zip-repair.ts:16-45, 47-110, 112-157, 159-284`
 - **Invariant Claimed**: `normalizeArchive(bytes)` safely tolerates malformed/corrupted ZIP structures without throwing out-of-bounds `RangeError`.
 - **Counterexample**: A valid 1-file ZIP with central-directory `uncompressedSize = 0xFFFFFFFF`, `extraLength = 4`, and extra field `[0x01, 0x00, 0xFF, 0xFF]` (`id = 1`, declared `size = 65535`). `normalizeArchive(patched)` throws uncaught `RangeError: Offset is outside the bounds of the DataView` at `src/skin-zip-repair.ts:208`.
 - **Root Cause**: Line 207 loops `cursor + 8 <= content + size` without checking `content + size <= end` (unlike `parseZip` at `src/skin-zip.ts:190` which guards `extraOffset + headerSize > extraEnd`).
 - **Suggested Fix**: Add `if (content + size > end) break` before reading `data.getUint32` in `zip64Values`.
+- **[FIXED]**: Clamped `end = Math.min(extra + extraLength, endOffset)` and guarded `if (content + size > end) break` in `zip64Values` (`src/skin-zip-repair.ts:213-234`), and added entry/offset bounds checks across `scanLocalHeaders`, `rebuildCentralDirectory`, `clearDecoyCentralEncryption`, and `normalizeArchive` (`src/skin-zip-repair.ts:21-24, 53-54, 121-125, 165-275`).
 
-### INV-P12 — ZIP Payload CRC-32 Integrity Verification **[REFUTED — High]**
-- **Location**: `src/skin-zip.ts:652-678`, `src/skin-file-index.ts:38-52`
+### INV-P12 — ZIP Payload CRC-32 Integrity Verification **[FIXED & PROVEN — High]**
+- **Location**: `src/skin-zip.ts:671-683`, `src/skin-file-index.ts:36-53`
 - **Invariant Claimed**: Unpacking a ZIP via `SkinArchive.open` or `indexSkinFiles` rejects entries whose payload bytes do not match their declared CRC-32.
 - **Counterexample**: Flip `'h'` (`0x68`) to `'X'` (`0x58`) in a stored (`method=0`) entry `"res/a.txt"` containing `"hello"` without updating CRC-32. Both `SkinArchive.open(bad).getText("res/a.txt")` and `indexSkinFiles(bad).files.get("res/a.txt").read()` return `"Xello"` with no error.
 - **Root Cause**: `indexSkinFiles` only compares local-header CRC against central-directory CRC (`skin-file-index.ts:38`), and neither `indexSkinFiles.read()` nor `unpackArchiveSync` ever computes `crc32(data)`.
 - **Suggested Fix**: Compute `crc32(data)` after inflating/slicing and compare against the header CRC-32 (skipping only when known broken-packer decoy flags apply, or warning explicitly).
+- **[FIXED]**: `unpackArchiveSync` now verifies `crc32(data) === expectedCrc` (skipping only data-descriptor entries with zeroed CRC) and rethrows CRC failures without falling back to `Unzip` (`src/skin-zip.ts:671-683`); `indexSkinFiles` lazy `read()` likewise verifies `crc32(data) === expectedCrc` (`src/skin-file-index.ts:36, 51`).
 
 ### INV-P13 — Sync vs Async `SkinArchive` Open Equivalence **[REFUTED — Medium]**
 - **Location**: `src/skin.ts:262-310`, `src/skin-zip.ts:652-678, 782-797`
@@ -181,8 +187,8 @@
 - **Root Cause**: In `unpackArchiveSync` (`src/skin-zip.ts:655-678`), `parseZip` succeeds with `entries = []` and returns `{}` immediately without falling back to local-header streaming; in `unpackArchive` (`src/skin-zip.ts:791`), `Object.keys(unpacked).length === 0` triggers fallback to `unzipWithProgress`.
 - **Suggested Fix**: In `unpackArchiveSync`, fall through to the streaming `Unzip` fallback when `zip.entries.length === 0` and `bytes.length > 22`.
 
-### INV-P14 — `SkinArchive` Canonical-to-Raw Injectivity & `names() ⇔ hasFile()` Coherence **[REFUTED — High]**
-- **Location**: `src/skin.ts:146-150, 173-175, 427-447, 460-473`
+### INV-P14 — `SkinArchive` Canonical-to-Raw Injectivity & `names() ⇔ hasFile()` Coherence **[FIXED & PROVEN — High]**
+- **Location**: `src/skin.ts:155-182, 229, 252-261, 437-505`
 - **Invariant Claimed**: (a) Distinct canonical paths map to distinct raw archive paths; (b) $\forall p,\ p \in \text{archive.names}() \iff \text{archive.hasFile}(p)$.
 - **Counterexample**:
   ```js
@@ -196,6 +202,7 @@
   ```
 - **Root Cause**: In `bds-single`, `canonicalPath("Info.txt") = "Info.txt"`, while `rawPath("light/skin/Info.txt") = "Info.txt"`. Writing `"light/skin/Info.txt"` aliases two canonical keys to the same raw key `"Info.txt"` in `this.files`; deleting one removes the raw entry while leaving the other dangling in `canonicalToRaw`.
 - **Suggested Fix**: Ensure `rawPath` never collides with an existing raw entry owned by a different canonical path (e.g., reject or map `light/skin/Info.txt` to a distinct raw path / normalize to `"Info.txt"`).
+- **[FIXED]**: `rawPath` now verifies `canonicalPath(candidate, layout, bdaRoots) === path` across single/dual/BDA/SXI layouts (`src/skin.ts:155-182`) so `light/skin/Info.txt` never aliases root `Info.txt`; `rawToCanonical` (`src/skin.ts:229, 252-261`) is maintained 1-to-1 with `canonicalToRaw` across `setBytes` and `delete` (`src/skin.ts:437-505`), preventing collisions and preserving `names() ⇔ hasFile()`.
 
 ---
 
@@ -258,8 +265,8 @@
 
 ---
 
-### INV-C07 — Termination of `resizeImage` on Degenerate Dimensions **[REFUTED — High]**
-- **Location**: `src/png-codec.ts:271-276`
+### INV-C07 — Termination of `resizeImage` on Degenerate Dimensions **[FIXED & PROVEN — High]**
+- **Location**: `src/png-codec.ts:510-521`
 - **Invariant Claimed**: `resizeImage(image, width, height)` either returns a resized image or throws a validation error — never infinite recursion.
 - **Counterexample**:
   ```js
@@ -268,9 +275,10 @@
   ```
 - **Root Cause**: Line 274 checks `image.width > width * 2 && image.height > height * 2` and recurses with `Math.round(image.width / 2)`. When `width = 0, height = 0`, `image` shrinks to `1×1`, where `1 > 0` stays true and `Math.round(1 / 2) === 1`, looping infinitely.
 - **Suggested Fix**: Validate `Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0` at entry to `resizeImage`.
+- **[FIXED]**: `resizeImage` (`src/png-codec.ts:510-516`) now validates positive integer target (`width`, `height`, `width * height <= MAX_PIXELS`) and source (`image.width`, `image.height`, `image.data.length >= image.width * image.height * 4`), throwing `Error("PNG 尺寸无效")` instead of recursing infinitely.
 
-### INV-C08 — Nine-Slice Buffer Bounds & Monotonicity **[REFUTED — High]**
-- **Location**: `src/png-codec.ts:341-368`
+### INV-C08 — Nine-Slice Buffer Bounds & Monotonicity **[FIXED & PROVEN — High]**
+- **Location**: `src/png-codec.ts:611-658`
 - **Invariant Claimed**: `nineSliceImage(image, source, inner, width, height)` produces valid monotonic 9-slice bands without out-of-bounds buffer writes.
 - **Counterexample**:
   ```js
@@ -279,9 +287,10 @@
   ```
 - **Root Cause**: `xs = [0, 2, 14, 10]` makes `trailing = sw - xs[2] = -4`. In `axis(20, 2, -4)`, `size - trailing * scale = 24 > 20`, producing non-monotonic `dx = [0, 2, 24, 20]`, so `targetWidth = 22` overflows `data` during `data.set(...)` on line 363.
 - **Suggested Fix**: Clamp `inner` to `source` before computing `xs`/`ys` (`ix' = clamp(ix, x, x+sw)`, `ix2' = clamp(ix+iw, ix', x+sw)`).
+- **[FIXED]**: `axis` (`src/png-codec.ts:611-619`) clamps `leading`/`trailing >= 0` and guarantees monotonic `[0, first, second, size]`; `nineSliceImage` (`src/png-codec.ts:621-658`) validates target dimensions and `MAX_PIXELS`, guards non-finite or non-positive source bounds, and clamps `left`/`right` into `[0, sw]` and `top`/`bottom` into `[0, sh]` so all slice writes stay in bounds.
 
-### INV-C09 — BDA Varint Sign Preservation & Style ID Disjointness **[REFUTED — High]**
-- **Location**: `src/bda-encode.ts:53-63`, `src/bda.ts:295-308`
+### INV-C09 — BDA Varint Sign Preservation & Style ID Disjointness **[FIXED & PROVEN — High]**
+- **Location**: `src/bda-encode.ts:69-72`, `src/bda-decode.ts:24`, `src/bda.ts:295-326`
 - **Invariant Claimed**: (a) `encodeVarint(v)` preserves the sign/value of integer `v`; (b) `bdaStyleID` maps distinct `(type, key)` pairs to distinct IDs.
 - **Counterexample**:
   ```js
@@ -290,6 +299,7 @@
   ```
 - **Root Cause**: `encodeVarint` coerces negative values with `value | 0` (wrapping 32-bit signed integers), and `bdaStyleID` adds `STYLE_BASE[type] + key` without checking `0 <= key < 1_000_000` (and `decodeBdaAppearance` does not bound keys).
 - **Suggested Fix**: Use `BigInt.asUintN(64, BigInt(Math.trunc(value)))` for negative values (rejecting non-finite/out-of-int64 inputs), and validate `0 <= key < 1_000_000` (or allocate non-overlapping IDs dynamically).
+- **[FIXED]**: `encodeVarint` (`src/bda-encode.ts:69-72`) rejects non-finite/unsafe integers with `RangeError` and encodes negative values via `BigInt.asUintN(64, BigInt(int))`, paired with `BigInt.asIntN(64, big)` in `readProtoVarint` (`src/bda-decode.ts:24`). `bdaStyleID`/`bdaStyleRef` (`src/bda.ts:295-326`) preserve `[1_000_000..3_999_999]` for `key ∈ [0, 999_999]` (disjoint from `SOUND_STYLE_BASE = 4_000_000`), bijectively encode `key >= 1_000_000` at `>= 10_000_000` via stride-3 residue encoding, and reject invalid keys with `RangeError`.
 
 ### INV-C10 — GIF Palette Coverage on Sparse Canvases **[REFUTED — Medium]**
 - **Location**: `src/gif-encode.ts:16-28`
@@ -306,8 +316,8 @@
   - Round-tripping PCM16 sample `+100` through `soundAsWav(aiff)` yields `+99` (`decodeWav` produces `100/32768`, `encodeWavPcm16` computes `100/32768 * 32767 = 99.9969...`, and `DataView.setInt16` truncates to `99`).
 - **Suggested Fix**: Reject `(bytes[start + 8] & 0x80) !== 0` in `decodeAiffPcm`; use `Math.round(sample * 0x8000)` clamped to `[-0x8000, 0x7fff]` in `encodeAiffPcm16` and `encodeWavPcm16`.
 
-### INV-C12 — Strict Weak Ordering of `comparePalmDirectoryPaths` **[REFUTED — High]**
-- **Location**: `src/palm/palm-vfs.ts:81-90`
+### INV-C12 — Strict Weak Ordering of `comparePalmDirectoryPaths` **[FIXED & PROVEN — High]**
+- **Location**: `src/palm/palm-vfs.ts:66-95`
 - **Invariant Claimed**: `comparePalmDirectoryPaths` defines a strict weak order suitable for `Array.prototype.sort` (specifically transitivity of equivalence: $a \sim b \wedge b \sim c \implies a \sim c$).
 - **Counterexample**:
   ```js
@@ -317,6 +327,7 @@
   ```
 - **Root Cause**: Line 89 returns `0` after comparing only `Math.min(a.length, b.length)` path segments instead of tie-breaking by `a.length - b.length`.
 - **Suggested Fix**: Replace `return 0` at line 89 with `return a.length - b.length` (and similarly tie-break `a.bytes.length - b.bytes.length` at line 74).
+- **[FIXED]**: `comparePalmDirectoryNames` now tie-breaks by `a.bytes.length` vs `b.bytes.length` (`src/palm/palm-vfs.ts:74`), and `comparePalmDirectoryPaths` splits via `palmPathSegments` and tie-breaks prefix paths by `a.length` vs `b.length` (`src/palm/palm-vfs.ts:77-95`), restoring strict weak ordering while preserving APFS directory order.
 
 ### INV-C13 — Finite Output Invariant of Palm INI Geometry/Rate Parsers **[REFUTED — Medium]**
 - **Location**: `src/palm/palm-ini.ts:65-71, 239-261`
@@ -443,8 +454,8 @@
 
 ---
 
-### INV-S05 — Gesture Compaction Order Preservation Across Mixed Kinds **[REFUTED — High]**
-- **Location**: `src/gesture-history.ts:4-22`
+### INV-S05 — Gesture Compaction Order Preservation Across Mixed Kinds **[FIXED & PROVEN — High]**
+- **Location**: `src/gesture-history.ts:4-21`
 - **Invariant Claimed**: Replaying the compacted batch of a gesture forward produces the same final file state as replaying the original sequence of changes.
 - **Counterexample**:
   ```js
@@ -454,9 +465,10 @@
   ```
 - **Root Cause**: Line 9 keys deduplication by `${change.kind}:${change.path}` instead of `change.path`, folding the third change back into index 0 *before* the bytes change at index 1.
 - **Suggested Fix**: Key by `change.path` alone, converting/retaining the initial `before` and updating `after` (or flush/preserve order whenever `kind` switches for the same `path`).
+- **[FIXED]**: `compactGestureChanges` (`src/gesture-history.ts:4-21`) now tracks `lastByPath` keyed solely by `change.path`, folding into the previous entry only when `previous.kind === change.kind` and appending a new entry on `text`↔`bytes` transitions, preserving exact forward and undo replay.
 
-### INV-S06 — Complete Path-Safety Validation in `safePath` **[REFUTED — High]**
-- **Location**: `src/skin-zip.ts:446-454`
+### INV-S06 — Complete Path-Safety Validation in `safePath` **[FIXED & PROVEN — High]**
+- **Location**: `src/skin-zip.ts:426-436`
 - **Invariant Claimed**: `safePath(path)` rejects all paths unsafe across POSIX and Windows filesystems (including NUL bytes and Windows dot-dot variants).
 - **Counterexample**:
   ```js
@@ -465,8 +477,9 @@
   ```
 - **Root Cause**: `safePath` checks only leading `/`, `\`, `^[A-Za-z]:`, and exact segment `".."`, omitting control characters (`\0`–`\x1f`) and Windows trailing spaces/dots on segments.
 - **Suggested Fix**: Reject `[\x00-\x1f]` and check `part.trim() === ".."` / Windows reserved trailing dots/spaces per segment.
+- **[FIXED]**: `safePath` (`src/skin-zip.ts:426-436`) now rejects `UNSAFE_PATH_CONTROL` (`[\x00-\x1f\x7f]`, including `\0`), `.`/`..` segments (including whitespace-padded variants), and Windows trailing space/dot segments (`part.endsWith(" ") || part.endsWith(".")`) while preserving valid relative paths and directory entries.
 
-### INV-S07 — Private Path Redaction in `operationLogText` **[REFUTED — High]**
+### INV-S07 — Private Path Redaction in `operationLogText` **[FIXED & PROVEN — High]**
 - **Location**: `src/operations.ts:2-11`
 - **Invariant Claimed**: `operationLogText` redacts all private absolute filesystem paths (e.g., `/Users/...`, `C:\...`) before displaying or logging errors.
 - **Counterexample**:
@@ -476,6 +489,7 @@
   ```
 - **Root Cause**: Line 10 requires the path to be preceded by `(^|[\s("'=])`, missing common error/JSON delimiters such as `:`, `,`, `[`, `{`.
 - **Suggested Fix**: Broaden the leading delimiter class to `(^|[\s("'=:,\[{])`.
+- **[FIXED]**: Broadened the leading path delimiter class in `operationLogText` (`src/operations.ts:10`) to `(^|[\s("'=:,;\[{<`@：（【])`, added optional `\\?\` Windows extended-path prefix matching, and excluded `` ` `` from path bodies without affecting `[origin]/...` URLs.
 
 ### INV-S08 — Preflight Detection of Non-Numeric `TILE_NUM` / `KEY_NUM` **[REFUTED — Medium]**
 - **Location**: `src/skin-preflight.ts:59-67`
@@ -484,8 +498,8 @@
 - **Root Cause**: When sections are non-contiguous (`!contiguous`), line 64 checks `sections.some(name => Number(name.slice(3)) > Number(count))`. When `count = "abc"`, `Number(count)` is `NaN`, and every `> NaN` comparison evaluates to `false`.
 - **Suggested Fix**: Check `!count || !/^\d+$/.test(count)` before the `Number(count)` comparison in the `!contiguous` branch.
 
-### INV-S09 — Referential Integrity of `imageRenameChanges` on Duplicate-Key BDS Styles **[REFUTED — High]**
-- **Location**: `src/image-rename.ts:70-80`
+### INV-S09 — Referential Integrity of `imageRenameChanges` on Duplicate-Key BDS Styles **[FIXED & PROVEN — High]**
+- **Location**: `src/image-rename.ts:8-51, 114-121`
 - **Invariant Claimed**: Renaming an image updates every active reference to that image without corrupting unrelated references or leaving dangling references.
 - **Counterexample**: In a BDS skin with `[STYLE1]\nNM_IMG=other,1\nNM_IMG=old,1\n`, calling `imageRenameChanges(archive, "light/skin/res/old.png", "renamed.png")` produces:
   ```ini
@@ -496,6 +510,7 @@
   The unrelated `other,1` reference is overwritten with `renamed,1`, while the active `old,1` reference remains dangling!
 - **Root Cause**: Line 72 calls `IniDocument.parse(before)` (default `duplicateKeys = "first"`) instead of `archive.readIni(config, before)` (`"last"` for BDS `default.css`). Iterating `document.entries(section)` hits the second `NM_IMG=old,1` line, but `document.set(section, "NM_IMG", "renamed,1")` modifies the *first* `NM_IMG` line (`other,1`).
 - **Suggested Fix**: Use `archive.readIni(config, before)` (or update all matching duplicate lines directly when renaming).
+- **[FIXED]**: Replaced `IniDocument` parse/set in `imageRenameChanges` with in-place `renameIniReferences` (`src/image-rename.ts:9-51, 114-121`), preserving line endings, whitespace, comments, and section gating while updating every matching duplicate key declaration without corrupting unrelated entries.
 
 ### INV-S10 — Cross-Layer Archive File-Count Cap Coherence **[REFUTED — Medium]**
 - **Location**: `src/skin-zip.ts:4` vs `src-tauri/src/lib.rs:62`

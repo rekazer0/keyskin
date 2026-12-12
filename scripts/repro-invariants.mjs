@@ -82,7 +82,14 @@ const cases = [
   }],
   ['INV-P08', 'High', 'IniDocument.parse(doc.set(s,k,v).toString()).get(s,k) === v', () => {
     const doc = IniDocument.parse('[S]\nA=1\n')
-    doc.set('S', 'A', '1\nB=2')
+    try {
+      doc.set('S', 'A', '1\nB=2')
+    } catch (e) {
+      if (e instanceof RangeError) {
+        return { violated: false, expected: 'RangeError or lossless round-trip', actual: `${e.name}: ${e.message}` }
+      }
+      throw e
+    }
     const reparsed = IniDocument.parse(doc.toString())
     return {
       violated: reparsed.get('S', 'A') !== '1\nB=2' || reparsed.get('S', 'B') !== undefined,
@@ -129,9 +136,17 @@ const cases = [
     const z = zipSync({ 'Info.txt': strToU8('Name=Ok\n'), 'res/a.txt': strToU8('hello') }, { level: 0 })
     const bad = z.slice()
     bad[strFromU8(bad).indexOf('hello')] = 0x58
-    const syncRead = SkinArchive.open(bad).getText('res/a.txt')
-    const idxRead = strFromU8(indexSkinFiles(bad).files.get('res/a.txt').read())
-    return { violated: syncRead === 'Xello' && idxRead === 'Xello', expected: 'CRC error thrown', actual: { syncRead, idxRead } }
+    let syncErr = null
+    let syncRead = null
+    try { syncRead = SkinArchive.open(bad).getText('res/a.txt') } catch (e) { syncErr = `${e.name}: ${e.message}` }
+    let idxErr = null
+    let idxRead = null
+    try { idxRead = strFromU8(indexSkinFiles(bad).files.get('res/a.txt').read()) } catch (e) { idxErr = `${e.name}: ${e.message}` }
+    return {
+      violated: syncErr === null || idxErr === null,
+      expected: 'CRC error thrown',
+      actual: { syncErr, syncRead, idxErr, idxRead },
+    }
   }],
   ['INV-P13', 'Medium', 'SkinArchive.open and SkinArchive.openAsync agree on ZIP contents', async () => {
     const z = zipSync({ 'Info.txt': strToU8('Name=Test\nSupportPlatform=A\n'), 'port/gen.ini': strToU8('[PANEL]\n') }, { level: 0 })
@@ -155,9 +170,13 @@ const cases = [
   }],
   ['INV-C07', 'High', 'resizeImage terminates without stack overflow on degenerate target dims', () => {
     let threw = null
+    let stackOverflow = false
     try { resizeImage({ width: 2, height: 2, data: new Uint8Array(16) }, 0, 0) }
-    catch (e) { threw = `${e.name}: ${e.message}` }
-    return { violated: threw !== null, expected: 'validation error or empty image', actual: threw }
+    catch (e) {
+      threw = `${e.name}: ${e.message}`
+      stackOverflow = e instanceof RangeError
+    }
+    return { violated: stackOverflow, expected: 'validation error or empty image', actual: threw }
   }],
   ['INV-C08', 'High', 'nineSliceImage enforces monotonic slices and buffer bounds when inner overflows source', () => {
     let threw = null
@@ -281,12 +300,18 @@ const cases = [
 ]
 
 let violatedCount = 0
+let highViolated = 0
+let mediumViolated = 0
 for (const [id, severity, desc, run] of cases) {
   const result = await run()
-  if (result.violated) violatedCount++
+  if (result.violated) {
+    violatedCount++
+    if (severity === 'High') highViolated++
+    else mediumViolated++
+  }
   const tag = result.violated ? 'REFUTED' : 'HELD   '
   console.log(`[${tag}] ${id} (${severity}): ${desc}`)
   console.log(`          expected=${JSON.stringify(result.expected)} actual=${JSON.stringify(result.actual)}`)
 }
-console.log(`\nSummary: ${violatedCount}/${cases.length} counterexamples reproduced live.`)
+console.log(`\nSummary: ${violatedCount}/${cases.length} counterexamples reproduced live (${highViolated} High, ${mediumViolated} Medium).`)
 if (strict && violatedCount > 0) process.exit(1)
