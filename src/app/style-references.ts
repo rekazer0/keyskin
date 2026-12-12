@@ -480,29 +480,24 @@ export function openStyleReferenceEditor(styleID: string): void {
   const returnCandidate = appState.selectedCandidate
   const returnScrollTop = quickInspector.scrollTop
   const returnInspectorGroup = quickInspector.dataset.mobileInspectorGroup ?? ""
+  let path: string
+  let targetID = styleID
   if (appState.archive.format === "bda") {
     const ref = bdaEditor?.bdaStyleRef(styleID)
     if (!ref) return
-    const group = `${ref.type}Styles` as BdaAppearanceStyleGroup
-    const path = bdaEditor!.bdaAppearanceStylePath(group)
-    selectFile(path, "overview", "style")
-    appState.styleReturnPath = returnPath === path ? "" : returnPath
-    appState.styleReturnSelection = returnSelection
-    appState.styleReturnCandidate = returnCandidate
-    appState.styleReturnScrollTop = returnScrollTop
-    appState.styleReturnInspectorGroup = returnInspectorGroup
-    selectStyleResource(String(ref.key))
-    return
+    path = bdaEditor!.bdaAppearanceStylePath(`${ref.type}Styles` as BdaAppearanceStyleGroup)
+    targetID = String(ref.key)
+  } else {
+    path = styleConfigPath()
+    if (!appState.archive.isText(path) && !palmInspector?.sxiPointer(path)) return
   }
-  const path = styleConfigPath()
-  if (!appState.archive.isText(path) && !palmInspector?.sxiPointer(path)) return
   selectFile(path, "overview", "style")
   appState.styleReturnPath = returnPath === path ? "" : returnPath
   appState.styleReturnSelection = returnSelection
   appState.styleReturnCandidate = returnCandidate
   appState.styleReturnScrollTop = returnScrollTop
   appState.styleReturnInspectorGroup = returnInspectorGroup
-  selectStyleResource(styleID)
+  selectStyleResource(targetID)
 }
 
 export function openBdaStyleReferencePicker(paths: string[][], ref: BdaStyleRef, field: string, owner: HTMLElement, highlighted = false, edit = false): void {

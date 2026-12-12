@@ -1,5 +1,5 @@
 import { createIcon } from "./icons.ts"
-import { initDisclosureReveal } from "./motion.ts"
+import { cssTimeMs, initDisclosureReveal } from "./motion.ts"
 
 export const mobileLayoutMedia = "(max-width: 760px), (max-width: 950px) and (max-height: 600px)"
 export const mobilePortraitMedia = "(max-width: 760px) and (orientation: portrait)"
@@ -378,4 +378,36 @@ export function bindHorizontalButtonKeys(container: HTMLElement, selector: strin
     buttons[next]?.click()
     buttons[next]?.focus()
   })
+}
+
+/** 容器内目标元素的长按识别（读取 `--long-press-delay`，位移超 8px 取消，可抑制松手后的 click）。 */
+export function bindLongPress<T extends HTMLElement>(container: HTMLElement, options: {
+  target: (event: Event) => T | null
+  capture?: boolean; touchOnly?: boolean; onCancelOnDrag?: boolean
+  canStart?: () => boolean; canTrigger?: (target: T) => boolean
+  onTrigger: (target: T, event: PointerEvent) => void
+}): { stop(): void; consumeHeld(target: T, detail: number): boolean; isActive(target: T): boolean } {
+  const { target: findTarget, capture = false, touchOnly = false, canStart, canTrigger, onTrigger, onCancelOnDrag = false } = options
+  let press: { id: number; x: number; y: number; timer: number } | undefined, held: T | undefined
+  const stop = () => { if (press) clearTimeout(press.timer); press = undefined }
+  container.addEventListener("pointerdown", event => {
+    if ((touchOnly && event.pointerType !== "touch") || event.button !== 0 || !event.isPrimary || canStart?.() === false) return
+    const target = findTarget(event)
+    if (!target) return
+    stop(); held = undefined
+    const delay = cssTimeMs(getComputedStyle(container).getPropertyValue("--long-press-delay"))
+    press = { id: event.pointerId, x: event.clientX, y: event.clientY, timer: window.setTimeout(() => {
+      if (target.isConnected && canTrigger?.(target) !== false) { held = target; onTrigger(target, event) }
+    }, delay) }
+  }, capture)
+  container.addEventListener("pointermove", event => {
+    if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) stop()
+  }, capture)
+  for (const name of ["pointerup", "pointercancel", "pointerleave"] as const) container.addEventListener(name, stop, capture)
+  if (onCancelOnDrag) container.addEventListener("dragstart", event => { event.preventDefault(); stop() })
+  return {
+    stop,
+    consumeHeld: (target, detail) => held === target && Boolean(detail) ? (held = undefined, true) : false,
+    isActive: target => Boolean(press || held === target),
+  }
 }

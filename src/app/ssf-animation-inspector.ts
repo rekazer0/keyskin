@@ -3,10 +3,9 @@
 // and `anim.ini` key press/release/decoration animations, docked player on canvas, style & key
 // filters, and native SSF parameter sections in the inspector.
 
-import {
-  renderAnimationResource,
-  type AnimationListItem,
-  type AnimationStyleItem,
+import type {
+  AnimationListItem,
+  AnimationStyleItem,
 } from "../animation-inspector.ts"
 import type { AnimationPlayerOptions } from "../animation-player.ts"
 import { emptyClip } from "../animation-preview-model.ts"
@@ -40,6 +39,7 @@ import {
   keyAnimationItems,
   keyboardPlayback,
   rememberAnimation,
+  renderAppAnimationResource,
   selectAnimation,
   selectedAnimation,
   selectAnimationStyle,
@@ -49,7 +49,6 @@ import {
 } from "./animation-resource"
 import { preview, previewDevicePixelWidth } from "./canvas-interaction"
 import { orientation } from "./dom"
-import { isEditing } from "./edit-history"
 import { showStatus } from "./file-operations"
 import { renderSsfBacklightClipSection, commitSsfOpChange } from "./ssf-backlight-editor"
 import { ssfDocument, ssfKeysPath, ssfPackage, ssfSkinPath, ssfTheme, ssfThemeFolder } from "./ssf-documents"
@@ -554,15 +553,18 @@ export function populateSsfAnimationInspector(container: HTMLElement): boolean {
     ? [["particle", "装饰动效"]]
     : [["backlight", "背光动效"], ["motion", "按键动效"], ["particle", "装饰动效"]]
 
-  renderAnimationResource(container, {
+  const selectCreated = (id: string, status: string) => {
+    rememberAnimation(id)
+    showStatus(status)
+    selectAnimation(id)
+  }
+
+  return renderAppAnimationResource(container, {
     listContext: JSON.stringify([appState.layoutPath, theme, appState.animationKeys]),
-    listSource: appState.archive,
-    mode: appState.animationDesignMode,
     particleCount: allEntries.filter((item) => item.particle).length,
     totalCount: allEntries.length,
     context: `${appState.selectedPath} · SSF`,
     styleLinks: entry ? itemToStyles.get(entry.id) : undefined,
-    sectionClass: "document-property-section",
     items,
     selected,
     keyFilter,
@@ -574,8 +576,6 @@ export function populateSsfAnimationInspector(container: HTMLElement): boolean {
       onSelect: selectAnimationStyle,
     } : undefined,
     styleFilter,
-    editable: isEditing(),
-    onSelect: selectAnimation,
     thumbnail: (id) => {
       const target = byId.get(id)
       return target ? playerOptionsFor(target, animDoc, opDoc, true) : { clip: emptyClip(), key: id }
@@ -585,14 +585,8 @@ export function populateSsfAnimationInspector(container: HTMLElement): boolean {
       run: (kind) => {
         if (kind === "backlight") {
           let created = ""
-          commitSsfOpChange((op) => {
-            created = createSsfBacklightClip(op, theme, { statusName })
-          }, false)
-          if (created) {
-            rememberAnimation(`op:${created}`)
-            showStatus(`已新建背光动效 ${created}`)
-            selectAnimation(`op:${created}`)
-          }
+          commitSsfOpChange((op) => { created = createSsfBacklightClip(op, theme, { statusName }) }, false)
+          if (created) selectCreated(`op:${created}`, `已新建背光动效 ${created}`)
         } else {
           createSsfAnimIniEntry(kind === "particle" ? "particle" : "motion")
         }
@@ -601,25 +595,15 @@ export function populateSsfAnimationInspector(container: HTMLElement): boolean {
     duplicate: entry && (entry.kind === "backlight" || entry.source === "anim") ? () => {
       if (entry.kind === "backlight") {
         let copy = ""
-        commitSsfOpChange((op) => {
-          copy = duplicateSsfBacklightClip(op, theme, entry.section, statusName)
-        }, false)
-        if (copy) {
-          rememberAnimation(`op:${copy}`)
-          showStatus(`已复制背光动效 ${copy}`)
-          selectAnimation(`op:${copy}`)
-        }
+        commitSsfOpChange((op) => { copy = duplicateSsfBacklightClip(op, theme, entry.section, statusName) }, false)
+        if (copy) selectCreated(`op:${copy}`, `已复制背光动效 ${copy}`)
       } else if (animPath && animDoc) {
         let copy = ""
         editSsfFile(animPath, (doc) => {
           copy = freeSectionName(doc, entry.section.replace(/\d+$/, "") || "Animation_Copy")
           doc.appendSection(copy, doc.entries(entry.section).map(({ key, value }) => ({ key, value })))
         })
-        if (copy) {
-          rememberAnimation(`anim:${copy}`)
-          showStatus(`已复制搜狗动画 ${copy}`)
-          selectAnimation(`anim:${copy}`)
-        }
+        if (copy) selectCreated(`anim:${copy}`, `已复制搜狗动画 ${copy}`)
       }
     } : undefined,
     remove: entry && (entry.kind === "backlight" || entry.source === "anim") ? {
@@ -637,6 +621,4 @@ export function populateSsfAnimationInspector(container: HTMLElement): boolean {
     player: entry ? playerOptionsFor(entry, animDoc, opDoc, false) : undefined,
     sections: editingStyleId ? styleSections() : entry ? parameterSectionsFor(entry, animPath, animDoc) : [],
   })
-  container.dataset.path = appState.selectedPath
-  return true
 }
