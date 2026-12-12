@@ -45,15 +45,24 @@ function quantizePalette(frames: readonly GifRgbaFrame[]): { palette: Uint8Array
   // Sample RGBA pixels into 5-bit/channel flat histogram (32×32×32) for fast median-cut.
   const counts = new Uint32Array(32768)
   let unique = 0
-  for (let f = 0; f < frames.length; f++) {
-    const { data, width, height } = frames[f].image
-    const step = Math.max(1, Math.floor((width * height) / 16384)) * 4
+  const tally = (data: Uint8Array, step: number) => {
     for (let i = 0; i < data.length; i += step) {
       if (data[i + 3] < ALPHA_THRESHOLD) continue
       const key = ((data[i] >> 3) << 10) | ((data[i + 1] >> 3) << 5) | (data[i + 2] >> 3)
       if (counts[key] === 0) unique++
       counts[key]++
     }
+  }
+  let coarse = false
+  for (let f = 0; f < frames.length; f++) {
+    const { data, width, height } = frames[f].image
+    const pixelStep = Math.max(1, Math.floor((width * height) / 16384))
+    if (pixelStep > 1) coarse = true
+    tally(data, pixelStep * 4)
+  }
+  // Subsampling can miss every opaque pixel on a sparse canvas and leave the palette black.
+  if (unique === 0 && coarse) {
+    for (let f = 0; f < frames.length; f++) tally(frames[f].image.data, 4)
   }
   const palette = new Uint8Array(256 * 3)
   if (!unique) return { palette, colorCount: 0 }

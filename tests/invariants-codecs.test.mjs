@@ -10,7 +10,7 @@ import { fields as decodeProtoFields } from '../src/bda-decode.ts'
 import { bdaStyleID, bdaStyleRef } from '../src/bda.ts'
 import { unpackSkinContainer } from '../src/ssf/ssf-container.ts'
 import { comparePalmDirectoryPaths } from '../src/palm/palm-vfs.ts'
-import { toPlaySpeedRates, toRectFromCorners } from '../src/palm/palm-ini.ts'
+import { toInsets, toPlaySpeedRates, toPoint, toRect, toRectFromCorners } from '../src/palm/palm-ini.ts'
 import { compareScreenshots } from '../src/xunfei/xunfei-diff.ts'
 
 function rng(seed) {
@@ -185,8 +185,7 @@ test('INV-C06 [PROVEN]: compareScreenshots satisfies identity and symmetry for w
 })
 
 // ============================================================================
-// FIXED HIGH-SEVERITY INVARIANTS (INV-C07, INV-C08, INV-C09, INV-C12)
-// & REMAINING MEDIUM COUNTEREXAMPLES (INV-C10, INV-C11, INV-C13, INV-C14)
+// FIXED INVARIANTS (INV-C07 .. INV-C14)
 // ============================================================================
 
 test('INV-C07 [FIXED]: resizeImage validates degenerate dimensions without stack overflow', () => {
@@ -260,19 +259,22 @@ test('INV-C09 [FIXED]: encodeVarint preserves 64-bit sign and bdaStyleID/bdaStyl
   }
 })
 
-test('INV-C10 [COUNTEREXAMPLE]: GIF quantizePalette subsampling drops sparse pixels on 256x256 canvas', () => {
+test('INV-C10 [FIXED]: GIF palette keeps sparse opaque pixels that subsampling would miss', () => {
   const w = 256, h = 256
   const data = new Uint8Array(w * h * 4)
   data[4] = 255; data[5] = 0; data[6] = 0; data[7] = 255
   const gif = encodeAnimatedGif([{ image: { width: w, height: h, data }, delayMs: 50 }])
-  const frames = decodeGifRgbaFrames(gif)
-  assert.deepEqual([...frames[0].image.data.subarray(4, 8)], [0, 0, 0, 255])
+  const frame = decodeGifRgbaFrames(gif)[0].image.data
+  assert.equal(frame[3], 0)
+  assert.deepEqual([...frame.subarray(4, 8)], [255, 0, 0, 255])
 })
 
-test('INV-C11 [COUNTEREXAMPLE]: decodeAiffPcm accepts negative sampleRate and soundAsWav biases positive PCM16 by -1 LSB', async () => {
-  assert.equal(decodeAiffPcm(makeAiff({ signBit: true })).sampleRate, 44100)
-  const wav = await soundAsWav(makeAiff({ signBit: false, sample: 100 }))
-  assert.equal(decodeWav(wav).channelData[0][0] * 32768, 99)
+test('INV-C11 [FIXED]: decodeAiffPcm rejects a negative sample rate and PCM16 round-trip is lossless', async () => {
+  assert.throws(() => decodeAiffPcm(makeAiff({ signBit: true })), /缺少可播放/)
+  for (const sample of [100, -100, 32767, -32768]) {
+    const wav = await soundAsWav(makeAiff({ sample }))
+    assert.equal(decodeWav(wav).channelData[0][0] * 32768, sample)
+  }
 })
 
 test('INV-C12 [FIXED]: comparePalmDirectoryPaths defines a strict weak ordering', () => {
@@ -297,21 +299,35 @@ test('INV-C12 [FIXED]: comparePalmDirectoryPaths defines a strict weak ordering'
   }
 })
 
-test('INV-C13 [COUNTEREXAMPLE]: Palm INI parsers propagate Infinity and NaN into rates and rects', () => {
-  assert.deepEqual(toPlaySpeedRates('inf,1,1'), [Infinity, 1, 1])
-  const rect = toRectFromCorners('inf,0,inf,10')
-  assert.equal(rect[0][0], Infinity)
-  assert.ok(Number.isNaN(rect[1][0]))
+test('INV-C13 [FIXED]: Palm INI geometry and rate parsers return only finite numbers', () => {
+  assert.equal(toPlaySpeedRates('inf,1,1'), undefined)
+  assert.equal(toPlaySpeedRates('-inf,1,1'), undefined)
+  assert.equal(toRectFromCorners('inf,0,inf,10'), undefined)
+  assert.equal(toRectFromCorners('-inf,0,10,10'), undefined)
+  assert.equal(toPoint('inf,0'), undefined)
+  assert.equal(toPoint('-inf,1'), undefined)
+  assert.equal(toRect('0,0,inf,10'), undefined)
+  assert.equal(toInsets('-inf,0,1,1'), undefined)
+  assert.deepEqual(toPlaySpeedRates('1,2,3'), [1, 2, 3])
+  assert.deepEqual(toRectFromCorners('0,0,10,20'), [[0, 0], [10, 20]])
+  assert.deepEqual(toPoint('1.5,-2'), [1.5, -2])
+  assert.deepEqual(toRect('1,2,3,4'), [[1, 2], [3, 4]])
+  assert.deepEqual(toInsets('1,2,3,4'), { left: 1, top: 2, right: 3, bottom: 4 })
 })
 
-test('INV-C14 [COUNTEREXAMPLE]: compareScreenshots yields negative SSIM and returns SSIM=1 for distinct 11x11 images', () => {
+test('INV-C14 [FIXED]: compareScreenshots keeps SSIM in [0, 1] and scores small differing images below 1', () => {
   const a = makeImg(20, 20, (x, y) => (x + y) % 2 ? [255, 255, 255, 255] : [0, 0, 0, 255])
   const b = makeImg(20, 20, (x, y) => (x + y) % 2 ? [0, 0, 0, 255] : [255, 255, 255, 255])
-  assert.ok(compareScreenshots(a, b).ssim < 0)
+  const inv = compareScreenshots(a, b).ssim
+  assert.ok(inv >= 0 && inv <= 1, `anti-correlated SSIM ${inv}`)
 
-  const black = makeImg(11, 11, () => [0, 0, 0, 255])
-  const white = makeImg(11, 11, () => [255, 255, 255, 255])
-  const small = compareScreenshots(black, white)
-  assert.equal(small.ssim, 1)
+  const black11 = makeImg(11, 11, () => [0, 0, 0, 255])
+  const white11 = makeImg(11, 11, () => [255, 255, 255, 255])
+  const small = compareScreenshots(black11, white11)
+  assert.ok(small.ssim >= 0 && small.ssim < 1, `11x11 SSIM ${small.ssim}`)
   assert.equal(small.similarity, 0)
+  assert.equal(compareScreenshots(black11, black11).ssim, 1)
+
+  const tiny = compareScreenshots(makeImg(8, 8, () => [0, 0, 0, 255]), makeImg(8, 8, () => [255, 255, 255, 255]))
+  assert.ok(tiny.ssim >= 0 && tiny.ssim < 1, `8x8 SSIM ${tiny.ssim}`)
 })

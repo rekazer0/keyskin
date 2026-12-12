@@ -272,21 +272,13 @@ propertyTest(
     y: fc.integer(0, 400),
     w: fc.integer(1, 200),
     h: fc.integer(1, 200),
-    // Note: paddedRect does not clamp left/top > w/h or negative pads (reported bug in preview-items.ts:325-335);
-    // verify non-negative in-range padding keeps inner rect inside R with width>=0 && height>=0.
-    padFrac: fc.tuple(fc.float(0, 1), fc.float(0, 1), fc.float(0, 1.5), fc.float(0, 1.5)),
+    pad: fc.tuple(fc.integer(-50, 300), fc.integer(-50, 300), fc.integer(-50, 300), fc.integer(-50, 300)),
     panelH: fc.integer(200, 640),
     extraBottom: fc.integer(0, 120),
     tipA: fc.integer(1, 50),
     tipB: fc.integer(51, 99),
   }),
-  ({ x, y, w, h, padFrac, panelH, extraBottom, tipA, tipB }) => {
-    const pad = [
-      Math.floor(padFrac[0] * w),
-      Math.floor(padFrac[1] * h),
-      Math.floor(padFrac[2] * w),
-      Math.floor(padFrac[3] * h),
-    ]
+  ({ x, y, w, h, pad, panelH, extraBottom, tipA, tipB }) => {
     const pr = paddedRect({ rect: { x, y, width: w, height: h }, padding: pad })
     assert.ok(pr.width >= 0 && pr.height >= 0)
     assert.ok(pr.x >= x && pr.y >= y)
