@@ -12,7 +12,7 @@ export function applyCanvasBackground(background: CanvasBackground): void {
 
 const savedCanvasBackground = localStorage.getItem("canvas-background")
 
-export const initialCanvasBackground = savedCanvasBackground === "default"
+const initialCanvasBackground = savedCanvasBackground === "default"
   ? "glass"
   : canvasBackgroundValues.includes(savedCanvasBackground as CanvasBackground)
     ? savedCanvasBackground as CanvasBackground
