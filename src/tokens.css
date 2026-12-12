@@ -14,7 +14,6 @@
   --toolbar-spotlight-w: 0px;
   --toolbar-spotlight-h: 0px;
   --android-toolbar-default-icon: #5d6079;
-  --tool-tile-min-width: 104px;
   --share-dialog-max-height: 840px;
   --share-operation-log-max-height: 280px;
   --share-operation-log-reserved-height: 320px;
@@ -130,7 +129,6 @@
   --canvas-drop-opacity: 0.65;
 
   --long-press-delay: 500ms; /* 长按选择，不受减少动态效果影响 */
-  --double-click-delay: 400ms; /* 位移控件等待双击，不受减少动态效果影响 */
   --animation-thumbnail-gap: 500ms; /* 动画卡片两次自动播放之间的间隔 */
   --duration-base: 200ms;   /* 展开收起、浮层出现 */
   --duration-slow: 320ms;   /* 对话框、sheet、页面切换 */
@@ -306,12 +304,7 @@
 @media (max-width: 760px) {
   :root, :root.macos { --titlebar-height: calc(48px + var(--safe-area-top)); }
   /* 手机：控件抬到手指尺寸（44 触控目标）。与桌面同名同档，不另起一套控件 */
-  :root { --tool-tile-min-width: 76px; --control-height-sm: 28px; --control-height-md: 36px; --control-height-lg: 44px; --mobile-workspace-height: calc(var(--viewport-height) - var(--titlebar-height)); --mobile-inspector-split: min(calc(var(--mobile-workspace-height) / 2), 324px); --mobile-page-gutter: 20px; --mobile-preview-height: var(--mobile-inspector-split); --style-card-width: 158px; --style-reference-height: 104px; --style-reference-meta-width: 48px; }
-  :root {
-    --ai-chat-input-min-height: calc(var(--control-height-lg) + var(--space-sm));
-    --ai-chat-input-max-height: calc(var(--control-height-lg) * 2 + var(--space-md));
-    --ai-chat-input-footer: 0px;
-  }
+  :root { --control-height-sm: 28px; --control-height-md: 36px; --control-height-lg: 44px; --mobile-workspace-height: calc(var(--viewport-height) - var(--titlebar-height)); --mobile-inspector-split: min(calc(var(--mobile-workspace-height) / 2), 324px); --mobile-preview-height: var(--mobile-inspector-split); --style-reference-height: 104px; --style-reference-meta-width: 48px; --ai-chat-input-min-height: calc(var(--control-height-lg) + var(--space-sm)); --ai-chat-input-max-height: calc(var(--control-height-lg) * 2 + var(--space-md)); --ai-chat-input-footer: 0px; }
 }
 
 @media (max-width: 760px) and (orientation: portrait) {
@@ -504,13 +497,11 @@
   :root {
     --font-mono: "IBM Plex Mono", "Noto Sans SC Variable", ui-monospace, monospace;
     --font-size-title: 17px;
-    --font-size-homesection: 15px;
     --font-size-page: 22px;
     --radius-sm: 6px;
     --radius-md: 10px;
     --radius-lg: 14px;
     --radius-xl: 18px;
-    --radius-home: 18px;
     --mobile-sheet-radius: 22px;
     --mobile-home-preview-height: 148px;
     --mobile-header-height: 48px;

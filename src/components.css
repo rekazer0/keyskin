@@ -1083,7 +1083,6 @@ body {
 .ui-style-filters { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
 .ui-style-filters[data-variant="pill"] { flex-wrap: nowrap; gap: var(--space-sm); min-width: 0; max-width: 100%; overflow-x: auto; padding: var(--space-xs) 0; scrollbar-width: none; }
 .ui-style-filters[data-variant="pill"]::-webkit-scrollbar { display: none; }
-.ui-style-filters[data-variant="pill"]::-webkit-scrollbar { display: none; }
 .ui-style-filters[data-variant="pill"] > .ui-button { flex: none; min-width: var(--control-height-lg); height: var(--control-height-lg); padding: 0 var(--space-md); border: 1px solid var(--line); border-radius: var(--radius-full); background: var(--panel); color: var(--secondary); }
 .ui-style-filters[data-variant="pill"] > .ui-button[aria-pressed="true"] { border-color: var(--accent-soft); background: var(--accent-soft); color: var(--accent); }
 @media (hover: hover) { .ui-style-filters[data-variant="pill"] > .ui-button[aria-pressed="false"]:hover { background: var(--hover); color: var(--text); } }
@@ -1706,16 +1705,15 @@ body {
   .ui-mobile-form-field:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); }
   .ui-mobile-form-field > output { min-height: var(--mobile-control-height); padding: var(--space-md); border-radius: var(--radius-md); background: var(--panel); color: var(--text); }
   .ui-mobile-form-field > select { border-radius: var(--radius-md); }
-  #panel-scale-form .panel-scale-toggle, #panel-scale-summary { display: none; }
-  #panel-scale-options > .ui-field:has(input[readonly]) { display: none; }
+  #panel-scale-form .panel-scale-toggle,
+  #panel-scale-summary,
+  #panel-scale-options > .ui-field:has(input[readonly]),
   #panel-scale-form .ui-dialog-header p { display: none; }
   #panel-scale-form .ui-dialog-header > div::after { content: "KeySkin · 移动工作室"; color: var(--secondary); font-size: var(--font-size-xs); }
   #panel-scale-form .ui-dialog-body { display: grid; align-content: start; gap: var(--space-xl); }
   #panel-scale-form .mobile-dialog-intro { margin-bottom: 0; }
   #panel-scale-form .ui-field > :is(input, select) { border-color: transparent; background: var(--panel); }
   #panel-scale-form .ui-dialog-footer > button[value="cancel"] { display: none; }
-}
-@media (max-width: 760px) and (orientation: portrait) {
   .ui-dialog:where(:not(.picker-dialog, .ui-mobile-sheet, .ui-image-editor, [data-variant="tools"])) > form { padding: 0; margin: 0; }
   .ui-dialog:where(:not(.picker-dialog, .ui-mobile-sheet, .ui-image-editor, [data-variant="tools"])) .ui-dialog-header { padding-inline: 0; }
   .ui-dialog:where(:not(.picker-dialog, .ui-mobile-sheet, .ui-image-editor, [data-variant="tools"])) .ui-dialog-body { padding: 0; }
@@ -1732,8 +1730,7 @@ body {
   .ui-dialog[data-variant="ask"] .ui-dialog-footer > .ui-button:not([data-variant]) { border: 1px solid var(--line); border-color: var(--mobile-control-border); background: var(--panel); }
 }
 
-.ui-operation-note { display: none; }
-.ui-operation-navigation, #mobile-operation-share, #mobile-operation-retry { display: none; }
+.ui-operation-note, .ui-operation-navigation, #mobile-operation-share, #mobile-operation-retry { display: none; }
 .ui-operation-content { display: contents; }
 .ui-confirmation-card { display: grid; gap: var(--space-xl); }
 .ui-confirmation-card > h3, .ui-confirmation-card > p { margin: 0; }

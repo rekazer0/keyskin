@@ -434,9 +434,8 @@
   :root[data-mobile-page="settings"] .mobile-settings-value { flex: none; margin-left: auto; color: var(--secondary); font-size: var(--font-size-sm); }
   :root[data-mobile-page="settings"] #settings-workspace[data-mobile-settings="index"] #interface-accent-value { display: none; }
   :root[data-mobile-page="settings"] #settings-workspace[data-mobile-settings="detail"] .settings-header h2 { font-size: var(--font-size-title); }
-  #settings-workspace[data-mobile-settings="detail"] .mobile-settings-overview { display: none; }
-  #settings-workspace[data-mobile-settings="index"] .settings-page { display: none; }
-  #settings-workspace[data-mobile-settings="index"] #settings-cancel { display: none; }
+  #settings-workspace[data-mobile-settings="detail"] .mobile-settings-overview,
+  #settings-workspace[data-mobile-settings="index"] :is(.settings-page, #settings-cancel) { display: none; }
 }
 @media (max-width: 950px) and (max-height: 600px) and (orientation: landscape) {
   :root[data-mobile-page="settings"] main > :not(#settings-workspace) { display: none; }

@@ -5,15 +5,14 @@
 .atlas-stretch[hidden] { display: none; }
 .resource-workspace:not(.atlas-workspace) main { grid-template-columns: min(var(--resource-sidebar-width), 24vw) minmax(0, 1fr) var(--space-2xs) min(var(--inspector-width), 32vw); }
 .resource-workspace:not(.atlas-workspace) .workspace { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--window); }
-.resource-workspace:not(.atlas-workspace) .workspace > :not(#resource-list-view) { display: none; }
+.resource-workspace:not(.atlas-workspace) .workspace > :not(#resource-list-view),
 .resource-workspace .sidebar > :not(#resource-page-sidebar, #resource-list-view, #sidebar-resize-handle) { display: none; }
 .resource-workspace .sidebar { display: flex; flex-direction: column; padding: 0; overflow: hidden; background: var(--panel); }
 .resource-workspace:not(.atlas-workspace) #sidebar-resize-handle { display: none; }
 .resource-workspace #resource-list-view { display: flex; flex: 1; flex-direction: column; height: 100%; min-width: 0; min-height: 0; gap: var(--space-sm); padding-top: var(--space-sm); box-sizing: border-box; }
 .resource-workspace #resource-list-view > :is(.ui-pane-header, .resource-filters) { padding: 0 var(--space-md); }
 .resource-workspace #resource-list-view > .resource-actions { margin: 0 var(--space-md); }
-#resource-page-sidebar { display: none; }
-#resource-theme[hidden] { display: none; }
+#resource-page-sidebar, #resource-theme[hidden] { display: none; }
 .resource-workspace #resource-page-sidebar { display: flex; }
 #resource-page-description, #resource-create-style, #resource-sort-field { display: none; }
 .resource-workspace:not(.atlas-workspace) #resource-list-view { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto minmax(0, 1fr); align-items: start; gap: var(--space-xl) var(--space-sm); padding: var(--space-2xl); }
@@ -29,7 +28,7 @@
 .resource-workspace:not(.atlas-workspace) #resource-list-view > .resource-filters { grid-column: 1 / -1; grid-row: 2; align-self: start; padding: 0; min-width: 0; }
 .resource-workspace:not(.atlas-workspace) #resource-list-view > .resource-actions { grid-column: 2; grid-row: 2; align-self: start; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); width: auto; height: auto; margin: 0; padding: 0; background: transparent; }
 .resource-workspace:not(.atlas-workspace) #resource-gallery { grid-column: 1 / -1; grid-row: 3; align-self: stretch; padding: 0; gap: var(--space-md); }
-.resource-workspace:not(.atlas-workspace) #resource-list-view:has(#resource-catalog[aria-label="全部资源"]:not([hidden])) .resource-actions { display: none; }
+.resource-workspace:not(.atlas-workspace) #resource-list-view:has(#resource-catalog[aria-label="全部资源"]:not([hidden])) .resource-actions,
 .resource-workspace #resource-gallery[hidden] { display: none; }
 @media (max-width: 1100px) {
   .resource-workspace:not(.atlas-workspace) #resource-list-view { padding: var(--space-lg); }
@@ -37,8 +36,7 @@
   .resource-workspace:not(.atlas-workspace) #resource-page-heading { grid-template-columns: minmax(0, 1fr) auto; }
   .resource-workspace:not(.atlas-workspace) #resource-page-heading > :is(#resource-create-style, #resource-upload):not([hidden]) { grid-row: 3; grid-column: 1; justify-self: start; }
 }
-.resource-workspace .ui-sound-library > .ui-list-toolbar { display: none; }
-.resource-detail-empty { display: none; }
+.resource-workspace .ui-sound-library > .ui-list-toolbar, .resource-detail-empty { display: none; }
 .resource-workspace:not(.atlas-workspace) #resource-inspector:has(> #resource-detail[hidden]) > .resource-detail-empty {
   display: flex;
   flex: 1;
@@ -63,11 +61,11 @@
 .resource-detail-empty > strong { color: var(--text); font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); }
 .resource-detail-empty > p { margin: 0; max-width: 24ch; color: var(--tertiary); font-size: var(--font-size-xs); line-height: 1.6; }
 .resource-workspace:not(.atlas-workspace) #resource-detail:has(#sound-resource-detail:not([hidden])) > .resource-detail-heading,
-.resource-workspace:not(.atlas-workspace) #resource-detail:has(#image-resource-detail:not([hidden]) #image-resource-preview[data-empty="true"]) > .resource-detail-heading { display: none; }
+.resource-workspace:not(.atlas-workspace) #resource-detail:has(#image-resource-detail:not([hidden]) #image-resource-preview[data-empty="true"]) > .resource-detail-heading,
 #image-resource-preview { display: none; }
 .resource-workspace:not(.atlas-workspace) #image-resource-preview:not([hidden]) { display: grid; gap: var(--space-md); align-content: start; padding: var(--space-lg); }
 .resource-workspace:not(.atlas-workspace) #image-resource-detail:has(#image-resource-preview[data-empty="true"]) { place-content: center; }
-#image-resource-preview-note:empty { display: none; }
+#image-resource-preview-note:empty,
 .resource-workspace:not(.atlas-workspace) #image-resource-detail > :not(#image-resource-preview) { display: none; }
 .image-resource-preview-frame { display: grid; place-items: center; aspect-ratio: 4 / 3; overflow: hidden; border-radius: var(--radius-lg); }
 #image-resource-preview[data-empty="true"] .image-resource-preview-frame,
@@ -210,7 +208,6 @@
     scrollbar-width: none;
   }
   .ui-image-editor[data-mobile-atlas] .tile-toolbar::-webkit-scrollbar { display: none; }
-  .ui-image-editor[data-mobile-atlas] .tile-toolbar::-webkit-scrollbar { display: none; }
   .ui-image-editor[data-mobile-atlas] .tile-toolbar :is(.ui-icon-button, .ui-segmented) { --_height: var(--control-height-sm); flex: none; }
   .ui-image-editor[data-mobile-atlas] .tile-toolbar > .ui-icon-button:not([aria-pressed="true"]) { background: transparent; }
   .ui-image-editor[data-mobile-atlas] #atlas-zoom { bottom: var(--space-sm); right: var(--space-sm); padding: var(--space-2xs); }
@@ -228,7 +225,6 @@
     box-shadow: var(--mobile-card-shadow);
     scrollbar-width: none;
   }
-  .ui-image-editor[data-mobile-atlas] .mobile-atlas-slices::-webkit-scrollbar { display: none; }
   .ui-image-editor[data-mobile-atlas] .mobile-atlas-slices::-webkit-scrollbar { display: none; }
   .ui-image-editor[data-mobile-atlas] .mobile-atlas-slices > .ui-list-item { min-height: var(--mobile-control-height); }
   .ui-image-editor[data-mobile-atlas] .mobile-atlas-slices canvas { width: var(--control-height-md); }
