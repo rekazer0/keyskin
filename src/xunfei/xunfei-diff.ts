@@ -141,25 +141,26 @@ function calculateSSIM(
   width: number,
   height: number
 ): number {
+  if (!(width > 0 && height > 0)) return 1
+  const win = Math.min(SSIM_WINDOW, width, height)
   let ssimSum = 0
   let count = 0
   const step = Math.max(1, Math.floor(SSIM_WINDOW / 2))
-  const winPixels = SSIM_WINDOW * SSIM_WINDOW
-  const invN = 1 / winPixels
+  const invN = 1 / (win * win)
   const stride = width * 4
-  const maxY = height - SSIM_WINDOW
-  const maxX = width - SSIM_WINDOW
+  const maxY = height - win
+  const maxX = width - win
 
-  for (let y = 0; y < maxY; y += step) {
-    for (let x = 0; x < maxX; x += step) {
+  for (let y = 0; y <= maxY; y += step) {
+    for (let x = 0; x <= maxX; x += step) {
       let s1r = 0, s2r = 0, sq1r = 0, sq2r = 0, covr = 0
       let s1g = 0, s2g = 0, sq1g = 0, sq2g = 0, covg = 0
       let s1b = 0, s2b = 0, sq1b = 0, sq2b = 0, covb = 0
 
       let rowBase = (y * width + x) * 4
-      for (let dy = 0; dy < SSIM_WINDOW; dy++) {
+      for (let dy = 0; dy < win; dy++) {
         let idx = rowBase
-        for (let dx = 0; dx < SSIM_WINDOW; dx++, idx += 4) {
+        for (let dx = 0; dx < win; dx++, idx += 4) {
           const r1 = data1[idx], r2 = data2[idx]
           s1r += r1; s2r += r2; sq1r += r1 * r1; sq2r += r2 * r2; covr += r1 * r2
           const g1 = data1[idx + 1], g2 = data2[idx + 1]
@@ -190,7 +191,8 @@ function calculateSSIM(
     }
   }
 
-  return count > 0 ? ssimSum / count : 1
+  const ssim = count > 0 ? ssimSum / count : 1
+  return ssim < 0 ? 0 : ssim > 1 ? 1 : ssim
 }
 
 // ============================================================================

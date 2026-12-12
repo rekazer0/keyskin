@@ -34,6 +34,8 @@ export function decodeAiffPcm(bytes: Uint8Array): DecodedSound {
       channels = view.getUint16(start)
       frames = view.getUint32(start + 2)
       bits = view.getUint16(start + 6)
+      // 80-bit extended sample rate: bit 15 of the exponent word is the sign. Negative rates are invalid.
+      if ((bytes[start + 8] & 0x80) !== 0) throw new Error("AIFF 缺少可播放的 PCM 数据")
       const exponent = ((bytes[start + 8] & 0x7f) << 8) | bytes[start + 9]
       const mantissa = view.getUint32(start + 10) * 2 ** 32 + view.getUint32(start + 14)
       sampleRate = mantissa * 2 ** (exponent - 16383 - 63)
@@ -88,7 +90,11 @@ function writePcm16(view: DataView, offset: number, sound: DecodedSound, littleE
   for (let frame = 0; frame < sound.samplesDecoded; frame++) {
     for (let channel = 0; channel < channels; channel++) {
       const sample = Math.max(-1, Math.min(1, sound.channelData[channel][frame] ?? 0))
-      view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, littleEndian)
+      // Scale by 32768 (the decode divisor), not 32767, so PCM16 → float → PCM16 is lossless.
+      let pcm = Math.round(sample * 0x8000)
+      if (pcm > 0x7fff) pcm = 0x7fff
+      else if (pcm < -0x8000) pcm = -0x8000
+      view.setInt16(offset, pcm, littleEndian)
       offset += 2
     }
   }
