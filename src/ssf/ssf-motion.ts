@@ -144,16 +144,14 @@ export class SsfMotion {
     const document = pkg.ini(path)
     if (!document.entries().some(({ key, value }) => key === "IMG" && /\.(?:webp|gif)$/i.test(firstValue(value) ?? ""))) return
     const styles = { sogouWidth: Number(pkg.resolution), skin: pkg.skin(theme), keys: pkg.keys(theme), pkg, theme, file: async () => undefined }
-    const backlight = parseSsfBacklight(pkg, theme)
-    const source = await SsfMotion.fromDocument(styles, { width: styles.sogouWidth, height: 0 }, document, styles.sogouWidth, backlight)
+    const source = await SsfMotion.fromDocument(styles, { width: styles.sogouWidth, height: 0 }, document, styles.sogouWidth)
     if (!source.animatedImages.size) return
     return (board) => {
-      const motion = new SsfMotion(document, styles, board, board.width, backlight)
+      const motion = new SsfMotion(document, styles, board, board.width)
       for (const [file, frames] of source.animatedImages) {
         motion.animatedImages.set(file, frames)
         motion.images.set(file, frames[0].visual)
       }
-      for (const [section, clip] of source.backlightClips) motion.backlightClips.set(section, clip)
       return motion
     }
   }

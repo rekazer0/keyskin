@@ -1,4 +1,4 @@
-import { exportSkin } from "../tests/helpers/export-skin.mjs"
+import { startConversion, openConversionSkin, downloadConversion } from './helpers/conversion.mjs'
 // Export via the real menu, download and reopen. Keys retain SSF pixels; BDI/BDS use native toolbar slots.
 // BDA has its own geometry and receives a separate reopen smoke check.
 import assert from "node:assert/strict"
@@ -8,7 +8,6 @@ import { chromium } from "playwright"
 import { createServer } from "vite"
 import { ssfFixture } from "../tests/helpers/ssf-fixture.mjs"
 import { decodePng } from "../src/ssf/ssf-png.ts"
-import { acceptAskDialogs } from "../tests/helpers/ask-dialogs.mjs"
 
 const shots = process.env.SSF_CONVERSION_SHOTS
 const sample = process.env.SSF_SKIN_PATH
@@ -20,7 +19,6 @@ const browser = await chromium.launch()
 const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 2, acceptDownloads: true, bypassCSP: true })
 const errors = []
 page.on("pageerror", (error) => errors.push(error.message))
-await acceptAskDialogs(page)
 
 const panelSize = () => page.evaluate(() => document.querySelector("#panel-status")?.textContent ?? "")
 const keyCount = () => page.evaluate(async () => (await import("/src/app/canvas-interaction.ts")).preview.keys.length)
@@ -119,8 +117,12 @@ const snapshot = async (name) => {
       const fallback = async (name) => {
         const { defaultToolbarIcon } = await import('/src/preview-draw.ts')
         const { candidateWordsForeground } = await import('/src/candidate-style.ts')
-        const color = toolbarPreview.resolver.resolveText(candidateWordsForeground(toolbarPreview.document, toolbarPreview.offsets), false)?.color ?? getComputedStyle(toolbarPreview.canvas).color
-        return [{ ...await defaultToolbarIcon(name, Math.min(toolbarPreview.panelWidth / 18, toolbarPreview.panelHeight * 0.45), color), fallback: true }]
+        // 缺图时 Android 使用 F14 六个槽位的 80% 尺寸，浅色主题有独立的默认图标颜色。
+        const computed = getComputedStyle(toolbarPreview.canvas)
+        const color = toolbarPreview.theme === "light" ? computed.getPropertyValue("--android-toolbar-default-icon").trim()
+          : toolbarPreview.resolver.resolveText(candidateWordsForeground(toolbarPreview.document, toolbarPreview.offsets), false)?.color ?? computed.color
+        const size = Math.min((toolbarPreview.panelWidth - side * 2) / 6, toolbarPreview.panelHeight) * 0.8
+        return [{ ...await defaultToolbarIcon(name, size, color), fallback: true }]
       }
       const clipboard = await menuArt('ime_function_clipboard')
       native.bds = await compose([...fixed.slice(0, 4), ...cursor.length ? cursor : await fallback('arrow-left-right'), ...clipboard.length ? clipboard : await fallback('clipboard-paste')], 0.82, true)
@@ -150,39 +152,6 @@ const snapshot = async (name) => {
     panelHash: createHash("sha256").update(image.data.subarray(toolbarPixels.length)).digest("hex"), native,
   }
 }
-const closeDialog = async () => {
-  await page.waitForFunction(() => {
-    const dialog = document.querySelector("#file-operation-dialog")
-    return !dialog?.open || !document.querySelector("#file-operation-close")?.disabled
-  }, null, { timeout: 60000 })
-  const close = page.locator("#file-operation-dialog[open] #file-operation-close")
-  if (await close.isVisible().catch(() => false)) await close.click()
-}
-const openMenu = async () => {
-  const menu = page.locator(".pen-file-menu")
-  if (!(await menu.evaluate((node) => node.open))) await menu.locator("> summary").click()
-}
-const download = async (trigger) => {
-  const pending = page.waitForEvent("download", { timeout: 120000 })
-  pending.catch(() => {})
-  await trigger()
-  const tap = page.locator('#file-operation-dialog[open] button[data-variant="primary"]', { hasText: "下载" })
-  const tapped = tap.waitFor({ state: "visible", timeout: 120000 }).then(() => "tap")
-  tapped.catch(() => {})
-  const result = await Promise.race([pending, tapped])
-  if (result === "tap") {
-    await tap.click()
-    return pending
-  }
-  return result
-}
-const reopen = async (name, bytes) => {
-  await page.locator("#browser-open").setInputFiles({ name, mimeType: "application/octet-stream", buffer: Buffer.from(bytes) })
-  await page.waitForFunction((file) => document.querySelector("#document-name")?.textContent?.includes(file.replace(/\.[^.]+$/, "")), name, { timeout: 60000 })
-  await closeDialog()
-  await page.waitForFunction(() => !document.querySelector("#open")?.disabled, null, { timeout: 60000 })
-}
-
 const views = []
 for (const theme of ["light", "dark"]) for (const orientation of ["port", "land"]) {
   for (const board of ["py_9", "py_26", "py_9_big_enter_double_input", "big_9"]) views.push({ theme, orientation, board, name: `${theme}-${orientation}-${board}` })
@@ -190,31 +159,22 @@ for (const theme of ["light", "dark"]) for (const orientation of ["port", "land"
 const chooseView = async ({ theme, orientation, board }) => {
   if (await page.locator("#theme").inputValue() !== theme) await page.locator('[data-mobile-choice="theme"]').click()
   if (await page.locator("#orientation").inputValue() !== orientation) await page.locator('[data-mobile-choice="orientation"]').click()
-  await page.evaluate(() => document.querySelectorAll("#files .nav-group").forEach((group) => { group.open = true }))
-  await page.locator(`.sidebar-overview button[data-path="${theme}/skin/${orientation}/${board}.ini"]`).click()
+  await page.locator("#preview-layout").selectOption(`${theme}/skin/${orientation}/${board}.ini`)
 }
 
 try {
-  // Force the browser's <a download> fallback so Playwright can observe the exported file.
-  await page.addInitScript(() => {
-    delete window.showSaveFilePicker
-    window.showSaveFilePicker = undefined
-    // Keep baked labels when reopening exports so the pixel comparison uses the exported artwork.
-    new MutationObserver(() => {
-      const dialog = [...document.querySelectorAll('dialog[open]:not([id])')].find((item) => item.textContent.includes('还原按键文字？'))
-      dialog?.querySelector('button[value="cancel"]')?.click()
-    }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] })
-  })
-  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+  await startConversion(page, server)
   let reported
   if (broken) {
-    await reopen(broken.split("/").pop(), readFileSync(broken))
+    await openConversionSkin(page, broken.split("/").pop(), readFileSync(broken))
+    await page.locator("#device").selectOption("iphone-17-pro-max")
     reported = await snapshot("reported-broken-bdi")
     if (shots) await page.screenshot({ path: `${shots}/reported-broken-editor.png` })
   }
-  await page.locator("#browser-open").setInputFiles({ name: sample?.split("/").pop() ?? "分辨率.ssf", mimeType: "application/octet-stream", buffer: sample ? readFileSync(sample) : Buffer.from(ssfFixture()) })
-  await page.waitForFunction(() => !document.querySelector("#open").disabled)
-  await closeDialog()
+  const name = sample?.split("/").pop() ?? "分辨率.ssf"
+  const bytes = sample ? readFileSync(sample) : ssfFixture()
+  await openConversionSkin(page, name, bytes)
+  await page.locator("#device").selectOption("iphone-17-pro-max")
   await page.evaluate(async () => { window.ssfConversionSource = (await import('/src/app/state.ts')).appState.archive })
   const source = new Map()
   // Each platform has its own font rules and candidate background (BDI includes the input row).
@@ -263,23 +223,19 @@ try {
   }
   if (reported) assert.notEqual(reported.hash, source.get("bdi").get(views[0].name).hash, "reported BDI reproduces the regression")
   await page.evaluate(async () => { (await import('/src/app/state.ts')).appState.archive = window.ssfConversionSource })
-  await reopen(sample?.split("/").pop() ?? "分辨率.ssf", sample ? readFileSync(sample) : Buffer.from(ssfFixture()))
+  await openConversionSkin(page, name, bytes)
 
-  // Export every format while the SSF document is still open: a reopened BDI/BDS hides the BDA target.
+  // Export every target from the same SSF source before reopening the downloads.
   const exported = {}
   for (const [format, platform] of [["bdi", ""], ["bds", ""], ["bda", "android"]]) {
-    const file = await download(async () => {
-      await openMenu()
-      await exportSkin(page, page.locator(`#mobile-export-dialog [data-export-format="${format}"]${platform ? `[data-bda-platform="${platform}"]` : ""}`))
-    })
+    const file = await downloadConversion(page, format, platform)
     exported[format] = readFileSync(await file.path())
     if (shots) await file.saveAs(`${shots}/converted.${format}`)
-    await closeDialog()
   }
 
   const comparisons = []
   for (const format of ["bdi", "bds"]) {
-    await reopen(`转换.${format}`, exported[format])
+    await openConversionSkin(page, `转换.${format}`, exported[format])
     for (const view of views) {
       await chooseView(view)
       const state = await snapshot(`${format}-${view.name}`)
@@ -296,7 +252,7 @@ try {
     await chooseView(views[0])
     if (shots) await page.screenshot({ path: `${shots}/converted-${format}-editor.png` })
   }
-  await reopen("转换.bda", exported.bda)
+  await openConversionSkin(page, "转换.bda", exported.bda)
   assert.match(await panelSize(), /1080 × 641/)
   assert.ok(await keyCount() > 10)
   assert.deepEqual(errors, [])

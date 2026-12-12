@@ -11,7 +11,7 @@
 //   MINOR_LABEL_VISIBLE is on, the nine-key digit in MINOR_LABEL_POSITION.
 
 import { AtlasResolver, canvasFontFamily, loadEmbeddedFont, skinImageBitmap, type Visual, type ToolbarVisual } from "../atlas.ts"
-import type { IniDocument } from "../ini.ts"
+import { layerSlots, type IniDocument } from "../ini.ts"
 import { argbColor, imageAt, sceneKey, tintedVisual, type NativeScene, type SceneKey, type SceneLayer, type SceneText } from "../native-scene.ts"
 import { offsetFromSection, parseOffset, parseRect, type Rect } from "../preview-items.ts"
 import { defaultToolbarIcon } from "../preview-draw.ts"
@@ -209,7 +209,7 @@ async function builtInLayers(styles: SsfStyles, skeleton: SsfSkeleton, section: 
   const minorBox = fg("MINOR_LABEL_VISIBLE")?.[0] === 1 ? box(rect, fg("MINOR_LABEL_POSITION")) : undefined
   // Pinyin boards start in Sogou's upper-case state (S_FLAG=1).
   const caps = ["py9", "py26"].includes(ssfBoard(layoutName))
-  const foreStyles = (template.get(section, "FORE_STYLE") ?? "").split(",").map((id) => id.trim()).filter(Boolean)
+  const foreStyles = layerSlots(template.get(section, "FORE_STYLE"))
   const foreOffsets = (template.get(section, "FORE_OFFSET") ?? "").split(";").map(parseOffset)
   const positions = (template.get(section, "POS_TYPE") ?? "").split(",").map((id) => id.trim())
   const layers: SceneLayer[] = []
@@ -223,6 +223,7 @@ async function builtInLayers(styles: SsfStyles, skeleton: SsfSkeleton, section: 
   const texts = [skinText("LABEL"), skinText("MINOR_LABEL")]
   let count = 0
   for (const [index, id] of foreStyles.entries()) {
+    if (id === "0") continue
     const offset = foreOffsets[index] ?? offsetFromSection(offsets, `OFFSET${positions[index] ?? ""}`, { width: rect.width / scale, height: rect.height / scale }) ?? [0, 0]
     const [x, y] = centre(rect)
     const at: [number, number] = [x + offset[0] * scale, y + offset[1] * scale]

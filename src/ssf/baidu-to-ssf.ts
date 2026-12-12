@@ -8,14 +8,15 @@
 // Light/dark themes become day/night statuses.
 
 import { strToU8, zipSync } from "fflate"
-import { IniDocument } from "../ini.ts"
+import { IniDocument, layerSlots } from "../ini.ts"
 import { skinPlatform } from "../bda-platform.ts"
 import { candidateInputBackgroundStyle, resolveCandidateRect } from "../candidate-style.ts"
 import { TOOLBAR_FUNCTIONS } from "../toolbar-functions.ts"
 import { toolbarImageRect } from "../preview-draw.ts"
 import { hasIosToolbarGeometry } from "../ios-toolbar-geometry.ts"
 import { parseXmlPlist } from "../xml-plist.ts"
-import { offsetFromSection, previewItems } from "../preview-items.ts"
+import { offsetFromSection, parseOffset, previewItems } from "../preview-items.ts"
+import { tileRect } from "../tiles.ts"
 import { SkinArchive } from "../skin.ts"
 import { withDirectoryEntries } from "../skin-zip.ts"
 import { soundAsWav, soundPathForFilename } from "../sounds.ts"
@@ -120,7 +121,7 @@ class BaiduStyles {
     const width = numbers(archive.isText(gen) ? IniDocument.parse(archive.getText(gen)).get("PANEL", "SIZE") : undefined)[0]
     this.scale = width > 0 ? SOGOU_WIDTH / width : 1
     const css = this.roots.map((root) => `${root}/default.css`).find((path) => archive.isText(path))
-    this.styles = IniDocument.parse(css ? archive.getText(css) : "")
+    this.styles = css ? archive.readIni(css) : IniDocument.parse("")
   }
 
   slice(value: string | undefined): SliceImage | undefined {
@@ -132,21 +133,25 @@ class BaiduStyles {
   }
 
   private cut(name: string, tileValue: string | undefined): SliceImage | undefined {
-    const base = this.roots.map((root) => `${root}/${name}`).find((path) => this.archive.getBytes(`${path}.png`)) ?? `${this.roots[1]}/${name}`
     if (!this.atlases.has(name)) {
+      const bases = this.roots.map(root => `${root}/${name}`).filter(path => this.archive.hasFile(`${path}.png`))
+      const base = bases.find(path => this.archive.isText(`${path}.til`)) ?? bases[0]
+      if (!base) return
       let atlas: RgbaImage | undefined
       const bytes = this.archive.getBytes(`${base}.png`)
       try { atlas = bytes ? decodePng(bytes) : undefined }
       catch (error) { this.warnings.push(`${name}.png 无法解码（${error instanceof Error ? error.message : error}），已跳过`) }
       this.atlases.set(name, atlas)
-      const til = [base, `${this.roots[1]}/${name}`].map((p) => `${p}.til`).find((p) => this.archive.isText(p))
-      this.tiles.set(name, til ? IniDocument.parse(this.archive.getText(til)) : undefined)
+      const til = `${base}.til`
+      this.tiles.set(name, this.archive.isText(til) ? this.archive.readIni(til) : undefined)
     }
     const atlas = this.atlases.get(name)
     if (!atlas) return
     const tiles = this.tiles.get(name)
-    const source = numbers(tiles?.get(`IMG${tileValue || 1}`, "SOURCE_RECT"))
-    const [left, top, right, bottom] = source.length === 4 && source.every(Number.isFinite)
+    const section = `IMG${Number(tileValue || 1)}`
+    const source = tileRect(tiles?.get(section, "SOURCE_RECT"), true)
+    if (tiles && !source) return
+    const [left, top, right, bottom] = source
       ? [source[0], source[1], source[0] + source[2], source[1] + source[3]]
       : [0, 0, atlas.width, atlas.height]
     // A slice never reaches outside its atlas, whatever the .til claims.
@@ -155,8 +160,8 @@ class BaiduStyles {
     const width = Math.min(atlas.width, Math.round(right)) - x
     const height = Math.min(atlas.height, Math.round(bottom)) - y
     if (width <= 0 || height <= 0) return
-    const inner = numbers(tiles?.get(`IMG${tileValue || 1}`, "INNER_RECT"))
-    const stretch = inner.length === 4 && inner[2] > 0 && inner[3] > 0
+    const inner = tileRect(tiles?.get(section, "INNER_RECT"), true)
+    const stretch = inner && inner[2] > 0 && inner[3] > 0
       ? [inner[0] - x, inner[0] - x + inner[2], inner[1] - y, inner[1] - y + inner[3]] as [number, number, number, number]
       : undefined
     const image = cropImage(atlas, x, y, width, height)
@@ -172,7 +177,7 @@ class BaiduStyles {
 
   resolve(styleID: string | undefined): StylePair | undefined {
     const section = `STYLE${styleID?.split(",")[0].trim()}`
-    if (!styleID || !this.styles.sections().includes(section)) return
+    if (!styleID || !this.styles.hasSection(section)) return
     const normalImage = this.styles.get(section, "NM_IMG")
     const normal = this.slice(normalImage)
     const pressed = this.slice(this.styles.get(section, "HL_IMG") ?? normalImage) ?? normal
@@ -185,7 +190,7 @@ class BaiduStyles {
   /** A style that draws text: it exists and names no image. */
   isText(styleID: string): boolean {
     const section = `STYLE${styleID.trim()}`
-    return this.styles.sections().includes(section) && !this.styles.get(section, "NM_IMG") && !this.styles.get(section, "HL_IMG")
+    return this.styles.hasSection(section) && !this.styles.get(section, "NM_IMG") && !this.styles.get(section, "HL_IMG")
   }
 }
 
@@ -261,11 +266,6 @@ function layoutRank(path: string): number {
   return ssfBoard(path) === "other" ? MAIN_LAYOUTS.length + 1 : MAIN_LAYOUTS.length
 }
 
-function offsetValue(value: string | undefined): [number, number] | undefined {
-  const offset = numbers(value)
-  return offset.length === 2 && offset.every(Number.isFinite) ? [offset[0], offset[1]] : undefined
-}
-
 /**
  * Every image layer of a key drawn the way Baidu does (centred at its own size, then offset) and cut
  * to the area they cover, with that area as a Sogou FG_RECT (fractions of the key).
@@ -325,13 +325,13 @@ function sampleKeys(archive: SkinArchive, theme: Theme, warnings: string[]): Map
         const name = binding.sections[0] ?? `${binding.defaults[0]}`
         if (samples.has(name)) continue
         const back = styles.resolve(document.get(section, "BACK_STYLE")) ?? { color: "0x00000000" }
-        const foreIDs = document.get(section, "FORE_STYLE")?.split(",").map((value) => value.trim()).filter(Boolean) ?? []
+        const foreIDs = layerSlots(document.get(section, "FORE_STYLE"))
         const offsets = document.get(section, "FORE_OFFSET")?.split(";") ?? []
         const positions = document.get(section, "POS_TYPE")?.split(",") ?? []
         const [, , width, height] = numbers(document.get(section, "VIEW_RECT"))
         const layers = foreIDs.map((id, index) => ({
           pair: styles.resolve(id),
-          offset: offsetValue(offsets[index]) ?? offsetFromSection(gen, `OFFSET${positions[index]?.trim()}`, { width, height }) ?? [0, 0],
+          offset: parseOffset(offsets[index]) ?? offsetFromSection(gen, `OFFSET${positions[index]?.trim()}`, { width, height }) ?? [0, 0],
         }))
         const text = layers.find(({ pair }) => pair?.color && !pair.normal)?.pair
         // A Baidu key only shows what its foreground styles draw. With no text layer the artwork carries the

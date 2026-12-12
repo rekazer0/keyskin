@@ -376,10 +376,11 @@ class MotionWriter {
         } else if (section === "PANEL" && panel) target = panelName
         if (!target) { this.warn(`${origin} 在 BDA 模板中没有可映射的目标（状态/候选栏/气泡等不猜测绑定），未绑定`); continue }
         const scope = ref.layoutField === "FORE_ANIM_STYLE" ? 0 : ref.layoutField === "BACK_ANIM_STYLE" ? 1 : 2
-        if (ref.layoutField === "FORE_ANIM_STYLE" && (layout.get(section, "FORE_ANIM_STYLE") ?? "").includes(",")) {
-          this.warn(`${origin} 多前景动画槽位 BDA 只能绑定全部前景，已合并到 scope=0`)
-        }
-        this.bind(target, ref.animation, event, scope, origin)
+        const multiFore = ref.layoutField === "FORE_ANIM_STYLE" && (layout.get(section, "FORE_ANIM_STYLE") ?? "").includes(",")
+        if (multiFore) this.warn("多前景动画槽位 BDA 只能绑定全部前景，已合并到 scope=0")
+        // A GIF in a separate foreground slot can play alongside a transform on the key label.
+        const frameSlot = multiFore && this.entries.get(ref.animation)?.kind === "frame"
+        this.bind(target, ref.animation, event, scope, origin, undefined, frameSlot ? "frame" : "")
       }
     }
     if (!panelKeys.size) {

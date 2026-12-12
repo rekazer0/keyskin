@@ -1,5 +1,5 @@
 import { confirmDeletion } from "../tests/helpers/ask-dialogs.mjs"
-import { exportSkin } from "../tests/helpers/export-skin.mjs"
+import { downloadConversion, downloadFile } from "./helpers/conversion.mjs"
 // End-to-end user simulation: drives every editor feature the way a person would.
 // Run: node scripts/test-user-flows.mjs
 // Starts a Vite dev server (or uses BASE_URL) and drives Chromium through Playwright
@@ -100,14 +100,39 @@ async function closeOperationDialog(page) {
   if (await close.isVisible().catch(() => false)) await close.click()
 }
 
-/** 保存 / 导出完成后显示 100% 进度和保存位置，由用户关闭。 */
-async function expectSaveResult(page, text) {
-  await page.waitForFunction((text) => document.querySelector("#event-log")?.textContent === text, text, { timeout: 60000 })
-  assert.equal(await page.locator("#file-operation-title").textContent(), text)
-  assert.equal(await page.locator("#file-operation-progress").evaluate(meter => meter.value), 100)
-  assert.match(await page.locator("#file-operation-result").textContent(), /保存位置：/)
-  await page.locator("#file-operation-close").click()
-  await page.locator("#file-operation-dialog").waitFor({ state: "hidden" })
+async function expectSaveResult(page, text, file) {
+  await page.locator("#share-dialog").waitFor({ state: "hidden" })
+  assert.equal(await page.locator("#file-operation-dialog").isVisible(), false)
+  assert.equal(await page.locator("#event-log").textContent(), text)
+  await page.waitForFunction(() => document.querySelector("#file-operation-progress").value === 100)
+  const result = await page.locator("#file-operation-result").textContent()
+  assert.match(result, /保存位置：浏览器下载目录/)
+  assert.ok(result.includes(file.suggestedFilename()))
+  assert.ok(readFileSync(await file.path()).length > 0)
+}
+
+async function saveCurrentSkin(page) {
+  const file = await downloadFile(page, async () => {
+    await page.locator("#workspace-export").click()
+    await page.locator("#save").click()
+  })
+  await expectSaveResult(page, "保存完成", file)
+  return file
+}
+
+async function exportFormats(page) {
+  const formats = await page.locator("#share-dialog label:not([hidden]) [data-export-format]:enabled").evaluateAll(items => items.map(item => item.value))
+  assert.deepEqual(formats, ["bdi", "bda:ios", "bds", "bda:android", "sxi", "ssf"])
+  return formats
+}
+
+async function exportAll(page) {
+  for (const target of await exportFormats(page)) {
+    const [format, platform] = target.split(":")
+    const file = await downloadConversion(page, format, platform)
+    assert.equal(file.suggestedFilename().split(".").pop(), format)
+    await expectSaveResult(page, "另存为完成", file)
+  }
 }
 
 async function editMode(page) {
@@ -664,37 +689,7 @@ await check("file: rename, save, export every format and unsaved prompt", () => 
   await page.getByRole("textbox", { name: "皮肤名称" }).fill("导出测试.bds")
   await page.keyboard.press("Enter")
   assert.equal(await page.locator("#document-name").textContent(), "导出测试.bds")
-  const download = async (trigger) => {
-    const pending = page.waitForEvent("download", { timeout: 60000 })
-    pending.catch(() => {})
-    await trigger()
-    const tap = page.locator('#file-operation-dialog[open] button[data-variant="primary"]', { hasText: "下载" })
-    const tapped = tap.waitFor({ state: "visible", timeout: 60000 }).then(() => "tap")
-    tapped.catch(() => {})
-    const result = await Promise.race([pending, tapped])
-    if (result === "tap") {
-      await tap.click()
-      return pending
-    }
-    return result
-  }
-  // BDS 皮肤只能导出旧格式，BDA 导出项隐藏而不是置灰。
-  assert.equal(await page.locator('#mobile-export-dialog [data-export-format="bda"]:not([hidden])').count(), 0, "BDA export hidden for BDS")
-  const exportAll = async () => {
-    const names = []
-    const formats = await page.locator("#mobile-export-dialog [data-export-format]:not([hidden])").evaluateAll((items) => items.map((item) => [item.dataset.exportFormat, item.dataset.bdaPlatform ?? ""]))
-    for (const [format, platform] of formats) {
-      const item = page.locator(`#mobile-export-dialog [data-export-format="${format}"]${platform ? `[data-bda-platform="${platform}"]` : ""}`)
-      const file = await download(async () => {
-        await openFileMenu(page)
-        await exportSkin(page, item)
-      })
-      names.push(file.suggestedFilename().split(".").pop())
-      await expectSaveResult(page, "导出完成")
-    }
-    return names
-  }
-  assert.deepEqual(await exportAll(), ["bdi", "bds", "sxi", "ssf"])
+  await exportAll(page)
   // Edit, then try to start a new skin: the unsaved prompt appears.
   await editMode(page)
   await selectKey(page)
@@ -703,41 +698,25 @@ await check("file: rename, save, export every format and unsaved prompt", () => 
   await x.press("Enter")
   await page.locator("#dirty").waitFor({ state: "visible" })
   assert.equal(await page.locator("#dirty").textContent(), "未保存")
-  const saved = await download(async () => {
-    await openFileMenu(page)
-    await page.locator("#save").click()
-  })
-  assert.match(saved.suggestedFilename(), /\.bds$/)
-  await expectSaveResult(page, "保存完成")
+  const saved = await saveCurrentSkin(page)
+  assert.equal(saved.suggestedFilename(), "导出测试.bds")
+  assert.equal(await page.locator("#dirty").isVisible(), false)
   await x.fill(String(Number(await x.inputValue()) + 1))
   await x.press("Enter")
   // 先选模板，替换当前皮肤前才询问是否导出。
-  await openFileMenu(page)
-  await page.locator("#new").click()
-  await page.locator("#file-project-chooser").getByRole("button", { name: "新建", exact: true }).click()
+  await page.locator('[data-workspace-page="files"]').click()
+  await page.locator('#file-project-chooser [data-template="default-android"]').click()
   const unsaved = page.getByRole("dialog", { name: "是否导出当前皮肤？" })
   await unsaved.waitFor({ state: "visible" })
   await unsaved.getByRole("button", { name: "取消", exact: true }).click()
   await unsaved.waitFor({ state: "detached" })
+  assert.equal(await page.locator("#dirty").evaluate(node => node.hidden), false)
   assert.equal(await page.locator("#document-name").textContent(), "导出测试.bds", "cancel keeps the current skin")
 }))
 
 await check("file: a BDA skin exports to every format", () => withPage(async (page) => {
   await openTemplate(page, "default-android")
-  const formats = []
-  for (const item of await page.locator("#mobile-export-dialog [data-export-format]:not([hidden])").all()) {
-    const pending = page.waitForEvent("download", { timeout: 60000 })
-    pending.catch(() => {})
-    await openFileMenu(page)
-    await exportSkin(page, item)
-    const tap = page.locator('#file-operation-dialog[open] button[data-variant="primary"]', { hasText: "下载" })
-    const tapped = tap.waitFor({ state: "visible", timeout: 60000 }).then(() => "tap")
-    tapped.catch(() => {})
-    if ((await Promise.race([pending, tapped])) === "tap") await tap.click()
-    formats.push((await pending).suggestedFilename().split(".").pop())
-    await expectSaveResult(page, "导出完成")
-  }
-  assert.deepEqual(formats, ["bdi", "bds", "bda", "bda", "sxi", "ssf"])
+  await exportAll(page)
 }))
 
 await check("file: a Sogou .ssf lists only its own files: preview switching, properties, key selection, AI design", () => withPage(async (page) => {
@@ -767,14 +746,14 @@ await check("file: a Sogou .ssf lists only its own files: preview switching, pro
   const imagePath = await page.locator('#resource-gallery .resource-item').first().getAttribute('data-path')
   assert.match(imagePath, /\.(png|webp|jpe?g)$/i, 'image gallery contains real images')
   assert.ok(ownPaths.has(imagePath))
-  await page.locator('#atlas-back').click()
+  await page.locator('[data-workspace-page="overview"]').click()
   await page.evaluate(async () => (await import('/src/app/navigation.ts')).selectFile('1080/status1/phoneSkin.ini', 'overview'))
   assert.equal(await page.locator('#source-name').textContent(), '1080/status1/phoneSkin.ini')
-  await page.locator('.sidebar-overview button[data-path="light/skin/port/py_9.ini"]').click()
+  const selectLayout = board => page.locator('#preview-layout').selectOption(`light/skin/port/${board}.ini`)
   await editMode(page)
-  await page.locator('.sidebar-overview button[data-path="light/skin/port/py_9.ini"]').click()
+  await selectLayout("py_9")
   assert.equal(await page.locator("#selected-key").textContent(), "拼音 9 键")
-  assert.equal(await page.locator("#selected-key-context").textContent(), "1080/status1/phoneSkin.ini")
+  assert.equal(await page.locator("#source-name").textContent(), "1080/status1/phoneSkin.ini")
   await page.locator('[data-mobile-choice="orientation"]').click()
   await page.waitForFunction(() => document.querySelector("#panel-status")?.textContent.includes("1920 × 570"))
   const landscapeGeometry = () => page.evaluate(async () => {
@@ -794,18 +773,25 @@ await check("file: a Sogou .ssf lists only its own files: preview switching, pro
   const landscapePaths = await page.locator('.sidebar-overview button.nav-layout').evaluateAll((items) => items.map((item) => item.dataset.path))
   assert.ok(landscapePaths.length > 0)
   for (const path of landscapePaths) assert.match(path, /^light\/skin\/land\//, 'landscape keeps only its own preview boards')
-  assert.equal(await page.locator("#selected-key-context").textContent(), "1080/status1/phoneSkin.ini")
+  assert.equal(await page.locator("#source-name").textContent(), "1080/status1/phoneSkin.ini")
   await page.locator('[data-mobile-choice="orientation"]').click()
   await page.waitForFunction(() => document.querySelector("#panel-status")?.textContent.includes("1080 × 642"))
   const groups = await page.locator("#document-fields > [data-inspector-group-label]").evaluateAll((items) => items.map((item) => item.dataset.inspectorGroupLabel))
-  for (const group of ["键盘背景"]) assert.ok(groups.includes(group), group)
-  for (const group of ["候选栏", "候选字", "输入码", "按键文字", "符号列"]) assert.ok(!groups.includes(group), `${group} requires candidate selection`)
+  assert.ok(groups.includes("面板"))
+  for (const group of ["样式", "文字", "输入区", "列表"]) assert.ok(!groups.includes(group), `${group} requires candidate selection`)
+  // 先输入拼音，让候选字替换工具栏图标，再回到编辑模式选择候选栏。
+  await page.getByRole('button', { name: '交互预览', exact: true }).click()
+  await clickCanvas(page, 0.45, 0.45)
+  await page.locator('#candidate-words').waitFor()
+  await editMode(page)
   await page.locator('#candidate-area').click()
-  await page.locator('#document-fields [data-inspector-group-label="候选字"]').waitFor()
+  await railTab(page, "文字")
+  const textFields = page.locator('#document-fields [data-inspector-group-label="文字"]')
+  assert.deepEqual(await textFields.locator("h4").allTextContents(), ["候选字", "首选字"])
   const candidateColor = () => page.locator("#candidate-words").evaluate((node) => node.style.color)
   assert.equal(await candidateColor(), "rgb(1, 2, 3)")
   // A Sogou property is written to the skin's own INI and the canvas redraws from it.
-  const colorRow = page.locator('#document-fields [data-inspector-group-label="候选字"] .ui-color-field').first()
+  const colorRow = textFields.locator('[data-document-key~="TEXT_COLOR"] .ui-color-field').first()
   const colorValue = colorRow.locator("input[type=color]")
   assert.equal(await colorValue.inputValue(), "#010203")
   await colorValue.fill("#ff0000")
@@ -817,33 +803,31 @@ await check("file: a Sogou .ssf lists only its own files: preview switching, pro
   assert.equal(await page.locator("#source-name").textContent(), "1080/status1/phoneSkin.ini")
   await page.locator('[data-inspector-tab="properties"]').dispatchEvent("click")
   // Clicking a key selects it and shows the Sogou classes it is drawn from; it cannot be moved or deleted.
-  await page.locator('.sidebar-overview button[data-path="light/skin/port/py_26.ini"]').click()
+  await selectLayout("py_26")
   await clickCanvas(page, 0.5, 0.4)
-  await page.waitForSelector('#document-fields [data-inspector-group-label="背景"]')
+  await railTab(page, "样式")
+  await page.waitForSelector('#document-fields [data-inspector-group-label="样式"]')
   assert.match(await page.locator("#selected-key-context").textContent(), /^status1\/phoneSkin\.ini · Key_/)
-  assert.equal(await page.locator("#document-fields [data-inspector-group-label=\"背景\"]").count(), 1)
+  assert.equal(await page.locator("#document-fields [data-inspector-group-label=\"样式\"]").count(), 1)
   assert.equal(await page.locator('#mobile-key-delete').isHidden(), true)
   await page.keyboard.press("Delete")
-  assert.equal(await page.locator("#document-fields [data-inspector-group-label=\"背景\"]").count(), 1)
+  assert.equal(await page.locator("#document-fields [data-inspector-group-label=\"样式\"]").count(), 1)
   await page.locator("#desktop-undo").click()
   await page.waitForFunction(() => document.querySelector("#candidate-words")?.style.color === "rgb(1, 2, 3)", null, { timeout: 15000 })
   await page.locator("#desktop-redo").click()
   await page.waitForFunction(() => document.querySelector("#candidate-words")?.style.color === "rgb(255, 0, 0)", null, { timeout: 15000 })
-  // Saving writes the .ssf; BDS and BDA exports go through the converter.
-  const pending = page.waitForEvent("download", { timeout: 60000 })
-  await openFileMenu(page)
-  await page.locator("#save").click()
-  const saved = await pending
-  await closeOperationDialog(page)
+  // 保存应直接修改原始 SSF 配置，不能将预览用的百度布局写进包里。
+  const saved = await saveCurrentSkin(page)
+  assert.equal(saved.suggestedFilename(), "搜狗测试.ssf")
   const { unzipSync, strFromU8 } = await import("fflate")
   const savedFiles = unzipSync(new Uint8Array(readFileSync(await saved.path())))
   assert.match(strFromU8(savedFiles["1080/status1/phoneSkin.ini"]), /TEXT_COLOR=0xFFFF0000/)
-  assert.equal(Object.keys(savedFiles).length, Object.keys(unzipSync(ssfFixture())).length)
+  assert.deepEqual(new Set(Object.keys(savedFiles)), ownPaths)
   assert.equal(await page.locator("#dirty").isVisible(), false)
-  const visibleFormats = await page.locator("#mobile-export-dialog [data-export-format]:not([hidden])").evaluateAll((items) => items.map((item) => item.dataset.exportFormat))
-  assert.deepEqual(visibleFormats, ["bdi", "bds", "bda", "bda", "sxi", "ssf"])
+  await exportFormats(page)
   // A skin with one look has no night preview to switch to, and switching never adds Baidu files to it.
   await page.locator("#browser-open").setInputFiles({ name: "单外观.ssf", mimeType: "application/octet-stream", buffer: Buffer.from(ssfFixture({ single: true })) })
+  await page.getByRole("dialog", { name: "是否导出当前皮肤？", exact: true }).getByRole("button", { name: "不导出", exact: true }).click()
   await page.waitForFunction(() => document.querySelector("#document-name")?.textContent === "单外观.ssf", null, { timeout: 60000 })
   await closeOperationDialog(page)
   await page.locator('[data-mobile-choice="theme"]').first().click()

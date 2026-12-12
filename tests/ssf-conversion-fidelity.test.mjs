@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { strToU8, unzipSync, zipSync } from 'fflate'
 import { IniDocument } from '../src/ini.ts'
 import { SkinArchive } from '../src/skin.ts'
+import { AtlasResolver } from '../src/atlas.ts'
 import { offsetFromSection } from '../src/preview-items.ts'
 import { parseLegacyAnimation } from '../src/preview-animation.ts'
 import { convertBaiduToSsf } from '../src/ssf/baidu-to-ssf.ts'
@@ -532,5 +533,39 @@ test('SSF duplicate phoneSkin sections use last-wins and num_9 F38 keeps its own
     assert.deepEqual(pixel(backImage, 1, 1), [0, 200, 100, 255], `${format}: duplicate section uses last definition`)
     const foreImage = styleImage(archive, num9.get(space, 'FORE_STYLE'))
     assert.ok(foreImage.data.some((v, i) => i % 4 === 3 && v > 0), `${format}: num_9 F38 keeps visible space icon instead of Key_Space transparent.png`)
+  }
+})
+
+test('百度转搜狗使用预览生效的图片样式和原始图层索引', async () => {
+  const source = SkinArchive.open(zipSync({
+    'Info.txt': strToU8('Name=layers\n'),
+    'port/gen.ini': strToU8('[PANEL]\nSIZE=1080,720\n[OFFSET2]\nPOS=10,-5\n'),
+    'port/py_26.ini': strToU8('[KEY1]\nCENTER=q\nVIEW_RECT=0,0,100,100\nFORE_STYLE=,3\nPOS_TYPE=,2\n'),
+    'res/default.css': strToU8('[STYLE3]\nNM_IMG=old,1\n[STYLE3]\nNM_IMG=new,1\n'),
+    'res/old.png': encodePng(solid(4, 4, [10, 20, 30])),
+    'port/res/new.png': encodePng(solid(2, 2, [10, 20, 30])),
+    'res/new.png': encodePng(solid(10, 10, [30, 20, 10])),
+    'res/new.til': strToU8('[IMG1]\nSOURCE_RECT=0,0,10,10\n'),
+  }), 'bds')
+  const pkg = await SsfPackage.open((await convertBaiduToSsf(source)).bytes)
+  assert.deepEqual(pkg.keys('light').get('Key_Q', 'FG_RECT').split(',').map(Number), [0.55, 0.4, 0.65, 0.5])
+})
+
+test('百度转搜狗与预览取同一切片，iOS 按文件顺序，Android 按编号读取旧坐标', async () => {
+  for (const format of ['bdi', 'bds']) {
+    const prefix = format === 'bdi' ? 'skin/' : ''
+    const source = SkinArchive.open(zipSync({
+      [prefix + 'Info.txt']: strToU8('Name=atlas\n'),
+      [prefix + 'port/gen.ini']: strToU8('[PANEL]\nSIZE=1080,720\n'),
+      [prefix + 'port/py_26.ini']: strToU8('[KEY1]\nCENTER=q\nVIEW_RECT=0,0,100,100\nFORE_STYLE=3\n'),
+      [prefix + 'res/default.css']: strToU8('[STYLE3]\nNM_IMG=keys,1\n'),
+      [prefix + 'res/keys.png']: encodePng(solid(20, 10, [30, 20, 10])),
+      [prefix + 'res/keys.til']: strToU8('[IMG7]\nSOURCE_RECT=0,0,10,10\n[IMG1]\nSOURCE_RECT=10,0,6' + (format === 'bds' ? '日' : '') + ',4\n'),
+    }), format)
+    const resolver = new AtlasResolver(source, 'light', 'port')
+    const [,, w, h] = resolver.sourceRect('3', false)
+    const pkg = await SsfPackage.open((await convertBaiduToSsf(source)).bytes)
+    assert.deepEqual(pkg.keys('light').get('Key_Q', 'FG_RECT').split(',').map(Number),
+      [(100 - w) / 200, (100 - h) / 200, (100 + w) / 200, (100 + h) / 200], format)
   }
 })

@@ -1,4 +1,4 @@
-import { exportSkin } from "../tests/helpers/export-skin.mjs"
+import { startConversion, openConversionSkin, downloadConversion } from './helpers/conversion.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright'
@@ -6,7 +6,6 @@ import { createServer } from 'vite'
 import { SkinArchive } from '../src/skin.ts'
 import { encodePng } from '../src/ssf/ssf-png.ts'
 import { bdsFixture } from '../tests/helpers/baidu-fixture.mjs'
-import { acceptAskDialogs } from '../tests/helpers/ask-dialogs.mjs'
 
 const source = SkinArchive.open(process.env.BAIDU_PALM_SAMPLE
   ? new Uint8Array(readFileSync(process.env.BAIDU_PALM_SAMPLE)) : bdsFixture(), 'bds')
@@ -27,17 +26,6 @@ const browser = await chromium.launch()
 const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, acceptDownloads: true, bypassCSP: true })
 const errors = []
 page.on('pageerror', (error) => errors.push(error.message))
-await acceptAskDialogs(page)
-const closeDialog = async () => {
-  await page.waitForFunction(() => !document.querySelector('#file-operation-dialog')?.open || !document.querySelector('#file-operation-close')?.disabled)
-  const close = page.locator('#file-operation-dialog[open] #file-operation-close')
-  if (await close.isVisible()) await close.click()
-}
-const open = async (name, bytes) => {
-  await page.locator('#browser-open').setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) })
-  await page.waitForFunction(() => !document.querySelector('#open').disabled, null, { timeout: 120000 })
-  await closeDialog()
-}
 const toolbar = async (theme, orientation) => page.evaluate(async ({ theme, orientation }) => {
   const { appState } = await import('/src/app/state.ts')
   const dom = await import('/src/app/dom.ts')
@@ -57,31 +45,17 @@ const toolbar = async (theme, orientation) => page.evaluate(async ({ theme, orie
   }
 }, { theme, orientation })
 try {
-  await page.addInitScript(() => {
-    window.showSaveFilePicker = undefined
-    // Keep baked artwork: this regression changes only the toolbar resources.
-    new MutationObserver(() => document.querySelector('dialog[open]:not([id]):has(button[value="restore"]) button[value="cancel"]')?.click())
-      .observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] })
-  })
-  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+  await startConversion(page, server)
   await page.evaluate(async () => {
     const { source } = await import('/src/app/canvas-interaction.ts')
     await source.load()
   })
-  await open('toolbar.bds', source.toBytes())
+  await openConversionSkin(page, 'toolbar.bds', source.toBytes())
   const before = new Map()
   for (const theme of ['light', 'dark']) for (const orientation of ['port', 'land']) before.set(`${theme}/${orientation}`, await toolbar(theme, orientation))
-  await page.locator('.pen-file-menu > summary').click()
-  const pending = page.waitForEvent('download', { timeout: 120000 })
-  pending.catch(() => {})
-  await exportSkin(page, page.locator('#mobile-export-dialog [data-export-format="sxi"]'))
-  const tap = page.locator('#file-operation-dialog[open] button[data-variant="primary"]', { hasText: '下载' })
-  const ready = tap.waitFor({ state: 'visible', timeout: 120000 }).then(() => 'tap')
-  ready.catch(() => {})
-  if (await Promise.race([pending, ready]) === 'tap') await tap.click()
-  const downloaded = readFileSync(await (await pending).path())
-  await closeDialog()
-  await open('toolbar.sxi', downloaded)
+  const file = await downloadConversion(page, 'sxi')
+  const downloaded = readFileSync(await file.path())
+  await openConversionSkin(page, 'toolbar.sxi', downloaded)
   const output = SkinArchive.open(downloaded, 'sxi')
   const skin = JSON.parse(output.getText('skin.json'))
   for (const theme of ['light', 'dark']) for (const orientation of ['port', 'land']) {

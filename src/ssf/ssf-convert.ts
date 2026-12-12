@@ -20,9 +20,15 @@ export async function convertSsfDocument(
   report: ConversionReport = async () => {},
 ): Promise<Converted> {
   const pkg = documentPackage(archive)
+  const { SsfMotion } = await import("./ssf-motion.ts")
+  const animated = new Map<import("./ssf-package.ts").SsfTheme, NonNullable<Awaited<ReturnType<typeof SsfMotion.animatedExport>>>>()
+  for (const theme of pkg.themes.keys()) {
+    const renderer = await SsfMotion.animatedExport(pkg, theme)
+    if (renderer) animated.set(theme, renderer)
+  }
   if (format === "bda") {
     await report(0.2, "正在转换按键样式…")
-    const [{ convertSsfToBda }, { applySsfBacklightToBda, hasSsfBacklight }] = await Promise.all([
+    const [{ convertSsfToBda }, { applySsfBacklightToBda, applySsfDecorationToBda, hasSsfBacklight }] = await Promise.all([
       import("./ssf-to-bda.ts"), import("./ssf-backlight-to-bda.ts"),
     ])
     const { archive: converted, warnings } = convertSsfToBda(pkg, templates.bda)
@@ -42,7 +48,11 @@ export async function convertSsfDocument(
       await report(0.85, "正在转换背光图片序列…")
       applySsfBacklightToBda(pkg, converted, extraWarnings)
     }
-    if (hasAnim || hasBacklight) {
+    if (animated.size) {
+      await report(0.92, "正在转换动态装饰图片序列…")
+      applySsfDecorationToBda(pkg, converted, animated, extraWarnings)
+    }
+    if (hasAnim || hasBacklight || animated.size) {
       return { bytes: converted.toBytes(), warnings: [...new Set([
         ...warnings.filter(warning => !warning.startsWith("按键动画（anim.ini）暂不转换")), ...extraWarnings,
       ])] }
@@ -50,15 +60,12 @@ export async function convertSsfDocument(
     return { bytes: converted.toBytes(), warnings }
   }
   await report(0.25, `正在转换为 ${format.toUpperCase()}…`)
-  const [{ convertSsfToBaidu }, { syncKeyStateTips }, { adaptSsfNativeToolbar }, { SsfMotion }, { parseSsfOpeningAnimation, parseSsfPopAnim }, { ssfPanelGif }] = await Promise.all([
-    import("./ssf-to-baidu.ts"), import("./ssf-state-tips.ts"), import("./ssf-native-toolbar.ts"), import("./ssf-motion.ts"),
+  const [{ convertSsfToBaidu }, { syncKeyStateTips }, { adaptSsfNativeToolbar }, { parseSsfOpeningAnimation, parseSsfPopAnim }, { ssfPanelGif }] = await Promise.all([
+    import("./ssf-to-baidu.ts"), import("./ssf-state-tips.ts"), import("./ssf-native-toolbar.ts"),
     import("./ssf-backlight.ts"), import("./ssf-baidu-frames.ts"),
   ])
-  const animated = new Map<import("./ssf-package.ts").SsfTheme, NonNullable<Awaited<ReturnType<typeof SsfMotion.animatedExport>>>>()
   const panelGifs = new Map<string, Uint8Array>()
   for (const theme of pkg.themes.keys()) {
-    const renderer = await SsfMotion.animatedExport(pkg, theme)
-    if (renderer) animated.set(theme, renderer)
     const opening = parseSsfOpeningAnimation(pkg, theme)
     const pop = opening?.resolvedPath ? undefined : parseSsfPopAnim(pkg, theme)
     const path = opening?.resolvedPath ?? pop?.resolvedPath

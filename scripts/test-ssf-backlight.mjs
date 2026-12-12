@@ -13,9 +13,9 @@ import { dismissStartupDisclaimer } from "../tests/helpers/open-editor-template.
 
 const REAL_SSF = process.env.SSF_BACKLIGHT_SAMPLE ?? ""
 
-function skinUpload() {
-  if (REAL_SSF && existsSync(REAL_SSF)) {
-    return { name: basename(REAL_SSF), mimeType: "application/octet-stream", buffer: readFileSync(REAL_SSF) }
+function skinUpload(sample = REAL_SSF) {
+  if (sample && existsSync(sample)) {
+    return { name: basename(sample), mimeType: "application/octet-stream", buffer: readFileSync(sample) }
   }
   const base = unzipSync(ssfFixture())
   const op = [
@@ -59,6 +59,88 @@ function skinUpload() {
   return { name: "backlight-fixture.ssf", mimeType: "application/octet-stream", buffer: Buffer.from(zip) }
 }
 
+// Two transparent WebP frames with red marks at opposite edges, outside a 3.4× key crop.
+async function checkConvertedPress(page) {
+  const files = unzipSync(skinUpload("").buffer)
+  files["1080/status1/effects.webp"] = Buffer.from(
+    "UklGRpoAAABXRUJQVlA4WAoAAAASAAAAEwAAEwAAQU5JTQYAAAD/////AABBTk1GMgAAAAAAAAAAABMAABMAAFAAAAJWUDhMGgAAAC8TwAQQDxDzH/MfDIFAssn+piFE9H8CsgMMQU5NRjQAAAAAAAAAAAATAAATAABQAAACVlA4TBwAAAAvE8AEEA8Q8x/zHwyCbJsZTPn2H0JE/yeAeH4t", "base64")
+  files["1080/status1/anim.ini"] = strToU8([
+    "[Anim_Style_Key_Qwertys]", "FG_ANIM=Bounce", "DECO_ANIM=Stars", "DECO_ANIM_NUMBER=-1",
+    "[Bounce]", "DOWN_ANIM_OBJ=Key", "[Key]", "ANIM=Scale",
+    "[Scale]", "TYPE=2", "DURATION=160", "KEYFRAME=Size,Size", "[Size]", "TIME=0,1", "VALUE=1,0.9",
+    "[Stars]", "DOWN_ANIM_OBJ=Decoration", "[Decoration]", "IMG=effects.webp",
+    "POS_ANCHOR=0", "RATE_KEY_W=3.4", "RATE_KEY_H=3.4",
+  ].join("\n"))
+  await page.route("**/press-test.ssf", route => route.fulfill({ body: Buffer.from(zipSync(files)) }))
+  const reports = await page.evaluate(async () => {
+    const { SkinArchive } = await import("/src/skin.ts")
+    const { convertSsfDocument } = await import("/src/ssf/ssf-convert.ts")
+    const { decodeBdaAnimation } = await import("/src/bda-decode.ts")
+    const { BdaResolver } = await import("/src/bda-resolver.ts")
+    const { Preview } = await import("/src/preview.ts")
+    const { previewItems } = await import("/src/preview-items.ts")
+    const { parseLegacyAnimation } = await import("/src/preview-animation.ts")
+    const read = async (name, format) => SkinArchive.open(new Uint8Array(await (await fetch(name)).arrayBuffer()), format)
+    const source = await read("/press-test.ssf", "ssf")
+    const templates = { bda: await read("/default-template.bda", "bda"), sogou: await read("/sogou-template.bds", "bds") }
+    const reports = []
+    for (const format of ["bdi", "bds", "bda"]) {
+      const result = await convertSsfDocument(source, format, templates)
+      const output = SkinArchive.open(result.bytes, format)
+      const preview = new Preview(document.createElement("canvas"), () => {}, () => {})
+      const port = "light/skin/port/"
+      const res = "light/skin/res/"
+      const layout = (format === "bda" ? templates.sogou : output).readIni(port + "py_26.ini")
+      const key = previewItems(layout).find(item => item.center === "q")
+      if (format === "bda") {
+        preview.animation = decodeBdaAnimation(output.getBytes(port + "animationConfig"))
+        preview.resolver = new BdaResolver(output, output.getBytes(port + "appearanceConfig"))
+      } else {
+        preview.legacyAnimation = parseLegacyAnimation(output.readIni(res + "default.css"), output.readIni(res + "anim.ini"))
+        preview.legacyClipResolver = name => output.getBytes(res + name)
+      }
+      await preview.playAnimation(key)
+      if (format !== "bda") {
+        for (let i = 0; i < 30 && !preview.legacyClipStates.length; i++) await new Promise(requestAnimationFrame)
+      }
+      const glow = preview.animationVisuals.some(item => item.underlay) || preview.legacyClipStates.some(state => state.underlay)
+      let sides
+      if (format === "bda") {
+        const starBinding = preview.animation.targetBindings.get("KEY_Q")?.find(b => b.kind === "image" && b.isolated)
+        const starSeq = starBinding && preview.animation.sequences.get(starBinding.key)
+        const visuals = starSeq ? await Promise.all(starSeq.frames.map(f => preview.resolveResource(f.resourceID))) : []
+        const hasOverlay = preview.animationVisuals.some(item => !item.underlay)
+        const uniform = visuals.length > 0 && visuals.every(v => v?.image && v.image.width === visuals[0].image.width && v.image.height === visuals[0].image.height)
+        sides = hasOverlay && uniform ? visuals.filter(v => v?.image).map(visual => {
+          const canvas = new OffscreenCanvas(20, 20)
+          const context = canvas.getContext("2d")
+          context.drawImage(visual.image, 0, 0, 20, 20)
+          return [2, 17].map(x => context.getImageData(x, 10, 1, 1).data[0] > 200)
+        }) : undefined
+      } else {
+        const stars = preview.legacyClipStates.find(state => !state.underlay)
+        sides = stars?.frames.map(({ visual }) => {
+          const canvas = new OffscreenCanvas(20, 20)
+          const context = canvas.getContext("2d")
+          context.drawImage(visual.image, 0, 0, 20, 20)
+          return [2, 17].map(x => context.getImageData(x, 10, 1, 1).data[0] > 200)
+        })
+      }
+      const bounce = format === "bda"
+        ? preview.animation.targetBindings.get("KEY_Q").some(binding => binding.scope === 0 && ["scale", "group"].includes(binding.kind))
+        : key.foreAnimStyles.some(style => preview.legacyAnimation.get(style)?.frames.length)
+      reports.push({ format, glow, bounce, first: sides?.[0], last: sides?.at(-1) })
+      preview.destroy()
+    }
+    return reports
+  })
+  for (const { format, glow, bounce, first, last } of reports) {
+    assert.ok(glow && bounce, `${format} plays the backlight and label transform`)
+    assert.deepEqual(first, [true, false], `${format} preserves the left decoration`)
+    assert.deepEqual(last, [false, true], `${format} preserves the right decoration`)
+  }
+}
+
 const server = await createServer({ logLevel: "error", server: { host: "127.0.0.1", port: 41962, strictPort: false, hmr: false } })
 await server.listen()
 try {
@@ -70,6 +152,8 @@ try {
     await page.addInitScript(() => localStorage.setItem("onboarding-tour-v1", "done"))
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
     await dismissStartupDisclaimer(page)
+
+    await checkConvertedPress(page)
 
     // 1. Open SSF skin
     await page.locator("#browser-open").setInputFiles(skinUpload())

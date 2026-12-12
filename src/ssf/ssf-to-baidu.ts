@@ -5,9 +5,9 @@
 // the template glyph, recoloured to the Sogou label colour. Day/night statuses become light/dark themes.
 
 import { strFromU8, strToU8 } from "fflate"
-import { adaptBdiPanels } from "../bdi-panel-export.ts"
+import { adaptBdiPanels, addForeground } from "../bdi-panel-export.ts"
 import type { TileRect } from "../tiles.ts"
-import { IniDocument } from "../ini.ts"
+import { IniDocument, layerSlots } from "../ini.ts"
 import { SkinArchive } from "../skin.ts"
 import { SsfBaiduMotion, type SsfBaiduMotionOptions } from "./ssf-anim-to-baidu.ts"
 import { SsfBaiduImages } from "./ssf-baidu-images.ts"
@@ -237,14 +237,15 @@ class ThemeConverter {
         layout.remove(section, "FORE_OFFSET")
         layout.remove(section, "POS_TYPE")
       } else if (look.label || look.labelText || look.icon || look.iconRect || look.visible.includes(false)) {
-        const templateFore = layout.get(section, "FORE_STYLE")?.split(",").map((value) => value.trim()).filter(Boolean)
+        const templateFore = layerSlots(layout.get(section, "FORE_STYLE"))
         // The size is the main label's; a second layer (中/英's 英) keeps its own smaller size.
         const text = (index: number) => look.labelText && (index ? { ...look.labelText, fontSize: undefined } : look.labelText)
         let labelIndex = 0
         const colors = (index: number) => look.visible[index] === false ? { normal: "00000000", pressed: "00000000" } : look.label
-        if (templateFore?.length) {
+        if (templateFore.length) {
           const offsets = (layout.get(section, "FORE_OFFSET") ?? "").split(";")
           layout.set(section, "FORE_STYLE", templateFore.map((id, index) => {
+            if (id === "0") return id
             const image = this.resources.styles.get(`STYLE${id}`, "NM_IMG")
             const label = image ? undefined : labelIndex++
             if (image && look.iconRect) offsets[index] = "0,0"
@@ -274,6 +275,15 @@ class ThemeConverter {
       }
       if (press.fore !== undefined || press.foreRelease !== undefined) {
         layout.set(section, "FORE_ANIM_STYLE", this.resources.animationStyle(press.fore, press.foreRelease))
+      }
+      if (press.decoration !== undefined || press.decorationRelease !== undefined) {
+        // A frame clip replaces its target. Give it a transparent slot so the key still shows and scales.
+        const id = `deco-${width}x${height}`
+        const image = cached<LookImage>(id, () => ({
+          id, bytes: encodePng({ width, height, data: new Uint8Array(width * height * 4) }),
+        }))!
+        const layer = this.resources.imageStyle({ normal: image, pressed: image })
+        addForeground(layout, section, layer, this.resources.animationStyle(press.decoration, press.decorationRelease))
       }
     }
   }
@@ -456,7 +466,7 @@ class ThemeConverter {
     if (animations) this.output.set(`${this.theme}/skin/res/anim.ini`, strToU8(animations))
     if (this.motion?.throwsDecorations) this.warnings.push("按键动画中飞出的装饰图已转为百度粒子动效，随机位置与抛物轨迹为近似效果")
     if (this.motion?.hasBacklight) this.warnings.push("按键背光动效（op.ini）已转换为 GIF 帧动画绑定到按键背景")
-    if (this.motion?.hasAnimatedDecorations) this.warnings.push("按键动态装饰已转为 GIF，超出按键的部分会裁切，半透明像素会近似处理")
+    if (this.motion?.hasAnimatedDecorations) this.warnings.push("按键动态装饰已转为前景 GIF，过大的装饰会缩放到按键内，半透明像素会近似处理")
     if (this.motion?.hasOpening) this.warnings.push("开屏动画（op.ini）已转换为面板显示帧动画（SHOW_ANIM）")
     if (this.motion?.hasPopAnim) this.warnings.push("浮层动画（op.ini）已转换为面板循环显示帧动画（SHOW_ANIM）")
     // Only write styles actually reached from the converted layouts (including inherited and animation styles).
