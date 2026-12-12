@@ -158,30 +158,56 @@ test('INV-P07 [COUNTEREXAMPLE]: IniDocument entryId NUL separator causes cross-s
   assert.equal(doc.get('A\0B', 'C'), '1') // Collides with section "A", key "B\0C"
 })
 
-test('INV-P08 [COUNTEREXAMPLE]: IniDocument.set with embedded newline breaks reparse round-trip', () => {
+test('INV-P08 [FIXED]: IniDocument.set and appendSection reject newline/delimiter injection and preserve reparse round-trip', () => {
   const doc = IniDocument.parse('[S]\nA=1\n')
-  doc.set('S', 'A', '1\nB=2')
+  assert.throws(() => doc.set('S', 'A', '1\nB=2'), RangeError)
+  assert.throws(() => doc.set('S', 'A', '1\rB=2'), RangeError)
+  assert.throws(() => doc.set('S', 'A=B', '1'), RangeError)
+  assert.throws(() => doc.set('S', 'A\nB', '1'), RangeError)
+  assert.throws(() => doc.set('S', ';comment', '1'), RangeError)
+  assert.throws(() => doc.appendSection('S]\n[EVIL', [{ key: 'X', value: '1' }]), RangeError)
+  assert.throws(() => doc.appendSection('S2', [{ key: 'K', value: '1\nX=2' }]), RangeError)
+  assert.equal(doc.hasSection('S2'), false, 'failed appendSection must not partially mutate document')
   const reparsed = IniDocument.parse(doc.toString())
-  assert.equal(doc.get('S', 'A'), '1\nB=2')
+  assert.equal(doc.get('S', 'A'), '1')
   assert.equal(reparsed.get('S', 'A'), '1')
-  assert.equal(reparsed.get('S', 'B'), '2')
+  assert.equal(reparsed.get('S', 'B'), undefined)
+
+  assert.equal(doc.set('S', 'A', 'safe,value=with=equals'), true)
+  const reparsedOk = IniDocument.parse(doc.toString())
+  assert.equal(reparsedOk.get('S', 'A'), 'safe,value=with=equals')
 })
 
-test('INV-P09 [COUNTEREXAMPLE]: parseXmlPlist throws RangeError on invalid codepoint and ignores hex entities', () => {
-  assert.throws(() => parseXmlPlist(strToU8('<plist><string>&#999999999;</string></plist>')), RangeError)
-  assert.equal(parseXmlPlist(strToU8('<plist><string>&#x41;</string></plist>')), '&#x41;')
+test('INV-P09 [FIXED]: parseXmlPlist never throws on malformed numeric entities and decodes decimal/hex entities', () => {
+  assert.doesNotThrow(() => parseXmlPlist(strToU8('<plist><string>&#999999999;</string></plist>')))
+  assert.equal(parseXmlPlist(strToU8('<plist><string>&#999999999;</string></plist>')), undefined)
+  assert.equal(parseXmlPlist(strToU8('<plist><string>&#x110000;</string></plist>')), undefined)
+  assert.equal(parseXmlPlist(strToU8('<plist><string>&#xD800;</string></plist>')), undefined)
+  assert.equal(parseXmlPlist(strToU8('<plist><string>&#55296;</string></plist>')), undefined)
+  assert.equal(parseXmlPlist(strToU8('<plist><string>&#0;</string></plist>')), undefined)
+  assert.equal(parseXmlPlist(strToU8('<plist><string>&#x41;&#X42;&#67;</string></plist>')), 'ABC')
+  assert.equal(parseXmlPlist(strToU8('<plist><string>&amp;lt;&#38;amp;</string></plist>')), '&lt;&amp;')
+  assert.equal(parseXmlPlist(strToU8('<plist><string>&#x1F600;</string></plist>')), '😀')
 })
 
-test('INV-P10 [COUNTEREXAMPLE]: parseXmlPlist truncates siblings after <true></true> and mutates __proto__', () => {
-  const truncated = parseXmlPlist(strToU8('<plist><dict><key>a</key><true></true><key>b</key><string>ok</string></dict></plist>'))
-  assert.deepEqual(truncated, { a: true })
+test('INV-P10 [FIXED]: parseXmlPlist preserves siblings after <true></true>/<false></false> and prevents __proto__ mutation', () => {
+  const dict = parseXmlPlist(strToU8(
+    '<plist><dict><key>a</key><true></true><key>b</key><false></false><key>c</key><string>ok</string></dict></plist>',
+  ))
+  assert.deepEqual(dict, { a: true, b: false, c: 'ok' })
+  assert.deepEqual(
+    parseXmlPlist(strToU8('<plist><array><true></true><false></false><integer>7</integer></array></plist>')),
+    [true, false, 7],
+  )
 
   const proto = parseXmlPlist(strToU8('<plist><dict><key>__proto__</key><dict><key>polluted</key><true/></dict></dict></plist>'))
-  assert.equal(Object.hasOwn(proto, '__proto__'), false)
-  assert.equal(proto.polluted, true)
+  assert.equal(Object.hasOwn(proto, '__proto__'), true)
+  assert.equal(Object.getPrototypeOf(proto), Object.prototype)
+  assert.equal(proto.polluted, undefined)
+  assert.deepEqual(proto['__proto__'], { polluted: true })
 })
 
-test('INV-P11 [COUNTEREXAMPLE]: normalizeArchive throws OOB RangeError on oversized ZIP64 extra field', () => {
+test('INV-P11 [FIXED]: normalizeArchive bounds-checks oversized/truncated ZIP64 extra fields without throwing', () => {
   const base = zipSync({ 'a.txt': strToU8('hi') }, { level: 0 })
   const dv = new DataView(base.buffer, base.byteOffset, base.byteLength)
   const eocd = base.length - 22
@@ -198,17 +224,19 @@ test('INV-P11 [COUNTEREXAMPLE]: normalizeArchive throws OOB RangeError on oversi
   pv.setUint16(cdOff + 30, 4, true)
   const newEocd = patched.length - 22
   pv.setUint32(newEocd + 12, pv.getUint32(newEocd + 12, true) + 4, true)
-  assert.throws(() => normalizeArchive(patched), RangeError)
+  const normalized = normalizeArchive(patched)
+  assert.ok(normalized instanceof Uint8Array)
+  assert.equal(strFromU8(SkinArchive.open(normalized).getBytes('a.txt')), 'hi')
 })
 
-test('INV-P12 [COUNTEREXAMPLE]: unpackArchiveSync and indexSkinFiles silently accept CRC-corrupted payloads', () => {
+test('INV-P12 [FIXED]: unpackArchiveSync and indexSkinFiles reject CRC-32 corrupted payloads', () => {
   const bytes = zipSync({ 'Info.txt': strToU8('Name=Ok\n'), 'res/a.txt': strToU8('hello') }, { level: 0 })
   const corrupted = bytes.slice()
   corrupted[strFromU8(corrupted).indexOf('hello')] = 0x58 // 'X' without updating CRC32
-  assert.equal(SkinArchive.open(corrupted).getText('res/a.txt'), 'Xello')
+  assert.throws(() => SkinArchive.open(corrupted), /CRC-32/)
   const indexed = indexSkinFiles(corrupted)
   assert.ok(indexed)
-  assert.equal(strFromU8(indexed.files.get('res/a.txt').read()), 'Xello')
+  assert.throws(() => indexed.files.get('res/a.txt').read(), /CRC-32/)
 })
 
 test('INV-P13 [COUNTEREXAMPLE]: SkinArchive.open vs openAsync diverge on EOCD entry count = 0', async () => {
@@ -225,13 +253,20 @@ test('INV-P13 [COUNTEREXAMPLE]: SkinArchive.open vs openAsync diverge on EOCD en
   assert.deepEqual(asyncArchive.names(), ['Info.txt', 'light/skin/port/gen.ini'])
 })
 
-test('INV-P14 [COUNTEREXAMPLE]: bds-single rawPath aliasing breaks canonicalToRaw injectivity and names/hasFile coherence', () => {
+test('INV-P14 [FIXED]: bds-single preserves canonicalToRaw injectivity and names()<=>hasFile() coherence', () => {
   const bytes = zipSync({ 'Info.txt': strToU8('Name=Orig\nSupportPlatform=A\n'), 'port/gen.ini': strToU8('[PANEL]\n') }, { level: 0 })
   const archive = SkinArchive.open(bytes, 'bds')
   archive.setBytes('light/skin/Info.txt', strToU8('Name=Clobbered\n'))
-  assert.equal(archive.getText('Info.txt'), 'Name=Clobbered\n')
+  assert.equal(archive.getText('Info.txt'), 'Name=Orig\nSupportPlatform=A\n')
+  assert.equal(archive.getText('light/skin/Info.txt'), 'Name=Clobbered\n')
+  assert.notEqual(archive.sourcePath('Info.txt'), archive.sourcePath('light/skin/Info.txt'))
+
+  for (const name of archive.names()) assert.equal(archive.hasFile(name), true)
+
   archive.delete('light/skin/Info.txt')
+  assert.equal(archive.names().includes('light/skin/Info.txt'), false)
+  assert.equal(archive.hasFile('light/skin/Info.txt'), false)
   assert.equal(archive.names().includes('Info.txt'), true)
-  assert.equal(archive.hasFile('Info.txt'), false)
-  assert.throws(() => archive.getText('Info.txt'))
+  assert.equal(archive.hasFile('Info.txt'), true)
+  assert.equal(archive.getText('Info.txt'), 'Name=Orig\nSupportPlatform=A\n')
 })

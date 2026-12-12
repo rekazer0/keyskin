@@ -15,12 +15,13 @@ type LocalEntry = {
 /** 顺序扫描本地文件头，按文件名建立索引。 */
 function scanLocalHeaders(bytes: Uint8Array, centralOffset: number, data: DataView): Map<string, LocalEntry> {
   const entries = new Map<string, LocalEntry>()
-  for (let offset = 0; offset + 30 <= centralOffset && data.getUint32(offset, true) === LOCAL_SIGNATURE;) {
+  const limit = Math.min(centralOffset, bytes.length)
+  for (let offset = 0; offset + 30 <= limit && data.getUint32(offset, true) === LOCAL_SIGNATURE;) {
     const nameLength = data.getUint16(offset + 26, true)
     const extraLength = data.getUint16(offset + 28, true)
     const compressed = data.getUint32(offset + 18, true)
     // 本地头也被写成 0xFFFFFFFF 时无法顺序扫描，交给中央目录的 ZIP64 分支。
-    if (compressed === 0xffffffff) break
+    if (compressed === 0xffffffff || offset + 30 + nameLength > limit) break
     try {
       entries.set(utf8Decoder.decode(bytes.subarray(offset + 30, offset + 30 + nameLength)), {
         offset,
@@ -62,6 +63,8 @@ function rebuildCentralDirectory(
     if (data.getUint32(central, true) !== CENTRAL_SIGNATURE) break
     const nameLength = data.getUint16(central + 28, true)
     const extraLength = data.getUint16(central + 30, true)
+    const commentLength = data.getUint16(central + 32, true)
+    if (central + 46 + nameLength + extraLength + commentLength > endOffset) break
     const local = locals.get(decoder.decode(bytes.subarray(central + 46, central + 46 + nameLength)))
     if (local) {
       matched++
@@ -82,7 +85,7 @@ function rebuildCentralDirectory(
     } else {
       complete = false
     }
-    central += 46 + nameLength + extraLength + data.getUint16(central + 32, true)
+    central += 46 + nameLength + extraLength + commentLength
   }
   if (matched < total || locals.size < total) complete = false
   const countsWrong = data.getUint16(endOffset + 4, true) !== 0
@@ -116,16 +119,20 @@ function clearDecoyCentralEncryption(bytes: Uint8Array): Uint8Array {
   const data = view(bytes)
   const repairs: Array<[number, number]> = []
   let central = data.getUint32(endOffset + 16, true)
+  if (central > endOffset) return bytes
   // 不看 EOCD 的条目数：计数被写坏时中央目录本身仍然可读，假加密标记也要清掉。
   for (let index = 0; index < MAX_FILES && central + 46 <= endOffset; index++) {
     if (data.getUint32(central, true) !== CENTRAL_SIGNATURE) break
     const nameLength = data.getUint16(central + 28, true)
+    const extraLength = data.getUint16(central + 30, true)
+    const commentLength = data.getUint16(central + 32, true)
+    if (central + 46 + nameLength + extraLength + commentLength > endOffset) break
     const flags = data.getUint16(central + 8, true)
     const localOffset = data.getUint32(central + 42, true)
     if ((flags & ENCRYPTION_FLAGS) && localOffset + 30 <= bytes.length && data.getUint32(localOffset, true) === LOCAL_SIGNATURE) {
       const localFlags = data.getUint16(localOffset + 6, true)
       const localNameLength = data.getUint16(localOffset + 26, true)
-      if ((localFlags & ENCRYPTION_FLAGS) === 0 && localNameLength === nameLength) {
+      if ((localFlags & ENCRYPTION_FLAGS) === 0 && localNameLength === nameLength && localOffset + 30 + localNameLength <= bytes.length) {
         const centralName = bytes.subarray(central + 46, central + 46 + nameLength)
         const localName = bytes.subarray(localOffset + 30, localOffset + 30 + localNameLength)
         if (localName.every((byte, position) => byte === centralName[position])) {
@@ -133,7 +140,7 @@ function clearDecoyCentralEncryption(bytes: Uint8Array): Uint8Array {
         }
       }
     }
-    central += 46 + nameLength + data.getUint16(central + 30, true) + data.getUint16(central + 32, true)
+    central += 46 + nameLength + extraLength + commentLength
   }
   if (!repairs.length) return bytes
   const normalized = bytes.slice()
@@ -160,6 +167,7 @@ export function normalizeArchive(bytes: Uint8Array): Uint8Array {
   const data = view(bytes)
   const total = data.getUint16(endOffset + 10, true)
   const centralOffset = data.getUint32(endOffset + 16, true)
+  if (centralOffset > endOffset) return bytes
 
   // 检测是否所有本地头偏移都是 0xFFFFFFFF（防解包工具情况）
   let allOffsetsInvalid = true
@@ -189,10 +197,14 @@ export function normalizeArchive(bytes: Uint8Array): Uint8Array {
   const getLocals = () => {
     if (!locals) {
       locals = new Map<string, number>()
-      for (let local = 0; local + 30 <= centralOffset && data.getUint32(local, true) === LOCAL_SIGNATURE;) {
+      const limit = Math.min(centralOffset, bytes.length)
+      for (let local = 0; local + 30 <= limit && data.getUint32(local, true) === LOCAL_SIGNATURE;) {
         const nLen = data.getUint16(local + 26, true)
+        const comp = data.getUint32(local + 18, true)
+        if (local + 30 + nLen > limit) break
         locals.set(utf8Decoder.decode(bytes.subarray(local + 30, local + 30 + nLen)), local)
-        local += 30 + nLen + data.getUint16(local + 28, true) + data.getUint32(local + 18, true)
+        if (comp === 0xffffffff) break
+        local += 30 + nLen + data.getUint16(local + 28, true) + comp
       }
     }
     return locals
@@ -200,11 +212,14 @@ export function normalizeArchive(bytes: Uint8Array): Uint8Array {
   // ZIP64 把 8 字节大小放在中央目录的 extra 字段（id 1）里；值按”未压缩、压缩、偏移”的顺序出现。
   const zip64Values = (central: number, nameLength: number, extraLength: number): number[] | undefined => {
     let extra = central + 46 + nameLength
-    const end = extra + extraLength
+    const end = Math.min(extra + extraLength, endOffset)
+    if (extra > end) return
     while (extra + 4 <= end) {
-      const content = extra + 4
+      const id = data.getUint16(extra, true)
       const size = data.getUint16(extra + 2, true)
-      if (data.getUint16(extra, true) === 1) {
+      const content = extra + 4
+      if (content + size > end) break
+      if (id === 1) {
         const values: number[] = []
         for (let cursor = content; cursor + 8 <= content + size; cursor += 8) {
           const low = data.getUint32(cursor, true)
@@ -221,6 +236,8 @@ export function normalizeArchive(bytes: Uint8Array): Uint8Array {
   for (let index = 0; index < total && central + 46 <= endOffset && data.getUint32(central, true) === CENTRAL_SIGNATURE; index++) {
     const nameLength = data.getUint16(central + 28, true)
     const extraLength = data.getUint16(central + 30, true)
+    const commentLength = data.getUint16(central + 32, true)
+    if (central + 46 + nameLength + extraLength + commentLength > endOffset) break
     const need20 = data.getUint32(central + 20, true) === 0xffffffff
     const need24 = data.getUint32(central + 24, true) === 0xffffffff
     const need42 = data.getUint32(central + 42, true) === 0xffffffff
@@ -249,7 +266,7 @@ export function normalizeArchive(bytes: Uint8Array): Uint8Array {
         }
       }
     }
-    central += 46 + nameLength + extraLength + data.getUint16(central + 32, true)
+    central += 46 + nameLength + extraLength + commentLength
   }
   const eocdMatches = data.getUint16(endOffset + 4, true) === 0
     && data.getUint16(endOffset + 6, true) === 0
