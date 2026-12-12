@@ -1,3 +1,4 @@
+import { iosTileSection, tileRect } from "./tiles.ts"
 import { parseTextTransform, TEXT_TRANSFORM, type TextTransform } from "./text-transform.ts"
 import { IniDocument } from "./ini.ts"
 import { SkinArchive } from "./skin.ts"
@@ -48,6 +49,7 @@ export type VisualResolver = {
   resolve(styleID: string, highlighted: boolean): Promise<Visual | undefined>
   imagePath?(styleID: string, highlighted: boolean): string | undefined
   sourceSize?(styleID: string, highlighted: boolean): { width: number; height: number } | undefined
+  media?(resourceID: string, kind: "gif" | "video"): { bytes: Uint8Array; mime: string } | undefined
   resolveResource?(resourceID: string): Promise<Visual | undefined>
   resolveText(foreground: string, highlighted: boolean): TextVisual | undefined
   resolveListText?(foreground: string, highlighted: boolean): TextVisual | undefined
@@ -60,13 +62,6 @@ type VisualSpec = {
   tile?: number
   color?: string
   borderColor?: string
-}
-
-function tileRect(value: string | undefined, android: boolean): [number, number, number, number] | undefined {
-  // Android uses the leading integer, even on legacy tiles such as SOURCE_RECT=0,32日,32日,32.
-  const parsed = value?.split(",").map((part) => android ? Number.parseInt(part, 10) : Number(part))
-  if (!parsed || parsed.length !== 4 || parsed.some((item) => !Number.isFinite(item))) return
-  return parsed as [number, number, number, number]
 }
 
 function scaleNumbers(value: string | undefined): [number, number, number, number, number] | undefined {
@@ -449,7 +444,7 @@ export class AtlasResolver {
   private tileSection(tiles: IniDocument, index: number): string | undefined {
     // iOS 按文件顺序取切片，Android 按 IMG 编号取切片。
     return this.archive.format === "bdi"
-      ? tiles.sections().filter((section) => /^IMG\d+$/i.test(section))[index - 1]
+      ? iosTileSection(tiles, index)
       : `IMG${index}`
   }
 

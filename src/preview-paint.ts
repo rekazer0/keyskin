@@ -302,6 +302,9 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     if (sprite.underlay) underlaySprites.push(sprite)
     else panelOverlaySprites.push(sprite)
   }
+  const sequences = !capture && !layered && !material ? self.animationVisuals ?? [] : []
+  const underlaySequences = sequences.filter((item) => item.underlay)
+  const overlaySequences = sequences.filter((item) => !item.underlay)
   const animatedBackgrounds = new Map<string, SceneSprite>()
   if (!capture && !layered && !material && self.legacyClipStates.length) {
     for (const state of self.legacyClipStates) {
@@ -561,11 +564,12 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   focus?.sections.clear()
   paintPanel(context)
   if (focusContext && focusSlot === undefined) paintPanel(focusContext)
-  if (underlaySprites.length) {
+  if (underlaySprites.length || underlaySequences.length) {
     context.save()
     context.beginPath()
     context.rect(0, 0, self.panelWidth, self.surfaceHeight)
     context.clip()
+    for (const seq of underlaySequences) drawVisual(context, seq.visual, seq.key.rect, false)
     for (const sprite of underlaySprites) drawSprite(context, sprite)
     context.restore()
   }
@@ -651,8 +655,8 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     context.restore()
   }
 
-  if (self.animationVisual) {
-    drawVisual(context, self.animationVisual.visual, self.animationVisual.key.rect, false)
+  for (const seq of overlaySequences) {
+    drawVisual(context, seq.visual, seq.key.rect, false)
   }
 
   paintToolbar?.(context)

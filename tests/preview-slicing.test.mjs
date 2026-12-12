@@ -132,3 +132,26 @@ test('thumbnail backing size stays within its pixel budget', () => {
   assert.deepEqual(constrainedCanvasSize(1206, 2622, 560, 320), { width: 147, height: 320 })
   assert.deepEqual(constrainedCanvasSize(280, 160, 560, 320), { width: 280, height: 160 })
 })
+
+test('九宫格插值只采样当前图块，合图后不混入相邻切片颜色', t => {
+  const previous = globalThis.document
+  const copies = []
+  const source = { drawImage: (...args) => copies.push(args) }
+  const canvas = { width: 0, height: 0, getContext: () => source }
+  globalThis.document = { createElement: () => canvas }
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document
+    else globalThis.document = previous
+  })
+  const atlas = { width: 1080, height: 720 }
+  const { draw, frames } = setup()
+  draw(atlas, 106, 151, 1, true)
+  assert.deepEqual(copies, [[atlas, 10, 20, 106, 151, 0, 0, 106, 151]])
+  assert.equal(source.imageSmoothingEnabled, false)
+  assert.deepEqual([canvas.width, canvas.height], [106, 151])
+  assert.equal(frames[0].slices.length, 9)
+  for (const [image, x, y, w, h] of frames[0].slices) {
+    assert.equal(image, canvas)
+    assert.ok(x >= 0 && y >= 0 && x + w <= canvas.width && y + h <= canvas.height)
+  }
+})

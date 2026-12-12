@@ -11,7 +11,7 @@ import type { PreviewLayer, PreviewPlanes } from "./preview-planes.ts"
 import { paintPreview } from "./preview-paint.ts"
 import type { NativeScene } from "./native-scene.ts"
 import type { PreviewClip } from "./animation-preview-model.ts"
-import { playAnimation, restartLegacyPanelAnimation, syncLegacyPanelAnimation } from "./preview-playback.ts"
+import { playAnimation, restartLegacyPanelAnimation, stopKeyClips, syncLegacyPanelAnimation } from "./preview-playback.ts"
 import { pointerDown, pointerMove, pointerUp } from "./preview-pointer.ts"
 export type LayerMultiSelect = "all" | { box: Rect; additive: boolean } | { section: string; range?: boolean; keep?: boolean; single?: boolean }
 export type PreviewEvent = {
@@ -117,9 +117,10 @@ export class Preview {
   skinState?: number
   private persistentOnly = false
   animation?: BdaAnimation
-  animationVisual?: { key: PreviewItem; visual: Visual }
+  animationVisuals: Array<{ key: PreviewItem; visual: Visual; underlay: boolean }> = []
+  get animationVisual(): { key: PreviewItem; visual: Visual; underlay: boolean } | undefined { return this.animationVisuals[0] }
   openingSprites?: import("./native-motion.ts").SceneSprite[]
-  animationTimer?: number
+  animationTimers: number[] = []
   animationPlayback = 0
   bdaAnimationState?: { key: PreviewItem; startedAt: number }
   bdaAnimationTimer?: number
@@ -243,12 +244,11 @@ export class Preview {
     this.drawQueued = this.fitFrame = 0
     this.renderPending = false
     this.renderAgain = false
-    if (this.animationTimer) window.clearTimeout(this.animationTimer)
+    for (const id of this.animationTimers?.splice(0) ?? []) window.clearTimeout(id)
     if (this.bdaAnimationTimer) window.cancelAnimationFrame(this.bdaAnimationTimer)
     if (this.legacyAnimationTimer) window.cancelAnimationFrame(this.legacyAnimationTimer)
-    if (this.legacyClipTimer) window.cancelAnimationFrame(this.legacyClipTimer)
+    stopKeyClips(this)
     if (this.legacyPanelAnimationTimer) window.cancelAnimationFrame(this.legacyPanelAnimationTimer)
-    this.legacyClipStates = []
     window.clearTimeout(this.nativeFrame)
     this.nativeFrame = 0
     this.drawnScene = undefined
@@ -479,16 +479,18 @@ export class Preview {
   }
 
   setAnimation(animation?: BdaAnimation): void {
+    stopKeyClips(this)
     this.animation = animation
     this.animationPlayback++
-    this.animationVisual = undefined
+    this.animationVisuals = []
     this.bdaAnimationState = undefined
-    if (this.animationTimer) window.clearTimeout(this.animationTimer)
+    for (const id of this.animationTimers?.splice(0) ?? []) window.clearTimeout(id)
     if (this.bdaAnimationTimer) window.cancelAnimationFrame(this.bdaAnimationTimer)
     void this.draw()
   }
 
   setLegacyAnimation(animation?: LegacyAnimation): void {
+    if (this.legacyAnimation !== animation) stopKeyClips(this)
     this.legacyAnimation = animation
     this.legacyAnimationStates.clear()
     if (this.legacyAnimationTimer) window.cancelAnimationFrame(this.legacyAnimationTimer)
@@ -552,11 +554,7 @@ export class Preview {
       this.nativePress = undefined
       this.nativePresses = []
       this.nativePressHistory = []
-      this.legacyClipStates = []
-      if (this.legacyClipTimer) {
-        window.cancelAnimationFrame(this.legacyClipTimer)
-        this.legacyClipTimer = undefined
-      }
+      stopKeyClips(this)
       this.drawnScene = undefined
       window.clearTimeout(this.nativeFrame)
       this.nativeFrame = 0

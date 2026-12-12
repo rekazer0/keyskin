@@ -9,6 +9,31 @@ import { playNativePress } from "./preview-native.ts"
 /** The first particle is born at the trigger, not one birth interval later. */
 const particleDuration = (particle: LegacyParticleEmitter) => (particle.totalNumber - 1) / particle.birthRate * 1000 + Math.max(...particle.life)
 
+const keyClipPlaybacks = new WeakMap<Preview, Map<string, number>>()
+
+function clipPlaybackMap(self: Preview): Map<string, number> {
+  let map = keyClipPlaybacks.get(self)
+  if (!map) keyClipPlaybacks.set(self, map = new Map())
+  return map
+}
+
+export function stopKeyClips(self: Preview): void {
+  keyClipPlaybacks.delete(self)
+  if (self.legacyClipTimer) window.cancelAnimationFrame(self.legacyClipTimer)
+  self.legacyClipTimer = undefined
+  self.legacyClipStates = []
+}
+
+function clearKeyClipSection(self: Preview, section: string): void {
+  if (!self.legacyClipStates?.some(state => state.key.section === section)) return
+  self.legacyClipStates = self.legacyClipStates.filter(state => state.key.section !== section)
+  if (!self.legacyClipStates.length && self.legacyClipTimer) {
+    window.cancelAnimationFrame(self.legacyClipTimer)
+    self.legacyClipTimer = undefined
+  }
+  self.draw()
+}
+
 export async function playAnimation(self: Preview, key: PreviewItem, phase: "press" | "release" | "hold" = "press"): Promise<void> {
   if (self.scene) return playNativePress(self, key, phase)
   if (phase !== "press") return
@@ -16,13 +41,9 @@ export async function playAnimation(self: Preview, key: PreviewItem, phase: "pre
   const animationModule = hasAnimation ? (loadedPreviewAnimation() ?? await loadPreviewAnimation()) : undefined
   // A press supersedes a manual PRESS_ANIM preview. The panel's SHOW_ANIM keeps playing.
   if (!self.legacyShowAnimation?.get(self.panelAnimationStyle)?.particles.length) stopLegacyPanelAnimation(self)
-  if (animationModule) {
-    playLegacyAnimation(self, key, animationModule.animationDuration)
-    void playLegacyClips(self, key)
-  }
-  const effects = self.animation && animationModule
-    ? animationModule.bdaAnimationBindingsForKey(self.animation, key).flatMap((binding) => animationModule.bdaBindingEffects(self.animation!, binding))
-    : []
+  if (animationModule) playLegacyAnimation(self, key, animationModule.animationDuration)
+  const bindings = animationModule?.bdaAnimationBindingsForKey(self.animation, key) ?? []
+  const effects = animationModule ? bindings.flatMap(binding => animationModule.bdaBindingEffects(self.animation!, binding)) : []
   const duration = animationModule ? Math.max(0, ...effects.map(animationModule.bdaEffectDuration)) : 0
   if (self.bdaAnimationTimer) window.cancelAnimationFrame(self.bdaAnimationTimer)
   self.bdaAnimationState = duration ? { key, startedAt: Date.now() } : undefined
@@ -37,29 +58,66 @@ export async function playAnimation(self: Preview, key: PreviewItem, phase: "pre
     }
     tick()
   }
-  // Invalidate pending image decoding as well as the old frame timeout.
+  // Invalidate pending image decoding as well as the old frame timeouts.
   const playback = ++self.animationPlayback
-  if (self.animationTimer) window.clearTimeout(self.animationTimer)
-  self.animationVisual = undefined
-  const sequence = animationModule?.animationSequenceForKey(self.animation, key)
-  if (!sequence?.frames.length || !self.resolver?.resolveResource) return
-  const play = async (index: number): Promise<void> => {
-    if (playback !== self.animationPlayback) return
-    const frame = sequence.frames[index]
-    if (!frame) {
-      self.animationVisual = undefined
-      self.draw()
-      return
-    }
-    if (frame.resourceID === undefined) return play(index + 1)
-    const visual = await self.resolveResource(frame.resourceID).catch(() => undefined)
-    if (playback !== self.animationPlayback) return
-    if (!visual) return play(index + 1)
-    self.animationVisual = { key, visual }
-    self.draw()
-    self.animationTimer = window.setTimeout(() => void play(index + 1), Math.max(16, frame.duration ?? 0))
+  for (const id of (self.animationTimers ??= []).splice(0)) window.clearTimeout(id)
+  self.animationVisuals = []
+  clipPlaybackMap(self).set(key.section, playback)
+  clearKeyClipSection(self, key.section)
+  const clips = bindings.flatMap(binding => {
+    if (binding.kind !== "frame") return []
+    const effect = self.animation?.effects.get(`frame:${binding.key}`)
+    if (effect?.kind !== "frame" || !effect.resource) return []
+    return [{ clip: { file: effect.resource.resourceID, delay: 0, repeat: Math.max(1, effect.repeatCount) }, underlay: !binding.isolated && binding.scope === 1 }]
+  })
+  if (clips.length || self.legacyAnimation) void playKeyClips(self, key, clips, playback)
+  const sequences: Array<{ sequence: import("./bda.ts").BdaAnimationSequence; underlay: boolean }> = []
+  const seenSequences = new Set<string>()
+  for (const binding of bindings) {
+    if (binding.kind !== "image") continue
+    const sequence = self.animation?.sequences.get(binding.key)
+    const underlay = !binding.isolated && binding.scope === 1
+    const tag = `${binding.key}:${underlay}`
+    if (!sequence?.frames.length || seenSequences.has(tag)) continue
+    seenSequences.add(tag)
+    sequences.push({ sequence, underlay })
   }
-  await play(0)
+  if (!sequences.length) {
+    const fallback = animationModule?.animationSequenceForKey(self.animation, key)
+    if (fallback?.frames.length) sequences.push({ sequence: fallback, underlay: false })
+  }
+  if (!sequences.length || !self.resolver?.resolveResource) return
+  const playSequence = ({ sequence, underlay }: { sequence: import("./bda.ts").BdaAnimationSequence; underlay: boolean }): Promise<void> => {
+    let current: { key: PreviewItem; visual: import("./atlas.ts").Visual; underlay: boolean } | undefined
+    let timer = 0
+    const clearSlot = () => {
+      if (!current) return
+      self.animationVisuals = self.animationVisuals.filter((item) => item !== current)
+      current = undefined
+    }
+    const play = async (index: number): Promise<void> => {
+      if (playback !== self.animationPlayback) return
+      const frame = sequence.frames[index]
+      if (!frame) {
+        clearSlot()
+        self.draw()
+        return
+      }
+      if (frame.resourceID === undefined) return play(index + 1)
+      const visual = await self.resolveResource(frame.resourceID).catch(() => undefined)
+      if (playback !== self.animationPlayback) return
+      if (!visual) return play(index + 1)
+      clearSlot()
+      current = { key, visual, underlay }
+      self.animationVisuals = [...self.animationVisuals, current]
+      self.draw()
+      if (timer) self.animationTimers = (self.animationTimers ?? []).filter((id) => id !== timer)
+      timer = window.setTimeout(() => void play(index + 1), Math.max(16, frame.duration ?? 0))
+      ;(self.animationTimers ??= []).push(timer)
+    }
+    return play(0)
+  }
+  await Promise.all(sequences.map(playSequence))
 }
 
 export function stopLegacyPanelAnimation(self: Preview): void {
@@ -133,9 +191,11 @@ function playLegacyAnimation(
   tick()
 }
 
-async function playLegacyClips(self: Preview, key: PreviewItem): Promise<void> {
-  if (!self.legacyAnimation || !self.legacyClipResolver) return
-  const entries: Array<{ clip: { file: string; delay: number; repeat: number }; underlay: boolean }> = []
+type KeyClip = { clip: { file: string; delay: number; repeat: number }; underlay: boolean }
+
+async function playKeyClips(self: Preview, key: PreviewItem, entries: KeyClip[], playback: number): Promise<void> {
+  const animation = self.animation
+  const legacyAnimation = self.legacyAnimation
   const seen = new Set<string>()
   const collect = (style: string | undefined, underlay: boolean) => {
     if (!style || seen.has(`${style}:${underlay}`)) return
@@ -149,21 +209,27 @@ async function playLegacyClips(self: Preview, key: PreviewItem): Promise<void> {
   if (!entries.length) return
   const doc = self.document
   const decoded = await Promise.all(entries.map(async ({ clip, underlay }) => {
-    const bytes = self.legacyClipResolver?.(clip.file)
+    const bytes = animation ? self.resolver?.media?.(clip.file, "gif")?.bytes : self.legacyClipResolver?.(clip.file)
     if (!bytes) return
-    const mime = animatedImageMimeType(clip.file)
+    const mime = animation ? "image/gif" : animatedImageMimeType(clip.file)
     const frames = await decodeFrames(bytes, mime)
     const total = frames.reduce((sum, frame) => sum + frame.duration, 0)
     // Converted SSF clips already contain the key background used by Baidu during playback.
     const replacesBack = underlay && /^ssf_bg_(?:mix_)?\d+\.gif$/i.test(clip.file)
     return total > 0 ? { key, frames, delay: clip.delay, repeat: clip.repeat, duration: clip.delay + total * clip.repeat, underlay, replacesBack } : undefined
   }))
-  if (self.document !== doc) return
+  if (
+    self.destroyed
+    || self.document !== doc
+    || self.animation !== animation
+    || self.legacyAnimation !== legacyAnimation
+    || clipPlaybackMap(self).get(key.section) !== playback
+  ) return
   const now = Date.now()
   const added = decoded.flatMap((item) => item ? [{ ...item, startedAt: now }] : [])
   if (!added.length) return
   self.legacyClipStates = [
-    ...self.legacyClipStates.filter((state) => now - state.startedAt < state.duration && state.key.section !== key.section),
+    ...(self.legacyClipStates ?? []).filter((state) => now - state.startedAt < state.duration && state.key.section !== key.section),
     ...added,
   ].slice(-16)
   if (self.legacyClipTimer) window.cancelAnimationFrame(self.legacyClipTimer)

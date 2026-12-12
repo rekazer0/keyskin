@@ -53,6 +53,7 @@ export function toolbarImageRect(visual: Visual, slot: Rect, panelWidth: number,
 type NineSliceCanvas = Pick<HTMLCanvasElement, "width" | "height" | "getContext">
 
 let nineSliceBuffer: HTMLCanvasElement | undefined
+let nineSliceSource: HTMLCanvasElement | undefined
 
 export function setCanvasSize(
   canvas: Pick<HTMLCanvasElement, "width" | "height">,
@@ -134,6 +135,21 @@ export function drawNineSliceImage(
 ): void {
   if (!visual.image || !visual.source || !visual.inner) return
   const [sx, sy, sw, sh] = visual.source
+  let image = visual.image
+  // 双三次插值会取到图集内相邻切片或透明间隙的像素。先按原尺寸裁出独立的采样边界。
+  const crop = "width" in image && "height" in image && (image.width !== sw || image.height !== sh)
+    && [sx, sy, sw, sh].every(Number.isInteger) && sx >= 0 && sy >= 0 && sw > 0 && sh > 0
+    && sx + sw <= Number(image.width) && sy + sh <= Number(image.height) && sw * sh <= nineSliceBudget
+  if (crop) {
+    nineSliceSource ??= document.createElement("canvas")
+    setCanvasSize(nineSliceSource, sw, sh)
+    const source = nineSliceSource.getContext("2d")
+    if (!source) return
+    source.imageSmoothingEnabled = false
+    source.globalCompositeOperation = "copy"
+    source.drawImage(image, sx, sy, sw, sh, 0, 0, sw, sh)
+    image = nineSliceSource
+  }
   const [ix, iy, iw, ih] = visual.inner
   const { width, height, dx, dy } = nineSliceGrid(visual, destination, sample)
   // 此画布会被下一次绘制覆盖，不能作为不同样式或尺寸的缓存结果。
@@ -159,9 +175,9 @@ export function drawNineSliceImage(
       const targetHeight = dy[row + 1] - dy[row]
       if (sourceWidth <= 0 || sourceHeight <= 0 || targetWidth <= 0 || targetHeight <= 0) continue
       bufferContext.drawImage(
-        visual.image,
-        sx + xs[column],
-        sy + ys[row],
+        image,
+        (crop ? 0 : sx) + xs[column],
+        (crop ? 0 : sy) + ys[row],
         sourceWidth,
         sourceHeight,
         dx[column],

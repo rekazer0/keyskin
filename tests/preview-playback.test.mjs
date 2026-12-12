@@ -278,3 +278,94 @@ test('a panel SHOW_ANIM particle effect keeps playing across refreshes and key p
   assert.equal(preview.legacyPanelAnimationStartedAt, 0, '换成没有显示粒子的面板样式就停')
   assert.equal(frames.size, 0)
 })
+
+test('re-pressing a key clears its active GIF clip immediately and drops stale slower decodes without cancelling other keys', async (t) => {
+  const { preview, frames } = harness(t)
+  preview.legacyClipStates = []
+  let draws = 0
+  preview.draw = () => draws++
+  const pending = new Map()
+  class ControlledDecoder {
+    constructor({ data }) {
+      this.id = data[0]
+      this.tracks = { ready: Promise.resolve(), selectedTrack: { frameCount: 1 } }
+    }
+    async decode() {
+      const gate = Promise.withResolvers()
+      pending.set(this.id, gate)
+      const label = await gate.promise
+      return { image: { label, duration: 200_000, close() {} } }
+    }
+    close() {}
+  }
+  for (const [name, value] of Object.entries({
+    ImageDecoder: ControlledDecoder,
+    createImageBitmap: async (image) => ({ label: image.label, width: 10, height: 10, close() {} }),
+  })) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name)
+    Object.defineProperty(globalThis, name, { configurable: true, value })
+    t.after(() => { if (previous) Object.defineProperty(globalThis, name, previous); else delete globalThis[name] })
+  }
+
+  const clipMap = new Map([
+    ['7', { frames: [], particles: [], clips: [{ file: 'slow.gif', delay: 0, repeat: 1 }] }],
+    ['9', { frames: [], particles: [], clips: [{ file: 'fast.gif', delay: 0, repeat: 1 }] }],
+    ['10', { frames: [], particles: [], clips: [{ file: 'other.gif', delay: 0, repeat: 1 }] }],
+  ])
+  const bytesByFile = new Map([
+    ['slow.gif', Uint8Array.of(1)],
+    ['fast.gif', Uint8Array.of(2)],
+    ['other.gif', Uint8Array.of(3)],
+    ['stale.gif', Uint8Array.of(4)],
+  ])
+  preview.setLegacyAnimation(clipMap)
+  preview.legacyClipResolver = (file) => bytesByFile.get(file)
+
+  // First press on KEY1 starts slow decode, concurrent press on KEY2 starts its own decode.
+  await playAnimation(preview, keys[0])
+  await playAnimation(preview, { ...keys[1], backAnimStyle: '10' })
+  assert.equal(pending.has(1), true)
+  assert.equal(pending.has(3), true)
+
+  // Re-press KEY1 with a faster clip before the first decode finishes.
+  await playAnimation(preview, { ...keys[0], backAnimStyle: '9' })
+  assert.equal(pending.has(2), true)
+
+  // Resolve the newer KEY1 clip and KEY2 clip first, then resolve the stale first KEY1 decode.
+  pending.get(2).resolve('newer-key1')
+  pending.get(3).resolve('key2')
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.deepEqual(
+    preview.legacyClipStates.map((state) => [state.key.section, state.frames[0].visual.image.label]),
+    [['KEY1', 'newer-key1'], ['KEY2', 'key2']],
+  )
+
+  pending.get(1).resolve('stale-key1')
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.deepEqual(
+    preview.legacyClipStates.map((state) => [state.key.section, state.frames[0].visual.image.label]),
+    [['KEY1', 'newer-key1'], ['KEY2', 'key2']],
+    'stale slower decode must not overwrite the newer press for KEY1',
+  )
+
+  // Re-pressing KEY1 immediately clears KEY1's active GIF even before any new decode completes (or when no clip is bound).
+  const drawsBefore = draws
+  await playAnimation(preview, { ...keys[0], backAnimStyle: undefined })
+  assert.deepEqual(
+    preview.legacyClipStates.map((state) => state.key.section),
+    ['KEY2'],
+    're-pressing KEY1 clears its running GIF immediately while preserving KEY2',
+  )
+  assert.ok(draws > drawsBefore)
+
+  // Resetting animation invalidates an in-flight clip decode.
+  clipMap.set('11', { frames: [], particles: [], clips: [{ file: 'stale.gif', delay: 0, repeat: 1 }] })
+  await playAnimation(preview, { ...keys[0], backAnimStyle: '11' })
+  assert.equal(pending.has(4), true)
+  preview.setLegacyAnimation(undefined)
+  assert.equal(preview.legacyClipStates.length, 0)
+  assert.equal(frames.size, 0)
+  pending.get(4).resolve('revived')
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(preview.legacyClipStates.length, 0)
+})

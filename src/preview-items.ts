@@ -1,5 +1,5 @@
 import { stateStyleValue, stateTipSection } from "./panel-tools.ts"
-import { IniDocument } from "./ini.ts"
+import { IniDocument, layerSlots } from "./ini.ts"
 import { skinStateFallbackText } from "./actions.ts"
 import { DEFAULT_PANEL_WIDTH, DEFAULT_CANDIDATE_HEIGHT } from "./keyboard.ts"
 import { isListCell } from "./layout.ts"
@@ -41,11 +41,6 @@ export type PreviewItem = {
 /** Styles whose PRESS_ANIM plays when the key is pressed. */
 export function keyAnimationStyles(key: PreviewItem, panelStyle?: string): string[] {
   return [...new Set([key.animStyle, key.backAnimStyle, key.foreAnimStyle, ...key.foreAnimStyles, key.pressStyle, panelStyle].filter((style): style is string => Boolean(style)))]
-}
-
-/** Empty foreground animation slots still occupy a layer; 0 explicitly prevents first-layer fallback. */
-function foregroundAnimationStyles(value: string | undefined): string[] {
-  return value ? value.split(",").map((token) => token.trim() || "0") : []
 }
 
 export function isLayeredKey(item: PreviewItem): boolean {
@@ -120,7 +115,7 @@ export function effectivePreviewItem(
   const down = value("DOWN") ?? (centerValue === undefined ? item.down : center)
   const foreStyles = foreStyle === undefined
     ? item.foreStyles
-    : foreStyle.split(",").map((token) => token.trim()).filter(Boolean)
+    : layerSlots(foreStyle)
   return {
     ...item,
     show: value("SHOW") ?? item.show,
@@ -140,7 +135,7 @@ export function effectivePreviewItem(
       : foreOffset.split(";").map(parseOffset),
     positionTypes: positionType === undefined
       ? item.positionTypes
-      : positionType.split(",").map((token) => token.trim()).filter(Boolean),
+      : layerSlots(positionType),
     animStyle: animStyle ?? item.animStyle,
     pressStyle: value("PRESS_STYLE") ?? item.pressStyle,
     backAnimStyle: backAnimStyle ?? item.backAnimStyle,
@@ -149,7 +144,7 @@ export function effectivePreviewItem(
       : foreAnimStyle.split(",")[0],
     foreAnimStyles: foreAnimStyle === undefined
       ? item.foreAnimStyles
-      : foregroundAnimationStyles(foreAnimStyle),
+      : layerSlots(foreAnimStyle),
   }
 }
 
@@ -374,7 +369,7 @@ function itemFromSection(document: IniDocument, section: string): PreviewItem | 
   // foreground for the whole candidate bar.
   const foreStyles = section === "CAND"
     ? []
-    : value("FORE_STYLE").split(",").map((token) => token.trim()).filter(Boolean)
+    : layerSlots(value("FORE_STYLE"))
   const center = value("CENTER") || value("KEY")
   const down = value("DOWN") || center
   return {
@@ -397,13 +392,13 @@ function itemFromSection(document: IniDocument, section: string): PreviewItem | 
     foreStyle: foreStyles[0] ?? "",
     foreStyles,
     foreOffsets: value("FORE_OFFSET").split(";").map(parseOffset),
-    positionTypes: value("POS_TYPE").split(",").map((token) => token.trim()).filter(Boolean),
+    positionTypes: layerSlots(value("POS_TYPE")),
     statStyle: value("STAT_STYLE"),
     animStyle: value("ANIM_STYLE"),
     pressStyle: value("PRESS_STYLE"),
     backAnimStyle: value("BACK_ANIM_STYLE"),
     foreAnimStyle: value("FORE_ANIM_STYLE").split(",")[0],
-    foreAnimStyles: foregroundAnimationStyles(value("FORE_ANIM_STYLE")),
+    foreAnimStyles: layerSlots(value("FORE_ANIM_STYLE")),
   }
 }
 
@@ -435,7 +430,7 @@ function listItems(document: IniDocument, defaults: IniDocument | undefined, and
   const foreground = value("FORE_STYLE")
   // Android uses the general LIST text style when the layout leaves FORE_STYLE empty.
   const foreStyle = android && !foreground?.trim() ? defaults?.get("LIST", "FORE_STYLE") : foreground
-  const foreStyles = foreStyle?.split(",").map((token) => token.trim()).filter(Boolean) ?? []
+  const foreStyles = layerSlots(foreStyle)
   // 固定列表即使没有文字也画出格子；整个 LIST 仍是唯一可选中对象。
   const visibleCount = Math.min(count, type === "0" ? 256 : names.length)
   const cells: PreviewItem[] = Array.from({ length: visibleCount }, (_, index) => ({
@@ -551,9 +546,15 @@ export function previewItems(
     ? document.sections().filter((section) => /^ICON\d+$/.test(section) && !real.some((item) => item.section === section))
     : document.sections().filter((section) => /^(CAND|SWITCH|PANEL|LIST|MORE|ICON\d+)$/.test(section))
 
-  // Calculate the width occupied by left and right toolbar icons
+  // 未写候选栏区域时，从两侧图标估算可用宽度。gen.ini 的 VIEW_RECT 就是栏的矩形。
   let leftIconWidth = 0, rightIconWidth = 0
-  for (const section of sections) {
+  const inheritedBar = parseRect(defaults?.get("CAND", "VIEW_RECT"))
+  // real 里已有带 VIEW_RECT 的图标时，没有自己区域的 CAND 不会进入 sections，仍要补上 gen.ini 的栏。
+  const candMissing = Boolean(
+    inheritedBar && document.hasSection("CAND") &&
+    !real.some((item) => item.section === "CAND") && !sections.includes("CAND"),
+  )
+  for (const section of inheritedBar ? [] : sections) {
     if (!/^ICON\d+$/.test(section)) continue
     const size = document.get(section, "SIZE")?.split(",").map(Number)
     const anchor = Number(document.get(section, "ANCHOR_TYPE"))
@@ -564,37 +565,38 @@ export function previewItems(
     else if (xAnchor === 3) rightIconWidth = Math.max(rightIconWidth, size[0])
   }
 
-  return [...real, ...sections.flatMap((section) => {
+  const fallback = (candMissing ? ["CAND", ...sections] : sections).flatMap((section) => {
     if (!persistVisible(document.get(section, "PERSIST"), persistentOnly)) return []
     const backStyle = document.get(section, "BACK_STYLE")?.split(",")[0] ?? ""
     // CAND.FORE_STYLE styles runtime candidate words; it is not a static
     // foreground for the whole candidate bar.
     const foreStyles = section === "CAND"
       ? []
-      : document.get(section, "FORE_STYLE")?.split(",").map((token) => token.trim()).filter(Boolean) ?? []
+      : layerSlots(document.get(section, "FORE_STYLE"))
     const foreStyle = foreStyles[0] ?? ""
     if (
       section !== "CAND" &&
       (!document.get(section, "SIZE") || (!/^ICON\d+$/i.test(section) && !backStyle && !foreStyle))
     ) return []
     const size = document.get(section, "SIZE")?.split(",").map(Number)
-    // For CAND, subtract left and right icon widths to get the actual candidate bar display width
-    const width = section === "CAND" ? Math.max(0, panelWidth - leftIconWidth - rightIconWidth) : size?.[0] ?? 0
-    const height = section === "CAND" ? panelHeight : size?.[1] ?? 0
+    const width = section === "CAND"
+      ? (inheritedBar?.width ?? Math.max(0, panelWidth - leftIconWidth - rightIconWidth))
+      : size?.[0] ?? 0
+    const height = section === "CAND" ? (inheritedBar?.height ?? panelHeight) : size?.[1] ?? 0
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return []
     const position = document.get(section, "POS")?.split(",").map(Number) ?? [0, 0]
     const anchor = Number(document.get(section, "ANCHOR_TYPE"))
     const xAnchor = ((anchor - 1) % 3) + 1
     const yAnchor = Math.ceil(anchor / 3)
     const x = section === "CAND"
-      ? 0
+      ? (inheritedBar?.x ?? 0)
       : xAnchor === 2
         ? panelWidth / 2 + (position[0] || 0)
         : xAnchor === 3
           ? panelWidth + (position[0] || 0)
           : position[0] || 0
     const y = section === "CAND"
-      ? 0
+      ? (inheritedBar?.y ?? 0)
       : yAnchor === 2
         ? panelHeight / 2 + (position[1] || 0)
         : yAnchor === 3
@@ -629,16 +631,20 @@ export function previewItems(
       highlightBackStyle: value("HL_BACK_STYLE").split(",")[0] || undefined,
       foreStyle,
       foreStyles,
-      foreOffsets: [],
-      positionTypes: document.get(section, "POS_TYPE")?.split(",").map((token) => token.trim()).filter(Boolean) ?? [],
+      foreOffsets: value("FORE_OFFSET").split(";").map(parseOffset),
+      positionTypes: layerSlots(document.get(section, "POS_TYPE")),
       statStyle: value("STAT_STYLE"),
       animStyle: value("ANIM_STYLE"),
       pressStyle: value("PRESS_STYLE"),
       backAnimStyle: value("BACK_ANIM_STYLE"),
       foreAnimStyle: value("FORE_ANIM_STYLE").split(",")[0],
-      foreAnimStyles: foregroundAnimationStyles(value("FORE_ANIM_STYLE")),
+      foreAnimStyles: layerSlots(value("FORE_ANIM_STYLE")),
     }]
-  }), ...list]
+  })
+  // 补出来的栏放在图标前面，避免整栏盖住已经有 VIEW_RECT 的图标。
+  const bar = candMissing ? fallback.filter((item) => item.section === "CAND") : []
+  const rest = candMissing ? fallback.filter((item) => item.section !== "CAND") : fallback
+  return [...bar, ...real, ...rest, ...list]
 }
 
 export function previewContentVerticalBounds(
