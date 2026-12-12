@@ -1,27 +1,27 @@
 # KeySkin Implicit Invariants: Formal Proofs & Counterexample Audit
 
 **Scope**: Critical non-UI subsystems of KeySkin (`src/` TypeScript codecs, parsers, geometry, state/security modules, and `src-tauri/src/` native path security).
-**Audited**: **46** load-bearing implicit invariants — **33 PROVEN** (**19 originally PROVEN + 14 High-severity FIXED & PROVEN**), **0 High-severity REFUTED**, **13 Medium-severity REFUTED** with minimal executable counterexamples verified live against the codebase.
+**Audited**: **46** load-bearing implicit invariants — **46 PROVEN** (**19 originally PROVEN + 14 High-severity FIXED & PROVEN + 13 Medium-severity FIXED & PROVEN**), **0 REFUTED**.
 
 ## Verification Artifacts
 
 | Artifact | Purpose | Command |
 |---|---|---|
-| `tests/invariants-parsers.test.mjs` | Bounded exhaustive checks & documented counterexamples (Subsystem 1: 14 invariants) | `node --test tests/invariants-parsers.test.mjs` |
-| `tests/invariants-codecs.test.mjs` | Bounded exhaustive checks & documented counterexamples (Subsystem 2: 14 invariants) | `node --test tests/invariants-codecs.test.mjs` |
-| `tests/invariants-geometry.test.mjs` | Bounded exhaustive checks & documented counterexamples (Subsystem 3: 8 invariants) | `node --test tests/invariants-geometry.test.mjs` |
-| `tests/invariants-state-security.test.mjs` | Bounded exhaustive checks & documented counterexamples (Subsystem 4: 10 invariants) | `node --test tests/invariants-state-security.test.mjs` |
-| `scripts/repro-invariants.mjs` | Standalone live reproducer for the 27 originally refuted invariants (14/14 High now `[HELD]`, 13/13 Medium `[REFUTED]`; `--strict` exits 1 on violation) | `node scripts/repro-invariants.mjs` |
+| `tests/invariants-parsers.test.mjs` | Bounded exhaustive & fixed-invariant checks (Subsystem 1: 14 invariants) | `node --test tests/invariants-parsers.test.mjs` |
+| `tests/invariants-codecs.test.mjs` | Bounded exhaustive & fixed-invariant checks (Subsystem 2: 14 invariants) | `node --test tests/invariants-codecs.test.mjs` |
+| `tests/invariants-geometry.test.mjs` | Bounded exhaustive & fixed-invariant checks (Subsystem 3: 8 invariants) | `node --test tests/invariants-geometry.test.mjs` |
+| `tests/invariants-state-security.test.mjs` | Bounded exhaustive & fixed-invariant checks (Subsystem 4: 10 invariants) | `node --test tests/invariants-state-security.test.mjs` |
+| `scripts/repro-invariants.mjs` | Standalone live regression harness for all 27 originally refuted invariants (all 27/27 now `[HELD]`; `--strict` exits 0) | `node scripts/repro-invariants.mjs --strict` |
 
 ## Executive Summary
 
 | Subsystem | Audited | Proven (Orig + Fixed) | Refuted | Remaining Refutations |
 |---|---:|---:|---:|---:|
-| 1. Parsers & Serializers | 14 | 11 (5 + 6) | 3 | 0 High, 3 Medium (`INV-P06`, `P07`, `P13`) |
-| 2. Binary Codecs & Converters | 14 | 10 (6 + 4) | 4 | 0 High, 4 Medium (`INV-C10`, `C11`, `C13`, `C14`) |
-| 3. Geometry, Atlas & Slice Math | 8 | 4 (4 + 0) | 4 | 0 High, 4 Medium (`INV-G05`–`G08`) |
-| 4. State Machines, History & Security | 10 | 8 (4 + 4) | 2 | 0 High, 2 Medium (`INV-S08`, `S10`) |
-| **Total** | **46** | **33 (19 + 14)** | **13** | **0 High, 13 Medium** |
+| 1. Parsers & Serializers | 14 | 14 (5 + 9) | 0 | None (0 High, 0 Medium) |
+| 2. Binary Codecs & Converters | 14 | 14 (6 + 8) | 0 | None (0 High, 0 Medium) |
+| 3. Geometry, Atlas & Slice Math | 8 | 8 (4 + 4) | 0 | None (0 High, 0 Medium) |
+| 4. State Machines, History & Security | 10 | 10 (4 + 6) | 0 | None (0 High, 0 Medium) |
+| **Total** | **46** | **46 (19 + 27)** | **0** | **0 High, 0 Medium** |
 
 ### High-Severity Counterexamples (All 14 Fixed & Proven)
 1. **`INV-P11` [FIXED] (`src/skin-zip-repair.ts:213-234`)**: `normalizeArchive` previously read ZIP64 extra-field values without checking `content + size <= end`; now bounds-checked across `zip64Values` and all central/local header repair loops.
@@ -99,8 +99,8 @@
 
 ---
 
-### INV-P06 — Asymmetric `IniDocument.remove` Postcondition **[REFUTED — Medium]**
-- **Location**: `src/ini.ts:147-155`
+### INV-P06 — Asymmetric `IniDocument.remove` Postcondition **[FIXED & PROVEN — Medium]**
+- **Location**: `src/ini.ts`
 - **Invariant Claimed**: If `doc.remove(section, key)` returns `true`, then `doc.get(section, key) === undefined`.
 - **Counterexample**:
   ```js
@@ -110,9 +110,10 @@
   ```
 - **Root Cause**: Line 151–153 filters all matching lines when `duplicateKeys === "last"`, but only splices the single first matching line when `duplicateKeys === "first"`.
 - **Suggested Fix**: Filter all lines matching `candidate.section === section && candidate.key === key` in both modes (or expose an explicit `removeAll`).
+- **[FIXED]**: `IniDocument.remove()` now deletes every matching `(section, key)` line in both `"first"` and `"last"` modes while maintaining the section-keyed index in sync (`src/ini.ts`), guaranteeing `doc.remove(s, k) === true => doc.get(s, k) === undefined`.
 
-### INV-P07 — Cross-Section/Key Index Isolation in `IniDocument` **[REFUTED — Medium]**
-- **Location**: `src/ini.ts:24, 56-66`
+### INV-P07 — Cross-Section/Key Index Isolation in `IniDocument` **[FIXED & PROVEN — Medium]**
+- **Location**: `src/ini.ts`
 - **Invariant Claimed**: Distinct `(section, key)` pairs map to distinct entries in `IniDocument.index`.
 - **Counterexample**:
   ```js
@@ -121,6 +122,7 @@
   ```
 - **Root Cause**: `entryId(section, key) = `${section}\0${key}`` is non-injective when section or key contains NUL (`\0`).
 - **Suggested Fix**: Use a two-level `Map<string, Map<string, Line>>` keyed first by `section`, then by `key`.
+- **[FIXED]**: Replaced flat `${section}\0${key}` index strings with a collision-free two-level per-section `Map<string, Map<string, ...>>` index while preserving copy-on-write caching (`src/ini.ts`).
 
 ### INV-P08 — INI `set()` Re-Parse Round-Trip Integrity **[FIXED & PROVEN — High]**
 - **Location**: `src/ini.ts:168-194, 323-326, 508-514`
@@ -180,12 +182,13 @@
 - **Suggested Fix**: Compute `crc32(data)` after inflating/slicing and compare against the header CRC-32 (skipping only when known broken-packer decoy flags apply, or warning explicitly).
 - **[FIXED]**: `unpackArchiveSync` now verifies `crc32(data) === expectedCrc` (skipping only data-descriptor entries with zeroed CRC) and rethrows CRC failures without falling back to `Unzip` (`src/skin-zip.ts:671-683`); `indexSkinFiles` lazy `read()` likewise verifies `crc32(data) === expectedCrc` (`src/skin-file-index.ts:36, 51`).
 
-### INV-P13 — Sync vs Async `SkinArchive` Open Equivalence **[REFUTED — Medium]**
-- **Location**: `src/skin.ts:262-310`, `src/skin-zip.ts:652-678, 782-797`
+### INV-P13 — Sync vs Async `SkinArchive` Open Equivalence **[FIXED & PROVEN — Medium]**
+- **Location**: `src/skin-zip.ts:675-682, 731-736`
 - **Invariant Claimed**: `SkinArchive.open(bytes)` and `await SkinArchive.openAsync(bytes)` extract the same set of files for any archive.
 - **Counterexample**: Set EOCD `diskEntries = 0, totalEntries = 0` on a valid 2-file ZIP. `SkinArchive.open(forged).names()` returns `[]`, whereas `(await SkinArchive.openAsync(forged)).names()` returns `['Info.txt', 'light/skin/port/gen.ini']`.
 - **Root Cause**: In `unpackArchiveSync` (`src/skin-zip.ts:655-678`), `parseZip` succeeds with `entries = []` and returns `{}` immediately without falling back to local-header streaming; in `unpackArchive` (`src/skin-zip.ts:791`), `Object.keys(unpacked).length === 0` triggers fallback to `unzipWithProgress`.
 - **Suggested Fix**: In `unpackArchiveSync`, fall through to the streaming `Unzip` fallback when `zip.entries.length === 0` and `bytes.length > 22`.
+- **[FIXED]**: `unpackArchiveSync` (`src/skin-zip.ts:679, 734`) now returns early only when `zip.entries.length > 0 || input.length <= 22`, otherwise falling through to streaming local-header extraction while preserving legitimate empty ZIPs and CRC-32 validation.
 
 ### INV-P14 — `SkinArchive` Canonical-to-Raw Injectivity & `names() ⇔ hasFile()` Coherence **[FIXED & PROVEN — High]**
 - **Location**: `src/skin.ts:155-182, 229, 252-261, 437-505`
@@ -301,20 +304,22 @@
 - **Suggested Fix**: Use `BigInt.asUintN(64, BigInt(Math.trunc(value)))` for negative values (rejecting non-finite/out-of-int64 inputs), and validate `0 <= key < 1_000_000` (or allocate non-overlapping IDs dynamically).
 - **[FIXED]**: `encodeVarint` (`src/bda-encode.ts:69-72`) rejects non-finite/unsafe integers with `RangeError` and encodes negative values via `BigInt.asUintN(64, BigInt(int))`, paired with `BigInt.asIntN(64, big)` in `readProtoVarint` (`src/bda-decode.ts:24`). `bdaStyleID`/`bdaStyleRef` (`src/bda.ts:295-326`) preserve `[1_000_000..3_999_999]` for `key ∈ [0, 999_999]` (disjoint from `SOUND_STYLE_BASE = 4_000_000`), bijectively encode `key >= 1_000_000` at `>= 10_000_000` via stride-3 residue encoding, and reject invalid keys with `RangeError`.
 
-### INV-C10 — GIF Palette Coverage on Sparse Canvases **[REFUTED — Medium]**
-- **Location**: `src/gif-encode.ts:16-28`
+### INV-C10 — GIF Palette Coverage on Sparse Canvases **[FIXED & PROVEN — Medium]**
+- **Location**: `src/gif-encode.ts:45-68`
 - **Invariant Claimed**: Any opaque color present in a frame is represented (within quantization tolerance) in the encoded GIF palette.
 - **Counterexample**: On a `256×256` transparent canvas with a single bright red pixel `(255, 0, 0, 255)` at pixel index 1, `encodeAnimatedGif` produces a GIF whose decoded pixel at index 1 is `(0, 0, 0, 255)` (pure black).
 - **Root Cause**: Line 21 sets `step = Math.max(1, Math.floor((width * height) / 16384)) = 4`, sampling only `i ≡ 0 (mod 4)`. Pixels at non-zero residues are never observed, leaving `counts` empty and `palette` all zeros.
 - **Suggested Fix**: If subsampled `counts.size === 0` (or below a small threshold), perform a fallback full scan (`step = 1`).
+- **[FIXED]**: `quantizePalette` (`src/gif-encode.ts:48-66`) tracks whether coarse subsampling ran and performs a full `step = 1` pass whenever `unique === 0 && coarse`, ensuring sparse opaque pixels are never dropped while keeping normal frames fast.
 
-### INV-C11 — AIFF Sign-Bit Validation & PCM16 Transcoding Bias **[REFUTED — Medium]**
-- **Location**: `src/sounds.ts:37-39, 112, 146`
+### INV-C11 — AIFF Sign-Bit Validation & PCM16 Transcoding Bias **[FIXED & PROVEN — Medium]**
+- **Location**: `src/sounds.ts:37-40, 90-99`
 - **Invariant Claimed**: (a) `decodeAiffPcm` rejects negative 80-bit extended IEEE sample rates; (b) `AIFF PCM16 → WAV PCM16` is lossless.
 - **Counterexample**:
   - Setting bit 15 of the AIFF COMM sample-rate exponent (`0x8000 | ...`) still decodes `sampleRate = 44100`.
   - Round-tripping PCM16 sample `+100` through `soundAsWav(aiff)` yields `+99` (`decodeWav` produces `100/32768`, `encodeWavPcm16` computes `100/32768 * 32767 = 99.9969...`, and `DataView.setInt16` truncates to `99`).
 - **Suggested Fix**: Reject `(bytes[start + 8] & 0x80) !== 0` in `decodeAiffPcm`; use `Math.round(sample * 0x8000)` clamped to `[-0x8000, 0x7fff]` in `encodeAiffPcm16` and `encodeWavPcm16`.
+- **[FIXED]**: `decodeAiffPcm` (`src/sounds.ts:38`) now throws on `(bytes[start + 8] & 0x80) !== 0`, and shared `writePcm16` (`src/sounds.ts:93-97`) scales by `Math.round(sample * 0x8000)` clamped to `[-0x8000, 0x7fff]`, making `PCM16 → float → PCM16` exact.
 
 ### INV-C12 — Strict Weak Ordering of `comparePalmDirectoryPaths` **[FIXED & PROVEN — High]**
 - **Location**: `src/palm/palm-vfs.ts:66-95`
@@ -329,8 +334,8 @@
 - **Suggested Fix**: Replace `return 0` at line 89 with `return a.length - b.length` (and similarly tie-break `a.bytes.length - b.bytes.length` at line 74).
 - **[FIXED]**: `comparePalmDirectoryNames` now tie-breaks by `a.bytes.length` vs `b.bytes.length` (`src/palm/palm-vfs.ts:74`), and `comparePalmDirectoryPaths` splits via `palmPathSegments` and tie-breaks prefix paths by `a.length` vs `b.length` (`src/palm/palm-vfs.ts:77-95`), restoring strict weak ordering while preserving APFS directory order.
 
-### INV-C13 — Finite Output Invariant of Palm INI Geometry/Rate Parsers **[REFUTED — Medium]**
-- **Location**: `src/palm/palm-ini.ts:65-71, 239-261`
+### INV-C13 — Finite Output Invariant of Palm INI Geometry/Rate Parsers **[FIXED & PROVEN — Medium]**
+- **Location**: `src/palm/palm-ini.ts:102-132, 245-266`
 - **Invariant Claimed**: `toPlaySpeedRates` and `toRectFromCorners` return only finite numbers (or `undefined`).
 - **Counterexample**:
   ```js
@@ -339,15 +344,17 @@
   ```
 - **Root Cause**: `toDouble("inf")` explicitly returns `Infinity` (`line 67`), which satisfies `rate > 0` in `toPlaySpeedRates` and produces `Infinity - Infinity = NaN` in `toRectFromCorners`.
 - **Suggested Fix**: Check `Number.isFinite` in `toPlaySpeedRates`, `toRect`, `toRectFromCorners`, `toPoint`, and `toInsets`.
+- **[FIXED]**: `toPoint`, `toRect`, `toInsets`, `toRectFromCorners` (including `width`/`height` differences), and `toPlaySpeedRates` (`src/palm/palm-ini.ts:105, 116, 128, 248-253, 265`) now require `Number.isFinite`, returning `undefined` for non-finite inputs.
 
-### INV-C14 — SSIM `[0, 1]` Range & Small-Image Sensitivity **[REFUTED — Medium]**
-- **Location**: `src/xunfei/xunfei-diff.ts:27, 168, 170-242`
+### INV-C14 — SSIM `[0, 1]` Range & Small-Image Sensitivity **[FIXED & PROVEN — Medium]**
+- **Location**: `src/xunfei/xunfei-diff.ts:141-196`
 - **Invariant Claimed**: `compareScreenshots` returns `ssim ∈ [0, 1]`, with `ssim < 1` for completely different images.
 - **Counterexample**:
   - 20×20 inverted checkerboard (`expected` 0/255 vs `actual` 255/0): `ssim = -0.9963 < 0`.
   - 11×11 solid black vs solid white: `similarity = 0`, `mse = 65025`, yet `ssim = 1`!
 - **Root Cause**: (a) Negative covariance makes `(2*covar + C2) < 0` without clamping to `[0, 1]`. (b) Line 182–183 uses strict `< height - SSIM_WINDOW` (instead of `<=`), so `width <= 11 || height <= 11` runs 0 windows and returns fallback `1` at line 190.
 - **Suggested Fix**: Use `<= height - win` with `win = Math.min(SSIM_WINDOW, width, height)`, and clamp SSIM to `[0, 1]` (or document `[-1, 1]`).
+- **[FIXED]**: `calculateSSIM` (`src/xunfei/xunfei-diff.ts:144-195`) now uses adaptive window `win = Math.min(SSIM_WINDOW, width, height)`, inclusive loop bounds `<= height - win` / `<= width - win`, and clamps the returned SSIM to `[0, 1]`.
 
 ---
 
@@ -387,8 +394,8 @@
 
 ---
 
-### INV-G05 — Well-Formed Non-Negative `tileRect` Dimensions **[REFUTED — Medium]**
-- **Location**: `src/tiles.ts:40-45`, `src/atlas.ts:506-517`
+### INV-G05 — Well-Formed Non-Negative `tileRect` Dimensions **[FIXED & PROVEN — Medium]**
+- **Location**: `src/tiles.ts:68-81`
 - **Invariant Claimed**: `tileRect` rejects missing numeric fields and negative width/height.
 - **Counterexample**:
   ```js
@@ -397,27 +404,31 @@
   ```
 - **Root Cause**: `Number("") === 0` (finite), and `tileRect` never checks `part.trim() !== ""` or `w > 0 && h > 0`.
 - **Suggested Fix**: Reject empty parts (`!part.trim()`) and require `parsed[2] >= 0 && parsed[3] >= 0` (or `> 0` for `SOURCE_RECT`).
+- **[FIXED]**: `tileRect` (`src/tiles.ts:68-81`) now rejects empty/whitespace-only parts and negative width/height (`parsed[2] < 0 || parsed[3] < 0`) in both iOS and Android modes.
 
-### INV-G06 — Full-Panel Predicate Consistency **[REFUTED — Medium]**
-- **Location**: `src/preview-items.ts:177-185, 650-663`
+### INV-G06 — Full-Panel Predicate Consistency **[FIXED & PROVEN — Medium]**
+- **Location**: `src/preview-items.ts:177-185, 675-688`
 - **Invariant Claimed**: `previewContentVerticalBounds` uses the same full-panel definition as `isFullPanelPreviewItem`.
 - **Counterexample**: For `item = { rect: { x: -10, y: -5, width: 100, height: 100 } }` on a `100×100` panel: `isFullPanelPreviewItem(item, 100, 100)` is `false` (right edge is `90 < 100`, bottom is `95 < 100`), yet `previewContentVerticalBounds([item], 100, 100)` filters `item` out as full-panel and returns `{ top: 0, height: 100 }` instead of `{ top: 0, height: 95 }`.
 - **Root Cause**: Line 657 tests `rect.width >= panelWidth && rect.height >= panelHeight` instead of `isFullPanelPreviewItem({ rect }, panelWidth, panelHeight)`.
 - **Suggested Fix**: Reuse `isFullPanelPreviewItem` at `src/preview-items.ts:657`.
+- **[FIXED]**: `previewContentVerticalBounds` (`src/preview-items.ts:675-688`) now delegates directly to `!isFullPanelPreviewItem(item, panelWidth, panelHeight)`.
 
-### INV-G07 — Finite List Bar Dimensions in `previewItems` **[REFUTED — Medium]**
-- **Location**: `src/preview-items.ts:420-471`
+### INV-G07 — Finite List Bar Dimensions in `previewItems` **[FIXED & PROVEN — Medium]**
+- **Location**: `src/preview-items.ts:437-487`
 - **Invariant Claimed**: Every `PreviewItem` returned by `previewItems` has finite `rect` coordinates and dimensions.
 - **Counterexample**: `IniDocument.parse("[LIST]\nTYPE=0\nCELL_SIZE=10,10\nPOS=0,0\nLIST_NUM=1e308\nLIST_ORDER=1\n")` yields `items[0].rect.width === Infinity`.
 - **Root Cause**: Line 435 caps `visibleCount` at `256`, but line 469 multiplies `cell[0] * count` using uncapped `count`.
 - **Suggested Fix**: Cap `count` (or validate `Number.isInteger(count) && count <= 256` / check `Number.isFinite(barWidth)`).
+- **[FIXED]**: `listItems` (`src/preview-items.ts:439-448`) caps `barCount = Math.min(count, 256)` and rejects non-finite bar or cell extents; `paddedRect` (`src/preview-items.ts:325-339`) also clamps `left`/`top` into `[0, rect.width]`/`[0, rect.height]` and `right`/`bottom >= 0` so padded rectangles always stay contained inside `rect`.
 
-### INV-G08 — Finite Offset Serialization in `baiduOffsetWriter` **[REFUTED — Medium]**
-- **Location**: `src/baidu-offsets.ts:16-43`
+### INV-G08 — Finite Offset Serialization in `baiduOffsetWriter` **[FIXED & PROVEN — Medium]**
+- **Location**: `src/baidu-offsets.ts:19-21`
 - **Invariant Claimed**: `baiduOffsetWriter` only writes valid integer `x,y` pairs to `[OFFSETn] POS`.
 - **Counterexample**: Passing `[[NaN, Infinity]]` writes `[OFFSET1]\nPOS=NaN,Infinity` directly into `gen.ini`.
 - **Root Cause**: Line 21 calls `offset.map(Math.round).join(",")` without checking `offset.every(Number.isFinite)`.
 - **Suggested Fix**: Guard `if (!offset || !Number.isFinite(offset[0]) || !Number.isFinite(offset[1])) return`.
+- **[FIXED]**: `baiduOffsetWriter` (`src/baidu-offsets.ts:20`) now skips any offset whose `x` or `y` is non-finite (`!Number.isFinite(offset[0]) || !Number.isFinite(offset[1])`).
 
 ---
 
@@ -491,12 +502,13 @@
 - **Suggested Fix**: Broaden the leading delimiter class to `(^|[\s("'=:,\[{])`.
 - **[FIXED]**: Broadened the leading path delimiter class in `operationLogText` (`src/operations.ts:10`) to `(^|[\s("'=:,;\[{<`@：（【])`, added optional `\\?\` Windows extended-path prefix matching, and excluded `` ` `` from path bodies without affecting `[origin]/...` URLs.
 
-### INV-S08 — Preflight Detection of Non-Numeric `TILE_NUM` / `KEY_NUM` **[REFUTED — Medium]**
-- **Location**: `src/skin-preflight.ts:59-67`
+### INV-S08 — Preflight Detection of Non-Numeric `TILE_NUM` / `KEY_NUM` **[FIXED & PROVEN — Medium]**
+- **Location**: `src/skin-preflight.ts:63-68`
 - **Invariant Claimed**: `inspectSkin` flags invalid non-numeric `TILE_NUM` / `KEY_NUM` declarations regardless of whether section indices are contiguous.
 - **Counterexample**: A `.til` file containing `[GLOBAL]\nTILE_NUM=abc\n[IMG1]\nSOURCE_RECT=0,0,10,10\n[IMG3]\nSOURCE_RECT=0,0,10,10\n` passes `inspectSkin` with `issues = []`.
 - **Root Cause**: When sections are non-contiguous (`!contiguous`), line 64 checks `sections.some(name => Number(name.slice(3)) > Number(count))`. When `count = "abc"`, `Number(count)` is `NaN`, and every `> NaN` comparison evaluates to `false`.
 - **Suggested Fix**: Check `!count || !/^\d+$/.test(count)` before the `Number(count)` comparison in the `!contiguous` branch.
+- **[FIXED]**: `checkIni` (`src/skin-preflight.ts:64`) now checks `!count || !/^\d+$/.test(count)` before comparing section indices in the `!contiguous` branch, flagging non-numeric `TILE_NUM`/`KEY_NUM` unconditionally.
 
 ### INV-S09 — Referential Integrity of `imageRenameChanges` on Duplicate-Key BDS Styles **[FIXED & PROVEN — High]**
 - **Location**: `src/image-rename.ts:8-51, 114-121`
@@ -512,8 +524,9 @@
 - **Suggested Fix**: Use `archive.readIni(config, before)` (or update all matching duplicate lines directly when renaming).
 - **[FIXED]**: Replaced `IniDocument` parse/set in `imageRenameChanges` with in-place `renameIniReferences` (`src/image-rename.ts:9-51, 114-121`), preserving line endings, whitespace, comments, and section gating while updating every matching duplicate key declaration without corrupting unrelated entries.
 
-### INV-S10 — Cross-Layer Archive File-Count Cap Coherence **[REFUTED — Medium]**
-- **Location**: `src/skin-zip.ts:4` vs `src-tauri/src/lib.rs:62`
+### INV-S10 — Cross-Layer Archive File-Count Cap Coherence **[FIXED & PROVEN — Medium]**
+- **Location**: `src/skin-zip.ts:4` vs `src-tauri/src/lib.rs:62-63`
 - **Invariant Claimed**: Any skin archive accepted by the TypeScript frontend (`SkinArchive`) fits within the Rust backend's source-workspace file limit.
 - **Counterexample**: `src/skin-zip.ts:4` defines `MAX_FILES = 5_000`, whereas `src-tauri/src/lib.rs:62` defines `MAX_SOURCE_FILES: usize = 4096`. Any skin containing 4,097–5,000 files opens in `SkinArchive` but is rejected by Rust `write_source_files` / `sync_source_files` (`皮肤源码文件超过 4096 个`).
 - **Suggested Fix**: Align `MAX_FILES` (TS) and `MAX_SOURCE_FILES` (Rust) to a single documented constant (e.g., `5000` in both, or `4096` in both).
+- **[FIXED]**: Aligned `MAX_SOURCE_FILES` in `src-tauri/src/lib.rs:63` to `5000` matching `MAX_FILES = 5_000` in `src/skin-zip.ts:4`.

@@ -202,10 +202,15 @@ const cases = [
     return { violated: px[0] === 0, expected: [255, 0, 0, 255], actual: px }
   }],
   ['INV-C11', 'Medium', 'decodeAiffPcm rejects negative sampleRate and soundAsWav avoids -1 LSB bias', async () => {
-    const negRate = decodeAiffPcm(makeAiff({ signBit: true })).sampleRate
+    let negRate = 'threw'
+    try {
+      negRate = decodeAiffPcm(makeAiff({ signBit: true })).sampleRate
+    } catch {
+      negRate = 'threw'
+    }
     const wav = await soundAsWav(makeAiff({ signBit: false, sample: 100 }))
     const roundTrip = decodeWav(wav).channelData[0][0] * 32768
-    return { violated: negRate > 0 || roundTrip !== 100, expected: { negRate: 'throws', roundTrip: 100 }, actual: { negRate, roundTrip } }
+    return { violated: negRate !== 'threw' || roundTrip !== 100, expected: { negRate: 'threw', roundTrip: 100 }, actual: { negRate, roundTrip } }
   }],
   ['INV-C12', 'High', 'comparePalmDirectoryPaths satisfies strict weak ordering (transitivity of equivalence)', () => {
     const c1 = comparePalmDirectoryPaths('a/b', 'a')
@@ -217,7 +222,7 @@ const cases = [
     const rates = toPlaySpeedRates('inf,1,1')
     const rect = toRectFromCorners('inf,0,inf,10')
     return {
-      violated: rates?.some((v) => !Number.isFinite(v)) || !Number.isFinite(rect?.[1]?.[0]),
+      violated: Boolean(rates?.some((v) => !Number.isFinite(v))) || (rect !== undefined && !Number.isFinite(rect[1][0])),
       expected: 'undefined for non-finite values',
       actual: { rates, rect: rect?.map((p) => p.map(String)) },
     }

@@ -443,9 +443,8 @@ propertyTest(
 propertyTest(
   'compareScreenshots satisfies reflexivity, symmetry, zero-variance stability, and 3-channel (G/B) SSIM sensitivity',
   fc.record({
-    // Note: w,h >= 12 (strictly > SSIM_WINDOW=11); w===11 or h===11 hits an off-by-one bug in xunfei-diff.ts:182-183 (reported separately).
-    w: fc.integer(12, 20),
-    h: fc.integer(12, 20),
+    w: fc.integer(1, 20),
+    h: fc.integer(1, 20),
     baseR: fc.integer(40, 180),
     baseG: fc.integer(40, 180),
     baseB: fc.integer(40, 180),
@@ -483,7 +482,7 @@ propertyTest(
     assert.equal(ab.mse, ba.mse)
     assert.equal(ab.similarity, ba.similarity)
     assert.ok(Math.abs(ab.ssim - ba.ssim) <= 1e-4)
-    assert.ok(Number.isFinite(ab.ssim) && ab.ssim >= -1 && ab.ssim < 1, `G/B-only change must reduce SSIM < 1, got ${ab.ssim}`)
+    assert.ok(Number.isFinite(ab.ssim) && ab.ssim >= 0 && ab.ssim < 1, `G/B-only change must reduce SSIM < 1, got ${ab.ssim}`)
     assert.ok(ab.diffPixelCount > 0, 'G/B-only change exceeding tolerance must increase diffPixelCount > 0')
   },
   { runs: 40, sync: true, family: 'XUNFEI-DIFF-22', commits: XUNFEI_DIFF_COMMITS },
