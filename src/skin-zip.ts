@@ -634,9 +634,7 @@ async function unzipWithProgress(
   return result
 }
 
-/**
- * 同步解包并实时限制总文件数与解压总大小，防止篡改头大小的 deflate bomb 撑爆内存。
- */
+/** 同步解包时限制文件数与解压总大小，防止伪造大小的 deflate bomb 撑爆内存。 */
 export function unpackArchiveSync(input: Uint8Array): Record<string, Uint8Array> {
   let parseError: unknown
   try {
@@ -677,7 +675,8 @@ export function unpackArchiveSync(input: Uint8Array): Record<string, Uint8Array>
       if (total > MAX_UNPACKED_BYTES) throw new Error("皮肤解压后超过 256 MB")
       files[entry.name] = data
     }
-    return files
+    // EOCD 条目数可能被清零，除最小空包外仍需检查本地文件头。
+    if (zip.entries.length || input.length <= 22) return files
   } catch (error) {
     if (error instanceof Error && /^(?:皮肤包含|皮肤解压后超过|皮肤文件校验失败)/.test(error.message)) throw error
     parseError = error
@@ -732,7 +731,7 @@ export function unpackArchiveSync(input: Uint8Array): Record<string, Uint8Array>
     if (!failure) failure = error
   }
   if (failure) throw failure
-  if (discovered === 0) throw parseError instanceof Error ? parseError : new Error("无效的 ZIP 数据")
+  if (discovered === 0 && parseError !== undefined) throw parseError
   return files
 }
 

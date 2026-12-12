@@ -61,7 +61,9 @@ function checkIni(text: string, legacy: boolean, path: string, canWrite: boolean
   if (!sections.length || sections.includes(`${prefix}0`) || (!tile && count === undefined)) return normalized
   const contiguous = sections.every((_, i) => document.hasSection(`${prefix}${i + 1}`))
   if (!contiguous) {
-    if (count !== undefined && sections.some(name => Number(name.slice(3)) > Number(count))) add(`配置：${key} 未覆盖现有编号，需手动核对`)
+    if (!count || !/^\d+$/.test(count) || sections.some(name => Number(name.slice(3)) > Number(count))) {
+      add(`配置：${key} 未覆盖现有编号，需手动核对`)
+    }
     return normalized
   }
   if (count && /^\d+$/.test(count) && Number(count) === sections.length) return normalized

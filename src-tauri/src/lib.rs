@@ -59,7 +59,8 @@ static RELEASE_PAGE_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
 
 const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_SOURCE_BYTES: usize = 256 * 1024 * 1024;
-const MAX_SOURCE_FILES: usize = 4096;
+// Keep in sync with MAX_FILES in src/skin-zip.ts.
+const MAX_SOURCE_FILES: usize = 5000;
 const SOURCE_MARKER: &str = ".keyskin-source";
 const SOURCE_MARKER_CONTENT: &[u8] = b"KeySkin source workspace\n";
 const SOURCE_MANIFEST: &str = ".keyskin-files.json";

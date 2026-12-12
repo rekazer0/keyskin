@@ -18,13 +18,15 @@ type SectionBlock = {
   lines: Line[]
 }
 
+type EntryIndex = Map<string, Map<string, Line>>
+
 type ParsedTemplate = {
   blocks: SectionBlock[]
   defaultEnding: string
   sectionList: string[]
   sectionSet: Set<string>
-  indexFirst?: Map<string, Line>
-  indexLast?: Map<string, Line>
+  indexFirst?: EntryIndex
+  indexLast?: EntryIndex
   sectionLines?: Map<string, Line[]>
 }
 
@@ -134,20 +136,36 @@ function parseTemplate(source: string): ParsedTemplate {
 // 只读解析零拷贝且复用索引，首次修改时再克隆，保证各文档互不影响。
 const parseCache = new Map<string, ParsedTemplate>()
 const PARSE_CACHE_LIMIT = 64
-const entryId = (section: string, key: string): string => `${section}\0${key}`
 
-function buildIndex(blocks: SectionBlock[], duplicateKeys: "first" | "last"): Map<string, Line> {
-  const index = new Map<string, Line>()
+function sectionIndex(index: EntryIndex, section: string): Map<string, Line> {
+  let keys = index.get(section)
+  if (!keys) {
+    keys = new Map()
+    index.set(section, keys)
+  }
+  return keys
+}
+
+function buildIndex(blocks: SectionBlock[], duplicateKeys: "first" | "last"): EntryIndex {
+  const index: EntryIndex = new Map()
   for (let b = 0; b < blocks.length; b++) {
-    const lines = blocks[b].lines
+    const { name, lines } = blocks[b]
+    const keys = sectionIndex(index, name)
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i]
-      if (line.key === undefined || line.section === undefined) continue
-      const id = entryId(line.section, line.key)
-      if (duplicateKeys === "last" || !index.has(id)) index.set(id, line)
+      if (line.key === undefined) continue
+      if (duplicateKeys === "last" || !keys.has(line.key)) keys.set(line.key, line)
     }
   }
   return index
+}
+
+function removeKeyLines(lines: Line[], key: string): void {
+  let write = 0
+  for (const line of lines) {
+    if (line.key !== key) lines[write++] = line
+  }
+  lines.length = write
 }
 
 function buildSectionLines(blocks: SectionBlock[]): Map<string, Line[]> {
@@ -204,7 +222,7 @@ export class IniDocument {
   private shared: boolean
   private defaultEnding?: string
   // get/set 每次交互调用数千次，按 段+键 建索引代替线性查找；增删改时原地增量维护。
-  private index?: Map<string, Line>
+  private index?: EntryIndex
   // 样式库对每个段调用 entries(section)，按段分组索引行。
   private sectionLines?: Map<string, Line[]>
   private sectionBlocks?: Map<string, SectionBlock[]>
@@ -304,7 +322,7 @@ export class IniDocument {
         this.index = buildIndex(this.blocks, this.duplicateKeys)
       }
     }
-    return this.index.get(entryId(section, key))
+    return this.index.get(section)?.get(key)
   }
 
   static parse(source: string, duplicateKeys: "first" | "last" = "first"): IniDocument {
@@ -363,7 +381,7 @@ export class IniDocument {
       value,
     }
     lines.splice(insertAt, 0, created)
-    if (this.index) this.index.set(entryId(section, key), created)
+    if (this.index) sectionIndex(this.index, section).set(key, created)
     if (this.sectionLines) {
       if (blocksForSection.length === 1) {
         const list = this.sectionLines.get(section)
@@ -377,63 +395,14 @@ export class IniDocument {
   }
 
   remove(section: string, key: string): boolean {
-    let line = this.lookup(section, key)
-    if (!line) return false
-    if (this.shared) {
-      this.detach()
-      line = this.lookup(section, key)!
-    }
+    if (!this.lookup(section, key)) return false
+    this.detach()
     const blocksForSection = this.getSectionBlocks().get(section)
     if (!blocksForSection) return false
-    const id = entryId(section, key)
-    if (this.duplicateKeys === "last") {
-      for (let b = 0; b < blocksForSection.length; b++) {
-        const lines = blocksForSection[b].lines
-        let write = 0
-        for (let i = 0; i < lines.length; i++) {
-          const candidate = lines[i]
-          if (candidate.section !== section || candidate.key !== key) lines[write++] = candidate
-        }
-        lines.length = write
-      }
-      this.index?.delete(id)
-      if (this.sectionLines) {
-        const list = this.sectionLines.get(section)
-        if (list) this.sectionLines.set(section, list.filter((candidate) => candidate.key !== key))
-      }
-    } else {
-      let removed = false
-      for (let b = 0; b < blocksForSection.length && !removed; b++) {
-        const lines = blocksForSection[b].lines
-        const pos = lines.indexOf(line)
-        if (pos >= 0) {
-          lines.splice(pos, 1)
-          removed = true
-        }
-      }
-      if (this.index) {
-        let replacement: Line | undefined
-        for (let b = 0; b < blocksForSection.length && !replacement; b++) {
-          const lines = blocksForSection[b].lines
-          for (let i = 0; i < lines.length; i++) {
-            const candidate = lines[i]
-            if (candidate.section === section && candidate.key === key) {
-              replacement = candidate
-              break
-            }
-          }
-        }
-        if (replacement) this.index.set(id, replacement)
-        else this.index.delete(id)
-      }
-      if (this.sectionLines) {
-        const list = this.sectionLines.get(section)
-        if (list) {
-          const pos = list.indexOf(line)
-          if (pos >= 0) list.splice(pos, 1)
-        }
-      }
-    }
+    for (const { lines } of blocksForSection) removeKeyLines(lines, key)
+    this.index?.get(section)?.delete(key)
+    const list = this.sectionLines?.get(section)
+    if (list) removeKeyLines(list, key)
     return true
   }
 
@@ -538,6 +507,7 @@ export class IniDocument {
       this.sectionSetCache?.add(section)
       this._sectionVersion++
     }
+    const keys = this.index && sectionIndex(this.index, section)
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i]
       const line: Line = {
@@ -549,10 +519,7 @@ export class IniDocument {
         value: entry.value,
       }
       blockLines.push(line)
-      if (this.index) {
-        const id = entryId(section, entry.key)
-        if (this.duplicateKeys === "last" || !this.index.has(id)) this.index.set(id, line)
-      }
+      if (keys && (this.duplicateKeys === "last" || !keys.has(entry.key))) keys.set(entry.key, line)
       if (this.sectionLines) {
         const lines = this.sectionLines.get(section)
         if (lines) lines.push(line)

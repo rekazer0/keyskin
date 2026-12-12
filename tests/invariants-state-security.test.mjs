@@ -96,7 +96,7 @@ test('INV-S04 [PROVEN]: compactGestureChanges is exact under homogeneous kind pe
 })
 
 // ============================================================================
-// REFUTED INVARIANTS — DOCUMENTED COUNTEREXAMPLES (INV-S05 .. INV-S10)
+// REGRESSION TESTS FOR FIXED INVARIANTS (INV-S05 .. INV-S10)
 // ============================================================================
 
 test('INV-S05 [FIXED]: compactGestureChanges preserves forward and backward replay across mixed text/bytes edits on the same path', () => {
@@ -211,14 +211,20 @@ test('INV-S07 [FIXED]: operationLogText redacts private paths preceded by colons
   assert.equal(operationLogText('commit@https://example.test/src/archive-io.ts:15:3'), 'commit@[origin]/src/archive-io.ts:15:3')
 })
 
-test('INV-S08 [COUNTEREXAMPLE]: inspectSkin misses non-numeric TILE_NUM when IMG sections are non-contiguous', () => {
+test('INV-S08 [FIXED]: inspectSkin flags non-numeric TILE_NUM and KEY_NUM with gaps', () => {
   const zip = zipSync({
     'Info.txt': strToU8('Name=T\nSupportPlatform=A\n'),
-    'port/gen.ini': strToU8('[PANEL]\n'),
+    'port/gen.ini': strToU8('[PANEL]\nKEY_NUM=3e0\n[KEY1]\n[KEY3]\n'),
     'res/a.til': strToU8('[GLOBAL]\nTILE_NUM=abc\n[IMG1]\nSOURCE_RECT=0,0,10,10\n[IMG3]\nSOURCE_RECT=0,0,10,10\n'),
   }, { level: 0 })
   const report = inspectSkin(SkinArchive.open(zip, 'bds'))
-  assert.deepEqual(report.issues, [])
+  assert.equal(report.issues.length, 2)
+  for (const [file, key] of [['res/a.til', 'TILE_NUM'], ['port/gen.ini', 'KEY_NUM']]) {
+    const issue = report.issues.find(issue => issue.location.endsWith(file))
+    assert.ok(issue?.message.includes(key))
+    assert.equal(issue.fixable, false)
+  }
+  assert.deepEqual(report.changes, [])
 })
 
 test('INV-S09 [FIXED]: imageRenameChanges updates all matching duplicate BDS style keys without corrupting unrelated entries', () => {
@@ -245,12 +251,11 @@ test('INV-S09 [FIXED]: imageRenameChanges updates all matching duplicate BDS sty
   assert.equal(css3.after, '[STYLE1]\nNM_IMG=renamed,1\nNM_IMG=renamed,2\nHL_IMG=other,1\nHL_IMG=renamed,3\n')
 })
 
-test('INV-S10 [COUNTEREXAMPLE]: TS MAX_FILES (5000) exceeds Rust MAX_SOURCE_FILES (4096)', () => {
+test('INV-S10 [FIXED]: TS MAX_FILES matches Rust MAX_SOURCE_FILES', () => {
   const libRs = readFileSync(new URL('../src-tauri/src/lib.rs', import.meta.url), 'utf8')
   const match = libRs.match(/const MAX_SOURCE_FILES:\s*usize\s*=\s*(\d+);/)
   assert.ok(match)
   const rustMax = Number(match[1])
   assert.equal(MAX_FILES, 5000)
-  assert.equal(rustMax, 4096)
-  assert.ok(MAX_FILES > rustMax)
+  assert.equal(MAX_FILES, rustMax)
 })

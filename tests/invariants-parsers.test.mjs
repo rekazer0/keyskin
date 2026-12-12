@@ -143,19 +143,48 @@ test('INV-P05 [PROVEN]: withoutTextNoise is idempotent and always returns valid 
 })
 
 // ============================================================================
-// REFUTED INVARIANTS — DOCUMENTED COUNTEREXAMPLES (INV-P06 .. INV-P14)
-// (See scripts/repro-invariants.mjs for standalone violation report)
+// REGRESSION TESTS FOR FIXED INVARIANTS (INV-P06 .. INV-P14)
 // ============================================================================
 
-test('INV-P06 [COUNTEREXAMPLE]: IniDocument.remove in first-mode leaves duplicate key readable', () => {
-  const doc = IniDocument.parse('[S]\nK=1\nK=2\n', 'first')
-  assert.equal(doc.remove('S', 'K'), true)
-  assert.equal(doc.get('S', 'K'), '2') // Violates postcondition get(s,k) === undefined
+test('INV-P06 [FIXED]: remove clears every duplicate across repeated sections in both modes', () => {
+  const source = '[S]\nK=1\nK=2\n[T]\nK=other\n[S]\nK=3\nX=keep\n'
+  for (const mode of ['first', 'last']) {
+    const doc = IniDocument.parse(source, mode)
+    const shared = IniDocument.parse(source, mode)
+    const expected = mode === 'first' ? '1' : '3'
+    assert.equal(doc.get('S', 'K'), expected)
+    assert.equal(doc.remove('S', 'K'), true)
+    assert.equal(doc.get('S', 'K'), undefined)
+    assert.equal(doc.remove('S', 'K'), false)
+    assert.equal(doc.toString(), '[S]\n[T]\nK=other\n[S]\nX=keep\n')
+    assert.equal(shared.get('S', 'K'), expected)
+    assert.equal(shared.toString(), source)
+
+    doc.set('S', 'K', 'new')
+    doc.appendSection('S', [{ key: 'K', value: 'again' }])
+    assert.equal(doc.entries('S').length, 3)
+    assert.equal(doc.get('S', 'K'), mode === 'first' ? 'new' : 'again')
+    assert.equal(doc.remove('S', 'K'), true)
+    assert.equal(doc.get('S', 'K'), undefined)
+    assert.deepEqual(doc.entries('S'), [{ section: 'S', key: 'X', value: 'keep' }])
+    assert.equal(doc.get('T', 'K'), 'other')
+  }
 })
 
-test('INV-P07 [COUNTEREXAMPLE]: IniDocument entryId NUL separator causes cross-section collision', () => {
-  const doc = IniDocument.parse('[A]\nB\0C=1\n[A\0B]\nC=2\n')
-  assert.equal(doc.get('A\0B', 'C'), '1') // Collides with section "A", key "B\0C"
+test('INV-P07 [FIXED]: NUL in a section or key never aliases another entry', () => {
+  for (const mode of ['first', 'last']) {
+    const doc = IniDocument.parse('[A]\nB\0C=1\n[A\0B]\nC=2\n', mode)
+    assert.equal(doc.get('A', 'B\0C'), '1')
+    assert.equal(doc.get('A\0B', 'C'), '2')
+    doc.set('A\0B', 'C', 'updated')
+    assert.equal(doc.get('A', 'B\0C'), '1')
+    assert.equal(doc.remove('A', 'B\0C'), true)
+    assert.equal(doc.get('A', 'B\0C'), undefined)
+    assert.equal(doc.get('A\0B', 'C'), 'updated')
+    doc.set('A', 'B\0C', 'new')
+    assert.equal(doc.get('A', 'B\0C'), 'new')
+    assert.equal(doc.get('A\0B', 'C'), 'updated')
+  }
 })
 
 test('INV-P08 [FIXED]: IniDocument.set and appendSection reject newline/delimiter injection and preserve reparse round-trip', () => {
@@ -239,7 +268,7 @@ test('INV-P12 [FIXED]: unpackArchiveSync and indexSkinFiles reject CRC-32 corrup
   assert.throws(() => indexed.files.get('res/a.txt').read(), /CRC-32/)
 })
 
-test('INV-P13 [COUNTEREXAMPLE]: SkinArchive.open vs openAsync diverge on EOCD entry count = 0', async () => {
+test('INV-P13 [FIXED]: open and openAsync recover the same files when both EOCD counts are zero', async () => {
   const bytes = zipSync({ 'Info.txt': strToU8('Name=Test\nSupportPlatform=A\n'), 'port/gen.ini': strToU8('[PANEL]\n') }, { level: 0 })
   const forged = bytes.slice()
   const dv = new DataView(forged.buffer)
@@ -249,8 +278,21 @@ test('INV-P13 [COUNTEREXAMPLE]: SkinArchive.open vs openAsync diverge on EOCD en
 
   const syncArchive = SkinArchive.open(forged)
   const asyncArchive = await SkinArchive.openAsync(forged)
-  assert.deepEqual(syncArchive.names(), [])
+  const streamed = await SkinArchive.openAsync(forged, undefined, () => {})
   assert.deepEqual(asyncArchive.names(), ['Info.txt', 'light/skin/port/gen.ini'])
+  assert.deepEqual(syncArchive.names(), asyncArchive.names())
+  assert.deepEqual(streamed.names(), asyncArchive.names())
+  for (const name of asyncArchive.names()) {
+    assert.deepEqual(syncArchive.getBytes(name), asyncArchive.getBytes(name))
+    assert.deepEqual(streamed.getBytes(name), asyncArchive.getBytes(name))
+  }
+
+  // A real empty archive can be longer than the 22-byte EOCD if it has a comment.
+  const comment = strToU8('abc')
+  const empty = new Uint8Array([...zipSync({}), ...comment])
+  new DataView(empty.buffer).setUint16(20, comment.length, true)
+  assert.deepEqual(SkinArchive.open(empty).names(), [])
+  assert.deepEqual((await SkinArchive.openAsync(empty)).names(), [])
 })
 
 test('INV-P14 [FIXED]: bds-single preserves canonicalToRaw injectivity and names()<=>hasFile() coherence', () => {
