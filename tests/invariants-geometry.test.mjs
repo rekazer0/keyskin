@@ -123,34 +123,47 @@ test('INV-G04 [PROVEN]: slice-picker zoomAt anchor fixed-point algebra', () => {
 })
 
 // ============================================================================
-// REFUTED INVARIANTS — DOCUMENTED COUNTEREXAMPLES (INV-G05 .. INV-G08)
+// FIXED INVARIANTS (INV-G05 .. INV-G08)
 // ============================================================================
 
-test('INV-G05 [COUNTEREXAMPLE]: tileRect accepts empty field as 0 (non-Android) and negative dimensions', () => {
-  assert.deepEqual(tileRect('0,0,,10', false), [0, 0, 0, 10])
+test('INV-G05 [FIXED]: tileRect rejects empty fields and negative width/height', () => {
+  assert.equal(tileRect('0,0,,10', false), undefined)
   assert.equal(tileRect('0,0,,10', true), undefined)
-  assert.deepEqual(tileRect('0,0,-10,-5', false), [0, 0, -10, -5])
+  assert.equal(tileRect('0,0, ,10', false), undefined)
+  assert.equal(tileRect('0,0,-10,-5', false), undefined)
+  assert.equal(tileRect('0,0,-10,5', true), undefined)
+  assert.equal(tileRect('0,0,10,-5', false), undefined)
+  assert.deepEqual(tileRect('0,0,0,0', false), [0, 0, 0, 0])
+  assert.deepEqual(tileRect('0,32日,32日,32', true), [0, 32, 32, 32])
 })
 
-test('INV-G06 [COUNTEREXAMPLE]: previewContentVerticalBounds disagrees with isFullPanelPreviewItem when x < 0', () => {
+test('INV-G06 [FIXED]: previewContentVerticalBounds agrees with isFullPanelPreviewItem when x < 0', () => {
   const item = { rect: { x: -10, y: 0, width: 100, height: 100 } }
   assert.equal(isFullPanelPreviewItem(item, 100, 100), false)
-  // Because previewContentVerticalBounds checks rect.width >= panelWidth instead of rect.x + rect.width >= panelWidth,
-  // it treats `item` as full-panel and ignores it (falling back to { top: 0, height: 100 }) even if shifted vertically!
   const shifted = { rect: { x: -10, y: -5, width: 100, height: 100 } }
   assert.equal(isFullPanelPreviewItem(shifted, 100, 100), false)
-  assert.deepEqual(previewContentVerticalBounds([shifted], 100, 100), { top: 0, height: 100 })
+  assert.deepEqual(previewContentVerticalBounds([shifted], 100, 100), { top: 0, height: 95 })
+  const full = { rect: { x: -10, y: -5, width: 110, height: 105 } }
+  assert.equal(isFullPanelPreviewItem(full, 100, 100), true)
+  assert.deepEqual(previewContentVerticalBounds([full], 100, 100), { top: 0, height: 100 })
 })
 
-test('INV-G07 [COUNTEREXAMPLE]: listItems produces Infinity bar width when LIST_NUM overflows cell width', () => {
+test('INV-G07 [FIXED]: listItems produces finite bar and cell dimensions even when LIST_NUM is huge', () => {
   const doc = IniDocument.parse('[LIST]\nTYPE=0\nCELL_SIZE=10,10\nPOS=0,0\nLIST_NUM=1e308\nLIST_ORDER=1\n')
   const items = previewItems(doc, 100, 100)
-  assert.equal(items[0].rect.width, Infinity)
+  assert.ok(items.length > 0)
+  for (const item of items) {
+    assert.ok(Number.isFinite(item.rect.x) && Number.isFinite(item.rect.y))
+    assert.ok(Number.isFinite(item.rect.width) && Number.isFinite(item.rect.height))
+  }
+  const hugeCell = IniDocument.parse('[LIST]\nTYPE=0\nCELL_SIZE=1e308,10\nPOS=0,0\nLIST_NUM=10\nLIST_ORDER=1\n')
+  assert.deepEqual(previewItems(hugeCell, 100, 100), [])
 })
 
-test('INV-G08 [COUNTEREXAMPLE]: baiduOffsetWriter serializes NaN/Infinity directly into gen.ini', () => {
+test('INV-G08 [FIXED]: baiduOffsetWriter ignores non-finite offsets instead of serializing NaN/Infinity', () => {
   const general = IniDocument.parse('[PANEL]\n')
   const layout = IniDocument.parse('[KEY1]\nFORE_STYLE=1\n')
-  baiduOffsetWriter(general)(layout, 'KEY1', [[Number.NaN, Number.POSITIVE_INFINITY]])
-  assert.equal(general.get('OFFSET1', 'POS'), 'NaN,Infinity')
+  baiduOffsetWriter(general)(layout, 'KEY1', [[Number.NaN, Number.POSITIVE_INFINITY], [12.4, -3.6]])
+  assert.equal(general.get('OFFSET1', 'POS'), '12,-4')
+  assert.equal(layout.get('KEY1', 'POS_TYPE'), '0,1')
 })

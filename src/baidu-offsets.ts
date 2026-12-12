@@ -17,7 +17,7 @@ export function baiduOffsetWriter(general: IniDocument) {
     const refs = layout.get(section, "POS_TYPE")?.split(",") ?? []
     const explicit = layout.get(section, "FORE_OFFSET")?.split(";") ?? []
     offsets.forEach((offset, slot) => {
-      if (!offset) return
+      if (!offset || !Number.isFinite(offset[0]) || !Number.isFinite(offset[1])) return
       const pos = offset.map(Math.round).join(",")
       let id = ids.get(pos)
       if (id === undefined) {

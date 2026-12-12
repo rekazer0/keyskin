@@ -325,7 +325,11 @@ function parsePadding(value: string | undefined): [number, number, number, numbe
 export function paddedRect(item: PreviewItem): Rect {
   const { rect, padding } = item
   if (!padding) return rect
-  const [left, top, right, bottom] = padding
+  const [rawLeft, rawTop, rawRight, rawBottom] = padding
+  const left = Math.max(0, Math.min(rect.width, rawLeft))
+  const top = Math.max(0, Math.min(rect.height, rawTop))
+  const right = Math.max(0, rawRight)
+  const bottom = Math.max(0, rawBottom)
   return {
     x: rect.x + left,
     y: rect.y + top,
@@ -432,7 +436,15 @@ function listItems(document: IniDocument, defaults: IniDocument | undefined, and
   const foreStyle = android && !foreground?.trim() ? defaults?.get("LIST", "FORE_STYLE") : foreground
   const foreStyles = layerSlots(foreStyle)
   // 固定列表即使没有文字也画出格子；整个 LIST 仍是唯一可选中对象。
-  const visibleCount = Math.min(count, type === "0" ? 256 : names.length)
+  const barCount = Math.min(count, 256)
+  const visibleCount = Math.min(Math.floor(barCount), type === "0" ? 256 : names.length)
+  const barWidth = cell[0] * (horizontal ? barCount : 1)
+  const barHeight = cell[1] * (horizontal ? 1 : barCount)
+  if (
+    !Number.isFinite(barWidth) || !Number.isFinite(barHeight) ||
+    !Number.isFinite(position[0] + (horizontal ? visibleCount * cell[0] : 0)) ||
+    !Number.isFinite(position[1] + (horizontal ? 0 : visibleCount * cell[1]))
+  ) return []
   const cells: PreviewItem[] = Array.from({ length: visibleCount }, (_, index) => ({
     section: `LIST:${index + 1}`,
     sections: [`LIST:${index + 1}`],
@@ -466,8 +478,8 @@ function listItems(document: IniDocument, defaults: IniDocument | undefined, and
     rect: {
       x: position[0],
       y: position[1],
-      width: cell[0] * (horizontal ? count : 1),
-      height: cell[1] * (horizontal ? 1 : count),
+      width: barWidth,
+      height: barHeight,
     },
     editable: true,
     show: "",
@@ -665,9 +677,9 @@ export function previewContentVerticalBounds(
   panelWidth: number,
   panelHeight: number,
 ): { top: number; height: number } {
-  const content = items.filter(({ rect }) =>
-    rect.width > 0 && rect.height > 0 &&
-    !(rect.x <= 0 && rect.y <= 0 && rect.width >= panelWidth && rect.height >= panelHeight),
+  const content = items.filter((item) =>
+    item.rect.width > 0 && item.rect.height > 0 &&
+    !isFullPanelPreviewItem(item, panelWidth, panelHeight),
   )
   if (!content.length) return { top: 0, height: panelHeight }
   const top = Math.max(0, Math.min(...content.map(({ rect }) => rect.y)))

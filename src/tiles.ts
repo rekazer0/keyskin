@@ -67,8 +67,16 @@ export function iosTileSection(tiles: IniDocument, index: number): string | unde
 
 export function tileRect(value: string | undefined, android = false): TileRect | undefined {
   // Android uses the leading integer, even on legacy tiles such as SOURCE_RECT=0,32日,32日,32.
-  const parsed = value?.split(",").map((part) => android ? Number.parseInt(part, 10) : Number(part))
-  if (!parsed || parsed.length !== 4 || parsed.some((item) => !Number.isFinite(item))) return
+  const parts = value?.split(",")
+  if (!parts || parts.length !== 4) return
+  const parsed: number[] = []
+  for (const part of parts) {
+    if (!part.trim()) return
+    const item = android ? Number.parseInt(part, 10) : Number(part)
+    if (!Number.isFinite(item)) return
+    parsed.push(item)
+  }
+  if (parsed[2] < 0 || parsed[3] < 0) return
   return parsed as TileRect
 }
 
