@@ -9,7 +9,7 @@ import { appState } from "./state"
 
 export const baseScopes = ["overall", "keyboard", "background"] as const
 
-type CanvasLayersHandle = {
+export type CanvasLayersHandle = {
   openPicker: () => Promise<void>
   stepScope: (direction: 1 | -1) => void
   selectAll: () => void
@@ -19,15 +19,15 @@ type CanvasLayersHandle = {
   handleArrowKeyDown: (event: KeyboardEvent) => void
 }
 
-const isLayerSurface = (element: Element | null) => Boolean(element?.closest("#panel-viewport, .ui-exploded-preview-surface, #preview-exploded:not([inert])"))
+export const isLayerSurface = (element: Element | null) => Boolean(element?.closest("#panel-viewport, .ui-exploded-preview-surface, #preview-exploded:not([inert])"))
 
-function available(): boolean {
+export function isCanvasLayersAvailable(): boolean {
   const page = mobileLayoutQuery.matches ? undefined : workspaceNavigation.querySelector('[aria-current="page"][data-workspace-page]')?.getAttribute("data-workspace-page")
   return Boolean(appState.archive && !deviceShell.hidden && !canvasWrap.classList.contains("empty") && !appState.layoutOverview &&
     settingsWorkspace.hidden && (!page || page === "overview" || page === "source"))
 }
 
-const interactive = () => available() && !document.querySelector("dialog[open]")
+const interactive = () => isCanvasLayersAvailable() && !document.querySelector("dialog[open]")
 
 export function wireCanvasLayers(): void {
   const status = document.createElement("button")
@@ -62,7 +62,7 @@ export function wireCanvasLayers(): void {
   const ac = new AbortController()
 
   function syncShellStatus(): void {
-    const active = isEditing() && available()
+    const active = isEditing() && isCanvasLayersAvailable()
     status.hidden = !active
     if (active) showPosition(1, baseScopes.length + (preview.planes?.foregroundCount ?? preview.foregroundCount))
     if (active && (appState.selectedKeySections.length || appState.selectedToolbarSections.length || appState.selectedCandidate)) {

@@ -1,5 +1,5 @@
 import { canvasFont, retinaThumbnail, withTextShadow, type VisualResolver } from "./atlas.ts"
-import { element, emptyState, iconButton, mobileLayoutMedia } from "./dom-element.ts"
+import { bindHorizontalButtonKeys, element, emptyState, iconButton, mobileLayoutMedia } from "./dom-element.ts"
 import { releaseOnRemove } from "./dom-lifecycle.ts"
 import { createIcon } from "./icons.ts"
 import { playEnter } from "./motion.ts"
@@ -50,17 +50,7 @@ export function styleFilterButtons(options: readonly (readonly [string, string])
     button.addEventListener("click", () => change(value))
     group.append(button)
   }
-  group.addEventListener("keydown", event => {
-    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return
-    const buttons = [...group.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")]
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
-    if (index < 0) return
-    event.preventDefault()
-    const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
-      : (index + (event.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length
-    buttons[next]?.click()
-    buttons[next]?.focus()
-  })
+  bindHorizontalButtonKeys(group, "button:not(:disabled)")
   return group
 }
 

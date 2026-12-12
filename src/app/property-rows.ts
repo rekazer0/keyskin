@@ -6,7 +6,7 @@
  */
 import { drawVisualPreview, type Visual } from "../atlas.ts"
 import { element, iconButton } from "../dom-element.ts"
-import { type FontChoice } from "./font-choice-model.ts"
+import { fontControlShell, type FontChoice } from "./font-choice-model.ts"
 import { createIcon } from "../icons.ts"
 import { stepNumber } from "../number-input-wheel.ts"
 import { styleReferenceAddButton, styleReferenceCard } from "../style-card.ts"
@@ -190,20 +190,8 @@ let fontPickerMod: typeof import("./font-picker.ts") | undefined
 
 function lazyFontControl(spec: { value: string; choices: FontChoice[]; placeholder?: string }, label: string, commit: (value: string) => void, state: { editable: boolean; mixed?: boolean }): HTMLElement {
   if (fontPickerMod) return fontPickerMod.fontControl(spec, label, commit, state)
-  const wrap = element("span", "ui-input ui-font-control")
-  const input = element("input")
-  input.value = spec.value
-  input.placeholder = state.mixed ? "混合" : spec.placeholder ?? "系统默认"
-  input.setAttribute("aria-label", label)
-  input.disabled = !state.editable
-  input.addEventListener("change", () => commit(input.value.trim()))
-  const button = element("button", "ui-button ui-font-picker")
-  button.type = "button"
-  button.setAttribute("aria-label", `选择${label}`)
-  button.setAttribute("aria-haspopup", "dialog")
-  button.disabled = !state.editable
+  const { wrap, button } = fontControlShell(spec, label, commit, state)
   button.append(createIcon("chevron-down", 14))
-  wrap.append(input, button)
   void import("./font-picker.ts").then((module) => {
     fontPickerMod = module
     if (!wrap.isConnected) return

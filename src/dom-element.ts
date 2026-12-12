@@ -364,3 +364,18 @@ export function bindOptionActivation(option: HTMLElement, onActivate: (option: H
     })
   }
 }
+
+/** 横向按钮组（筛选条 / 分段开关）的左右方向键、Home/End 切换并聚焦。 */
+export function bindHorizontalButtonKeys(container: HTMLElement, selector: string): void {
+  container.addEventListener("keydown", event => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return
+    const buttons = [...container.querySelectorAll<HTMLButtonElement>(selector)]
+    const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
+    if (index < 0) return
+    event.preventDefault()
+    const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
+      : (index + (event.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length
+    buttons[next]?.click()
+    buttons[next]?.focus()
+  })
+}

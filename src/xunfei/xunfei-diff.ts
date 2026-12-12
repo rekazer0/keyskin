@@ -254,81 +254,39 @@ function morphologicalFilter(
   width: number,
   height: number
 ): Uint8Array {
-  // Erode: remove isolated pixels
-  const eroded = erodeMask(mask, width, height)
-  // Dilate: restore some boundaries
-  const dilated = dilateMask(eroded, width, height)
-  return dilated
+  // Erode: remove isolated pixels; dilate: restore boundaries
+  const eroded = morphMask(mask, width, height, true)
+  return morphMask(eroded, width, height, false)
 }
 
 /**
- * Erode: a pixel is set only if all neighbors in kernel are set.
+ * Morphological erode (all neighbors set) or dilate (any neighbor set).
  */
-function erodeMask(
+function morphMask(
   mask: Uint8Array,
   width: number,
-  height: number
+  height: number,
+  erode: boolean
 ): Uint8Array {
   const result = new Uint8Array(mask.length)
   const r = Math.floor(MORPH_KERNEL_SIZE / 2)
+  const stopOn = erode ? 0 : 1
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      const idx = y * width + x
-      let allSet = true
-
-      for (let dy = -r; dy <= r; dy++) {
+      let hit = false
+      for (let dy = -r; dy <= r && !hit; dy++) {
+        const ny = y + dy
+        if (ny < 0 || ny >= height) continue
         for (let dx = -r; dx <= r; dx++) {
-          const ny = y + dy
           const nx = x + dx
-          if (ny >= 0 && ny < height && nx >= 0 && nx < width) {
-            if (mask[ny * width + nx] === 0) {
-              allSet = false
-              break
-            }
+          if (nx >= 0 && nx < width && mask[ny * width + nx] === stopOn) {
+            hit = true
+            break
           }
         }
-        if (!allSet) break
       }
-
-      result[idx] = allSet ? 1 : 0
-    }
-  }
-
-  return result
-}
-
-/**
- * Dilate: a pixel is set if any neighbor in kernel is set.
- */
-function dilateMask(
-  mask: Uint8Array,
-  width: number,
-  height: number
-): Uint8Array {
-  const result = new Uint8Array(mask.length)
-  const r = Math.floor(MORPH_KERNEL_SIZE / 2)
-
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const idx = y * width + x
-      let anySet = false
-
-      for (let dy = -r; dy <= r; dy++) {
-        for (let dx = -r; dx <= r; dx++) {
-          const ny = y + dy
-          const nx = x + dx
-          if (ny >= 0 && ny < height && nx >= 0 && nx < width) {
-            if (mask[ny * width + nx] === 1) {
-              anySet = true
-              break
-            }
-          }
-        }
-        if (anySet) break
-      }
-
-      result[idx] = anySet ? 1 : 0
+      result[y * width + x] = (erode ? !hit : hit) ? 1 : 0
     }
   }
 

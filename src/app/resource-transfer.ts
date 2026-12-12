@@ -12,6 +12,7 @@ import { invoke } from "@tauri-apps/api/core"
 import { writeToChosenFile } from "./archive-io"
 import { syncResourceSelection } from "./resource-gallery"
 import type { Change } from "../history"
+import { resourceDropTarget } from "./resource-entry"
 import { openResources } from "./resource-navigation"
 import { isFontFile, sanitizeFontFileName, skinStylePaths, withFontReferencesCleared } from "../font-files"
 import { validateFont } from "./skin-fonts"
@@ -199,11 +200,6 @@ export async function deleteCatalogFont(): Promise<void> {
   refreshPreview()
   updateDirty()
   showStatus("已删除字体，可撤销")
-}
-
-export function resourceDropTarget(target: Element | null): boolean {
-  return Boolean(appState.archive && appState.resourceConfigActive && target
-    && [resourceListView, resourceInspector, workspacePane].some(host => host.contains(target)))
 }
 
 export function wireResourceTransfer(): void {

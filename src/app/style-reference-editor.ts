@@ -21,6 +21,16 @@ import { createImageStyleReference, duplicateStyle, ensurePickers } from "./pick
 import { editStyleConfig, styleKind, stylePickerLabel } from "./style-document"
 import { bdaImageResourceID, drawAtlas, ensureTileEditing, loadTiles, populateTileInspector, syncAtlasWorkspace } from "./tile-editing-entry"
 
+function refreshAfterStyleEdit(archive: NonNullable<typeof appState.archive>): void {
+  if (archive.format === "bda") {
+    bdaEditor!.refreshBdaLayout(appState.layoutPath)
+    bdaEditor?.refreshSelectedBdaSource()
+  }
+  refreshPreview()
+  populateKeyInspector()
+  updateDirty()
+}
+
 async function openAtlasReferenceEditor(options: {
   path: string
   allStyles?(): void
@@ -50,13 +60,7 @@ async function openAtlasReferenceEditor(options: {
       source.disabled = sourceDisabled
       setSourceValue(archive.isText(appState.selectedPath) ? archive.getText(appState.selectedPath) : oldSource)
       syncAtlasWorkspace()
-      if (archive.format === "bda") {
-        bdaEditor!.refreshBdaLayout(appState.layoutPath)
-        bdaEditor?.refreshSelectedBdaSource()
-      }
-      refreshPreview()
-      populateKeyInspector()
-      updateDirty()
+      refreshAfterStyleEdit(archive)
     },
     allStyles: options.allStyles,
     save: options.save,
@@ -124,15 +128,7 @@ export async function editReferencedStyle(input: HTMLInputElement, allStyles: ()
     input.value = next
     input.dispatchEvent(new Event("change", { bubbles: true }))
   }
-  const refresh = () => {
-    if (archive.format === "bda") {
-      bdaEditor!.refreshBdaLayout(appState.layoutPath)
-      bdaEditor?.refreshSelectedBdaSource()
-    }
-    refreshPreview()
-    populateKeyInspector()
-    updateDirty()
-  }
+  const refresh = () => refreshAfterStyleEdit(archive)
   const bda = archive.format === "bda" ? bdaEditor?.currentBdaAppearance() : undefined
   const ref = bda && bdaEditor?.bdaStyleRef(id)
   if (kind === "image") {

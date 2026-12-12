@@ -131,28 +131,20 @@ export function palmCollisionDuration(model: JsonObject): number {
   return delay + duration * passes
 }
 
-function simulateCollision(model: JsonObject, region: Rect, launchOrigin?: Pair): { samples: CollisionSample[]; duration: number } | undefined {
-  const requested = num(model.duration)
-  if (requested <= 0) return undefined
-  const rawBounds = rectParts(model.collision_rect ?? null) ?? [0, 0, 1, 1]
-  const normalized = rawBounds[2] <= 1.01 && rawBounds[3] <= 1.01
-  const left = normalized ? region.x + rawBounds[0] * region.width : region.x + rawBounds[0]
-  const top = normalized ? region.y + rawBounds[1] * region.height : region.y + rawBounds[1]
-  const width = Math.max(1, normalized ? rawBounds[2] * region.width : rawBounds[2])
-  const height = Math.max(1, normalized ? rawBounds[3] * region.height : rawBounds[3])
+export function integrateCollisionSamples(
+  model: JsonObject,
+  bounds: readonly [number, number, number, number],
+  start: Pair,
+  requestedDuration: number,
+  options: { fps: number; maxSteps?: number; origin?: Pair; failOnOverflow?: boolean },
+): { samples: CollisionSample[]; duration: number; overflowed?: boolean } {
+  const [left, top, width, height] = bounds
   const right = left + width
   const bottom = top + height
-
-  const rawLaunch = Array.isArray(model.launch_point) ? pair(model.launch_point, [0.5, 0.5]) : undefined
-  let x = launchOrigin ? launchOrigin[0]
-    : rawLaunch ? (normalized && rawLaunch[0] <= 1.01 ? region.x + rawLaunch[0] * region.width : region.x + rawLaunch[0])
-      : left + width / 2
-  let y = launchOrigin ? launchOrigin[1]
-    : rawLaunch ? (normalized && rawLaunch[1] <= 1.01 ? region.y + rawLaunch[1] * region.height : region.y + rawLaunch[1])
-      : top + height / 2
-  x = clamp(x, left, right)
-  y = clamp(y, top, bottom)
-
+  const ox = options.origin?.[0] ?? 0
+  const oy = options.origin?.[1] ?? 0
+  let x = clamp(start[0], left, right)
+  let y = clamp(start[1], top, bottom)
   let [vx, vy] = pair(model.v, [0, 0])
   const [dx, dy] = pair(model.dir, [0, 1])
   const mag = Math.hypot(dx, dy) || 1
@@ -163,12 +155,13 @@ function simulateCollision(model: JsonObject, region: Rect, launchOrigin?: Pair)
   const grip = 1 - clamp(num(model.fric, 0.1), 0, 1)
   let angle = 0
   let spin = num(model.a_vel)
-  const duration = Math.min(requested, 60_000)
-  const steps = Math.max(1, Math.min(2400, Math.ceil((duration * 90) / 1000)))
+  const duration = Math.min(requestedDuration, 60_000)
+  const rawSteps = Math.ceil((duration * options.fps) / 1000)
+  const steps = Math.max(1, options.maxSteps ? Math.min(options.maxSteps, rawSteps) : rawSteps)
   const dt = duration / steps / 1000
   const drag = Math.exp(-Math.max(0, num(model.resist)) * dt)
   const angularDrag = Math.exp(-Math.max(0, num(model.a_resist)) * dt)
-  const samples: CollisionSample[] = [[x, y, angle]]
+  const samples: CollisionSample[] = [[x - ox, y - oy, angle]]
   for (let i = 0; i < steps; i++) {
     vx = (vx + ax * dt) * drag
     vy = (vy + ay * dt) * drag
@@ -178,10 +171,31 @@ function simulateCollision(model: JsonObject, region: Rect, launchOrigin?: Pair)
     if (y < top || y > bottom) { y = clamp(y, top, bottom); vy *= -rest; vx *= grip }
     spin *= angularDrag
     angle += spin * dt
-    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(angle)) break
-    samples.push([x, y, angle])
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(angle) || (options.failOnOverflow && (!Number.isFinite(vx) || !Number.isFinite(vy)))) {
+      return { samples, duration, overflowed: true }
+    }
+    samples.push([x - ox, y - oy, angle])
   }
   return { samples, duration }
+}
+
+function simulateCollision(model: JsonObject, region: Rect, launchOrigin?: Pair): { samples: CollisionSample[]; duration: number } | undefined {
+  const requested = num(model.duration)
+  if (requested <= 0) return undefined
+  const rawBounds = rectParts(model.collision_rect ?? null) ?? [0, 0, 1, 1]
+  const normalized = rawBounds[2] <= 1.01 && rawBounds[3] <= 1.01
+  const left = normalized ? region.x + rawBounds[0] * region.width : region.x + rawBounds[0]
+  const top = normalized ? region.y + rawBounds[1] * region.height : region.y + rawBounds[1]
+  const width = Math.max(1, normalized ? rawBounds[2] * region.width : rawBounds[2])
+  const height = Math.max(1, normalized ? rawBounds[3] * region.height : rawBounds[3])
+  const rawLaunch = Array.isArray(model.launch_point) ? pair(model.launch_point, [0.5, 0.5]) : undefined
+  const startX = launchOrigin ? launchOrigin[0]
+    : rawLaunch ? (normalized && rawLaunch[0] <= 1.01 ? region.x + rawLaunch[0] * region.width : region.x + rawLaunch[0])
+      : left + width / 2
+  const startY = launchOrigin ? launchOrigin[1]
+    : rawLaunch ? (normalized && rawLaunch[1] <= 1.01 ? region.y + rawLaunch[1] * region.height : region.y + rawLaunch[1])
+      : top + height / 2
+  return integrateCollisionSamples(model, [left, top, width, height], [startX, startY], requested, { fps: 90, maxSteps: 2400 })
 }
 
 export function palmCollisionSprites(

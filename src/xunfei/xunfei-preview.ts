@@ -374,40 +374,23 @@ export class XunfeiCanvasPreview {
     }
   }
 
-  /**
-   * Render entire keyboard layout in portrait orientation (1080x1920).
-   */
-  async renderPortrait(): Promise<ImageData> {
-    const width = 1080
-    const height = 1920
-
-    if (this.canvas instanceof HTMLCanvasElement) {
+  /** Render keyboard layout at the given canvas size. */
+  private renderOrientation(width: number, height: number): Promise<ImageData> {
+    if (this.canvas instanceof HTMLCanvasElement || this.canvas instanceof OffscreenCanvas) {
       this.canvas.width = width
       this.canvas.height = height
-    } else if (this.canvas instanceof OffscreenCanvas) {
-      (this.canvas as OffscreenCanvas).width = width;
-      (this.canvas as OffscreenCanvas).height = height
     }
-
     return this.renderLayout(width, height)
   }
 
-  /**
-   * Render entire keyboard layout in landscape orientation (1920x1080).
-   */
+  /** Render entire keyboard layout in portrait orientation (1080x1920). */
+  async renderPortrait(): Promise<ImageData> {
+    return this.renderOrientation(1080, 1920)
+  }
+
+  /** Render entire keyboard layout in landscape orientation (1920x1080). */
   async renderLandscape(): Promise<ImageData> {
-    const width = 1920
-    const height = 1080
-
-    if (this.canvas instanceof HTMLCanvasElement) {
-      this.canvas.width = width
-      this.canvas.height = height
-    } else if (this.canvas instanceof OffscreenCanvas) {
-      (this.canvas as OffscreenCanvas).width = width;
-      (this.canvas as OffscreenCanvas).height = height
-    }
-
-    return this.renderLayout(width, height)
+    return this.renderOrientation(1920, 1080)
   }
 
   /**
