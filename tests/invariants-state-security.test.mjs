@@ -99,18 +99,52 @@ test('INV-S04 [PROVEN]: compactGestureChanges is exact under homogeneous kind pe
 // REFUTED INVARIANTS — DOCUMENTED COUNTEREXAMPLES (INV-S05 .. INV-S10)
 // ============================================================================
 
-test('INV-S05 [COUNTEREXAMPLE]: compactGestureChanges corrupts forward replay on mixed text/bytes for same path', () => {
+test('INV-S05 [FIXED]: compactGestureChanges preserves forward and backward replay across mixed text/bytes edits on the same path', () => {
   const record = createGestureHistory()
   const stack = []
   const token = {}
   record(stack, { kind: 'text', path: 'p', before: 'A', after: 'B' }, token)
+  record(stack, { kind: 'text', path: 'q', before: '0', after: '1' }, token)
   record(stack, { kind: 'bytes', path: 'p', before: strToU8('B'), after: strToU8('C') }, token)
   record(stack, { kind: 'text', path: 'p', before: 'C', after: 'D' }, token)
-  let replayed = 'A'
-  for (const ch of stack[0].changes) {
-    replayed = ch.kind === 'text' ? ch.after : strFromU8(ch.after)
+  record(stack, { kind: 'text', path: 'p', before: 'D', after: 'E' }, token)
+  record(stack, { kind: 'text', path: 'q', before: '1', after: '2' }, token)
+
+  const replay = (changes, side, init) => {
+    const state = new Map(init)
+    const seq = side === 'before' ? [...changes].reverse() : changes
+    for (const ch of seq) {
+      const value = ch[side]
+      state.set(ch.path, value === undefined ? undefined : ch.kind === 'text' ? value : strFromU8(value))
+    }
+    return state
   }
-  assert.equal(replayed, 'C') // Should be 'D'
+
+  assert.equal(stack.length, 1)
+  assert.equal(stack[0].changes.filter((c) => c.path === 'p').length, 3)
+  assert.equal(stack[0].changes.filter((c) => c.path === 'q').length, 1)
+
+  const forward = replay(stack[0].changes, 'after', [['p', 'A'], ['q', '0']])
+  assert.equal(forward.get('p'), 'E')
+  assert.equal(forward.get('q'), '2')
+
+  const backward = replay(stack[0].changes, 'before', [['p', 'E'], ['q', '2']])
+  assert.equal(backward.get('p'), 'A')
+  assert.equal(backward.get('q'), '0')
+
+  // Creation (bytes undefined -> B) followed by text edit (B -> C), and text edit followed by deletion (bytes -> undefined).
+  const stack2 = []
+  const token2 = {}
+  record(stack2, { kind: 'bytes', path: 'created', before: undefined, after: strToU8('B') }, token2)
+  record(stack2, { kind: 'text', path: 'created', before: 'B', after: 'C' }, token2)
+  record(stack2, { kind: 'text', path: 'deleted', before: 'X', after: 'Y' }, token2)
+  record(stack2, { kind: 'bytes', path: 'deleted', before: strToU8('Y'), after: undefined }, token2)
+  const fwd2 = replay(stack2[0].changes, 'after', [['created', undefined], ['deleted', 'X']])
+  assert.equal(fwd2.get('created'), 'C')
+  assert.equal(fwd2.get('deleted'), undefined)
+  const bwd2 = replay(stack2[0].changes, 'before', [['created', 'C'], ['deleted', undefined]])
+  assert.equal(bwd2.get('created'), undefined)
+  assert.equal(bwd2.get('deleted'), 'X')
 })
 
 test('INV-S06 [COUNTEREXAMPLE]: safePath permits NUL byte injection and Windows trailing-space dot-dot', () => {
@@ -118,9 +152,23 @@ test('INV-S06 [COUNTEREXAMPLE]: safePath permits NUL byte injection and Windows 
   assert.equal(safePath('a/.. /b.png'), true)
 })
 
-test('INV-S07 [COUNTEREXAMPLE]: operationLogText leaks private paths preceded by colon or bracket', () => {
-  const leaked = operationLogText('ENOENT:/Users/alice/secret.bds')
-  assert.ok(leaked.includes('/Users/alice/secret.bds'))
+test('INV-S07 [FIXED]: operationLogText redacts private paths preceded by colons, brackets, and other delimiters', () => {
+  assert.equal(operationLogText('ENOENT:/Users/alice/secret.bds'), 'ENOENT:[private path]')
+  assert.equal(operationLogText('{"path":"/home/bob/skin.bds"}'), '{"path":"[private path]"}')
+  assert.equal(operationLogText('error:C:\\Users\\alice\\secret.bds'), 'error:[private path]')
+  assert.equal(operationLogText('读取失败：/Users/alice/secret.bds'), '读取失败：[private path]')
+  assert.equal(operationLogText('fn@/tmp/work/secret.bds'), 'fn@[private path]')
+  for (const sample of [
+    '[/Users/alice/secret.bds]',
+    '{path:/var/secret.bds}',
+    'a,/Users/alice/secret.bds',
+    'ENOENT:\\\\?\\C:\\Users\\alice\\secret.bds',
+  ]) {
+    const out = operationLogText(sample)
+    assert.ok(!out.includes('alice') && !out.includes('secret.bds'), `path leaked in: ${out}`)
+  }
+  assert.equal(operationLogText('ENOENT: failed'), 'ENOENT: failed')
+  assert.equal(operationLogText('commit@https://example.test/src/archive-io.ts:15:3'), 'commit@[origin]/src/archive-io.ts:15:3')
 })
 
 test('INV-S08 [COUNTEREXAMPLE]: inspectSkin misses non-numeric TILE_NUM when IMG sections are non-contiguous', () => {
@@ -133,18 +181,28 @@ test('INV-S08 [COUNTEREXAMPLE]: inspectSkin misses non-numeric TILE_NUM when IMG
   assert.deepEqual(report.issues, [])
 })
 
-test('INV-S09 [COUNTEREXAMPLE]: imageRenameChanges overwrites wrong key and leaves dangling reference on duplicate BDS style keys', () => {
-  const zip = zipSync({
+test('INV-S09 [FIXED]: imageRenameChanges updates all matching duplicate BDS style keys without corrupting unrelated entries', () => {
+  const pngA = encodePng({ width: 1, height: 1, data: new Uint8Array([255, 0, 0, 255]) })
+  const pngB = encodePng({ width: 1, height: 1, data: new Uint8Array([0, 255, 0, 255]) })
+  const makeArchive = (cssText) => SkinArchive.open(zipSync({
     'Info.txt': strToU8('Name=T\nSupportPlatform=A\n'),
     'port/gen.ini': strToU8('[PANEL]\n'),
-    'res/old.png': encodePng({ width: 1, height: 1, data: new Uint8Array([255, 0, 0, 255]) }),
-    'res/other.png': encodePng({ width: 1, height: 1, data: new Uint8Array([0, 255, 0, 255]) }),
-    'res/default.css': strToU8('[STYLE1]\nNM_IMG=other,1\nNM_IMG=old,1\n'),
-  }, { level: 0 })
-  const archive = SkinArchive.open(zip, 'bds')
-  const changes = imageRenameChanges(archive, 'light/skin/res/old.png', 'renamed.png')
-  const css = changes.find((c) => c.path.endsWith('default.css'))
-  assert.equal(css.after, '[STYLE1]\nNM_IMG=renamed,1\nNM_IMG=old,1\n')
+    'res/old.png': pngA,
+    'res/other.png': pngB,
+    'res/default.css': strToU8(cssText),
+  }, { level: 0 }), 'bds')
+
+  const css1 = imageRenameChanges(makeArchive('[STYLE1]\nNM_IMG=other,1\nNM_IMG=old,1\n'), 'light/skin/res/old.png', 'renamed.png')
+    .find((c) => c.path.endsWith('default.css'))
+  assert.equal(css1.after, '[STYLE1]\nNM_IMG=other,1\nNM_IMG=renamed,1\n')
+
+  const css2 = imageRenameChanges(makeArchive('[STYLE1]\nNM_IMG=old,1\nNM_IMG=other,1\n'), 'light/skin/res/old.png', 'renamed.png')
+    .find((c) => c.path.endsWith('default.css'))
+  assert.equal(css2.after, '[STYLE1]\nNM_IMG=renamed,1\nNM_IMG=other,1\n')
+
+  const css3 = imageRenameChanges(makeArchive('[STYLE1]\nNM_IMG=old,1\nNM_IMG=old,2\nHL_IMG=other,1\nHL_IMG=old,3\n'), 'light/skin/res/old.png', 'renamed.png')
+    .find((c) => c.path.endsWith('default.css'))
+  assert.equal(css3.after, '[STYLE1]\nNM_IMG=renamed,1\nNM_IMG=renamed,2\nHL_IMG=other,1\nHL_IMG=renamed,3\n')
 })
 
 test('INV-S10 [COUNTEREXAMPLE]: TS MAX_FILES (5000) exceeds Rust MAX_SOURCE_FILES (4096)', () => {

@@ -1,10 +1,54 @@
 import type { SkinArchive } from "./skin.ts"
 import type { Change } from "./history.ts"
-import { IniDocument } from "./ini.ts"
 import { applyDecodedBdaSource, decodedBdaEditorSource } from "./bda-source.ts"
 import { encodeSkinJson, parseSkinJson, sxiFragment, SXI_SKIN_PATH } from "./palm/sxi-json.ts"
 import { palmTilePointer } from "./palm/palm-style-edit.ts"
 import { asObject, type Json } from "./json-value.ts"
+
+/** Rewrite matching INI/CSS key=value lines in place so duplicate keys never overwrite the wrong declaration. */
+function renameIniReferences(source: string, renameValue: (key: string, value: string) => string): string {
+  let inSection = false
+  let changed = false
+  const out: string[] = []
+  let pos = 0
+  while (pos < source.length) {
+    let end = pos
+    while (end < source.length && source.charCodeAt(end) !== 10 && source.charCodeAt(end) !== 13) end++
+    let nextPos = end
+    if (end < source.length) {
+      nextPos = source.charCodeAt(end) === 13 && source.charCodeAt(end + 1) === 10 ? end + 2 : end + 1
+    }
+    const raw = source.slice(pos, nextPos)
+    const content = source.slice(pos, end)
+    const ending = source.slice(end, nextPos)
+    pos = nextPos
+    const trimmed = content.trimStart()
+    const first = content.length - trimmed.length
+    if (trimmed.startsWith("[")) {
+      if (trimmed.indexOf("]", 1) > 1) inSection = true
+      out.push(raw)
+      continue
+    }
+    if (inSection && trimmed && !trimmed.startsWith(";") && !trimmed.startsWith("#")) {
+      const eq = content.indexOf("=", first)
+      if (eq > 0) {
+        const key = content.slice(first, eq).trim()
+        if (key) {
+          const value = content.slice(eq + 1).trimStart()
+          const next = renameValue(key, value)
+          if (next !== value) {
+            const prefix = content.slice(0, content.length - value.length)
+            out.push(`${prefix}${next}${ending}`)
+            changed = true
+            continue
+          }
+        }
+      }
+    }
+    out.push(raw)
+  }
+  return changed ? out.join("") : source
+}
 
 /** 先完整校验并生成改动，再由调用方一次提交，避免引用改到一半才发现冲突。 */
 export function imageRenameChanges(archive: SkinArchive, path: string, name: string): Change[] {
@@ -69,13 +113,10 @@ export function imageRenameChanges(archive: SkinArchive, path: string, name: str
         after: applyDecodedBdaSource(config, before, after) })
     } else if (archive.isText(config) && /\.(ini|css|cnd|pop)$/i.test(config)) {
       const before = archive.getText(config)
-      const document = IniDocument.parse(before)
-      for (const section of document.sections()) for (const { key, value } of document.entries(section)) {
-        if (archive.format !== "ssf" && !/^(NM_IMG|HL_IMG)$/i.test(key)) continue
-        const next = reference(value, contexts, archive.format === "ssf")
-        if (next !== value) document.set(section, key, next)
-      }
-      const after = document.toString()
+      const after = renameIniReferences(before, (key, value) =>
+        archive.format !== "ssf" && !/^(NM_IMG|HL_IMG)$/i.test(key)
+          ? value
+          : reference(value, contexts, archive.format === "ssf"))
       if (after !== before) changes.push({ kind: "text", path: config, before, after })
     }
   }
