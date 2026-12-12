@@ -1,0 +1,237 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
+import { IniDocument } from '../src/ini.ts'
+import { parseXmlPlist } from '../src/xml-plist.ts'
+import { SkinArchive } from '../src/skin.ts'
+import { parseZip, safePath, zipArchiveAsync } from '../src/skin-zip.ts'
+import { normalizeArchive } from '../src/skin-zip-repair.ts'
+import { crc32 } from '../src/zip-write.ts'
+import { indexSkinFiles } from '../src/skin-file-index.ts'
+import { withoutTextNoise } from '../src/skin-text.ts'
+
+// Deterministic PRNG (mulberry32) for bounded property checks
+function rng(seed) {
+  let state = seed >>> 0
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0
+    let t = Math.imul(state ^ (state >>> 15), 1 | state)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+// ============================================================================
+// PROVEN INVARIANTS (INV-P01 .. INV-P05)
+// ============================================================================
+
+test('INV-P01 [PROVEN]: IniDocument.parse(s).toString() === s for arbitrary strings', () => {
+  const edgeCases = [
+    '',
+    '\n',
+    '\r\n',
+    '\r',
+    '\uFEFF[PANEL]\r\nKEY_NUM=1\r;comment\n#hash\nnoequals\n[S]\n  a = 1 \r\n',
+    '[A]\nB=1\n[A]\nB=2',
+    'key=val\n[unclosed\n[]=empty\n=nokey\n',
+    '中文=测试\r\n[段1]\n表情=😀\n',
+  ]
+  for (const s of edgeCases) {
+    assert.equal(IniDocument.parse(s, 'first').toString(), s)
+    assert.equal(IniDocument.parse(s, 'last').toString(), s)
+  }
+  const next = rng(0x1a2b3c4d)
+  const alphabet = ['[', ']', '=', ';', '#', '\r', '\n', ' ', '\t', 'A', '1', '中', '\uFEFF', ',']
+  for (let trial = 0; trial < 300; trial++) {
+    const len = Math.floor(next() * 120)
+    let s = ''
+    for (let i = 0; i < len; i++) s += alphabet[Math.floor(next() * alphabet.length)]
+    assert.equal(IniDocument.parse(s).toString(), s)
+  }
+})
+
+test('INV-P02 [PROVEN]: IniDocument.renumberSections produces contiguous indices without swap collision', () => {
+  const swapped = IniDocument.parse('[KEY2]\nA=2\n[KEY1]\nA=1\n')
+  const fileOrder = swapped.renumberSections('KEY', 'file')
+  assert.deepEqual([...fileOrder.entries()], [['KEY2', 'KEY1'], ['KEY1', 'KEY2']])
+  assert.equal(swapped.get('KEY1', 'A'), '2')
+  assert.equal(swapped.get('KEY2', 'A'), '1')
+
+  const zeroBased = IniDocument.parse('[KEY0]\nX=0\n[KEY5]\nX=5\n[KEY2]\nX=2\n')
+  zeroBased.renumberSections('KEY', 'index')
+  assert.deepEqual(zeroBased.sections(), ['KEY0', 'KEY2', 'KEY1'])
+  assert.equal(zeroBased.get('KEY0', 'X'), '0')
+  assert.equal(zeroBased.get('KEY1', 'X'), '2')
+  assert.equal(zeroBased.get('KEY2', 'X'), '5')
+
+  const next = rng(0x55aa1122)
+  for (let trial = 0; trial < 100; trial++) {
+    const count = 1 + Math.floor(next() * 12)
+    const ids = new Set()
+    while (ids.size < count) ids.add(Math.floor(next() * 40))
+    const src = [...ids].map((n) => `[KEY${n}]\nV=${n}\n`).join('')
+    for (const order of ['index', 'file']) {
+      const doc = IniDocument.parse(src)
+      doc.renumberSections('KEY', order)
+      const nums = doc.sections().map((s) => Number(s.slice(3))).sort((a, b) => a - b)
+      const expectedStart = order === 'file' ? 1 : Math.min(1, Math.min(...ids))
+      assert.deepEqual(nums, Array.from({ length: count }, (_, i) => expectedStart + i))
+    }
+  }
+})
+
+test('INV-P03 [PROVEN]: crc32 IEEE 802.3 vector and zipArchiveAsync determinism + header consistency', async () => {
+  assert.equal(crc32(strToU8('123456789')), 0xcbf43926)
+  assert.equal(crc32(new Uint8Array(0)), 0x00000000)
+
+  const files = {
+    'Info.txt': strToU8('Name=Invariant\nSupportPlatform=A\n'),
+    'res/empty.bin': new Uint8Array(0),
+    'res/data.bin': Uint8Array.from({ length: 512 }, (_, i) => (i * 37) & 0xff),
+  }
+  const zipA = await zipArchiveAsync(files)
+  const zipB = await zipArchiveAsync(files)
+  assert.deepEqual(zipA, zipB, 'zipArchiveAsync must be byte-deterministic')
+
+  const parsed = parseZip(zipA)
+  assert.equal(parsed.entries.length, 3)
+  const unpacked = unzipSync(zipA)
+  for (const [name, expected] of Object.entries(files)) {
+    assert.deepEqual(unpacked[name], expected)
+    const entry = parsed.entries.find((e) => e.name === name)
+    assert.ok(entry)
+    const lv = new DataView(entry.local.buffer, entry.local.byteOffset, entry.local.byteLength)
+    const cv = new DataView(entry.central.buffer, entry.central.byteOffset, entry.central.byteLength)
+    assert.equal(lv.getUint32(14, true), crc32(expected))
+    assert.equal(cv.getUint32(16, true), crc32(expected))
+    assert.equal(entry.uncompressedSize, expected.length)
+  }
+})
+
+test('INV-P04 [PROVEN]: SkinArchive.setText preserves UTF-8 BOM iff original had BOM', () => {
+  const withBom = new Uint8Array([0xef, 0xbb, 0xbf, ...strToU8('Name=Orig\nSupportPlatform=A\n')])
+  const withoutBom = strToU8('[PANEL]\nKEY_NUM=0\n')
+  const archive = SkinArchive.open(zipSync({ 'Info.txt': withBom, 'port/gen.ini': withoutBom }, { level: 0 }), 'bds')
+
+  assert.equal(archive.getText('Info.txt').startsWith('\uFEFF'), false)
+  archive.setText('Info.txt', 'Name=Edited\nSupportPlatform=A\n')
+  const editedInfo = archive.getBytes('Info.txt')
+  assert.deepEqual([...editedInfo.subarray(0, 3)], [0xef, 0xbb, 0xbf])
+
+  archive.setText('light/skin/port/gen.ini', '[PANEL]\nKEY_NUM=1\n')
+  const editedGen = archive.getBytes('light/skin/port/gen.ini')
+  assert.notDeepEqual([...editedGen.subarray(0, 3)], [0xef, 0xbb, 0xbf])
+})
+
+test('INV-P05 [PROVEN]: withoutTextNoise is idempotent and always returns valid UTF-8 without trailing NULs', () => {
+  const samples = [
+    new Uint8Array([0xff, 0xfe, ...strToU8('[PANEL]\n'), 0, 0]),
+    new Uint8Array([...strToU8('hello'), 0]),
+    new Uint8Array([0xff, 0xfe, 0x41, 0x42]),
+    new Uint8Array([0xff, 0xfe, 0x80, 0x81]), // invalid UTF-8 body -> undefined
+    strToU8('clean utf8'),
+  ]
+  const utf8 = new TextDecoder('utf-8', { fatal: true })
+  for (const input of samples) {
+    const cleaned = withoutTextNoise(input)
+    if (cleaned !== undefined) {
+      assert.doesNotThrow(() => utf8.decode(cleaned))
+      assert.notEqual(cleaned.at(-1), 0)
+      assert.equal(withoutTextNoise(cleaned), undefined, 'must be idempotent')
+    }
+  }
+})
+
+// ============================================================================
+// REFUTED INVARIANTS — DOCUMENTED COUNTEREXAMPLES (INV-P06 .. INV-P14)
+// (See scripts/repro-invariants.mjs for standalone violation report)
+// ============================================================================
+
+test('INV-P06 [COUNTEREXAMPLE]: IniDocument.remove in first-mode leaves duplicate key readable', () => {
+  const doc = IniDocument.parse('[S]\nK=1\nK=2\n', 'first')
+  assert.equal(doc.remove('S', 'K'), true)
+  assert.equal(doc.get('S', 'K'), '2') // Violates postcondition get(s,k) === undefined
+})
+
+test('INV-P07 [COUNTEREXAMPLE]: IniDocument entryId NUL separator causes cross-section collision', () => {
+  const doc = IniDocument.parse('[A]\nB\0C=1\n[A\0B]\nC=2\n')
+  assert.equal(doc.get('A\0B', 'C'), '1') // Collides with section "A", key "B\0C"
+})
+
+test('INV-P08 [COUNTEREXAMPLE]: IniDocument.set with embedded newline breaks reparse round-trip', () => {
+  const doc = IniDocument.parse('[S]\nA=1\n')
+  doc.set('S', 'A', '1\nB=2')
+  const reparsed = IniDocument.parse(doc.toString())
+  assert.equal(doc.get('S', 'A'), '1\nB=2')
+  assert.equal(reparsed.get('S', 'A'), '1')
+  assert.equal(reparsed.get('S', 'B'), '2')
+})
+
+test('INV-P09 [COUNTEREXAMPLE]: parseXmlPlist throws RangeError on invalid codepoint and ignores hex entities', () => {
+  assert.throws(() => parseXmlPlist(strToU8('<plist><string>&#999999999;</string></plist>')), RangeError)
+  assert.equal(parseXmlPlist(strToU8('<plist><string>&#x41;</string></plist>')), '&#x41;')
+})
+
+test('INV-P10 [COUNTEREXAMPLE]: parseXmlPlist truncates siblings after <true></true> and mutates __proto__', () => {
+  const truncated = parseXmlPlist(strToU8('<plist><dict><key>a</key><true></true><key>b</key><string>ok</string></dict></plist>'))
+  assert.deepEqual(truncated, { a: true })
+
+  const proto = parseXmlPlist(strToU8('<plist><dict><key>__proto__</key><dict><key>polluted</key><true/></dict></dict></plist>'))
+  assert.equal(Object.hasOwn(proto, '__proto__'), false)
+  assert.equal(proto.polluted, true)
+})
+
+test('INV-P11 [COUNTEREXAMPLE]: normalizeArchive throws OOB RangeError on oversized ZIP64 extra field', () => {
+  const base = zipSync({ 'a.txt': strToU8('hi') }, { level: 0 })
+  const dv = new DataView(base.buffer, base.byteOffset, base.byteLength)
+  const eocd = base.length - 22
+  const cdOff = dv.getUint32(eocd + 16, true)
+  const nameLen = dv.getUint16(cdOff + 28, true)
+  const extra = new Uint8Array([0x01, 0x00, 0xff, 0xff])
+  const patched = new Uint8Array(base.length + 4)
+  const cdInsert = cdOff + 46 + nameLen
+  patched.set(base.subarray(0, cdInsert), 0)
+  patched.set(extra, cdInsert)
+  patched.set(base.subarray(cdInsert), cdInsert + 4)
+  const pv = new DataView(patched.buffer)
+  pv.setUint32(cdOff + 24, 0xffffffff, true)
+  pv.setUint16(cdOff + 30, 4, true)
+  const newEocd = patched.length - 22
+  pv.setUint32(newEocd + 12, pv.getUint32(newEocd + 12, true) + 4, true)
+  assert.throws(() => normalizeArchive(patched), RangeError)
+})
+
+test('INV-P12 [COUNTEREXAMPLE]: unpackArchiveSync and indexSkinFiles silently accept CRC-corrupted payloads', () => {
+  const bytes = zipSync({ 'Info.txt': strToU8('Name=Ok\n'), 'res/a.txt': strToU8('hello') }, { level: 0 })
+  const corrupted = bytes.slice()
+  corrupted[strFromU8(corrupted).indexOf('hello')] = 0x58 // 'X' without updating CRC32
+  assert.equal(SkinArchive.open(corrupted).getText('res/a.txt'), 'Xello')
+  const indexed = indexSkinFiles(corrupted)
+  assert.ok(indexed)
+  assert.equal(strFromU8(indexed.files.get('res/a.txt').read()), 'Xello')
+})
+
+test('INV-P13 [COUNTEREXAMPLE]: SkinArchive.open vs openAsync diverge on EOCD entry count = 0', async () => {
+  const bytes = zipSync({ 'Info.txt': strToU8('Name=Test\nSupportPlatform=A\n'), 'port/gen.ini': strToU8('[PANEL]\n') }, { level: 0 })
+  const forged = bytes.slice()
+  const dv = new DataView(forged.buffer)
+  const eocd = forged.length - 22
+  dv.setUint16(eocd + 8, 0, true)
+  dv.setUint16(eocd + 10, 0, true)
+
+  const syncArchive = SkinArchive.open(forged)
+  const asyncArchive = await SkinArchive.openAsync(forged)
+  assert.deepEqual(syncArchive.names(), [])
+  assert.deepEqual(asyncArchive.names(), ['Info.txt', 'light/skin/port/gen.ini'])
+})
+
+test('INV-P14 [COUNTEREXAMPLE]: bds-single rawPath aliasing breaks canonicalToRaw injectivity and names/hasFile coherence', () => {
+  const bytes = zipSync({ 'Info.txt': strToU8('Name=Orig\nSupportPlatform=A\n'), 'port/gen.ini': strToU8('[PANEL]\n') }, { level: 0 })
+  const archive = SkinArchive.open(bytes, 'bds')
+  archive.setBytes('light/skin/Info.txt', strToU8('Name=Clobbered\n'))
+  assert.equal(archive.getText('Info.txt'), 'Name=Clobbered\n')
+  archive.delete('light/skin/Info.txt')
+  assert.equal(archive.names().includes('Info.txt'), true)
+  assert.equal(archive.hasFile('Info.txt'), false)
+  assert.throws(() => archive.getText('Info.txt'))
+})
