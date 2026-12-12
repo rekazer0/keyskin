@@ -21,7 +21,7 @@ export function readProtoVarint(bytes: Uint8Array, start: number): { value: numb
     byte = bytes[offset++]
     big |= BigInt(byte & 0x7f) << shift
     if (!(byte & 0x80)) {
-      return { value: big <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(big) : Number(BigInt.asIntN(32, big)), next: offset }
+      return { value: big <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(big) : Number(BigInt.asIntN(64, big)), next: offset }
     }
     shift += 7n
   }

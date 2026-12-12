@@ -71,7 +71,12 @@ function comparePalmDirectoryNames(left: string, right: string): number {
   for (let index = 0; index < shared; index += 1) {
     if (a.bytes[index] !== b.bytes[index]) return a.bytes[index] < b.bytes[index] ? -1 : 1
   }
-  return 0
+  return a.bytes.length < b.bytes.length ? -1 : a.bytes.length > b.bytes.length ? 1 : 0
+}
+
+function palmPathSegments(path: string): string[] {
+  const normalized = normalizePalmPath(path)
+  return normalized ? normalized.split("/") : []
 }
 
 // Directory relative path comparison, so a filtered subset of `allFiles()` keeps the walk
@@ -79,14 +84,14 @@ function comparePalmDirectoryNames(left: string, right: string): number {
 // (the source ships several toolbar plists and the converter numbers them by directory
 // order), so the reference values only line up when the same order is replayed.
 export function comparePalmDirectoryPaths(left: string, right: string): number {
-  const a = normalizePalmPath(left).split("/")
-  const b = normalizePalmPath(right).split("/")
+  const a = palmPathSegments(left)
+  const b = palmPathSegments(right)
   const shared = Math.min(a.length, b.length)
   for (let index = 0; index < shared; index += 1) {
     const order = comparePalmDirectoryNames(a[index], b[index])
     if (order !== 0) return order
   }
-  return 0
+  return a.length < b.length ? -1 : a.length > b.length ? 1 : 0
 }
 
 export class PalmVirtualRoot {
