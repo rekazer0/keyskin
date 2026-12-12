@@ -508,6 +508,12 @@ export function cropImage(image: RgbaImage, x: number, y: number, width: number,
 
 /** Bilinear resize on premultiplied alpha, so transparent edges do not bleed dark fringes. */
 export function resizeImage(image: RgbaImage, width: number, height: number): RgbaImage {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0 || width * height > MAX_PIXELS) {
+    throw new Error("PNG 尺寸无效")
+  }
+  if (!Number.isInteger(image.width) || !Number.isInteger(image.height) || image.width <= 0 || image.height <= 0 || image.data.length < image.width * image.height * 4) {
+    throw new Error("PNG 尺寸无效")
+  }
   if (width === image.width && height === image.height) return image
   // Bilinear at exactly half size averages 2×2 blocks; halving first keeps big shrinks from aliasing.
   if (image.width > width * 2 && image.height > height * 2) {
@@ -603,19 +609,39 @@ export function compositeImage(bottom: RgbaImage, top: RgbaImage): RgbaImage {
 
 /** Paints the atlas borders at their design size and stretches only the inner band. */
 function axis(size: number, leading: number, trailing: number): [number, number, number, number] {
-  const scale = leading + trailing > size ? size / (leading + trailing) : 1
-  const first = Math.round(leading * scale)
-  return [0, first, Math.max(first, Math.round(size - trailing * scale)), size]
+  const lead = Math.max(0, leading)
+  const trail = Math.max(0, trailing)
+  const total = lead + trail
+  const scale = total > size ? size / total : 1
+  const first = Math.min(size, Math.max(0, Math.round(lead * scale)))
+  const second = Math.min(size, Math.max(first, Math.round(size - trail * scale)))
+  return [0, first, second, size]
 }
 
 export function nineSliceImage(image: RgbaImage, source: readonly number[], inner: readonly number[], width: number, height: number): RgbaImage {
-  const [x, y, sw, sh] = source
-  const [ix, iy, iw, ih] = inner
-  const xs = [0, ix - x, ix - x + iw, sw]
-  const ys = [0, iy - y, iy - y + ih, sh]
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0 || width * height > MAX_PIXELS) {
+    throw new Error("PNG 尺寸无效")
+  }
+  const data = new Uint8Array(width * height * 4)
+  const [rawX, rawY, rawSw, rawSh] = source
+  const [rawIx, rawIy, rawIw, rawIh] = inner
+  if (![rawX, rawY, rawSw, rawSh, rawIx, rawIy, rawIw, rawIh].every(Number.isFinite)) {
+    return { width, height, data }
+  }
+  const x = Math.round(rawX)
+  const y = Math.round(rawY)
+  const sw = Math.round(rawSw)
+  const sh = Math.round(rawSh)
+  if (sw <= 0 || sh <= 0) return { width, height, data }
+  if (sw * sh > MAX_PIXELS) throw new Error("PNG 尺寸无效")
+  const left = Math.min(sw, Math.max(0, Math.round(rawIx) - x))
+  const right = Math.min(sw, Math.max(left, Math.round(rawIx + rawIw) - x))
+  const top = Math.min(sh, Math.max(0, Math.round(rawIy) - y))
+  const bottom = Math.min(sh, Math.max(top, Math.round(rawIy + rawIh) - y))
+  const xs = [0, left, right, sw]
+  const ys = [0, top, bottom, sh]
   const dx = axis(width, xs[1], sw - xs[2])
   const dy = axis(height, ys[1], sh - ys[2])
-  const data = new Uint8Array(width * height * 4)
   for (let row = 0; row < 3; row++) for (let column = 0; column < 3; column++) {
     const sourceWidth = xs[column + 1] - xs[column]
     const sourceHeight = ys[row + 1] - ys[row]

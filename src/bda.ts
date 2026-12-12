@@ -292,18 +292,35 @@ type BdaConfigKind =
   | "sticker"
   | "scene"
 
+const STYLE_SPAN = 1_000_000
+const STYLE_EXTENDED_BASE = 10_000_000
+const STYLE_TYPES = ["image", "color", "text"] as const
 const STYLE_BASE = { image: 1_000_000, color: 2_000_000, text: 3_000_000 } as const
+const STYLE_TYPE_INDEX = { image: 0, color: 1, text: 2 } as const
+const MAX_STYLE_KEY = Math.floor((Number.MAX_SAFE_INTEGER - STYLE_EXTENDED_BASE - 2) / 3) + STYLE_SPAN
 
 export function bdaStyleID(style: BdaStyleRef | undefined): string {
-  return style ? String(STYLE_BASE[style.type] + style.key) : ""
+  if (!style) return ""
+  const { type, key } = style
+  if (!Number.isInteger(key) || key < 0 || key > MAX_STYLE_KEY) {
+    throw new RangeError(`无效的 BDA 样式编号：${type}:${key}`)
+  }
+  if (key < STYLE_SPAN) return String(STYLE_BASE[type] + key)
+  return String(STYLE_EXTENDED_BASE + (key - STYLE_SPAN) * 3 + STYLE_TYPE_INDEX[type])
 }
 
 export function bdaStyleRef(styleID: string): BdaStyleRef | undefined {
-  const value = Number(styleID)
-  if (!Number.isInteger(value)) return
-  for (const type of ["image", "color", "text"] as const) {
+  const trimmed = styleID.trim()
+  if (!/^\d+$/.test(trimmed)) return
+  const value = Number(trimmed)
+  if (!Number.isSafeInteger(value)) return
+  if (value >= STYLE_EXTENDED_BASE) {
+    const offset = value - STYLE_EXTENDED_BASE
+    return { type: STYLE_TYPES[offset % 3], key: STYLE_SPAN + Math.floor(offset / 3) }
+  }
+  for (const type of STYLE_TYPES) {
     const key = value - STYLE_BASE[type]
-    if (key >= 0 && key < 1_000_000) return { type, key }
+    if (key >= 0 && key < STYLE_SPAN) return { type, key }
   }
 }
 

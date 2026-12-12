@@ -6,6 +6,7 @@ import { decodeGifRgbaFrames, encodeAnimatedGif } from '../src/gif-encode.ts'
 import { decodeWav } from '../src/wav.ts'
 import { decodeAiffPcm, soundAsWav } from '../src/sounds.ts'
 import { encodeVarint, rawFields } from '../src/bda-encode.ts'
+import { fields as decodeProtoFields } from '../src/bda-decode.ts'
 import { bdaStyleID, bdaStyleRef } from '../src/bda.ts'
 import { unpackSkinContainer } from '../src/ssf/ssf-container.ts'
 import { comparePalmDirectoryPaths } from '../src/palm/palm-vfs.ts'
@@ -184,26 +185,79 @@ test('INV-C06 [PROVEN]: compareScreenshots satisfies identity and symmetry for w
 })
 
 // ============================================================================
-// REFUTED INVARIANTS — DOCUMENTED COUNTEREXAMPLES (INV-C07 .. INV-C14)
+// FIXED HIGH-SEVERITY INVARIANTS (INV-C07, INV-C08, INV-C09, INV-C12)
+// & REMAINING MEDIUM COUNTEREXAMPLES (INV-C10, INV-C11, INV-C13, INV-C14)
 // ============================================================================
 
-test('INV-C07 [COUNTEREXAMPLE]: resizeImage(img, 0, 0) causes infinite recursion / RangeError', () => {
+test('INV-C07 [FIXED]: resizeImage validates degenerate dimensions without stack overflow', () => {
   const img = { width: 2, height: 2, data: new Uint8Array(16) }
-  assert.throws(() => resizeImage(img, 0, 0), RangeError)
+  const isValidationError = (err) => err instanceof Error && !(err instanceof RangeError)
+  for (const [w, h] of [[0, 0], [0, 4], [4, 0], [-1, 4], [2, -1], [1.5, 2], [Number.NaN, 2], [4097, 4097]]) {
+    assert.throws(() => resizeImage(img, w, h), isValidationError)
+  }
+  assert.throws(() => resizeImage({ width: 0, height: 0, data: new Uint8Array(0) }, 2, 2), isValidationError)
+  assert.throws(() => resizeImage({ width: 0, height: 0, data: new Uint8Array(0) }, 0, 0), isValidationError)
+  assert.throws(() => resizeImage({ width: -2, height: 2, data: new Uint8Array(16) }, 2, 2), isValidationError)
+  assert.throws(() => resizeImage({ width: 2, height: 2, data: new Uint8Array(4) }, 4, 4), isValidationError)
+
+  const big = { width: 16, height: 16, data: new Uint8Array(16 * 16 * 4).fill(255) }
+  const tiny = resizeImage(big, 1, 1)
+  assert.equal(tiny.width, 1)
+  assert.equal(tiny.height, 1)
+  assert.equal(tiny.data.length, 4)
 })
 
-test('INV-C08 [COUNTEREXAMPLE]: nineSliceImage crashes with OOB RangeError when inner extends outside source', () => {
-  const img = { width: 10, height: 10, data: new Uint8Array(400) }
-  assert.throws(() => nineSliceImage(img, [0, 0, 10, 10], [2, 2, 12, 6], 20, 20), RangeError)
+test('INV-C08 [FIXED]: nineSliceImage clamps out-of-bounds/non-monotonic inner rects safely', () => {
+  const img = { width: 10, height: 10, data: new Uint8Array(400).fill(200) }
+  const cases = [
+    [[0, 0, 10, 10], [2, 2, 12, 6], 20, 20],
+    [[2, 2, 8, 8], [0, 0, 6, 6], 16, 16],
+    [[0, 0, 10, 10], [20, 20, 5, 5], 12, 12],
+    [[0, 0, 10, 10], [-10, -10, 4, 4], 12, 12],
+    [[0, 0, 10, 10], [5, 5, -3, -3], 12, 12],
+    [[0, 0, 10, 10], [4, 4, 2, 2], 2, 2],
+    [[0, 0, 0, 10], [0, 0, 5, 5], 8, 8],
+    [[0, 0, -5, 5], [0, 0, 5, 5], 8, 8],
+  ]
+  for (const [src, inner, w, h] of cases) {
+    const out = nineSliceImage(img, src, inner, w, h)
+    assert.equal(out.width, w)
+    assert.equal(out.height, h)
+    assert.equal(out.data.length, w * h * 4)
+  }
+  assert.throws(() => nineSliceImage(img, [0, 0, 10, 10], [2, 2, 6, 6], 0, 10), (e) => e instanceof Error && !(e instanceof RangeError))
 })
 
-test('INV-C09 [COUNTEREXAMPLE]: encodeVarint sign-flips < -2^31 and bdaStyleID collides for key >= 1_000_000', () => {
-  const encoded = encodeVarint(-2147483649)
-  const decoded = rawFields(new Uint8Array([0x08, ...encoded]))[0].varint
-  assert.equal(decoded, 2147483647)
+test('INV-C09 [FIXED]: encodeVarint preserves 64-bit sign and bdaStyleID/bdaStyleRef stay disjoint for all keys', () => {
+  const values = [
+    0, 1, 127, 128, 0x7fffffff, 0xffffffff, 0x100000000, Number.MAX_SAFE_INTEGER,
+    -1, -128, -2147483648, -2147483649, -4294967296, Number.MIN_SAFE_INTEGER,
+  ]
+  for (const v of values) {
+    const wire = new Uint8Array([0x08, ...encodeVarint(v)])
+    assert.equal(rawFields(wire)[0].varint, v, `rawFields round-trip failed for ${v}`)
+    assert.equal(decodeProtoFields(wire)[0].varint, v, `fields round-trip failed for ${v}`)
+  }
+  for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 1e20, -1e20]) {
+    assert.throws(() => encodeVarint(bad), RangeError)
+  }
 
-  const id = bdaStyleID({ type: 'image', key: 1_000_005 })
-  assert.deepEqual(bdaStyleRef(id), { type: 'color', key: 5 })
+  const keys = [0, 5, 999_999, 1_000_000, 1_000_005, 2_000_005, 10_000_000, 0x7fffffff, 0xffffffff]
+  const seen = new Set()
+  for (const type of ['image', 'color', 'text']) {
+    for (const key of keys) {
+      const id = bdaStyleID({ type, key })
+      assert.match(id, /^\d+$/)
+      assert.ok(!seen.has(id), `collision for ${type}:${key} -> ${id}`)
+      seen.add(id)
+      const num = Number(id)
+      assert.ok(num < 4_000_000 || num >= 10_000_000, `id ${id} overlaps SOUND_STYLE_BASE`)
+      assert.deepEqual(bdaStyleRef(id), { type, key })
+    }
+  }
+  for (const badKey of [-1, -5, 1.5, Number.NaN]) {
+    assert.throws(() => bdaStyleID({ type: 'image', key: badKey }), RangeError)
+  }
 })
 
 test('INV-C10 [COUNTEREXAMPLE]: GIF quantizePalette subsampling drops sparse pixels on 256x256 canvas', () => {
@@ -221,10 +275,26 @@ test('INV-C11 [COUNTEREXAMPLE]: decodeAiffPcm accepts negative sampleRate and so
   assert.equal(decodeWav(wav).channelData[0][0] * 32768, 99)
 })
 
-test('INV-C12 [COUNTEREXAMPLE]: comparePalmDirectoryPaths violates transitivity of equivalence', () => {
-  assert.equal(comparePalmDirectoryPaths('a/b', 'a'), 0)
-  assert.equal(comparePalmDirectoryPaths('a', 'a/c'), 0)
-  assert.notEqual(comparePalmDirectoryPaths('a/b', 'a/c'), 0)
+test('INV-C12 [FIXED]: comparePalmDirectoryPaths defines a strict weak ordering', () => {
+  assert.ok(comparePalmDirectoryPaths('a/b', 'a') > 0)
+  assert.ok(comparePalmDirectoryPaths('a', 'a/c') < 0)
+  assert.ok(comparePalmDirectoryPaths('a', 'a/b') < 0)
+
+  const paths = ['', '/', 'a', 'a/', 'a/b', 'a/c', 'a/b/d', 'a/b/e', 'b', 'b/a', './a/b', 'a//b']
+  for (const x of paths) {
+    assert.equal(comparePalmDirectoryPaths(x, x), 0, `irreflexivity failed for ${x}`)
+    for (const y of paths) {
+      const xy = comparePalmDirectoryPaths(x, y)
+      const yx = comparePalmDirectoryPaths(y, x)
+      assert.equal(Math.sign(xy) + Math.sign(yx), 0, `antisymmetry failed for ${x}, ${y}`)
+      for (const z of paths) {
+        const yz = comparePalmDirectoryPaths(y, z)
+        const xz = comparePalmDirectoryPaths(x, z)
+        if (xy < 0 && yz < 0) assert.ok(xz < 0, `transitivity of < failed for ${x}, ${y}, ${z}`)
+        if (xy === 0 && yz === 0) assert.equal(xz, 0, `transitivity of == failed for ${x}, ${y}, ${z}`)
+      }
+    }
+  }
 })
 
 test('INV-C13 [COUNTEREXAMPLE]: Palm INI parsers propagate Infinity and NaN into rates and rects', () => {

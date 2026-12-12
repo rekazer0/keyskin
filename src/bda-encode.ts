@@ -66,7 +66,10 @@ export function encodeVarint(value: number): Uint8Array {
     out[len++] = v
     return out.subarray(0, len)
   }
-  let current = value < 0 ? BigInt.asUintN(64, BigInt(value | 0)) : BigInt(Math.trunc(value))
+  if (!Number.isFinite(value)) throw new RangeError(`无效的 protobuf varint 数值：${value}`)
+  const int = Math.trunc(value)
+  if (!Number.isSafeInteger(int)) throw new RangeError(`protobuf varint 超出安全整数范围：${value}`)
+  let current = int < 0 ? BigInt.asUintN(64, BigInt(int)) : BigInt(int)
   const out = new Uint8Array(10)
   let len = 0
   do {
