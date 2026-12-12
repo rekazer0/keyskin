@@ -25,9 +25,7 @@
 }
 .source > .pane-heading { flex: none; display: block; height: auto; min-height: 0; padding: calc(var(--space-sm) - 1px / 2) var(--_gutter) 0; border: 0; background: var(--panel); }
 .source .inspector-view-controls { display: grid; gap: var(--space-md); }
-.source .inspector-tabs { display: none; }
-.source .inspector-tabs [data-icon] { display: none; }
-.source:has(#quick-inspector[hidden]) > .pane-heading { display: none; }
+.source .inspector-tabs, .source .inspector-tabs [data-icon], .source:has(#quick-inspector[hidden]) > .pane-heading { display: none; }
 
 /* —— 对象头：图标 · 名称/路径 · 对象操作 —— */
 .source .ui-inspector-object { padding-bottom: var(--space-md); }
@@ -44,8 +42,7 @@
   overscroll-behavior: contain;
   scrollbar-width: none;
 }
-.source #quick-inspector::-webkit-scrollbar { display: none; }
-.source #quick-inspector[hidden] { display: none; }
+.source #quick-inspector::-webkit-scrollbar, .source #quick-inspector[hidden] { display: none; }
 .source :is(#quick-inspector, #resource-detail) .ui-input:has(> :is(input, select, textarea):focus) { outline: 0; }
 .source :is(#quick-inspector, #resource-detail) :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"]), select, textarea):focus { outline: 0; color: var(--accent); }
 

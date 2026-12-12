@@ -27,13 +27,13 @@ export function wireMobileSettings(): void {
     row.before(placeholder)
     placements.push({ row, placeholder, host })
   }
-  const link = (host: HTMLElement, label: string, action: () => void, detail = "") => {
+  const link = (host: HTMLElement, label: string, action: () => void, detail = "", trailing?: HTMLElement) => {
     const button = element("button", "ui-list-item")
     button.type = "button"
     const copy = element("span", "ui-list-item-text")
     copy.append(Object.assign(element("strong"), { textContent: label }))
     if (detail) copy.append(Object.assign(element("small"), { textContent: detail }))
-    button.append(copy, createIcon("chevron-right"))
+    button.append(copy, ...(trailing ? [trailing] : []), createIcon("chevron-right"))
     button.addEventListener("click", () => {
       const wasIndex = settingsWorkspace.dataset.mobileSettings === "index"
       const scrollTop = overview.scrollTop
@@ -51,27 +51,8 @@ export function wireMobileSettings(): void {
     return button
   }
   const summary = (host: HTMLElement, label: string, action: () => void) => {
-    const button = element("button", "ui-list-item")
-    button.type = "button"
-    const copy = element("span", "ui-list-item-text")
-    copy.append(Object.assign(element("strong"), { textContent: label }))
     const value = Object.assign(element("small", "mobile-settings-value"), { textContent: "" })
-    button.append(copy, value, createIcon("chevron-right"))
-    button.addEventListener("click", () => {
-      const wasIndex = settingsWorkspace.dataset.mobileSettings === "index"
-      const scrollTop = overview.scrollTop
-      action()
-      if (settingsWorkspace.dataset.mobileSettings === "detail") {
-        returnLink = button
-        overviewScroll = scrollTop
-        if (wasIndex && mobilePortraitQuery.matches) {
-          const content = settingsWorkspace.querySelector(".settings-content")
-          if (content) playPageSlide(content, 1, { distance: "var(--space-lg)" })
-        }
-      }
-    })
-    host.append(button)
-    return { button, value }
+    return { button: link(host, label, action, "", value), value }
   }
   const open = (page: string) => settingsWorkspace.querySelector<HTMLButtonElement>(`[data-settings-page="${page}"]`)!.click()
   const appearance = group("外观", "paintbrush")

@@ -95,6 +95,15 @@ export function bdaStyleValue(appearance: BdaAppearance, ref: BdaStyleRef, prope
   return ""
 }
 
+function commitBdaAppearance(info: { path: string; bytes: Uint8Array }, after: Uint8Array): void {
+  commitBytes(info.path, info.bytes, after)
+  bdaEditor!.refreshBdaLayout(appState.layoutPath)
+  bdaEditor?.refreshSelectedBdaSource()
+  refreshPreview()
+  populateKeyInspector()
+  updateDirty()
+}
+
 export function updateBdaRefs(refs: BdaStyleRef[], property: string, value: string): boolean {
   const info = bdaEditor?.currentBdaAppearance()
   if (!info || !refs.length) return false
@@ -113,12 +122,7 @@ export function updateBdaRefs(refs: BdaStyleRef[], property: string, value: stri
     populateKeyInspector()
     return false
   }
-  commitBytes(info.path, info.bytes, bytes)
-  bdaEditor!.refreshBdaLayout(appState.layoutPath)
-  bdaEditor?.refreshSelectedBdaSource()
-  refreshPreview()
-  populateKeyInspector()
-  updateDirty()
+  commitBdaAppearance(info, bytes)
   return true
 }
 
@@ -159,19 +163,16 @@ export function createBdaPanelTextStyle(refPath: string[], copyFrom: BdaStyleRef
   const info = bdaEditor?.currentBdaAppearance()
   const part = bdaEditor?.bdaAppearancePart(appState.selectedPath)
   if (!info || part?.kind !== "panel" || !value.trim() || !isEditing()) return
+  let after: Uint8Array
   try {
     const added = bdaEditor!.addBdaStyle(info.bytes, "text", copyFrom?.type === "text" ? copyFrom.key : undefined)
     const styled = bdaEditor!.updateBdaStyle(added.bytes, added.ref, property, value)
-    commitBytes(info.path, info.bytes, withBdaPanelRefs(info.path, styled, part, [refPath], added.ref))
+    after = withBdaPanelRefs(info.path, styled, part, [refPath], added.ref)
   } catch (error) {
     showStatus(error instanceof Error ? error.message : String(error))
     return
   }
-  bdaEditor!.refreshBdaLayout(appState.layoutPath)
-  bdaEditor?.refreshSelectedBdaSource()
-  refreshPreview()
-  populateKeyInspector()
-  updateDirty()
+  commitBdaAppearance(info, after)
 }
 
 // 将样式引用写回 appearanceConfig 的面板片段，path 指向解码 JSON 中的字段位置。
@@ -186,14 +187,8 @@ export function updateBdaAppearanceStyleRef(paths: string[][], ref: BdaStyleRef 
     showError(error, "修改 BDA 样式引用")
     return false
   }
-  commitBytes(info.path, info.bytes, after)
-  bdaEditor!.refreshBdaLayout(appState.layoutPath)
-  bdaEditor?.refreshSelectedBdaSource()
-  refreshPreview()
-  // Rebuild the inspector: the rows hold the old reference (and its kind) otherwise.
-  populateKeyInspector()
+  commitBdaAppearance(info, after)
   if (ref && owner?.isConnected) void bdaEditor?.refreshBdaStyleReferenceField(owner, ref, visualResolver())
-  updateDirty()
   return true
 }
 
@@ -207,12 +202,7 @@ export function updateSelectedBdaPanelProperty(
   const source = JSON.parse(bdaEditor!.decodedBdaAppearancePart(info.bytes, part)) as Record<string, unknown>
   source[property] = value
   const after = bdaEditor!.applyDecodedBdaAppearancePart(info.path, info.bytes, JSON.stringify(source), part)
-  commitBytes(info.path, info.bytes, after)
-  bdaEditor!.refreshBdaLayout(appState.layoutPath)
-  bdaEditor?.refreshSelectedBdaSource()
-  refreshPreview()
-  populateKeyInspector()
-  updateDirty()
+  commitBdaAppearance(info, after)
   return true
 }
 

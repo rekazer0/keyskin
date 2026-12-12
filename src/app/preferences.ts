@@ -1,4 +1,3 @@
-export { nativeSettings } from "./platform"
 import { canvasWrap, editorCrosshair, deviceShell, panelStatus, previewCoordinates, editorCoordinateSnapSetting, sourceCompletionEnabled, sourceValueHintsEnabled, sourceLineExplanationEnabled } from "./dom"
 import { preview, toolbarPreview, source } from "./canvas-interaction"
 import { appState } from "./state"
@@ -30,4 +29,4 @@ export function applySourceEditorFeatures(): void {
   updateSourceHighlight()
 }
 
-export { applyCanvasBackground, initialCanvasBackground } from "./canvas-preferences"
+export { applyCanvasBackground } from "./canvas-preferences"

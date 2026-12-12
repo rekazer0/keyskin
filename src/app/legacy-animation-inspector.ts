@@ -9,7 +9,6 @@ import { iniPreviewClip, PREVIEW_KEY_SIZE } from "../animation-preview-model.ts"
 import { animationHandles, moveAnimationHandle } from "../animation-direct-model.ts"
 import type { AnimationDirectEdit } from "../animation-direct-controls.ts"
 import { animationPlayer } from "../animation-player.ts"
-import { ANIMATION_PRESETS } from "../animation-presets.ts"
 import {
   animationWarning, comboList, renderAnimationResource,
   type AnimationListItem,
@@ -55,7 +54,7 @@ import { renderFiles } from "./file-tree"
 import { addStyle, availableStyleIDs, editStyleConfig, openAnimationStylePicker, refreshStyleReferenceThumbnails, styleConfigDocument, styleKind } from "./style-picker"
 import { populateKeyInspector } from "./key-inspector"
 import { refreshPreview } from "./preview-render"
-import { keyAnimationItems, keyPlaysStyle, keyboardPlayback, openAnimation, rememberAnimation, selectAnimation, selectedAnimation, selectAnimationStyle, selectedAnimationStyle, shownInAnimationView, styleAnimationItems } from "./animation-resource"
+import { animationPresetBar, keyAnimationItems, keyPlaysStyle, keyboardPlayback, openAnimation, rememberAnimation, selectAnimation, selectedAnimation, selectAnimationStyle, selectedAnimationStyle, shownInAnimationView, styleAnimationItems } from "./animation-resource"
 import { appState } from "./state"
 import { cachedIniDocument } from "./style-document"
 import { animationKeySample } from "./animation-key-sample"
@@ -415,31 +414,27 @@ export function populateLegacyAnimationInspector(container: HTMLElement): boolea
     }),
     styleFilter,
     editable: isEditing(),
-    presets: {
-      items: ANIMATION_PRESETS.filter(preset => shownInAnimationView(preset.category === "particle")),
-      label: appState.animationKeys.length ? `应用到 ${appState.animationKeys.length} 个按键` : "应用",
-      apply: preset => {
-        const keys = [...appState.animationKeys]
-        groupUndoChanges(() => {
-          let index: number | undefined
-          edit(current => {
-            const next = appendLegacyAnimation(current, preset.category === "particle" ? "particle" : "basic")
-            rememberAnimation(next.section)
-            index = Number(next.section.slice(4))
-            return writeLegacyAnimationFields(next.text, next.section, { ...preset.fields, INFO: preset.label })
-          })
-          if (keys.length && index !== undefined) {
-            const style = addStyle(index)
-            const document = appState.layoutDocument
-            if (style && document) {
-              const before = document.toString()
-              for (const key of keys) if (document.sections().includes(key)) document.set(key, "ANIM_STYLE", style)
-              commitTextChanges([{ path: appState.layoutPath, before, after: document.toString() }])
-            }
-          }
+    presets: animationPresetBar(preset => {
+      const keys = [...appState.animationKeys]
+      groupUndoChanges(() => {
+        let index: number | undefined
+        edit(current => {
+          const next = appendLegacyAnimation(current, preset.category === "particle" ? "particle" : "basic")
+          rememberAnimation(next.section)
+          index = Number(next.section.slice(4))
+          return writeLegacyAnimationFields(next.text, next.section, { ...preset.fields, INFO: preset.label })
         })
-      },
-    },
+        if (keys.length && index !== undefined) {
+          const style = addStyle(index)
+          const document = appState.layoutDocument
+          if (style && document) {
+            const before = document.toString()
+            for (const key of keys) if (document.sections().includes(key)) document.set(key, "ANIM_STYLE", style)
+            commitTextChanges([{ path: appState.layoutPath, before, after: document.toString() }])
+          }
+        }
+      })
+    }),
     onSelect: selectAnimation,
     create: {
       options: LEGACY_ANIMATION_KINDS.filter(({ kind }) => shownInAnimationView(kind === "particle"))

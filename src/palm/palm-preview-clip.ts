@@ -7,6 +7,7 @@
 import { PREVIEW_KEY_SIZE, clipPasses, emptyClip, mergeClip, type PreviewClip } from "../animation-preview-model.ts"
 import { animationEasing, type LegacyParticleEmitter } from "../preview-animation.ts"
 import { trackEnd, type Pair, type Track } from "../native-motion.ts"
+import { integrateCollisionSamples } from "./palm-special-motion.ts"
 import { asObject, rectParts, type Json, type JsonObject } from "./sxi-ini.ts"
 
 const number = (value: Json | undefined, fallback = 0) => typeof value === "number" && Number.isFinite(value) ? value : fallback
@@ -69,37 +70,17 @@ function collisionClip(clip: PreviewClip, model: JsonObject, base: JsonObject, p
     const right = left + width, bottom = top + height
     const center: Pair = [left + width / 2, top + height / 2]
     const launch = point(model.launch_point)
-    let x = clamp(launch?.[0] ?? center[0], left, right), y = clamp(launch?.[1] ?? center[1], top, bottom)
-    let [vx, vy] = point(model.v) ?? [0, 0]
-    const [dx, dy] = point(model.dir) ?? [0, 1]
-    const magnitude = Math.hypot(dx, dy) || 1
-    const gravity = number(model.g, 980)
-    const ax = dx / magnitude * gravity, ay = dy / magnitude * gravity
-    const rest = clamp(number(model.rest, 0.6), 0, 1)
-    const grip = 1 - clamp(number(model.fric, 0.1), 0, 1)
-    let angle = 0, spin = number(model.a_vel)
-    const duration = Math.min(requestedDuration, 60_000)
-    const steps = Math.max(1, Math.ceil(duration * 120 / 1000))
-    const dt = duration / steps / 1000
-    const drag = Math.exp(-Math.max(0, number(model.resist)) * dt)
-    const angularDrag = Math.exp(-Math.max(0, number(model.a_resist)) * dt)
     // ponytail: sample a point against the authored rectangle, not the bitmap's contact shape.
-    const samples = [[x - center[0], y - center[1], angle]]
-    for (let i = 0; i < steps; i++) {
-      vx = (vx + ax * dt) * drag
-      vy = (vy + ay * dt) * drag
-      x += vx * dt
-      y += vy * dt
-      if (x < left || x > right) { x = clamp(x, left, right); vx *= -rest; vy *= grip }
-      if (y < top || y > bottom) { y = clamp(y, top, bottom); vy *= -rest; vx *= grip }
-      spin *= angularDrag
-      angle += spin * dt
-      if (![x, y, vx, vy, angle].every(Number.isFinite)) {
-        clip.notes.push("碰撞物理：数值超出桌面预览范围")
-        return clip
-      }
-      samples.push([x - center[0], y - center[1], angle])
+    const { samples, duration, overflowed } = integrateCollisionSamples(model, bounds, launch ?? center, requestedDuration, {
+      fps: 120,
+      origin: center,
+      failOnOverflow: true,
+    })
+    if (overflowed) {
+      clip.notes.push("碰撞物理：数值超出桌面预览范围")
+      return clip
     }
+    const steps = samples.length - 1
     const sample = (progress: number, axis: number) => {
       const at = clamp(progress, 0, 1) * steps
       const index = Math.floor(at)

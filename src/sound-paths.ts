@@ -1,4 +1,5 @@
 import type { IniDocument } from "./ini.ts"
+import { themeResourcePaths } from "./resources.ts"
 
 export const SOUND_ACCEPT = ".ogg,.wav,.aiff,.aif,.mp3,audio/ogg,audio/wav,audio/x-aiff,audio/mpeg"
 
@@ -20,17 +21,7 @@ export function soundResourcePaths(
   theme: string,
   orientation: string,
 ): string[] {
-  const roots = [`${theme}/skin/${orientation}/res/`, `${theme}/skin/res/`]
-  const relative = new Set<string>()
-  return roots.flatMap((root) => names
-    .filter((path) => path.startsWith(root) && isSoundPath(path))
-    .sort()
-    .flatMap((path) => {
-      const name = path.slice(root.length)
-      if (relative.has(name)) return []
-      relative.add(name)
-      return [path]
-    }))
+  return themeResourcePaths(names, theme, orientation, isSoundPath)
 }
 
 export function soundPathForFilename(

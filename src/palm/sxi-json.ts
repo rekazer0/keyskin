@@ -7,7 +7,6 @@ import { compactPalmJSON, encodePalmJSON, PALM_INT_MAX } from "./palm-json.ts"
 import { asObject, type Json, type JsonObject } from "./sxi-ini.ts"
 
 export const SXI_SKIN_PATH = "skin.json"
-export const SXI_INFO_PATH = "info.json"
 
 registerSxiInfoMirror((bytes) => {
   const info = parseSkinJson(strFromU8(bytes)).info

@@ -202,73 +202,54 @@ function morphologicalFilter(
   width: number,
   height: number
 ): Uint8Array {
-  const eroded = erodeMask(mask, width, height)
-  return dilateMask(eroded, width, height)
+  // Erode: remove isolated pixels; dilate: restore boundaries
+  const eroded = morphMask(mask, width, height, true)
+  return morphMask(eroded, width, height, false)
 }
 
-function erodeMask(mask: Uint8Array, width: number, height: number): Uint8Array {
-  // Separable 3x3 erosion: horizontal 1x3 AND then vertical 3x1 AND.
+/**
+ * Separable 3x3 morphological pass on a 0/1 mask: horizontal 1x3 then vertical 3x1
+ * (AND for erode, OR for dilate) using branchless threshold shifts.
+ */
+function morphMask(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  erode: boolean
+): Uint8Array {
   const horiz = new Uint8Array(mask.length)
+  if (width === 0 || height === 0) return horiz
+  const edgeBias = erode ? 2 : 3
+  const midBias = erode ? 1 : 3
+
   for (let y = 0; y < height; y++) {
     const row = y * width
     if (width === 1) {
       horiz[row] = mask[row]
       continue
     }
-    horiz[row] = mask[row] & mask[row + 1]
+    horiz[row] = (mask[row] + mask[row + 1] + edgeBias) >> 2
     const last = row + width - 1
     for (let i = row + 1; i < last; i++) {
-      horiz[i] = mask[i - 1] & mask[i] & mask[i + 1]
+      horiz[i] = (mask[i - 1] + mask[i] + mask[i + 1] + midBias) >> 2
     }
-    horiz[last] = mask[last - 1] & mask[last]
+    horiz[last] = (mask[last - 1] + mask[last] + edgeBias) >> 2
   }
-  const result = new Uint8Array(mask.length)
-  if (height === 1) return horiz
-  for (let x = 0; x < width; x++) result[x] = horiz[x] & horiz[width + x]
-  for (let y = 1; y < height - 1; y++) {
-    const row = y * width
-    const prev = row - width
-    const next = row + width
-    for (let x = 0; x < width; x++) {
-      result[row + x] = horiz[prev + x] & horiz[row + x] & horiz[next + x]
-    }
-  }
-  const lastRow = (height - 1) * width
-  const prevRow = lastRow - width
-  for (let x = 0; x < width; x++) result[lastRow + x] = horiz[prevRow + x] & horiz[lastRow + x]
-  return result
-}
 
-function dilateMask(mask: Uint8Array, width: number, height: number): Uint8Array {
-  // Separable 3x3 dilation: horizontal 1x3 OR then vertical 3x1 OR.
-  const horiz = new Uint8Array(mask.length)
-  for (let y = 0; y < height; y++) {
-    const row = y * width
-    if (width === 1) {
-      horiz[row] = mask[row]
-      continue
-    }
-    horiz[row] = mask[row] | mask[row + 1]
-    const last = row + width - 1
-    for (let i = row + 1; i < last; i++) {
-      horiz[i] = mask[i - 1] | mask[i] | mask[i + 1]
-    }
-    horiz[last] = mask[last - 1] | mask[last]
-  }
-  const result = new Uint8Array(mask.length)
   if (height === 1) return horiz
-  for (let x = 0; x < width; x++) result[x] = horiz[x] | horiz[width + x]
+  const result = new Uint8Array(mask.length)
+  for (let x = 0; x < width; x++) result[x] = (horiz[x] + horiz[width + x] + edgeBias) >> 2
   for (let y = 1; y < height - 1; y++) {
     const row = y * width
     const prev = row - width
     const next = row + width
     for (let x = 0; x < width; x++) {
-      result[row + x] = horiz[prev + x] | horiz[row + x] | horiz[next + x]
+      result[row + x] = (horiz[prev + x] + horiz[row + x] + horiz[next + x] + midBias) >> 2
     }
   }
   const lastRow = (height - 1) * width
   const prevRow = lastRow - width
-  for (let x = 0; x < width; x++) result[lastRow + x] = horiz[prevRow + x] | horiz[lastRow + x]
+  for (let x = 0; x < width; x++) result[lastRow + x] = (horiz[prevRow + x] + horiz[lastRow + x] + edgeBias) >> 2
   return result
 }
 

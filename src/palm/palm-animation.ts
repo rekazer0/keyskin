@@ -8,6 +8,7 @@ import {
   toInt,
   toIntArray,
   toPlaySpeedRates,
+  toPoint,
   toRect,
   toRectFromCorners,
 } from "./palm-ini.ts"
@@ -23,17 +24,8 @@ type PalmAnimationBase = {
   removeOnComplete: boolean
 }
 
-function palmCgPoint(text: string | undefined): [number, number] | undefined {
-  if (text === undefined) return undefined
-  const parts = text.split(",")
-  if (parts.length !== 2) return undefined
-  const x = toDouble(parts[0])
-  const y = toDouble(parts[1])
-  return x === undefined || y === undefined ? undefined : [x, y]
-}
-
 function cgPointValue(text: string | undefined): PalmJSONValue | undefined {
-  const point = palmCgPoint(text)
+  const point = toPoint(text)
   return point === undefined ? undefined : [point[0], point[1]]
 }
 

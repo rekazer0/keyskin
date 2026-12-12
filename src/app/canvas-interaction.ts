@@ -567,25 +567,13 @@ function handlePreviewEvent(event: PreviewEvent): void {
       return
     }
   }
-  if (code === "F36") {
-    if (appState.simulatedComposition) {
+  if (code === "F36" || code === "F37") {
+    if (code === "F36" && appState.simulatedComposition) {
       setSimulatedComposition(Array.from(appState.simulatedComposition).slice(0, -1).join(""))
       refreshSimulationPreview()
       return
     }
-    const result = deleteBackward(
-      simulatedOutput.value,
-      simulatedOutput.selectionStart ?? simulatedOutput.value.length,
-      simulatedOutput.selectionEnd ?? simulatedOutput.value.length,
-    )
-    simulatedOutput.value = result.value
-    simulatedOutput.focus()
-    simulatedOutput.setSelectionRange(result.caret, result.caret)
-    refreshSimulationPreview()
-    return
-  }
-  if (code === "F37") {
-    const result = deleteForward(
+    const result = (code === "F36" ? deleteBackward : deleteForward)(
       simulatedOutput.value,
       simulatedOutput.selectionStart ?? simulatedOutput.value.length,
       simulatedOutput.selectionEnd ?? simulatedOutput.value.length,

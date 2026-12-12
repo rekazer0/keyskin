@@ -1,7 +1,8 @@
 import { palmInspector, sogouDocuments } from "./format-modules"
 // Which animation the 动效设计 / 粒子设计 inspector shows. One choice per file and view, so switching
 // between motion and particles, or undoing an edit, comes back to the same animation.
-import type { AnimationKeyFilter, AnimationListItem, AnimationStyleFilter, AnimationStyleItem } from "../animation-inspector.ts"
+import { renderAnimationResource, type AnimationKeyFilter, type AnimationListItem, type AnimationStyleFilter, type AnimationStyleItem } from "../animation-inspector.ts"
+import { ANIMATION_PRESETS, type AnimationPreset } from "../animation-presets.ts"
 import { strToU8 } from "fflate"
 import type { KeyboardPlayback } from "../animation-player.ts"
 import { keyAnimationStyles, visiblePreviewItems, type PreviewItem } from "../preview-items.ts"
@@ -24,10 +25,6 @@ function selectionKey(): string {
 /** Whether an animation belongs in the current view; the raw-file view shows everything. */
 export function shownInAnimationView(particle: boolean): boolean {
   return appState.animationDesignMode === "all" || appState.animationWorkspace?.hosts?.allTypes === true || particle === (appState.animationDesignMode === "particle")
-}
-
-export function selectedAnimationSourceID(): string | undefined {
-  if (appState.animationDesignMode !== "all" && !appState.animationStyleEditing) return appState.selectedAnimations[selectionKey()]
 }
 
 /** The remembered animation, or the first one when it is gone (deleted, undone, never chosen). */
@@ -184,11 +181,6 @@ export function openAnimation(path: string, particle: boolean, id: string): void
   selectFile(path, "overview", mode)
 }
 
-/** Part of the inspector's selection context: another animation is another object (fresh change marks). */
-export function animationSelectionContext(): string {
-  return `${appState.animationDesignMode}|${appState.animationStyleEditing ? `style:${selectedAnimationStyle() ?? ""}` : appState.selectedAnimations[selectionKey()] ?? ""}`
-}
-
 /** Where 「自动创建」 puts the animation configuration of a skin that has none (BDI/BDS anim.ini, Palm ss_2, SSF anim.ini). */
 function newAnimationConfigLocation(): string | undefined {
   const format = appState.archive?.format
@@ -198,11 +190,6 @@ function newAnimationConfigLocation(): string | undefined {
     const folder = sogouDocuments?.ssfThemeFolder()
     return folder ? `${folder}anim.ini` : undefined
   }
-}
-
-/** The overview offers 动效设计 / 粒子设计 even without a configuration; this one creates it. */
-export function canCreateAnimationConfig(): boolean {
-  return Boolean(newAnimationConfigLocation())
 }
 
 /** Creates an empty animation configuration (one undo step, so no confirmation) and opens the view. */
@@ -228,4 +215,29 @@ export async function askToCreateAnimationConfig(particle: boolean): Promise<voi
   await selectFile(path, "overview", particle ? "particle" : "motion")
   renderFiles()
   showStatus("已创建动画配置")
+}
+
+type AppAnimationView = Omit<Parameters<typeof renderAnimationResource>[1], "listSource" | "mode" | "sectionClass" | "editable" | "onSelect">
+
+/** 预设应用条：过滤当前视图下的动效/粒子预设，按键选中时显示目标数量。 */
+export function animationPresetBar(apply: (preset: AnimationPreset) => void): NonNullable<AppAnimationView["presets"]> {
+  return {
+    items: ANIMATION_PRESETS.filter(preset => shownInAnimationView(preset.category === "particle")),
+    label: appState.animationKeys.length ? `应用到 ${appState.animationKeys.length} 个按键` : "应用",
+    apply,
+  }
+}
+
+/** 三个格式动画检查器共用的壳：填充当前文档/编辑模式上下文并记录容器路径。 */
+export function renderAppAnimationResource(container: HTMLElement, view: AppAnimationView): true {
+  renderAnimationResource(container, {
+    listSource: appState.archive,
+    mode: appState.animationDesignMode,
+    sectionClass: "document-property-section",
+    editable: isEditing(),
+    onSelect: selectAnimation,
+    ...view,
+  })
+  container.dataset.path = appState.selectedPath
+  return true
 }

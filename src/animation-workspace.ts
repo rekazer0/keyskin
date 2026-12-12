@@ -5,7 +5,7 @@
  * 窄屏仍在检查器里自上而下排列，由 animation-inspector.ts 决定。
  */
 import "./animation-workspace.css"
-import { element, emptyState, paneHeader, searchField } from "./dom-element.ts"
+import { bindHorizontalButtonKeys, element, emptyState, paneHeader, searchField } from "./dom-element.ts"
 
 const STAGE_HEIGHT_KEY = "animationStageHeightV1"
 /** 播放条高度：未设置时随内容；拖动后是固定像素值。 */
@@ -80,17 +80,7 @@ export function createAnimationWorkspace(actions: { relayout(): void; changeMode
   const body = element("div", "animation-library-body")
   body.append(bodies.animations, bodies.styles)
   library.append(header, search, modes, body)
-  modes.addEventListener("keydown", event => {
-    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return
-    const buttons = [...modes.querySelectorAll<HTMLButtonElement>("button:not([hidden])")]
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
-    if (index < 0) return
-    event.preventDefault()
-    const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
-      : (index + (event.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length
-    buttons[next]?.click()
-    buttons[next]?.focus()
-  })
+  bindHorizontalButtonKeys(modes, "button:not([hidden])")
   sidebar.append(library)
   const stage = element("section", "animation-stage")
   stage.id = "animation-stage"
