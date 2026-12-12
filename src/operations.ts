@@ -7,7 +7,7 @@ export function operationLogText(text: string): string {
     .replace(/\b(?:file|content):\/\/[^\s"'<>]+/gi, "[private URI]")
     .replace(/\bhttps?:\/\/[^/\s)'"<>]+/gi, "[origin]")
     .replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g, "[address]")
-    .replace(/(^|[\s("'=])(?:[A-Z]:[\\/]|\/(?:Users|home|private|var|tmp|mnt|data|storage|sdcard)\/)[^\r\n"'<>]+/gi, "$1[private path]")
+    .replace(/(^|[\s("'=:,;\[{<`@：（【])(?:(?:\\\\\?\\)?[A-Z]:[\\/]|\/(?:Users|home|private|var|tmp|mnt|data|storage|sdcard)\/)[^\r\n"'<>`]+/gi, "$1[private path]")
 }
 
 /** Why an operation failed, in the user's words; the failure dialog's title already names the action. */

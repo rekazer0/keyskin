@@ -1,20 +1,19 @@
 import { pushChange, trimHistory, type Change } from "./history"
 
-/** Compact many gesture snapshots to first-before / final-after, including BDA bytes. */
+/** Compact many gesture snapshots to first-before / final-after, preserving order across kind switches. */
 function compactGestureChanges(changes: readonly Change[]): Change[] {
   const result: Change[] = []
-  const index = new Map<string, number>()
+  const lastByPath = new Map<string, number>()
   const visit = (change: Change) => {
     if (change.kind === "batch") { change.changes.forEach(visit); return }
-    const key = `${change.kind}:${change.path}`
-    const at = index.get(key)
-    if (at === undefined) {
-      index.set(key, result.length)
-      result.push({ ...change })
+    const at = lastByPath.get(change.path)
+    const previous = at === undefined ? undefined : result[at]
+    if (previous && previous.kind === change.kind) {
+      if (previous.kind === "text" && change.kind === "text") previous.after = change.after
+      else if (previous.kind === "bytes" && change.kind === "bytes") previous.after = change.after
     } else {
-      const first = result[at]
-      if (first.kind === "text" && change.kind === "text") first.after = change.after
-      if (first.kind === "bytes" && change.kind === "bytes") first.after = change.after
+      lastByPath.set(change.path, result.length)
+      result.push({ ...change })
     }
   }
   changes.forEach(visit)
