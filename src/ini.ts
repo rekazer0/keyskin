@@ -13,15 +13,157 @@ type Line = {
   value?: string
 }
 
-function splitLines(source: string): string[] {
-  return source.match(/[^\r\n]*(?:\r\n|\n|\r|$)/g)?.filter(Boolean) ?? []
+type SectionBlock = {
+  name: string
+  lines: Line[]
 }
 
-// 同一文本在一次交互中会被反复解析；缓存解析结果，返回时深拷贝行对象，保证各文档互不影响。
-const parseCache = new Map<string, Line[]>()
+type ParsedTemplate = {
+  blocks: SectionBlock[]
+  defaultEnding: string
+  sectionList: string[]
+  sectionSet: Set<string>
+  indexFirst?: Map<string, Line>
+  indexLast?: Map<string, Line>
+  sectionLines?: Map<string, Line[]>
+}
+
+const WS_CHAR = /^\s$/
+
+function isWhitespaceCode(code: number): boolean {
+  return code === 32 || code === 9 || code === 11 || code === 12 || code === 160 || code === 0xfeff
+}
+
+function skipWs(text: string, start: number): number {
+  const len = text.length
+  let i = start
+  while (i < len) {
+    const c = text.charCodeAt(i)
+    if (isWhitespaceCode(c) || (c > 127 && WS_CHAR.test(text[i]))) i++
+    else break
+  }
+  return i
+}
+
+function parseTemplate(source: string): ParsedTemplate {
+  const preamble: SectionBlock = { name: "", lines: [] }
+  const blocks: SectionBlock[] = [preamble]
+  let currentBlock = preamble
+  let section = ""
+  let defaultEnding = ""
+  const sectionList: string[] = []
+  const sectionSet = new Set<string>()
+
+  const len = source.length
+  let pos = 0
+  while (pos < len) {
+    // Scan to next CR or LF without regex allocations.
+    let end = pos
+    while (end < len) {
+      const c = source.charCodeAt(end)
+      if (c === 10 || c === 13) break
+      end++
+    }
+    let ending = ""
+    let nextPos = end
+    if (end < len) {
+      const c = source.charCodeAt(end)
+      if (c === 13) {
+        if (end + 1 < len && source.charCodeAt(end + 1) === 10) {
+          ending = "\r\n"
+          nextPos = end + 2
+        } else {
+          ending = "\r"
+          nextPos = end + 1
+        }
+      } else {
+        ending = "\n"
+        nextPos = end + 1
+      }
+      if (!defaultEnding) defaultEnding = ending
+    }
+    const raw = source.slice(pos, nextPos)
+    const content = end === nextPos ? raw : source.slice(pos, end)
+    pos = nextPos
+
+    const first = skipWs(content, 0)
+    if (first < content.length) {
+      const ch = content.charCodeAt(first)
+      if (ch === 91) { // '['
+        const close = content.indexOf("]", first + 1)
+        if (close > first + 1) {
+          section = content.slice(first + 1, close)
+          const line: Line = { raw, ending, section }
+          currentBlock = { name: section, lines: [line] }
+          blocks.push(currentBlock)
+          if (!sectionSet.has(section)) {
+            sectionSet.add(section)
+            sectionList.push(section)
+          }
+          continue
+        }
+      } else if (ch !== 59 && ch !== 35) { // not ';' or '#'
+        const eq = content.indexOf("=", first)
+        if (eq > 0) {
+          const key = content.slice(first, eq).trim()
+          const valStart = skipWs(content, eq + 1)
+          currentBlock.lines.push({
+            raw,
+            ending,
+            section,
+            key,
+            prefix: content.slice(0, valStart),
+            value: content.slice(valStart),
+          })
+          continue
+        }
+      }
+    }
+    currentBlock.lines.push({ raw, ending })
+  }
+
+  return {
+    blocks,
+    defaultEnding: defaultEnding || "\n",
+    sectionList,
+    sectionSet,
+  }
+}
+
+// 同一文本在一次交互中会被反复解析；缓存解析结果并采用写时复制（CoW），
+// 只读解析零拷贝且复用索引，首次修改时再克隆，保证各文档互不影响。
+const parseCache = new Map<string, ParsedTemplate>()
 const PARSE_CACHE_LIMIT = 64
-const cloneLines = (lines: Line[]): Line[] => lines.map((line) => ({ ...line }))
 const entryId = (section: string, key: string): string => `${section}\0${key}`
+
+function buildIndex(blocks: SectionBlock[], duplicateKeys: "first" | "last"): Map<string, Line> {
+  const index = new Map<string, Line>()
+  for (let b = 0; b < blocks.length; b++) {
+    const lines = blocks[b].lines
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]
+      if (line.key === undefined || line.section === undefined) continue
+      const id = entryId(line.section, line.key)
+      if (duplicateKeys === "last" || !index.has(id)) index.set(id, line)
+    }
+  }
+  return index
+}
+
+function buildSectionLines(blocks: SectionBlock[]): Map<string, Line[]> {
+  const map = new Map<string, Line[]>()
+  for (let b = 0; b < blocks.length; b++) {
+    const lines = blocks[b].lines
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]
+      if (line.key === undefined || line.section === undefined) continue
+      const list = map.get(line.section)
+      if (list) list.push(line)
+      else map.set(line.section, [line])
+    }
+  }
+  return map
+}
 
 /** 前景、位置和动效按图层一一对应，空位不能挤掉后面的索引。 */
 export function layerSlots(value: string | undefined): string[] {
@@ -29,73 +171,122 @@ export function layerSlots(value: string | undefined): string[] {
 }
 
 export class IniDocument {
-  private lines: Line[]
-  // get/set 每次交互调用数千次，按 段+键 建索引代替线性查找；结构变化时置空重建。
+  private blocks: SectionBlock[]
+  private template?: ParsedTemplate
+  private shared: boolean
+  private defaultEnding?: string
+  // get/set 每次交互调用数千次，按 段+键 建索引代替线性查找；增删改时原地增量维护。
   private index?: Map<string, Line>
-  // 样式库对每个段调用 entries(section)，几千个段时逐行扫描会变成平方级，按段分组索引行。
+  // 样式库对每个段调用 entries(section)，按段分组索引行。
   private sectionLines?: Map<string, Line[]>
+  private sectionBlocks?: Map<string, SectionBlock[]>
   private sectionList?: string[]
-  // 检查器每次重建都要判断几百次“这个段在不在”（style-properties.ts）；按段建一次集合，
-  // 不要每次都从 sections() 复制几千个段名再建 Set。
+  // 检查器每次重建都要判断几百次“这个段在不在”（style-properties.ts）；按段建一次集合。
   private sectionSetCache?: Set<string>
+  // 结构版本号，供 tiles.ts 等缓存段名映射时做 O(1) 失效检测。
+  private _sectionVersion = 0
 
   private readonly duplicateKeys: "first" | "last"
 
-  private constructor(lines: Line[], duplicateKeys: "first" | "last") {
-    this.lines = lines
+  private constructor(template: ParsedTemplate, duplicateKeys: "first" | "last") {
+    this.blocks = template.blocks
+    this.template = template
+    this.shared = true
+    this.defaultEnding = template.defaultEnding
+    this.sectionList = template.sectionList
+    this.sectionSetCache = template.sectionSet
     this.duplicateKeys = duplicateKeys
+  }
+
+  /** 供依赖段列表顺序的外部只读缓存判断段结构是否发生过变化。 */
+  get sectionVersion(): number {
+    return this._sectionVersion
+  }
+
+  private detach(): void {
+    if (!this.shared) return
+    const nextBlocks = new Array<SectionBlock>(this.blocks.length)
+    for (let b = 0; b < this.blocks.length; b++) {
+      const src = this.blocks[b]
+      const srcLines = src.lines
+      const dstLines = new Array<Line>(srcLines.length)
+      for (let i = 0; i < srcLines.length; i++) dstLines[i] = { ...srcLines[i] }
+      nextBlocks[b] = { name: src.name, lines: dstLines }
+    }
+    this.blocks = nextBlocks
+    this.template = undefined
+    this.shared = false
+    this.index = undefined
+    this.sectionLines = undefined
+    this.sectionBlocks = undefined
+    this.sectionList = this.sectionList ? [...this.sectionList] : undefined
+    this.sectionSetCache = this.sectionSetCache ? new Set(this.sectionSetCache) : undefined
   }
 
   private invalidate(): void {
     this.index = undefined
     this.sectionLines = undefined
+    this.sectionBlocks = undefined
     this.sectionList = undefined
     this.sectionSetCache = undefined
+    this.defaultEnding = undefined
+    this._sectionVersion++
+  }
+
+  private getEnding(): string {
+    if (this.defaultEnding !== undefined) return this.defaultEnding
+    for (let b = 0; b < this.blocks.length; b++) {
+      const lines = this.blocks[b].lines
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i].ending) {
+          this.defaultEnding = lines[i].ending
+          return this.defaultEnding
+        }
+      }
+    }
+    this.defaultEnding = "\n"
+    return "\n"
+  }
+
+  private getSectionBlocks(): Map<string, SectionBlock[]> {
+    if (!this.sectionBlocks) {
+      const map = new Map<string, SectionBlock[]>()
+      for (let b = 0; b < this.blocks.length; b++) {
+        const block = this.blocks[b]
+        const list = map.get(block.name)
+        if (list) list.push(block)
+        else map.set(block.name, [block])
+      }
+      this.sectionBlocks = map
+    }
+    return this.sectionBlocks
   }
 
   private lookup(section: string, key: string): Line | undefined {
     if (!this.index) {
-      this.index = new Map()
-      for (const line of this.lines) {
-        if (line.key === undefined || line.section === undefined) continue
-        const id = entryId(line.section, line.key)
-        if (this.duplicateKeys === "last" || !this.index.has(id)) this.index.set(id, line)
+      if (this.shared && this.template) {
+        if (this.duplicateKeys === "last") {
+          this.template.indexLast ??= buildIndex(this.blocks, "last")
+          this.index = this.template.indexLast
+        } else {
+          this.template.indexFirst ??= buildIndex(this.blocks, "first")
+          this.index = this.template.indexFirst
+        }
+      } else {
+        this.index = buildIndex(this.blocks, this.duplicateKeys)
       }
     }
     return this.index.get(entryId(section, key))
   }
 
   static parse(source: string, duplicateKeys: "first" | "last" = "first"): IniDocument {
-    const cached = parseCache.get(source)
-    if (cached) return new IniDocument(cloneLines(cached), duplicateKeys)
-    let section = ""
-    const lines = splitLines(source).map((raw): Line => {
-      const ending = raw.match(/(\r\n|\n|\r)$/)?.[1] ?? ""
-      const content = ending ? raw.slice(0, -ending.length) : raw
-      const sectionMatch = content.match(/^\s*\[([^\]]+)][^\n]*$/)
-      if (sectionMatch) {
-        section = sectionMatch[1]
-        return { raw, ending, section }
-      }
-
-      if (!/^\s*[;#]/.test(content)) {
-        const entry = content.match(/^(\s*([^=]+?)\s*=\s*)(.*)$/)
-        if (entry) {
-          return {
-            raw,
-            ending,
-            section,
-            key: entry[2].trim(),
-            prefix: entry[1],
-            value: entry[3],
-          }
-        }
-      }
-      return { raw, ending }
-    })
-    if (parseCache.size >= PARSE_CACHE_LIMIT) parseCache.delete(parseCache.keys().next().value!)
-    parseCache.set(source, cloneLines(lines))
-    return new IniDocument(lines, duplicateKeys)
+    let cached = parseCache.get(source)
+    if (!cached) {
+      cached = parseTemplate(source)
+      if (parseCache.size >= PARSE_CACHE_LIMIT) parseCache.delete(parseCache.keys().next().value!)
+      parseCache.set(source, cached)
+    }
+    return new IniDocument(cached, duplicateKeys)
   }
 
   get(section: string, key: string): string | undefined {
@@ -103,92 +294,180 @@ export class IniDocument {
   }
 
   set(section: string, key: string, value: string): boolean {
-    const line = this.lookup(section, key)
+    let line = this.lookup(section, key)
     if (line) {
       if (line.value === value) return false
+      if (this.shared) {
+        this.detach()
+        line = this.lookup(section, key)!
+      }
       line.value = value
       line.raw = `${line.prefix}${value}${line.ending}`
       return true
     }
 
-    const sectionIndex =
-      section === ""
-        ? -1
-        : this.lines.findIndex(
-            (candidate) => candidate.section === section && candidate.key === undefined,
-          )
-    if (section !== "" && sectionIndex < 0) return false
-    const nextSectionOffset = this.lines
-      .slice(sectionIndex + 1)
-      .findIndex((candidate) => candidate.section !== undefined && candidate.key === undefined)
-    let insertAt =
-      nextSectionOffset < 0 ? this.lines.length : sectionIndex + 1 + nextSectionOffset
+    if (section !== "" && !this.hasSection(section)) return false
+    this.detach()
+    const blocksForSection = this.getSectionBlocks().get(section)
+    const block = blocksForSection?.[0]
+    if (!block) return false
+
+    const lines = block.lines
+    const minIndex = section === "" ? 0 : 1
+    let insertAt = lines.length
     // The blank lines that separate this section from the next one stay below the new entry.
-    while (insertAt - 1 > sectionIndex && this.lines[insertAt - 1].raw.trim() === "") insertAt--
-    const ending = this.lines.find((candidate) => candidate.ending)?.ending ?? "\n"
-    const previous = this.lines[insertAt - 1]
+    while (insertAt > minIndex && lines[insertAt - 1].raw.trim() === "") insertAt--
+    const ending = this.getEnding()
+    const previous = lines[insertAt - 1]
     if (previous && previous.ending === "") {
       previous.ending = ending
       previous.raw += ending
     }
     const prefix = `${key}=`
-    this.invalidate()
-    this.lines.splice(insertAt, 0, {
+    const created: Line = {
       raw: `${prefix}${value}${ending}`,
       ending,
       section,
       key,
       prefix,
       value,
-    })
+    }
+    lines.splice(insertAt, 0, created)
+    if (this.index) this.index.set(entryId(section, key), created)
+    if (this.sectionLines) {
+      if (blocksForSection.length === 1) {
+        const list = this.sectionLines.get(section)
+        if (list) list.push(created)
+        else this.sectionLines.set(section, [created])
+      } else {
+        this.sectionLines = undefined
+      }
+    }
     return true
   }
 
   remove(section: string, key: string): boolean {
-    const line = this.lookup(section, key)
+    let line = this.lookup(section, key)
     if (!line) return false
-    this.invalidate()
+    if (this.shared) {
+      this.detach()
+      line = this.lookup(section, key)!
+    }
+    const blocksForSection = this.getSectionBlocks().get(section)
+    if (!blocksForSection) return false
+    const id = entryId(section, key)
     if (this.duplicateKeys === "last") {
-      this.lines = this.lines.filter((candidate) => candidate.section !== section || candidate.key !== key)
-    } else this.lines.splice(this.lines.indexOf(line), 1)
+      for (let b = 0; b < blocksForSection.length; b++) {
+        const lines = blocksForSection[b].lines
+        let write = 0
+        for (let i = 0; i < lines.length; i++) {
+          const candidate = lines[i]
+          if (candidate.section !== section || candidate.key !== key) lines[write++] = candidate
+        }
+        lines.length = write
+      }
+      this.index?.delete(id)
+      if (this.sectionLines) {
+        const list = this.sectionLines.get(section)
+        if (list) this.sectionLines.set(section, list.filter((candidate) => candidate.key !== key))
+      }
+    } else {
+      let removed = false
+      for (let b = 0; b < blocksForSection.length && !removed; b++) {
+        const lines = blocksForSection[b].lines
+        const pos = lines.indexOf(line)
+        if (pos >= 0) {
+          lines.splice(pos, 1)
+          removed = true
+        }
+      }
+      if (this.index) {
+        let replacement: Line | undefined
+        for (let b = 0; b < blocksForSection.length && !replacement; b++) {
+          const lines = blocksForSection[b].lines
+          for (let i = 0; i < lines.length; i++) {
+            const candidate = lines[i]
+            if (candidate.section === section && candidate.key === key) {
+              replacement = candidate
+              break
+            }
+          }
+        }
+        if (replacement) this.index.set(id, replacement)
+        else this.index.delete(id)
+      }
+      if (this.sectionLines) {
+        const list = this.sectionLines.get(section)
+        if (list) {
+          const pos = list.indexOf(line)
+          if (pos >= 0) list.splice(pos, 1)
+        }
+      }
+    }
     return true
   }
 
   entries(section?: string): IniEntry[] {
-    const lines = section === undefined ? this.lines : this.linesOf(section)
-    return lines.flatMap((line) => {
-      if (!line.key || line.section === undefined || line.value === undefined) return []
-      return [{ section: line.section, key: line.key, value: line.value }]
-    })
+    const out: IniEntry[] = []
+    if (section !== undefined) {
+      const lines = this.linesOf(section)
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i]
+        if (!line.key || line.section === undefined || line.value === undefined) continue
+        out.push({ section: line.section, key: line.key, value: line.value })
+      }
+      return out
+    }
+    for (let b = 0; b < this.blocks.length; b++) {
+      const lines = this.blocks[b].lines
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i]
+        if (!line.key || line.section === undefined || line.value === undefined) continue
+        out.push({ section: line.section, key: line.key, value: line.value })
+      }
+    }
+    return out
   }
 
   private linesOf(section: string): Line[] {
     if (!this.sectionLines) {
-      this.sectionLines = new Map()
-      for (const line of this.lines) {
-        if (line.key === undefined || line.section === undefined) continue
-        const lines = this.sectionLines.get(line.section)
-        if (lines) lines.push(line)
-        else this.sectionLines.set(line.section, [line])
+      if (this.shared && this.template) {
+        this.template.sectionLines ??= buildSectionLines(this.blocks)
+        this.sectionLines = this.template.sectionLines
+      } else {
+        this.sectionLines = buildSectionLines(this.blocks)
       }
     }
     return this.sectionLines.get(section) ?? []
   }
 
+  private ensureSections(): string[] {
+    if (!this.sectionList) {
+      const list: string[] = []
+      const seen = new Set<string>()
+      for (let b = 1; b < this.blocks.length; b++) {
+        const name = this.blocks[b].name
+        if (!seen.has(name)) {
+          seen.add(name)
+          list.push(name)
+        }
+      }
+      this.sectionList = list
+      this.sectionSetCache = seen
+    }
+    return this.sectionList
+  }
+
   sections(): string[] {
-    this.sectionList ??= [
-      ...new Set(
-        this.lines
-          .filter((line) => line.key === undefined && line.section !== undefined)
-          .map((line) => line.section as string),
-      ),
-    ]
-    return [...this.sectionList]
+    return [...this.ensureSections()]
   }
 
   /** `sections()` 的集合形式：要判断多个段在不在时用它，别每次复制段名数组再建 Set。 */
   sectionSet(): ReadonlySet<string> {
-    this.sectionSetCache ??= new Set(this.sections())
+    if (!this.sectionSetCache) {
+      this.ensureSections()
+      this.sectionSetCache ??= new Set(this.sectionList)
+    }
     return this.sectionSetCache
   }
 
@@ -197,17 +476,35 @@ export class IniDocument {
   }
 
   appendSection(section: string, entries: readonly { key: string; value: string }[]): void {
-    const ending = this.lines.find((line) => line.ending)?.ending ?? "\n"
-    if (this.lines.length && this.lines.at(-1)?.ending === "") {
-      const previous = this.lines.at(-1)!
-      previous.ending = ending
-      previous.raw += ending
+    this.detach()
+    const ending = this.getEnding()
+    for (let b = this.blocks.length - 1; b >= 0; b--) {
+      const lines = this.blocks[b].lines
+      if (lines.length) {
+        const previous = lines[lines.length - 1]
+        if (previous.ending === "") {
+          previous.ending = ending
+          previous.raw += ending
+        }
+        break
+      }
     }
-    this.lines.push({ raw: `[${section}]${ending}`, ending, section })
-    // Writers append thousands of sections between reads, so the index is extended instead of rebuilt.
-    if (this.sectionList && !this.sectionList.includes(section)) this.sectionList.push(section)
-    this.sectionSetCache?.add(section)
-    for (const entry of entries) {
+    const blockLines: Line[] = [{ raw: `[${section}]${ending}`, ending, section }]
+    const block: SectionBlock = { name: section, lines: blockLines }
+    this.blocks.push(block)
+    if (this.sectionBlocks) {
+      const list = this.sectionBlocks.get(section)
+      if (list) list.push(block)
+      else this.sectionBlocks.set(section, [block])
+    }
+    const isNew = !this.sectionSet().has(section)
+    if (isNew) {
+      this.sectionList?.push(section)
+      this.sectionSetCache?.add(section)
+      this._sectionVersion++
+    }
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i]
       const line: Line = {
         raw: `${entry.key}=${entry.value}${ending}`,
         ending,
@@ -216,9 +513,11 @@ export class IniDocument {
         prefix: `${entry.key}=`,
         value: entry.value,
       }
-      this.lines.push(line)
-      const id = entryId(section, entry.key)
-      if (this.index && (this.duplicateKeys === "last" || !this.index.has(id))) this.index.set(id, line)
+      blockLines.push(line)
+      if (this.index) {
+        const id = entryId(section, entry.key)
+        if (this.duplicateKeys === "last" || !this.index.has(id)) this.index.set(id, line)
+      }
       if (this.sectionLines) {
         const lines = this.sectionLines.get(section)
         if (lines) lines.push(line)
@@ -228,15 +527,27 @@ export class IniDocument {
   }
 
   removeSections(sections: readonly string[]): boolean {
+    if (!sections.length) return false
     const selected = new Set(sections)
-    const before = this.lines.length
+    let any = false
+    for (let b = 0; b < this.blocks.length; b++) {
+      const block = this.blocks[b]
+      if (selected.has(block.name) && block.lines.length > 0) {
+        any = true
+        break
+      }
+    }
+    if (!any) return false
+    this.detach()
+    const nextBlocks: SectionBlock[] = []
+    if (selected.has("")) nextBlocks.push({ name: "", lines: [] })
+    else nextBlocks.push(this.blocks[0])
+    for (let b = 1; b < this.blocks.length; b++) {
+      if (!selected.has(this.blocks[b].name)) nextBlocks.push(this.blocks[b])
+    }
+    this.blocks = nextBlocks
     this.invalidate()
-    let section = ""
-    this.lines = this.lines.filter((line) => {
-      if (line.section !== undefined && line.key === undefined) section = line.section
-      return !selected.has(section)
-    })
-    return this.lines.length !== before
+    return true
   }
 
   /**
@@ -245,61 +556,93 @@ export class IniDocument {
    */
   renumberSections(prefix: string, order: "index" | "file" = "index"): Map<string, string> {
     const pattern = new RegExp(`^${prefix}(\\d+)$`, order === "file" ? "i" : "")
-    const numbered = this.sections().flatMap((section) => {
+    const numbered: Array<{ section: string; index: number }> = []
+    const allSections = this.ensureSections()
+    for (let i = 0; i < allSections.length; i++) {
+      const section = allSections[i]
       const match = section.match(pattern)
-      return match ? [{ section, index: Number(match[1]) }] : []
-    })
+      if (match) numbered.push({ section, index: Number(match[1]) })
+    }
     if (order === "index") numbered.sort((a, b) => a.index - b.index)
     const start = order === "file" ? 1 : Math.min(1, numbered[0]?.index ?? 1)
     const renamed = new Map<string, string>()
-    numbered.forEach(({ section }, offset) => {
+    for (let offset = 0; offset < numbered.length; offset++) {
+      const { section } = numbered[offset]
       const next = `${prefix}${start + offset}`
       if (next !== section) renamed.set(section, next)
-    })
-    if (!renamed.size) return renamed
-    this.invalidate()
-    for (const line of this.lines) {
-      const next = line.section !== undefined ? renamed.get(line.section) : undefined
-      if (!next) continue
-      if (line.key === undefined) line.raw = line.raw.replace(`[${line.section}]`, `[${next}]`)
-      line.section = next
     }
+    if (!renamed.size) return renamed
+    this.detach()
+    for (let b = 1; b < this.blocks.length; b++) {
+      const block = this.blocks[b]
+      const next = renamed.get(block.name)
+      if (!next) continue
+      const oldName = block.name
+      block.name = next
+      const lines = block.lines
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i]
+        if (line.section !== oldName) continue
+        if (line.key === undefined) line.raw = line.raw.replace(`[${oldName}]`, `[${next}]`)
+        line.section = next
+      }
+    }
+    this.invalidate()
     return renamed
   }
 
   /** 跨格式写出时合并重复样式，避免目标平台用不同的优先级重新解释它们。 */
   mergedStyleText(): string | undefined {
     const groups = new Map<string, Line[]>()
-    const blocks: Line[][] = [[]]
-    let block = blocks[0]
+    const outBlocks: Line[][] = [[]]
+    let block = outBlocks[0]
     let changed = false
-    for (const line of this.lines) {
-      if (line.section !== undefined && line.key === undefined) {
-        const style = /^STYLE\d+$/.test(line.section)
-        const previous = style && groups.get(line.section)
-        if (previous) {
-          block = previous
+    for (let b = 0; b < this.blocks.length; b++) {
+      const srcLines = this.blocks[b].lines
+      for (let i = 0; i < srcLines.length; i++) {
+        const line = srcLines[i]
+        if (line.section !== undefined && line.key === undefined) {
+          const style = /^STYLE\d+$/.test(line.section)
+          const previous = style && groups.get(line.section)
+          if (previous) {
+            block = previous
+            changed = true
+            continue
+          }
+          block = []
+          outBlocks.push(block)
+          if (style) groups.set(line.section, block)
+        }
+        if (line.key && line.section && groups.has(line.section) && this.lookup(line.section, line.key) !== line) {
           changed = true
           continue
         }
-        block = []
-        blocks.push(block)
-        if (style) groups.set(line.section, block)
+        block.push(line)
       }
-      if (line.key && line.section && groups.has(line.section) && this.lookup(line.section, line.key) !== line) {
-        changed = true
-        continue
-      }
-      block.push(line)
     }
     if (!changed) return
-    const ending = this.lines.find(line => line.ending)?.ending ?? "\n"
-    const lines = blocks.flat()
-    return lines.map((line, i) => line.raw + (!line.ending && i < lines.length - 1 ? ending : "")).join("")
+    const ending = this.getEnding()
+    const flat: Line[] = []
+    for (let b = 0; b < outBlocks.length; b++) {
+      const bl = outBlocks[b]
+      for (let i = 0; i < bl.length; i++) flat.push(bl[i])
+    }
+    const parts = new Array<string>(flat.length)
+    const last = flat.length - 1
+    for (let i = 0; i < flat.length; i++) {
+      const line = flat[i]
+      parts[i] = !line.ending && i < last ? line.raw + ending : line.raw
+    }
+    return parts.join("")
   }
 
   toString(): string {
-    return this.lines.map((line) => line.raw).join("")
+    const parts: string[] = []
+    for (let b = 0; b < this.blocks.length; b++) {
+      const lines = this.blocks[b].lines
+      for (let i = 0; i < lines.length; i++) parts.push(lines[i].raw)
+    }
+    return parts.join("")
   }
 }
 

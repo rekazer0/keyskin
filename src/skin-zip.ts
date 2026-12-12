@@ -1,18 +1,12 @@
 import { crc32, writeUint16, writeUint32, zipCentralHeader, zipLocalHeader } from "./zip-write.ts"
-import { deflateSync, Inflate, strFromU8, strToU8, zipSync, Unzip, UnzipInflate } from "fflate"
+import { deflateSync, Inflate, inflateSync, strFromU8, strToU8, Unzip, UnzipInflate } from "fflate"
 
 export const MAX_FILES = 5_000
-
 export const MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
-
 export const MAX_UNPACKED_BYTES = 256 * 1024 * 1024
-
 export const LOCAL_SIGNATURE = 0x04034b50
-
 export const CENTRAL_SIGNATURE = 0x02014b50
-
 const END_SIGNATURE = 0x06054b50
-
 const DATA_DESCRIPTOR_FLAG = 1 << 3
 /** ZIP 的加密标记位：传统加密、强加密和掩码头加密。 */
 export const ENCRYPTION_FLAGS = (1 << 0) | (1 << 6) | (1 << 13)
@@ -99,35 +93,20 @@ function recoverLocalHeaders(bytes: Uint8Array, centralOffset: number): Map<stri
   const data = view(bytes)
   const localOffsets = new Map<string, number>()
 
-  // 第一遍：扫描所有本地头及其文件名
-  let offset = 0
-  const localHeaders: Array<{ offset: number; name: string }> = []
+  // 第一遍：利用原生 indexOf(0x50) 快速定位本地头签名 PK\x03\x04
   const limit = Math.min(centralOffset, bytes.length)
-
-  while (offset < limit && offset + 4 <= bytes.length) {
-    // 寻找本地头签名 PK\x03\x04
-    if (bytes[offset] === 0x50 && bytes[offset + 1] === 0x4b && bytes[offset + 2] === 0x03 && bytes[offset + 3] === 0x04) {
-      if (offset + 30 <= limit) {
-        const flags = data.getUint16(offset + 6, true)
-        const nameLength = data.getUint16(offset + 26, true)
-        const extraLength = data.getUint16(offset + 28, true)
-
-        if (nameLength > 0 && nameLength < 300 && extraLength < 10000) {
-          const headerEnd = offset + 30 + nameLength + extraLength
-          if (headerEnd <= limit) {
-            const name = decodeZipName(bytes.subarray(offset + 30, offset + 30 + nameLength), flags)
-            localHeaders.push({ offset, name })
-          }
-        }
+  for (let offset = bytes.indexOf(0x50, 0); offset !== -1 && offset + 30 <= limit; offset = bytes.indexOf(0x50, offset + 1)) {
+    if (bytes[offset + 1] !== 0x4b || bytes[offset + 2] !== 0x03 || bytes[offset + 3] !== 0x04) continue
+    const flags = data.getUint16(offset + 6, true)
+    const nameLength = data.getUint16(offset + 26, true)
+    const extraLength = data.getUint16(offset + 28, true)
+    if (nameLength > 0 && nameLength < 300 && extraLength < 10000) {
+      const headerEnd = offset + 30 + nameLength + extraLength
+      if (headerEnd <= limit) {
+        localOffsets.set(decodeZipName(bytes.subarray(offset + 30, offset + 30 + nameLength), flags), offset)
       }
     }
-    offset += 1
   }
-
-  for (const { offset: localOffset, name } of localHeaders) {
-    localOffsets.set(name, localOffset)
-  }
-
   return localOffsets
 }
 
@@ -345,17 +324,8 @@ export async function zipArchiveAsync(
   return output
 }
 
-function compressedPayload(data: Uint8Array, level: 0 | 6): {
-  crc: number
-  compressed: Uint8Array
-} {
-  const packed = zipSync({ x: [data, { level, mtime: new Date(1980, 0, 1) }] })
-  const packedView = view(packed)
-  const nameLength = packedView.getUint16(26, true)
-  const extraLength = packedView.getUint16(28, true)
-  const size = packedView.getUint32(18, true)
-  const start = 30 + nameLength + extraLength
-  return { crc: packedView.getUint32(14, true), compressed: packed.slice(start, start + size) }
+function compressedPayload(data: Uint8Array, level: 0 | 6): { crc: number; compressed: Uint8Array } {
+  return { crc: crc32(data), compressed: level === 0 ? data : deflateSync(data, { level }) }
 }
 
 function changedLocal(entry: ZipEntry, data: Uint8Array): {
@@ -405,9 +375,19 @@ function changedLocal(entry: ZipEntry, data: Uint8Array): {
 /** 只压缩新增或改动的条目，其他本地文件头和压缩数据原样复用。undefined 表示删除。 */
 export function patchZip(source: ReturnType<typeof parseZip>, changes: ReadonlyMap<string, Uint8Array | undefined>): Uint8Array {
   const sourceNames = new Set(source.entries.map((entry) => entry.name))
-  const added = [...changes].flatMap(([name, data]) => !sourceNames.has(name) && data
-    ? [parseZip(zipSync({ [name]: [data, { level: 6, mtime: new Date(1980, 0, 1) }] })).entries[0]]
-    : [])
+  const added: ZipEntry[] = []
+  for (const [name, data] of changes) {
+    if (sourceNames.has(name) || !data) continue
+    const method = data.length === 0 ? 0 : 8
+    const payload = method === 0 ? data : deflateSync(data, { level: 6 })
+    const crc = crc32(data)
+    const nameBytes = strToU8(name)
+    const header = zipLocalHeader(nameBytes, method, crc, payload.length, data.length)
+    const local = new Uint8Array(header.length + payload.length)
+    local.set(header)
+    local.set(payload, header.length)
+    added.push({ name, local, central: zipCentralHeader(nameBytes, method, crc, payload.length, data.length, 0), method, compressedSize: payload.length, uncompressedSize: data.length })
+  }
   const entries = [...source.entries.filter((entry) => !changes.has(entry.name) || changes.get(entry.name)), ...added]
   const locals: Uint8Array[] = []
   const centrals: Uint8Array[] = []
@@ -462,17 +442,23 @@ export function validateArchiveLimits(bytes: Uint8Array): void {
   let offset = data.getUint32(endOffset + 16, true)
   let total = 0
 
-  // 建立本地文件头映射，用于从防解包工具损坏的 ZIP 中恢复大小信息
-  const locals = new Map<string, number>()
-  for (let local = 0; local + 30 <= bytes.length && data.getUint32(local, true) === LOCAL_SIGNATURE;) {
-    const flags = data.getUint16(local + 6, true)
-    const nameLen = data.getUint16(local + 26, true)
-    const extraLen = data.getUint16(local + 28, true)
-    const compSize = data.getUint32(local + 18, true)
-    if (local + 30 + nameLen > bytes.length) break
-    locals.set(decodeZipName(bytes.subarray(local + 30, local + 30 + nameLen), flags), local)
-    if (compSize === 0xFFFFFFFF) break
-    local += 30 + nameLen + extraLen + compSize
+  // 仅在确实遇到 0xFFFFFFFF 未压缩大小时延迟扫描本地文件头，避免正常包多扫一遍。
+  let locals: Map<string, number> | undefined
+  const getLocals = () => {
+    if (!locals) {
+      locals = new Map<string, number>()
+      for (let local = 0; local + 30 <= bytes.length && data.getUint32(local, true) === LOCAL_SIGNATURE;) {
+        const flags = data.getUint16(local + 6, true)
+        const nameLen = data.getUint16(local + 26, true)
+        const extraLen = data.getUint16(local + 28, true)
+        const compSize = data.getUint32(local + 18, true)
+        if (local + 30 + nameLen > bytes.length) break
+        locals.set(decodeZipName(bytes.subarray(local + 30, local + 30 + nameLen), flags), local)
+        if (compSize === 0xFFFFFFFF) break
+        local += 30 + nameLen + extraLen + compSize
+      }
+    }
+    return locals
   }
 
   for (let index = 0; index < count; index++) {
@@ -512,7 +498,7 @@ export function validateArchiveLimits(bytes: Uint8Array): void {
 
     // 如果中央目录仍为 0xFFFFFFFF，从本地文件头恢复（防解包工具情况）
     if (uncompressedSize === 0xFFFFFFFF) {
-      const localOffset = locals.get(name)
+      const localOffset = getLocals().get(name)
       if (localOffset !== undefined && localOffset + 26 <= bytes.length) {
         uncompressedSize = data.getUint32(localOffset + 22, true)
       }
@@ -668,9 +654,17 @@ export function unpackArchiveSync(input: Uint8Array): Record<string, Uint8Array>
       if (start > entry.local.length || end > entry.local.length) throw new Error("incomplete")
       const slice = entry.local.subarray(start, end)
       const remaining = MAX_UNPACKED_BYTES - total
-      const data = entry.method === 0
-        ? (slice.byteLength > remaining ? (() => { throw new Error("皮肤解压后超过 256 MB") })() : slice.slice())
-        : inflateBounded(slice, remaining)
+      let data: Uint8Array
+      if (entry.method === 0) {
+        if (slice.byteLength > remaining) throw new Error("皮肤解压后超过 256 MB")
+        data = slice.slice()
+      } else if (entry.uncompressedSize > 0 && entry.uncompressedSize <= remaining && entry.uncompressedSize < 0xFFFFFFFF) {
+        // 已知合理未压缩大小时直接单次 inflateSync（多留 1 字节以检测超长篡改流），省去流式分片与合并拷贝。
+        const out = inflateSync(slice, { out: new Uint8Array(entry.uncompressedSize + 1) })
+        data = out.length > entry.uncompressedSize ? inflateBounded(slice, remaining) : out
+      } else {
+        data = inflateBounded(slice, remaining)
+      }
       total += data.byteLength
       if (total > MAX_UNPACKED_BYTES) throw new Error("皮肤解压后超过 256 MB")
       files[entry.name] = data

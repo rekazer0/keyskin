@@ -1,5 +1,7 @@
 import { CENTRAL_SIGNATURE, ENCRYPTION_FLAGS, LOCAL_SIGNATURE, MAX_ARCHIVE_BYTES, MAX_FILES, findEnd, view } from "./skin-zip.ts"
 
+const utf8Decoder = new TextDecoder()
+
 /** 本地文件头里的条目信息；中央目录被防解包工具写坏时，它是唯一可信的来源。 */
 type LocalEntry = {
   offset: number
@@ -12,7 +14,6 @@ type LocalEntry = {
 
 /** 顺序扫描本地文件头，按文件名建立索引。 */
 function scanLocalHeaders(bytes: Uint8Array, centralOffset: number, data: DataView): Map<string, LocalEntry> {
-  const decoder = new TextDecoder()
   const entries = new Map<string, LocalEntry>()
   for (let offset = 0; offset + 30 <= centralOffset && data.getUint32(offset, true) === LOCAL_SIGNATURE;) {
     const nameLength = data.getUint16(offset + 26, true)
@@ -21,7 +22,7 @@ function scanLocalHeaders(bytes: Uint8Array, centralOffset: number, data: DataVi
     // 本地头也被写成 0xFFFFFFFF 时无法顺序扫描，交给中央目录的 ZIP64 分支。
     if (compressed === 0xffffffff) break
     try {
-      entries.set(decoder.decode(bytes.subarray(offset + 30, offset + 30 + nameLength)), {
+      entries.set(utf8Decoder.decode(bytes.subarray(offset + 30, offset + 30 + nameLength)), {
         offset,
         flags: data.getUint16(offset + 6, true),
         method: data.getUint16(offset + 8, true),
@@ -157,7 +158,6 @@ export function normalizeArchive(bytes: Uint8Array): Uint8Array {
     return bytes
   }
   const data = view(bytes)
-  const decoder = new TextDecoder()
   const total = data.getUint16(endOffset + 10, true)
   const centralOffset = data.getUint32(endOffset + 16, true)
 
@@ -178,22 +178,24 @@ export function normalizeArchive(bytes: Uint8Array): Uint8Array {
   }
 
   if (allOffsetsInvalid) {
-    const rebuilt = rebuildCentralDirectory(bytes, data, endOffset, centralOffset, total, decoder)
+    const rebuilt = rebuildCentralDirectory(bytes, data, endOffset, centralOffset, total, utf8Decoder)
     if (rebuilt) return clearDecoyCentralEncryption(rebuilt.bytes)
   }
 
   // 中央目录只有个别字段是 0xFFFFFFFF：优先读 ZIP64 extra，其次读对应的本地文件头。
-  const repairs: Array<[number, number]> = [
-    [endOffset + 4, 0],
-    [endOffset + 6, 0],
-    [endOffset + 8, total],
-  ]
   const wideRepairs: Array<[number, number]> = []
-  // 本地文件头的顺序可以和中央目录不同，按文件名对应。
-  const locals = new Map<string, number>()
-  for (let local = 0; local + 30 <= centralOffset && data.getUint32(local, true) === LOCAL_SIGNATURE;) {
-    locals.set(decoder.decode(bytes.subarray(local + 30, local + 30 + data.getUint16(local + 26, true))), local)
-    local += 30 + data.getUint16(local + 26, true) + data.getUint16(local + 28, true) + data.getUint32(local + 18, true)
+  // 本地文件头的顺序可以和中央目录不同，按文件名对应；只在确实遇到 0xFFFFFFFF 时延迟扫描。
+  let locals: Map<string, number> | undefined
+  const getLocals = () => {
+    if (!locals) {
+      locals = new Map<string, number>()
+      for (let local = 0; local + 30 <= centralOffset && data.getUint32(local, true) === LOCAL_SIGNATURE;) {
+        const nLen = data.getUint16(local + 26, true)
+        locals.set(utf8Decoder.decode(bytes.subarray(local + 30, local + 30 + nLen)), local)
+        local += 30 + nLen + data.getUint16(local + 28, true) + data.getUint32(local + 18, true)
+      }
+    }
+    return locals
   }
   // ZIP64 把 8 字节大小放在中央目录的 extra 字段（id 1）里；值按”未压缩、压缩、偏移”的顺序出现。
   const zip64Values = (central: number, nameLength: number, extraLength: number): number[] | undefined => {
@@ -219,10 +221,14 @@ export function normalizeArchive(bytes: Uint8Array): Uint8Array {
   for (let index = 0; index < total && central + 46 <= endOffset && data.getUint32(central, true) === CENTRAL_SIGNATURE; index++) {
     const nameLength = data.getUint16(central + 28, true)
     const extraLength = data.getUint16(central + 30, true)
-    const sentinel = new Set(
-      [20, 24, 42].filter((field) => data.getUint32(central + field, true) === 0xffffffff),
-    )
-    if (sentinel.size) {
+    const need20 = data.getUint32(central + 20, true) === 0xffffffff
+    const need24 = data.getUint32(central + 24, true) === 0xffffffff
+    const need42 = data.getUint32(central + 42, true) === 0xffffffff
+    if (need20 || need24 || need42) {
+      const sentinel = new Set<number>()
+      if (need20) sentinel.add(20)
+      if (need24) sentinel.add(24)
+      if (need42) sentinel.add(42)
       const zipped = zip64Values(central, nameLength, extraLength)
       const order = [24, 20, 42].filter((field) => sentinel.has(field))
       for (const [position, field] of order.entries()) {
@@ -231,24 +237,31 @@ export function normalizeArchive(bytes: Uint8Array): Uint8Array {
         wideRepairs.push([central + field, value])
         sentinel.delete(field)
       }
-      const local = locals.get(decoder.decode(bytes.subarray(central + 46, central + 46 + nameLength)))
-      // 带数据描述符且头里大小为 0 的条目补不回来，保持原样交给后面的本地文件头解包。
-      if (local !== undefined && !(data.getUint16(local + 6, true) & 8 && !data.getUint32(local + 18, true))) {
-        const fallback: Array<[number, number]> = [[24, data.getUint32(local + 22, true)], [20, data.getUint32(local + 18, true)], [42, local]]
-        for (const [field, value] of fallback) {
-          if (!sentinel.has(field) || value === 0xffffffff) continue
-          wideRepairs.push([central + field, value])
+      if (sentinel.size) {
+        const local = getLocals().get(utf8Decoder.decode(bytes.subarray(central + 46, central + 46 + nameLength)))
+        // 带数据描述符且头里大小为 0 的条目补不回来，保持原样交给后面的本地文件头解包。
+        if (local !== undefined && !(data.getUint16(local + 6, true) & 8 && !data.getUint32(local + 18, true))) {
+          const fallback: Array<[number, number]> = [[24, data.getUint32(local + 22, true)], [20, data.getUint32(local + 18, true)], [42, local]]
+          for (const [field, value] of fallback) {
+            if (!sentinel.has(field) || value === 0xffffffff) continue
+            wideRepairs.push([central + field, value])
+          }
         }
       }
     }
     central += 46 + nameLength + extraLength + data.getUint16(central + 32, true)
   }
-  if (!wideRepairs.length && repairs.every(([offset, value]) => data.getUint16(offset, true) === value)) {
+  const eocdMatches = data.getUint16(endOffset + 4, true) === 0
+    && data.getUint16(endOffset + 6, true) === 0
+    && data.getUint16(endOffset + 8, true) === total
+  if (!wideRepairs.length && eocdMatches) {
     return clearDecoyCentralEncryption(bytes)
   }
   const normalized = bytes.slice()
   const normalizedView = view(normalized)
-  for (const [offset, value] of repairs) normalizedView.setUint16(offset, value, true)
+  normalizedView.setUint16(endOffset + 4, 0, true)
+  normalizedView.setUint16(endOffset + 6, 0, true)
+  normalizedView.setUint16(endOffset + 8, total, true)
   for (const [offset, value] of wideRepairs) normalizedView.setUint32(offset, value, true)
   return clearDecoyCentralEncryption(normalized)
 }

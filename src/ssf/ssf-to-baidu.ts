@@ -20,6 +20,8 @@ import { cropImage, decodePng, encodePng, isPng, pngSize, tintImage, whiteMask, 
 
 export type SsfConversion = { archive: SkinArchive; warnings: string[] }
 
+const utf8Decoder = new TextDecoder()
+
 function numbers(value: string | undefined): number[] {
   return value?.split(",").map((part) => Number(part.trim())) ?? []
 }
@@ -94,7 +96,7 @@ class ThemeResources {
     const sections = this.styles.sections().filter((section) => /^STYLE\d+$/.test(section))
     if (used) this.styles.removeSections(sections.filter((section) => !used.has(section.slice(5))))
     const count = String(sections.reduce((max, section) => !used || used.has(section.slice(5)) ? Math.max(max, Number(section.slice(5))) : max, 0))
-    if (this.styles.sections().includes("GLOBAL")) this.styles.set("GLOBAL", "STYLE_NUM", count)
+    if (this.styles.hasSection("GLOBAL")) this.styles.set("GLOBAL", "STYLE_NUM", count)
     else this.styles.appendSection("GLOBAL", [{ key: "STYLE_NUM", value: count }])
     return strToU8(this.styles.toString())
   }
@@ -113,6 +115,7 @@ class ThemeConverter {
   private readonly panelWidth?: number
   private readonly soundStyles = new Map<string, string>()
   private readonly glyphs = new Map<string, RgbaImage>()
+  private readonly tilDocs = new Map<string, IniDocument | undefined>()
   private keyboardStyles?: { panel?: string; cand?: string; input?: string }
   /** BDI: iOS types into a row inside the keyboard, which takes Sogou's pinyin bar. */
   private readonly inlineInput: boolean
@@ -167,14 +170,19 @@ class ThemeConverter {
         ...show ? { SHOW: show } : {},
         ...this.textFields(text),
       }
-      return this.resources.styles.sections().includes(`STYLE${styleID}`) && Object.keys(overrides).length
+      return this.resources.styles.hasSection(`STYLE${styleID}`) && Object.keys(overrides).length
         ? this.resources.derivedStyle(styleID, overrides)
         : undefined
     }
     if (!icons && !iconRect) return
     const atlasBytes = this.base.getBytes(`light/skin/res/${imageName}.png`)
     const tilePath = `light/skin/res/${imageName}.til`
-    const source = numbers(this.base.isText(tilePath) ? IniDocument.parse(this.base.getText(tilePath)).get(`IMG${tileValue}`, "SOURCE_RECT") : undefined)
+    let tilDoc = this.tilDocs.get(tilePath)
+    if (tilDoc === undefined && !this.tilDocs.has(tilePath)) {
+      tilDoc = this.base.isText(tilePath) ? IniDocument.parse(this.base.getText(tilePath)) : undefined
+      this.tilDocs.set(tilePath, tilDoc)
+    }
+    const source = numbers(tilDoc?.get(`IMG${tileValue}`, "SOURCE_RECT"))
     if (!atlasBytes || !isPng(atlasBytes) || source.length !== 4) return
     const atlas = () => {
       if (!this.glyphs.has(imageName)) this.glyphs.set(imageName, decodePng(atlasBytes))
@@ -406,7 +414,7 @@ class ThemeConverter {
     const candPath = candName && `${this.theme}/skin/${orientation}/${candName}.cnd`
     const candBytes = candPath && this.output.get(candPath)
     if (!candPath || !candBytes) return
-    const candidates = IniDocument.parse(new TextDecoder().decode(candBytes))
+    const candidates = IniDocument.parse(utf8Decoder.decode(candBytes))
     const text = this.look.color("TextStyle_Candidate")
     const highlight = this.look.color("TextStyle_Candidate_Highlight") ?? text
     const candidateFields = {
@@ -443,7 +451,7 @@ class ThemeConverter {
       const genPath = `${this.theme}/skin/${orientation}/gen.ini`
       const genBytes = this.output.get(genPath)
       if (!genBytes) continue
-      const gen = IniDocument.parse(new TextDecoder().decode(genBytes))
+      const gen = IniDocument.parse(utf8Decoder.decode(genBytes))
       this.convertGeneral(gen, orientation)
       this.bindHint(gen, this.convertHint(orientation, false))
       this.output.set(genPath, strToU8(gen.toString()))
@@ -453,12 +461,12 @@ class ThemeConverter {
       for (const path of paths) {
         const match = path.match(new RegExp(`^${this.theme}/skin/${orientation}/([^/]+)\\.ini$`))
         if (!match || match[1] === "gen") continue
-        const layout = IniDocument.parse(new TextDecoder().decode(this.output.get(path)!))
+        const layout = IniDocument.parse(utf8Decoder.decode(this.output.get(path)!))
         this.convertKeys(layout, match[1], orientation === "land", numbers(gen.get("PANEL", "SIZE")))
         this.convertLists(layout)
         this.bindHint(layout, this.convertHint(orientation, ssfQwerty(match[1])))
         // Sogou paints one background behind every board, while the Baidu skeleton gives each board its own.
-        if (this.panelStyle && layout.sections().includes("PANEL")) layout.set("PANEL", "BACK_STYLE", this.panelStyle)
+        if (this.panelStyle && layout.hasSection("PANEL")) layout.set("PANEL", "BACK_STYLE", this.panelStyle)
         this.output.set(path, strToU8(layout.toString()))
       }
     }
@@ -554,7 +562,7 @@ export function convertSsfToBaidu(
   const raw = Object.fromEntries([...files].map(([path, bytes]) => {
     if (path === "Info.txt" || path === "demo.png") return [path, bytes]
     if (/\.(?:ini|cnd|css)$/i.test(path)) {
-      const document = IniDocument.parse(new TextDecoder().decode(bytes))
+      const document = IniDocument.parse(utf8Decoder.decode(bytes))
       const metadata = document.entries().filter(({ key }) => key.startsWith("SSF_"))
       for (const { section, key } of metadata) document.remove(section, key)
       if (metadata.length) bytes = strToU8(document.toString())

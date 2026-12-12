@@ -532,27 +532,40 @@ export function previewItems(
   persistentOnly = false,
   android = false,
 ): PreviewItem[] {
-  const list = persistentOnly || !document.sections().includes("LIST")
+  const list = persistentOnly || !document.hasSection("LIST")
     ? []
     : listItems(document, defaults, android)
-  const real = document.sections().flatMap((section) => {
-    if (/^TIP\d+$/i.test(section)) return []
-    if (!persistVisible(document.get(section, "PERSIST"), persistentOnly)) return []
+  const allSections = document.sectionSet()
+  const real: PreviewItem[] = []
+  const realSections = new Set<string>()
+  for (const section of allSections) {
+    if (/^TIP\d+$/i.test(section)) continue
+    if (!persistVisible(document.get(section, "PERSIST"), persistentOnly)) continue
     const item = itemFromSection(document, section)
-    return item ? [item] : []
-  })
+    if (item) {
+      real.push(item)
+      realSections.add(section)
+    }
+  }
   // A CAND VIEW_RECT and ICON POS/SIZE can coexist in the same file.
-  const sections = real.length
-    ? document.sections().filter((section) => /^ICON\d+$/.test(section) && !real.some((item) => item.section === section))
-    : document.sections().filter((section) => /^(CAND|SWITCH|PANEL|LIST|MORE|ICON\d+)$/.test(section))
+  const sections: string[] = []
+  if (real.length) {
+    for (const section of allSections) {
+      if (/^ICON\d+$/.test(section) && !realSections.has(section)) sections.push(section)
+    }
+  } else {
+    for (const section of allSections) {
+      if (/^(CAND|SWITCH|PANEL|LIST|MORE|ICON\d+)$/.test(section)) sections.push(section)
+    }
+  }
 
   // 未写候选栏区域时，从两侧图标估算可用宽度。gen.ini 的 VIEW_RECT 就是栏的矩形。
   let leftIconWidth = 0, rightIconWidth = 0
   const inheritedBar = parseRect(defaults?.get("CAND", "VIEW_RECT"))
   // real 里已有带 VIEW_RECT 的图标时，没有自己区域的 CAND 不会进入 sections，仍要补上 gen.ini 的栏。
   const candMissing = Boolean(
-    inheritedBar && document.hasSection("CAND") &&
-    !real.some((item) => item.section === "CAND") && !sections.includes("CAND"),
+    inheritedBar && allSections.has("CAND") &&
+    !realSections.has("CAND") && !sections.includes("CAND"),
   )
   for (const section of inheritedBar ? [] : sections) {
     if (!/^ICON\d+$/.test(section)) continue

@@ -1,4 +1,5 @@
 import { strToU8 } from "fflate"
+import { sameBytes } from "./bytes.ts"
 import { bdaAppearancePath, bdaConfigPath, bdaLayoutDocument, bdaStyleID, bdaPanelKeyName, type BdaAnimation, type BdaImageAnimation, type BdaImageAtom, type BdaPanel, type BdaResource, type BdaStyleRef } from "./bda.ts"
 import { bdaColorHex } from "./bda-resolver.ts"
 import { decodeBdaAnimation, decodeBdaAppearance, decodeBdaSoundConfig } from "./bda-decode.ts"
@@ -152,6 +153,8 @@ function appendMotionRefs(
 
 export function convertBdaArchive(source: SkinArchive, base: SkinArchive, format: "bdi" | "bds" = "bds"): BdaConversion {
   if (source.format !== "bda") throw new Error("只能转换 BDA 皮肤")
+  const sourceNames = source.names()
+  const baseNames = base.names()
   const output = new Map<string, Uint8Array>()
   const warnings: string[] = []
   for (const path of ["Info.txt", "demo.png"]) {
@@ -207,7 +210,7 @@ export function convertBdaArchive(source: SkinArchive, base: SkinArchive, format
           .find((map) => map.size) ?? new Map()
         for (const [key, resource] of sounds) {
           const path = resource.resourceID
-            ? soundPathForFilename(source.names(), theme, orientation, resource.resourceID)
+            ? soundPathForFilename(sourceNames, theme, orientation, resource.resourceID)
             : undefined
           const bytes = path && source.getBytes(path)
           if (!path || !bytes) {
@@ -219,7 +222,7 @@ export function convertBdaArchive(source: SkinArchive, base: SkinArchive, format
           let suffix = 0
           while (output.has(`${theme}/skin/res/${filename}`)) {
             const existing = output.get(`${theme}/skin/res/${filename}`)!
-            if (existing.length === bytes.length && existing.every((byte, index) => byte === bytes[index])) break
+            if (sameBytes(existing, bytes)) break
             filename = originalName.replace(/(\.[^.]+)$/, `_${orientation}_${++suffix}$1`)
           }
           let styleID = soundStyles.get(filename)
@@ -249,7 +252,7 @@ export function convertBdaArchive(source: SkinArchive, base: SkinArchive, format
       const sharedPanel = ["py_26", "py_9", "en_26", ...appearance.panels.keys()]
         .find((name) => appearance.panels.get(name)?.cand?.candBarStyle) ?? appearance.panels.keys().next().value
       const documents = new Map<string, IniDocument>()
-      for (const path of base.names()) {
+      for (const path of baseNames) {
         if (!path.startsWith(basePrefix) || path.slice(basePrefix.length).includes("/")) continue
         const name = path.slice(basePrefix.length)
         if (name !== "gen.ini" && /\.ini$/i.test(name)) continue
@@ -296,7 +299,7 @@ export function convertBdaArchive(source: SkinArchive, base: SkinArchive, format
           let suffix = 0
           const different = (path: string, bytes: Uint8Array) => {
             const existing = output.get(path)
-            return existing && (existing.length !== bytes.length || !existing.every((byte, index) => byte === bytes[index]))
+            return existing !== undefined && !sameBytes(existing, bytes)
           }
           while (different(`${theme}/skin/res/${name}.png`, image.bytes) || different(`${theme}/skin/res/${name}.til`, til)) name = `${image.id}_${orientation}_${++suffix}`
           output.set(`${theme}/skin/res/${name}.png`, image.bytes)
@@ -307,13 +310,17 @@ export function convertBdaArchive(source: SkinArchive, base: SkinArchive, format
       }
       // 粒子动效的图片在旧版里必须指向 [STYLE*] 的 NM_IMG：优先复用外观里同图样式，否则新建样式。
       let nextParticleKey = Math.max(0, ...appearance.imageStyles.keys()) + 1
+      const existingResourceStyles = new Map<string, number>()
+      for (const [styleKey, style] of appearance.imageStyles) {
+        const resId = style.normalImage?.resource?.resourceID
+        if (resId && !existingResourceStyles.has(resId)) existingResourceStyles.set(resId, Number(bdaStyleID({ type: "image", key: styleKey })))
+      }
       const particleStyles = new Map<string, number>()
       const particleStyle = (resource: BdaResource): number | undefined => {
         const resourceID = resource.resourceID
         if (!resourceID) return
-        const existing = [...appearance.imageStyles.entries()]
-          .find(([, style]) => style.normalImage?.resource?.resourceID === resourceID)
-        if (existing) return Number(bdaStyleID({ type: "image", key: existing[0] }))
+        const existing = existingResourceStyles.get(resourceID)
+        if (existing !== undefined) return existing
         const cached = particleStyles.get(resourceID)
         if (cached !== undefined) return cached
         const spec = imageSpec({ resource })
@@ -356,7 +363,7 @@ export function convertBdaArchive(source: SkinArchive, base: SkinArchive, format
         .map((ref) => ref.key))
       for (const [key, style] of appearance.textStyles) {
         const reference = style.resource?.resourceID || style.fontName
-        const path = reference && resolveFontReference(source.names(), reference, [
+        const path = reference && resolveFontReference(sourceNames, reference, [
           `${theme}/skin/${orientation}/res`, `${theme}/skin/res`, `${theme}/skin`,
         ], { extensions: true })
         let fontName = style.fontName
@@ -367,7 +374,7 @@ export function convertBdaArchive(source: SkinArchive, base: SkinArchive, format
           let suffix = 0
           while (output.has(`${theme}/skin/res/${fontName}`)) {
             const existing = output.get(`${theme}/skin/res/${fontName}`)!
-            if (existing.length === bytes.length && existing.every((byte, index) => byte === bytes[index])) break
+            if (sameBytes(existing, bytes)) break
             fontName = original.replace(/(\.[^.]+)$/, `_${orientation}_${++suffix}$1`)
           }
           output.set(`${theme}/skin/res/${fontName}`, bytes)
@@ -424,41 +431,67 @@ export function convertBdaArchive(source: SkinArchive, base: SkinArchive, format
         warnings.push(`${theme}/${orientation} 的 ${unconvertedSequences.length} 个序列帧动画已降级为首帧静态图`)
       }
 
+      // 预索引布局中的按键目标，避免每条动效绑定重复遍历所有布局和段。
+      const keysByTarget = new Map<string, Array<{ backStyle?: BdaStyleRef; foreStyles: BdaStyleRef[] }>>()
+      const mainKeys: Array<{ backStyle?: BdaStyleRef; foreStyles: BdaStyleRef[] }> = []
+      const functionKeys: Array<{ backStyle?: BdaStyleRef; foreStyles: BdaStyleRef[] }> = []
+      if (motion.bindings.length) {
+        for (const { document, panelName } of layouts) {
+          const panel = appearance.panels.get(panelName)
+          if (!panel) continue
+          for (const section of document.sectionSet()) {
+            if (!/^(?:KEY|TIP)\d+$/.test(section)) continue
+            const center = document.get(section, "CENTER")
+            const down = document.get(section, "DOWN")
+            const actions: string[] = []
+            if (center) actions.push(center)
+            if (down) actions.push(down)
+            const names = actions.map((action) => bdaPanelKeyName(action))
+            const key = names.map((name) => panel.keys.get(name)).find(Boolean)
+            if (!key) continue
+            const targets = new Set<string>([section.toUpperCase()])
+            for (const a of actions) targets.add(a.toUpperCase())
+            for (const n of names) targets.add(n.toUpperCase())
+            for (const t of targets) {
+              const bucket = keysByTarget.get(t)
+              if (bucket) bucket.push(key)
+              else keysByTarget.set(t, [key])
+            }
+            const main = names.some((name) => /^KEY_[A-Z0-9']$/i.test(name))
+            ;(main ? mainKeys : functionKeys).push(key)
+          }
+        }
+      }
       // 把 BDA 的目标/作用域绑定到旧版 CSS 用到的样式上。
       const applyBinding = (binding: LegacyMotionBinding): boolean => {
         const prop = legacyStyleProp(binding.event)
         if (!prop) return false
         const upper = binding.target.trim().toUpperCase()
-        const semantic = upper === "MAIN_KEY" || upper === "FUNCTION_KEY"
         let matched = false
         for (const [panelName, panel] of appearance.panels) {
           const panelStyles = panelMotionStyles(panelName, panel, binding.target)
           if (panelStyles.length) matched = true
           for (const style of panelStyles) addMotionRef(style, prop, binding.animation)
         }
-        for (const { document, panelName } of layouts) {
-          const panel = appearance.panels.get(panelName)
-          if (!panel) continue
-          for (const section of document.sections()) {
-            if (!/^(?:KEY|TIP)\d+$/.test(section)) continue
-            const actions = [document.get(section, "CENTER"), document.get(section, "DOWN")]
-              .filter((value): value is string => Boolean(value))
-            const names = actions.map((action) => bdaPanelKeyName(action))
-            const key = names.map((name) => panel.keys.get(name)).find(Boolean)
-            if (!key) continue
-            const candidates = new Set([section, ...actions, ...names].map((value) => value.toUpperCase()))
-            const main = names.some((name) => /^KEY_[A-Z0-9']$/i.test(name))
-            const hit = candidates.has(upper) || (semantic && (upper === "MAIN_KEY" ? main : !main))
-            if (!hit) continue
-            matched = true
-            const styles = binding.scope === 0
-              ? key.foreStyles
-              : binding.scope === 1
-                ? key.backStyle ? [key.backStyle] : []
-                : [key.backStyle, ...key.foreStyles]
-            for (const style of styles) addMotionRef(style, prop, binding.animation)
+        const direct = keysByTarget.get(upper)
+        const semanticList = upper === "MAIN_KEY" ? mainKeys : upper === "FUNCTION_KEY" ? functionKeys : undefined
+        const applyToKeys = (list: Array<{ backStyle?: BdaStyleRef; foreStyles: BdaStyleRef[] }> | undefined) => {
+          if (!list?.length) return
+          matched = true
+          for (let i = 0; i < list.length; i++) {
+            const key = list[i]
+            if (binding.scope === 0) {
+              for (const style of key.foreStyles) addMotionRef(style, prop, binding.animation)
+            } else if (binding.scope === 1) {
+              addMotionRef(key.backStyle, prop, binding.animation)
+            } else {
+              addMotionRef(key.backStyle, prop, binding.animation)
+              for (const style of key.foreStyles) addMotionRef(style, prop, binding.animation)
+            }
           }
         }
+        applyToKeys(direct)
+        if (semanticList && semanticList !== direct) applyToKeys(semanticList)
         return matched
       }
       const unmatched = new Set<string>()

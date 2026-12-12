@@ -1,3 +1,4 @@
+import { sameBytes } from "../bytes.ts"
 import { fingerprint } from "./ssf-cache.ts"
 import type { LookImage } from "./ssf-look.ts"
 import { decodePng, pngSize, resizeImage } from "./ssf-png.ts"
@@ -22,7 +23,7 @@ export class SsfArtwork {
     if (existing) return existing
     const signature = `${fingerprint(image.bytes)}:${image.stretch?.join() ?? ""}`
     const bucket = this.byContent.get(signature) ?? []
-    let art = bucket.find(({ image: original }) => original.bytes === image.bytes || original.bytes.every((value, i) => value === image.bytes[i]))
+    let art = bucket.find(({ image: original }) => sameBytes(original.bytes, image.bytes))
     if (!art) {
       const size = pngSize(image.bytes)
       if (!size) throw new Error(`${image.id} 不是有效的 PNG`)

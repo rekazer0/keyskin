@@ -222,12 +222,27 @@ async function packImages(archive: SkinArchive, theme: string, compose: ComposeA
   const available = MAX_IMAGE_FILES - (paths.length - images.length)
   if (images.length <= available) return
 
-  // 按高度分组，每组排成一张不超过 ATLAS_MAX_HEIGHT 的图。
+  // 按高度分组，增量跟踪当前组行宽/行高，每组排成一张不超过 ATLAS_MAX_HEIGHT 的图（O(n)）。
   const groups: (typeof images)[] = []
+  let gx = 0, gy = 0, gRowH = 0
   for (const image of images) {
     const group = groups.at(-1)
-    if (group && packTiles([...group, image]).height <= ATLAS_MAX_HEIGHT) group.push(image)
-    else groups.push([image])
+    if (group) {
+      let nx = gx, ny = gy, nRowH = gRowH
+      if (nx > 0 && nx + image.width > 1024) { nx = 0; ny += nRowH + 2; nRowH = 0 }
+      nRowH = Math.max(nRowH, image.height)
+      if (Math.max(1, ny + nRowH) <= ATLAS_MAX_HEIGHT) {
+        group.push(image)
+        gx = nx + image.width + 2
+        gy = ny
+        gRowH = nRowH
+        continue
+      }
+    }
+    groups.push([image])
+    gx = image.width + 2
+    gy = 0
+    gRowH = image.height
   }
   // 给图集预留槽位，其余槽位保留较大的原 PNG，避免全部重编码丢失索引色。
   const kept = new Set([...images].sort((a, b) => b.png.byteLength - a.png.byteLength)

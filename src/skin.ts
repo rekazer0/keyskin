@@ -1,4 +1,5 @@
 import { indexSkinFiles, fileBytes, type SkinFile } from "./skin-file-index.ts"
+import { sameBytes } from "./bytes.ts"
 import { strFromU8, strToU8, zipSync } from "fflate"
 import type { ExportFormat } from "./export.ts"
 import { IniDocument } from "./ini.ts"
@@ -427,7 +428,7 @@ export class SkinArchive {
   setBytes(path: string, bytes: Uint8Array): void {
     const raw = this.canonicalToRaw.get(path) ?? rawPath(path, this.layout, this.bdaRoots, this.sxiNested)
     const current = fileBytes(this.files.get(raw))
-    if (current && current.length === bytes.length && current.every((byte, index) => byte === bytes[index])) {
+    if (current && sameBytes(current, bytes)) {
       return
     }
     const isNewPath = !this.canonicalToRaw.has(path)
@@ -437,7 +438,7 @@ export class SkinArchive {
     if (isNewPath) this.cachedNames = undefined
     if (this.layout === "sxi" && path === SXI_SKIN_PATH) this.syncSxiInfo(bytes)
     const original = fileBytes(this.originals.get(raw))
-    if (original && original.length === bytes.length && original.every((byte, index) => byte === bytes[index])) {
+    if (original && sameBytes(original, bytes)) {
       this.changed.delete(path)
       this.changedRaw.delete(raw)
     } else {
@@ -485,7 +486,7 @@ export class SkinArchive {
         const original = saved.getBytes(canonical)
         const current = fileBytes(this.files.get(raw))
         if (original) this.originals.set(raw, original)
-        if (!original || !current || original.length !== current.length || original.some((byte, index) => byte !== current[index])) {
+        if (!original || !current || !sameBytes(original, current)) {
           this.changed.add(canonical)
           if (current) this.changedRaw.add(raw)
         }
@@ -656,6 +657,14 @@ export class SkinArchive {
     const files = await this.packagedFilesAsync(format, notes)
     if (format === "bdi" && this.format === "bds") sortIosTiles(files)
     return zipArchiveAsync(Object.fromEntries(files))
+  }
+
+  /** Same repackaged tree as `packagedBytesAsync`, kept directly in memory without a ZIP compress/decompress round-trip. */
+  async packagedArchiveAsync(format: ExportFormat, notes?: string[]): Promise<SkinArchive> {
+    assertRepackable(this.format, format)
+    const files = await this.packagedFilesAsync(format, notes)
+    if (format === "bdi" && this.format === "bds") sortIosTiles(files)
+    return SkinArchive.fromFiles(files, format)
   }
 
   /**

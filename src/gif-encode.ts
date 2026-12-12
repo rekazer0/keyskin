@@ -11,72 +11,114 @@ const TRANSPARENT_INDEX = 255
 const MAX_COLORS = 255
 const ALPHA_THRESHOLD = 16
 
-type ColorBox = { colors: number[]; counts: Map<number, number> }
+type ColorBox = {
+  colors: Int32Array
+  start: number
+  end: number
+  bestAxis: number
+  bestRange: number
+}
+
+function makeColorBox(colors: Int32Array, start: number, end: number): ColorBox {
+  if (end - start <= 1) return { colors, start, end, bestAxis: 0, bestRange: 0 }
+  let rMin = 31, rMax = 0, gMin = 31, gMax = 0, bMin = 31, bMax = 0
+  for (let i = start; i < end; i++) {
+    const key = colors[i]
+    const r = (key >> 10) & 31
+    const g = (key >> 5) & 31
+    const b = key & 31
+    if (r < rMin) rMin = r; if (r > rMax) rMax = r
+    if (g < gMin) gMin = g; if (g > gMax) gMax = g
+    if (b < bMin) bMin = b; if (b > bMax) bMax = b
+  }
+  const rRange = rMax - rMin
+  const gRange = gMax - gMin
+  const bRange = bMax - bMin
+  let bestAxis = 0
+  let bestRange = rRange
+  if (gRange > bestRange) { bestRange = gRange; bestAxis = 1 }
+  if (bRange > bestRange) { bestRange = bRange; bestAxis = 2 }
+  return { colors, start, end, bestAxis, bestRange }
+}
 
 function quantizePalette(frames: readonly GifRgbaFrame[]): { palette: Uint8Array; colorCount: number } {
-  // Sample RGBA pixels into 5-bit/channel buckets (32×32×32) for fast, smooth median-cut.
-  const counts = new Map<number, number>()
-  for (const { image } of frames) {
-    const { data, width, height } = image
-    const step = Math.max(1, Math.floor((width * height) / 16384))
-    for (let i = 0; i < data.length; i += 4 * step) {
+  // Sample RGBA pixels into 5-bit/channel flat histogram (32×32×32) for fast median-cut.
+  const counts = new Uint32Array(32768)
+  let unique = 0
+  for (let f = 0; f < frames.length; f++) {
+    const { data, width, height } = frames[f].image
+    const step = Math.max(1, Math.floor((width * height) / 16384)) * 4
+    for (let i = 0; i < data.length; i += step) {
       if (data[i + 3] < ALPHA_THRESHOLD) continue
       const key = ((data[i] >> 3) << 10) | ((data[i + 1] >> 3) << 5) | (data[i + 2] >> 3)
-      counts.set(key, (counts.get(key) ?? 0) + 1)
+      if (counts[key] === 0) unique++
+      counts[key]++
     }
   }
   const palette = new Uint8Array(256 * 3)
-  const keys = [...counts.keys()]
-  if (!keys.length) return { palette, colorCount: 0 }
+  if (!unique) return { palette, colorCount: 0 }
 
-  const channel = (key: number, axis: number) => axis === 0 ? (key >> 10) & 31 : axis === 1 ? (key >> 5) & 31 : key & 31
-  const boxes: ColorBox[] = [{ colors: keys, counts }]
+  const keys = new Int32Array(unique)
+  for (let key = 0, out = 0; key < 32768; key++) {
+    if (counts[key] > 0) keys[out++] = key
+  }
+
+  // Reusable bucket buffer for O(n) counting-sort partition along a 5-bit channel (0..31).
+  const bucketCounts = new Int32Array(32)
+  const bucketOffsets = new Int32Array(32)
+  const scratch = new Int32Array(unique)
+
+  const boxes: ColorBox[] = [makeColorBox(keys, 0, unique)]
   while (boxes.length < MAX_COLORS) {
     let bestIndex = -1
     let bestRange = 0
-    let bestAxis = 0
     for (let i = 0; i < boxes.length; i++) {
-      const box = boxes[i]
-      if (box.colors.length <= 1) continue
-      for (let axis = 0; axis < 3; axis++) {
-        let min = 31
-        let max = 0
-        for (const key of box.colors) {
-          const v = channel(key, axis)
-          if (v < min) min = v
-          if (v > max) max = v
-        }
-        const range = max - min
-        if (range > bestRange) {
-          bestRange = range
-          bestIndex = i
-          bestAxis = axis
-        }
+      if (boxes[i].bestRange > bestRange) {
+        bestRange = boxes[i].bestRange
+        bestIndex = i
       }
     }
     if (bestIndex < 0 || bestRange === 0) break
-    const box = boxes.splice(bestIndex, 1)[0]
-    box.colors.sort((a, b) => channel(a, bestAxis) - channel(b, bestAxis))
-    const mid = Math.max(1, box.colors.length >> 1)
-    boxes.push(
-      { colors: box.colors.slice(0, mid), counts: box.counts },
-      { colors: box.colors.slice(mid), counts: box.counts },
-    )
+    const box = boxes[bestIndex]
+    const shift = box.bestAxis === 0 ? 10 : box.bestAxis === 1 ? 5 : 0
+    const { colors, start, end } = box
+    const len = end - start
+    // O(n) counting sort along the 5-bit channel instead of comparison sort.
+    bucketCounts.fill(0)
+    for (let i = start; i < end; i++) bucketCounts[(colors[i] >> shift) & 31]++
+    let acc = 0
+    for (let b = 0; b < 32; b++) {
+      bucketOffsets[b] = acc
+      acc += bucketCounts[b]
+    }
+    for (let i = start; i < end; i++) {
+      const k = colors[i]
+      scratch[bucketOffsets[(k >> shift) & 31]++] = k
+    }
+    for (let i = 0; i < len; i++) colors[start + i] = scratch[i]
+
+    const mid = start + Math.max(1, len >> 1)
+    boxes[bestIndex] = makeColorBox(colors, start, mid)
+    boxes.push(makeColorBox(colors, mid, end))
   }
 
   const colorCount = Math.min(boxes.length, MAX_COLORS)
+  const SCALE = 255 / 31
   for (let i = 0; i < colorCount; i++) {
+    const { colors, start, end } = boxes[i]
     let r = 0, g = 0, b = 0, weight = 0
-    for (const key of boxes[i].colors) {
-      const w = boxes[i].counts.get(key) ?? 1
-      r += (((key >> 10) & 31) * 255 / 31) * w
-      g += (((key >> 5) & 31) * 255 / 31) * w
-      b += ((key & 31) * 255 / 31) * w
+    for (let j = start; j < end; j++) {
+      const key = colors[j]
+      const w = counts[key] || 1
+      r += ((key >> 10) & 31) * w
+      g += ((key >> 5) & 31) * w
+      b += (key & 31) * w
       weight += w
     }
-    palette[i * 3] = Math.round(r / weight)
-    palette[i * 3 + 1] = Math.round(g / weight)
-    palette[i * 3 + 2] = Math.round(b / weight)
+    const inv = SCALE / weight
+    palette[i * 3] = Math.round(r * inv)
+    palette[i * 3 + 1] = Math.round(g * inv)
+    palette[i * 3 + 2] = Math.round(b * inv)
   }
   return { palette, colorCount }
 }
@@ -94,11 +136,11 @@ function mapFrameToIndices(image: RgbaImage, palette: Uint8Array, colorCount: nu
     let matched = cache[key]
     if (matched < 0) {
       let best = 0
-      let bestDist = Infinity
-      for (let c = 0; c < colorCount; c++) {
-        const dr = r - palette[c * 3]
-        const dg = g - palette[c * 3 + 1]
-        const db = b - palette[c * 3 + 2]
+      let bestDist = 0x7fffffff
+      for (let c = 0, po = 0; c < colorCount; c++, po += 3) {
+        const dr = r - palette[po]
+        const dg = g - palette[po + 1]
+        const db = b - palette[po + 2]
         const dist = dr * dr + dg * dg + db * db
         if (dist < bestDist) {
           bestDist = dist
@@ -114,28 +156,41 @@ function mapFrameToIndices(image: RgbaImage, palette: Uint8Array, colorCount: nu
   return out
 }
 
-/** Standard GIF variable-width LZW encoder (minCodeSize = 8). */
+/** Standard GIF variable-width LZW encoder (minCodeSize = 8) writing straight into a typed buffer. */
 function lzwEncode(indices: Uint8Array): Uint8Array {
   const minCodeSize = 8
   const clearCode = 1 << minCodeSize
   const eoiCode = clearCode + 1
-  const chunks: number[] = [minCodeSize]
-  const block: number[] = []
 
+  let out = new Uint8Array(Math.max(4096, (indices.length >> 1) + 512))
+  let outPos = 0
+  out[outPos++] = minCodeSize
+
+  const block = new Uint8Array(255)
+  let blockLen = 0
   let bitBuffer = 0
   let bitCount = 0
+
   const flushBlock = () => {
-    if (!block.length) return
-    chunks.push(block.length, ...block)
-    block.length = 0
+    if (!blockLen) return
+    if (outPos + blockLen + 2 > out.length) {
+      const grown = new Uint8Array(out.length * 2 + blockLen + 2)
+      grown.set(out.subarray(0, outPos))
+      out = grown
+    }
+    out[outPos++] = blockLen
+    out.set(block.subarray(0, blockLen), outPos)
+    outPos += blockLen
+    blockLen = 0
   }
+
   const emit = (code: number, size: number) => {
     bitBuffer |= code << bitCount
     bitCount += size
     while (bitCount >= 8) {
-      block.push(bitBuffer & 0xff)
-      if (block.length === 255) flushBlock()
-      bitBuffer >>= 8
+      block[blockLen++] = bitBuffer & 0xff
+      if (blockLen === 255) flushBlock()
+      bitBuffer >>>= 8
       bitCount -= 8
     }
   }
@@ -144,29 +199,27 @@ function lzwEncode(indices: Uint8Array): Uint8Array {
   let nextCode = eoiCode + 1
   // Fast flat open-addressed hash table: key = (prefix << 8) | suffix.
   const HASH_SIZE = 8192
+  const HASH_MASK = HASH_SIZE - 1
   const hashKey = new Int32Array(HASH_SIZE).fill(-1)
   const hashVal = new Int32Array(HASH_SIZE)
 
-  const reset = () => {
-    hashKey.fill(-1)
-    codeSize = minCodeSize + 1
-    nextCode = eoiCode + 1
-  }
-
   emit(clearCode, codeSize)
-  if (indices.length) {
+  const len = indices.length
+  if (len) {
     let prefix = indices[0]
-    for (let i = 1; i < indices.length; i++) {
+    for (let i = 1; i < len; i++) {
       const k = indices[i]
       const key = (prefix << 8) | k
-      let slot = ((key * 2654435761) >>> 19) & (HASH_SIZE - 1)
+      let slot = (Math.imul(key, 2654435761) >>> 19) & HASH_MASK
       let found = -1
-      while (hashKey[slot] !== -1) {
-        if (hashKey[slot] === key) {
+      while (true) {
+        const hk = hashKey[slot]
+        if (hk === -1) break
+        if (hk === key) {
           found = hashVal[slot]
           break
         }
-        slot = (slot + 1) & (HASH_SIZE - 1)
+        slot = (slot + 1) & HASH_MASK
       }
       if (found !== -1) {
         prefix = found
@@ -178,7 +231,9 @@ function lzwEncode(indices: Uint8Array): Uint8Array {
           if (nextCode > (1 << codeSize) && codeSize < 12) codeSize++
         } else {
           emit(clearCode, codeSize)
-          reset()
+          hashKey.fill(-1)
+          codeSize = minCodeSize + 1
+          nextCode = eoiCode + 1
         }
         prefix = k
       }
@@ -186,18 +241,17 @@ function lzwEncode(indices: Uint8Array): Uint8Array {
     emit(prefix, codeSize)
   }
   emit(eoiCode, codeSize)
-  if (bitCount > 0) {
-    block.push(bitBuffer & 0xff)
-  }
+  if (bitCount > 0) block[blockLen++] = bitBuffer & 0xff
   flushBlock()
-  chunks.push(0) // Block terminator
-  return new Uint8Array(chunks)
+  if (outPos >= out.length) {
+    const grown = new Uint8Array(outPos + 1)
+    grown.set(out.subarray(0, outPos))
+    out = grown
+  }
+  out[outPos++] = 0 // Block terminator
+  return out.subarray(0, outPos)
 }
 
-/**
- * Encodes RGBA frames into a compact animated GIF89a with transparency and restore-to-background
- * disposal (so semi-transparent glow frames never smear across frames).
- */
 /**
  * GIF has 1-bit transparency, so a soft glow would turn into a hard opaque disc. Floyd–Steinberg
  * dithering of the alpha channel keeps its falloff as pixel density, which the client's scaling smooths.
@@ -205,23 +259,40 @@ function lzwEncode(indices: Uint8Array): Uint8Array {
 function ditheredAlpha(image: RgbaImage): RgbaImage {
   const { width, height } = image
   const data = new Uint8Array(image.data)
-  const error = new Float32Array(width * height)
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const p = y * width + x
-    const wanted = data[p * 4 + 3] + error[p]
-    const shown = wanted >= 128 ? 255 : 0
-    data[p * 4 + 3] = shown
-    const rest = wanted - shown
-    if (x + 1 < width) error[p + 1] += rest * 7 / 16
-    if (y + 1 < height) {
-      if (x > 0) error[p + width - 1] += rest * 3 / 16
-      error[p + width] += rest * 5 / 16
-      if (x + 1 < width) error[p + width + 1] += rest / 16
+  let currErr = new Float32Array(width)
+  let nextErr = new Float32Array(width)
+  const INV_16 = 1 / 16
+  for (let y = 0; y < height; y++) {
+    const rowOff = y * width * 4
+    const hasNext = y + 1 < height
+    for (let x = 0; x < width; x++) {
+      const aOff = rowOff + x * 4 + 3
+      const wanted = data[aOff] + currErr[x]
+      const shown = wanted >= 128 ? 255 : 0
+      data[aOff] = shown
+      const rest = wanted - shown
+      if (rest !== 0) {
+        const unit = rest * INV_16
+        if (x + 1 < width) currErr[x + 1] += unit * 7
+        if (hasNext) {
+          if (x > 0) nextErr[x - 1] += unit * 3
+          nextErr[x] += unit * 5
+          if (x + 1 < width) nextErr[x + 1] += unit
+        }
+      }
     }
+    const swap = currErr
+    currErr = nextErr
+    nextErr = swap
+    nextErr.fill(0)
   }
-  return { ...image, data }
+  return { width, height, data }
 }
 
+/**
+ * Encodes RGBA frames into a compact animated GIF89a with transparency and restore-to-background
+ * disposal (so semi-transparent glow frames never smear across frames).
+ */
 export function encodeAnimatedGif(
   frames: readonly GifRgbaFrame[],
   options: { loop?: number; maxSize?: number; ditherAlpha?: boolean } = {},
@@ -236,10 +307,13 @@ export function encodeAnimatedGif(
   const width = Math.max(1, Math.round(baseWidth * scale))
   const height = Math.max(1, Math.round(baseHeight * scale))
 
-  const normalized = frames.map(({ image, delayMs }) => ({
-    image: options.ditherAlpha ? ditheredAlpha(image.width === width && image.height === height ? image : resizeImage(image, width, height)) : image.width === width && image.height === height ? image : resizeImage(image, width, height),
-    delayMs,
-  }))
+  const normalized = frames.map(({ image, delayMs }) => {
+    const sized = image.width === width && image.height === height ? image : resizeImage(image, width, height)
+    return {
+      image: options.ditherAlpha ? ditheredAlpha(sized) : sized,
+      delayMs,
+    }
+  })
   const { palette, colorCount } = quantizePalette(normalized)
   const searchColors = Math.max(1, colorCount)
   const colorCache = new Int16Array(32768).fill(-1)
@@ -284,12 +358,13 @@ export function encodeAnimatedGif(
   }
   parts.push(new Uint8Array([0x3b])) // GIF Trailer
 
-  const total = parts.reduce((sum, chunk) => sum + chunk.length, 0)
+  let total = 0
+  for (let i = 0; i < parts.length; i++) total += parts[i].length
   const result = new Uint8Array(total)
   let offset = 0
-  for (const chunk of parts) {
-    result.set(chunk, offset)
-    offset += chunk.length
+  for (let i = 0; i < parts.length; i++) {
+    result.set(parts[i], offset)
+    offset += parts[i].length
   }
   return result
 }
@@ -298,7 +373,10 @@ export function encodeAnimatedGif(
 export function decodeGifRgbaFrames(bytes: Uint8Array): GifRgbaFrame[] {
   let gif: ReturnType<typeof parseGIF>
   try {
-    gif = parseGIF(new Uint8Array(bytes).buffer)
+    const buffer = bytes.buffer instanceof ArrayBuffer && bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+      ? bytes.buffer
+      : bytes.slice().buffer
+    gif = parseGIF(buffer)
   } catch {
     return []
   }
@@ -309,6 +387,7 @@ export function decodeGifRgbaFrames(bytes: Uint8Array): GifRgbaFrame[] {
 
   const canvas = new Uint8Array(width * height * 4)
   const output: GifRgbaFrame[] = []
+  const canvasStride = width * 4
   for (const raw of images) {
     let frame
     try {
@@ -320,22 +399,30 @@ export function decodeGifRgbaFrames(bytes: Uint8Array): GifRgbaFrame[] {
     if (!w || !h || left < 0 || top < 0 || left + w > width || top + h > height) continue
     const previous = frame.disposalType === 3 ? canvas.slice() : undefined
     const patch = frame.patch
+    const patchStride = w * 4
+    const left4 = left * 4
     for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const src = (y * w + x) * 4
-        if (patch[src + 3] === 0) continue
-        const dst = ((top + y) * width + (left + x)) * 4
+      let src = y * patchStride
+      let dst = (top + y) * canvasStride + left4
+      const srcEnd = src + patchStride
+      for (; src < srcEnd; src += 4, dst += 4) {
+        const a = patch[src + 3]
+        if (a === 0) continue
         canvas[dst] = patch[src]
         canvas[dst + 1] = patch[src + 1]
         canvas[dst + 2] = patch[src + 2]
-        canvas[dst + 3] = patch[src + 3]
+        canvas[dst + 3] = a
       }
     }
     output.push({ image: { width, height, data: canvas.slice() }, delayMs: Math.max(10, frame.delay || 100) })
     if (frame.disposalType === 2) {
-      for (let y = 0; y < h; y++) {
-        const start = ((top + y) * width + left) * 4
-        canvas.fill(0, start, start + w * 4)
+      if (w === width && left === 0) {
+        canvas.fill(0, top * canvasStride, (top + h) * canvasStride)
+      } else {
+        for (let y = 0; y < h; y++) {
+          const start = (top + y) * canvasStride + left4
+          canvas.fill(0, start, start + patchStride)
+        }
       }
     } else if (previous) {
       canvas.set(previous)

@@ -15,7 +15,24 @@ export function base64ToBytes(base64: string): Uint8Array {
 export function sameBytes(a: Uint8Array | undefined, b: Uint8Array | undefined): boolean {
   if (a === b) return true
   if (!a || !b || a.length !== b.length) return false
-  for (let index = 0; index < a.length; index++) {
+  const len = a.length
+  let index = 0
+  if (len >= 16 && ((a.byteOffset & 3) === (b.byteOffset & 3))) {
+    const lead = (4 - (a.byteOffset & 3)) & 3
+    for (; index < lead; index++) {
+      if (a[index] !== b[index]) return false
+    }
+    const words = (len - index) >> 2
+    if (words > 0) {
+      const a32 = new Uint32Array(a.buffer, a.byteOffset + index, words)
+      const b32 = new Uint32Array(b.buffer, b.byteOffset + index, words)
+      for (let w = 0; w < words; w++) {
+        if (a32[w] !== b32[w]) return false
+      }
+      index += words << 2
+    }
+  }
+  for (; index < len; index++) {
     if (a[index] !== b[index]) return false
   }
   return true

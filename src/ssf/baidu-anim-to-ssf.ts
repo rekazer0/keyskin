@@ -227,13 +227,16 @@ function collectFrameFiles(animations: IniDocument, id: string, seen = new Set<s
 }
 
 function mergedIni(archive: SkinArchive, paths: readonly string[]): IniDocument {
-  const result = IniDocument.parse("")
-  for (const path of paths) {
-    if (!archive.isText(path)) continue
-    const doc = IniDocument.parse(archive.getText(path))
+  const existing: string[] = []
+  for (const path of paths) if (archive.isText(path)) existing.push(path)
+  if (existing.length === 0) return IniDocument.parse("")
+  if (existing.length === 1) return IniDocument.parse(archive.getText(existing[0]))
+  const result = IniDocument.parse(archive.getText(existing[0]))
+  for (let i = 1; i < existing.length; i++) {
+    const doc = IniDocument.parse(archive.getText(existing[i]))
     for (const section of doc.sections()) {
-      if (!result.hasSection(section)) result.appendSection(section, [])
-      for (const { key, value } of doc.entries(section)) result.set(section, key, value)
+      if (!result.hasSection(section)) result.appendSection(section, doc.entries(section).map(({ key, value }) => ({ key, value })))
+      else for (const { key, value } of doc.entries(section)) result.set(section, key, value)
     }
   }
   return result
@@ -256,8 +259,8 @@ export function collectBaiduBacklightOp(
   const handled = new Set<string>()
   const prefix = `${theme}/skin/port/`
   const animDoc = mergedIni(archive, [`${theme}/skin/res/anim.ini`, `${prefix}res/anim.ini`])
-  const cssDoc = mergedIni(archive, [`${theme}/skin/res/default.css`, `${prefix}res/default.css`])
   if (!animDoc.sections().length) return handled
+  const cssDoc = mergedIni(archive, [`${theme}/skin/res/default.css`, `${prefix}res/default.css`])
 
   const readFile = (name: string): Uint8Array | undefined =>
     archive.getBytes(`${prefix}res/${name}`) ?? archive.getBytes(`${theme}/skin/res/${name}`)

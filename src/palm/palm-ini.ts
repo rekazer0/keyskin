@@ -9,6 +9,7 @@ export type IniSection = { name: string; entries: Record<string, string> }
 const GRAPHEME_EXTEND = /\p{Grapheme_Extend}/u
 
 export function stripSpaces(text: string): string {
+  if (text.indexOf(" ") < 0) return text
   const scalars = Array.from(text)
   let result = ""
   for (let index = 0; index < scalars.length; index += 1) {

@@ -1,25 +1,24 @@
 import { type ProtoField, type BdaAnimationKind, type BdaResource, type BdaStyleRef } from "./bda.ts"
-import { decoder } from "./bda-decode.ts"
+import { decoder, readProtoVarint } from "./bda-decode.ts"
 
 type RawField = ProtoField & { start: number; end: number; payloadStart: number; payloadEnd: number }
 
+const encoder = new TextEncoder()
+
 export function rawFields(bytes: Uint8Array): RawField[] {
   const result: RawField[] = []
+  const len = bytes.length
   let offset = 0
-  const varint = () => {
-    let value = 0n
-    let shift = 0n
-    for (let count = 0; offset < bytes.length && count < 10; count++) {
-      const byte = bytes[offset++]
-      value |= BigInt(byte & 0x7f) << shift
-      if (!(byte & 0x80)) {
-        return value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : Number(BigInt.asIntN(32, value))
-      }
-      shift += 7n
-    }
-    throw new Error("无效的 protobuf varint")
+  let view: DataView | undefined
+  const varint = (): number => {
+    if (offset >= len) throw new Error("无效的 protobuf varint")
+    const b0 = bytes[offset]
+    if (b0 < 0x80) { offset++; return b0 }
+    const parsed = readProtoVarint(bytes, offset)
+    offset = parsed.next
+    return parsed.value
   }
-  while (offset < bytes.length) {
+  while (offset < len) {
     const start = offset
     const tag = varint()
     const number = Math.floor(tag / 8)
@@ -27,45 +26,65 @@ export function rawFields(bytes: Uint8Array): RawField[] {
     if (number <= 0) throw new Error("无效的 protobuf 字段")
     let payloadStart = offset
     let payloadEnd = offset
-    let value: Pick<ProtoField, "varint" | "fixed32" | "bytes"> = {}
+    const item: RawField = { number, wire, start, end: 0, payloadStart, payloadEnd }
     if (wire === 0) {
-      value.varint = varint()
+      item.varint = varint()
       payloadEnd = offset
     } else if (wire === 1) payloadEnd = offset += 8
     else if (wire === 2) {
       const length = varint()
-      if (length < 0 || length > bytes.length - offset) throw new Error("无效的 protobuf 字段长度")
+      if (length < 0 || length > len - offset) throw new Error("无效的 protobuf 字段长度")
       payloadStart = offset
       payloadEnd = offset += length
-      value.bytes = bytes.slice(payloadStart, payloadEnd)
+      item.bytes = bytes.subarray(payloadStart, payloadEnd)
     } else if (wire === 5) {
       const fixedStart = offset
-      if (offset + 4 > bytes.length) throw new Error("不完整的 protobuf 字段")
+      if (offset + 4 > len) throw new Error("不完整的 protobuf 字段")
       payloadEnd = offset += 4
-      value.fixed32 = new DataView(bytes.buffer, bytes.byteOffset + fixedStart, 4).getFloat32(0, true)
+      view ??= new DataView(bytes.buffer, bytes.byteOffset, len)
+      item.fixed32 = view.getFloat32(fixedStart, true)
     } else throw new Error(`不支持的 protobuf wire type：${wire}`)
-    if (offset > bytes.length) throw new Error("不完整的 protobuf 字段")
-    result.push({ number, wire, start, end: offset, payloadStart, payloadEnd, ...value })
+    if (offset > len) throw new Error("不完整的 protobuf 字段")
+    item.end = offset
+    item.payloadStart = payloadStart
+    item.payloadEnd = payloadEnd
+    result.push(item)
   }
   return result
 }
 
 export function encodeVarint(value: number): Uint8Array {
+  if (value >= 0 && value <= 0xffffffff) {
+    let v = value >>> 0
+    if (v < 0x80) return new Uint8Array([v])
+    const out = new Uint8Array(5)
+    let len = 0
+    while (v >= 0x80) {
+      out[len++] = (v & 0x7f) | 0x80
+      v >>>= 7
+    }
+    out[len++] = v
+    return out.subarray(0, len)
+  }
   let current = value < 0 ? BigInt.asUintN(64, BigInt(value | 0)) : BigInt(Math.trunc(value))
-  const output: number[] = []
+  const out = new Uint8Array(10)
+  let len = 0
   do {
     let byte = Number(current & 0x7fn)
     current >>= 7n
     if (current) byte |= 0x80
-    output.push(byte)
+    out[len++] = byte
   } while (current)
-  return Uint8Array.from(output)
+  return out.subarray(0, len)
 }
 
 export function join(parts: Uint8Array[]): Uint8Array {
-  const output = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0))
+  let total = 0
+  for (let i = 0; i < parts.length; i++) total += parts[i].length
+  const output = new Uint8Array(total)
   let offset = 0
-  for (const part of parts) {
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]
     output.set(part, offset)
     offset += part.length
   }
@@ -73,20 +92,32 @@ export function join(parts: Uint8Array[]): Uint8Array {
 }
 
 export function encodedField(number: number, wire: 0 | 1 | 2 | 5, payload: Uint8Array): Uint8Array {
-  return join([encodeVarint(number * 8 + wire), ...(wire === 2 ? [encodeVarint(payload.length)] : []), payload])
+  const tag = encodeVarint(number * 8 + wire)
+  if (wire !== 2) {
+    const out = new Uint8Array(tag.length + payload.length)
+    out.set(tag, 0)
+    out.set(payload, tag.length)
+    return out
+  }
+  const len = encodeVarint(payload.length)
+  const out = new Uint8Array(tag.length + len.length + payload.length)
+  out.set(tag, 0)
+  out.set(len, tag.length)
+  out.set(payload, tag.length + len.length)
+  return out
 }
 
 export function replaceField(bytes: Uint8Array, number: number, wire: 0 | 2, payload: Uint8Array): Uint8Array {
   const field = rawFields(bytes).find((item) => item.number === number)
   const replacement = encodedField(number, wire, payload)
   return field
-    ? join([bytes.slice(0, field.start), replacement, bytes.slice(field.end)])
+    ? join([bytes.subarray(0, field.start), replacement, bytes.subarray(field.end)])
     : join([bytes, replacement])
 }
 
 export function removeFields(bytes: Uint8Array, numbers: Set<number>): Uint8Array {
   const fields = rawFields(bytes)
-  return join(fields.filter((field) => !numbers.has(field.number)).map((field) => bytes.slice(field.start, field.end)))
+  return join(fields.filter((field) => !numbers.has(field.number)).map((field) => bytes.subarray(field.start, field.end)))
 }
 
 function convertBdaPanelPlatform(bytes: Uint8Array, platform: "ios" | "android"): Uint8Array {
@@ -95,11 +126,13 @@ function convertBdaPanelPlatform(bytes: Uint8Array, platform: "ios" | "android")
   const to = platform === "ios" ? 7 : 10
   const style = source.find((field) => field.number === to && field.bytes?.length) ??
     source.find((field) => field.number === from && field.bytes?.length)
-  return join([
-    ...source.filter((field) => field.number !== 7 && field.number !== 10)
-      .map((field) => bytes.slice(field.start, field.end)),
-    ...(style?.bytes ? [encodedField(to, 2, style.bytes)] : []),
-  ])
+  const parts: Uint8Array[] = []
+  for (let i = 0; i < source.length; i++) {
+    const field = source[i]
+    if (field.number !== 7 && field.number !== 10) parts.push(bytes.subarray(field.start, field.end))
+  }
+  if (style?.bytes) parts.push(encodedField(to, 2, style.bytes))
+  return join(parts)
 }
 
 export const IOS_BDA_PANELS = new Set([
@@ -108,25 +141,35 @@ export const IOS_BDA_PANELS = new Set([
 ])
 
 export function convertBdaAppearancePlatform(bytes: Uint8Array, platform: "ios" | "android"): Uint8Array {
-  let output = updateBdaDesignWidth(bytes, platform === "ios" ? 1242 : 1080)
+  const output = updateBdaDesignWidth(bytes, platform === "ios" ? 1242 : 1080)
   const fields = rawFields(output)
-  return join(fields.flatMap((field) => {
-    if (field.number !== 4 || !field.bytes) return [output.slice(field.start, field.end)]
+  const parts: Uint8Array[] = []
+  for (let i = 0; i < fields.length; i++) {
+    const field = fields[i]
+    if (field.number !== 4 || !field.bytes) {
+      parts.push(output.subarray(field.start, field.end))
+      continue
+    }
     const entry = rawFields(field.bytes)
     const keyField = entry.find((item) => item.number === 1)
     const key = rawString(keyField)
-    if (platform === "ios" && !IOS_BDA_PANELS.has(key) && key !== "net") return []
+    if (platform === "ios" && !IOS_BDA_PANELS.has(key) && key !== "net") continue
     const value = entry.find((item) => item.number === 2)
-    if (!value?.bytes) return [output.slice(field.start, field.end)]
-    const renamed = platform === "ios" && key === "net" && keyField?.bytes
-      ? encodedField(1, 2, new TextEncoder().encode("url"))
-      : keyField ? field.bytes!.slice(keyField.start, keyField.end) : undefined
-    return [encodedField(4, 2, join([
-      ...entry.filter((item) => item.number !== 1 && item.number !== 2).map((item) => field.bytes!.slice(item.start, item.end)),
-      ...(renamed ? [renamed] : []),
-      encodedField(2, 2, convertBdaPanelPlatform(value.bytes, platform)),
-    ]))]
-  }))
+    if (!value?.bytes) {
+      parts.push(output.subarray(field.start, field.end))
+      continue
+    }
+    const entryParts: Uint8Array[] = []
+    for (let j = 0; j < entry.length; j++) {
+      const item = entry[j]
+      if (item.number !== 1 && item.number !== 2) entryParts.push(field.bytes.subarray(item.start, item.end))
+    }
+    if (platform === "ios" && key === "net" && keyField?.bytes) entryParts.push(encodedField(1, 2, encoder.encode("url")))
+    else if (keyField) entryParts.push(field.bytes.subarray(keyField.start, keyField.end))
+    entryParts.push(encodedField(2, 2, convertBdaPanelPlatform(value.bytes, platform)))
+    parts.push(encodedField(4, 2, join(entryParts)))
+  }
+  return join(parts)
 }
 
 export function convertBdaSoundPlatform(bytes: Uint8Array, platform: "ios" | "android"): Uint8Array {
@@ -155,37 +198,19 @@ export function bdaSoundResourceType(filename: string): number {
   throw new Error("BDA 按键音仅支持 OGG、WAV 或 AIFF")
 }
 
-export function updateBdaKeySound(
-  bytes: Uint8Array,
-  key: string,
-  sound: BdaResource | undefined,
-  ios = false,
-): Uint8Array {
+export function updateBdaKeySound(bytes: Uint8Array, key: string, sound: BdaResource | undefined, ios = false): Uint8Array {
   const fieldNumber = ios ? 3 : 1
-  const existing = rawFields(bytes).find((field) => {
-    if (field.number !== fieldNumber || !field.bytes) return false
-    return rawString(rawFields(field.bytes).find((item) => item.number === 1)) === key
-  })
-  if (!sound) return existing ? join([bytes.slice(0, existing.start), bytes.slice(existing.end)]) : bytes
-  const encodeResource = (original: Uint8Array = new Uint8Array()) => replaceField(
-    replaceField(original, 1, 0, encodeVarint(sound.type)),
-    2,
-    2,
-    new TextEncoder().encode(sound.resourceID),
-  )
+  const existing = rawFields(bytes).find((field) => field.number === fieldNumber && field.bytes &&
+    rawString(rawFields(field.bytes).find((item) => item.number === 1)) === key)
+  if (!sound) return existing ? join([bytes.subarray(0, existing.start), bytes.subarray(existing.end)]) : bytes
+  const encodeResource = (original: Uint8Array = new Uint8Array()) =>
+    replaceField(replaceField(original, 1, 0, encodeVarint(sound.type)), 2, 2, encoder.encode(sound.resourceID))
   if (existing?.bytes) {
     const original = rawFields(existing.bytes).find((field) => field.number === 2)?.bytes
     const entry = replaceField(existing.bytes, 2, 2, encodeResource(original))
-    return join([
-      bytes.slice(0, existing.start),
-      encodedField(fieldNumber, 2, entry),
-      bytes.slice(existing.end),
-    ])
+    return join([bytes.subarray(0, existing.start), encodedField(fieldNumber, 2, entry), bytes.subarray(existing.end)])
   }
-  const entry = join([
-    encodedField(1, 2, new TextEncoder().encode(key)),
-    encodedField(2, 2, encodeResource()),
-  ])
+  const entry = join([encodedField(1, 2, encoder.encode(key)), encodedField(2, 2, encodeResource())])
   return join([bytes, encodedField(fieldNumber, 2, entry)])
 }
 
@@ -254,7 +279,7 @@ export function updateBdaAnimationFrame(
   let frame = frameField.bytes
   if (property === "resourceID") {
     const resource = rawFields(frame).find((field) => field.number === 1)?.bytes ?? new Uint8Array()
-    frame = replaceField(frame, 1, 2, replaceField(resource, 2, 2, new TextEncoder().encode(String(value))))
+    frame = replaceField(frame, 1, 2, replaceField(resource, 2, 2, encoder.encode(String(value))))
   } else {
     const duration = Number(value)
     if (!Number.isInteger(duration) || duration < 0) throw new Error("BDA 动画帧时长无效")
@@ -309,7 +334,7 @@ export function updateBdaStyle(
       if (!state) throw new Error(`BDA 图片样式不支持：${property}`)
       const atom = rawFields(style).find((item) => item.number === state)?.bytes ?? new Uint8Array()
       const resource = rawFields(atom).find((item) => item.number === 1)?.bytes ?? new Uint8Array()
-      const nextResource = replaceField(resource, 2, 2, new TextEncoder().encode(value.split(",")[0].trim()))
+      const nextResource = replaceField(resource, 2, 2, encoder.encode(value.split(",")[0].trim()))
       return replaceField(style, state, 2, replaceField(atom, 1, 2, nextResource))
     }
     if (ref.type === "color") {
@@ -321,10 +346,10 @@ export function updateBdaStyle(
     if (!field) throw new Error(`BDA 文字样式不支持：${property}`)
     // The text a key draws is the style's own (contentText): the keys of the official skins all set it.
     if (property === "CONTENT_TEXT") {
-      return value ? replaceField(style, field, 2, new TextEncoder().encode(value)) : removeFields(style, new Set([field]))
+      return value ? replaceField(style, field, 2, encoder.encode(value)) : removeFields(style, new Set([field]))
     }
     if (property === "FONT_NAME") {
-      return value.trim() ? replaceField(style, field, 2, new TextEncoder().encode(value.trim())) : removeFields(style, new Set([field]))
+      return value.trim() ? replaceField(style, field, 2, encoder.encode(value.trim())) : removeFields(style, new Set([field]))
     }
     const numeric = property === "FONT_SIZE" ? Number(value) : colorValue(value)
     if (property === "FONT_SIZE" && (!Number.isInteger(numeric) || numeric < 1)) throw new Error("字号应为正整数")
@@ -375,53 +400,26 @@ function mediaAnimationScalars(): Record<string, AnimationScalar> {
 }
 
 const ANIMATION_SCALARS: Record<BdaAnimationKind, Record<string, AnimationScalar>> = {
-  group: {
-    buildMode: { field: 1, wire: 0 },
-    repeatCount: { field: 2, wire: 0 },
-    repeatMode: { field: 3, wire: 0 },
-    removeOnFinish: { field: 4, wire: 0, boolean: true },
-    delay: { field: 5, wire: 0 },
-  },
+  group: { buildMode: { field: 1, wire: 0 }, repeatCount: { field: 2, wire: 0 }, repeatMode: { field: 3, wire: 0 }, removeOnFinish: { field: 4, wire: 0, boolean: true }, delay: { field: 5, wire: 0 } },
   alpha: transformAnimationScalars(),
   scale: {
     ...transformAnimationScalars(),
-    pivotPxX: { field: 9, wire: 0, nested: 1 },
-    pivotPxY: { field: 9, wire: 0, nested: 2 },
-    pivotX: { field: 10, wire: 0, nested: 1 },
-    pivotY: { field: 10, wire: 0, nested: 2 },
-    interpolationXYX: { field: 11, wire: 0, nested: 1 },
-    interpolationXYY: { field: 11, wire: 0, nested: 2 },
+    pivotPxX: { field: 9, wire: 0, nested: 1 }, pivotPxY: { field: 9, wire: 0, nested: 2 },
+    pivotX: { field: 10, wire: 0, nested: 1 }, pivotY: { field: 10, wire: 0, nested: 2 },
+    interpolationXYX: { field: 11, wire: 0, nested: 1 }, interpolationXYY: { field: 11, wire: 0, nested: 2 },
   },
-  shift: {
-    ...transformAnimationScalars(),
-    interpolationXYX: { field: 11, wire: 0, nested: 1 },
-    interpolationXYY: { field: 11, wire: 0, nested: 2 },
-  },
+  shift: { ...transformAnimationScalars(), interpolationXYX: { field: 11, wire: 0, nested: 1 }, interpolationXYY: { field: 11, wire: 0, nested: 2 } },
   rotate: {
     ...transformAnimationScalars(),
-    pivotPxX: { field: 9, wire: 0, nested: 1 },
-    pivotPxY: { field: 9, wire: 0, nested: 2 },
-    pivotX: { field: 10, wire: 0, nested: 1 },
-    pivotY: { field: 10, wire: 0, nested: 2 },
+    pivotPxX: { field: 9, wire: 0, nested: 1 }, pivotPxY: { field: 9, wire: 0, nested: 2 },
+    pivotX: { field: 10, wire: 0, nested: 1 }, pivotY: { field: 10, wire: 0, nested: 2 },
   },
   frame: mediaAnimationScalars(),
-  image: {
-    repeatCount: { field: 1, wire: 0 },
-    repeatMode: { field: 2, wire: 0 },
-    removeOnFinish: { field: 4, wire: 0, boolean: true },
-    loopForever: { field: 6, wire: 0, boolean: true },
-    startRepeatFrame: { field: 7, wire: 0 },
-  },
+  image: { repeatCount: { field: 1, wire: 0 }, repeatMode: { field: 2, wire: 0 }, removeOnFinish: { field: 4, wire: 0, boolean: true }, loopForever: { field: 6, wire: 0, boolean: true }, startRepeatFrame: { field: 7, wire: 0 } },
   emitter: {
-    repeatCount: { field: 3, wire: 0 },
-    repeatMode: { field: 4, wire: 0 },
-    removeOnFinish: { field: 5, wire: 0, boolean: true },
-    duration: { field: 6, wire: 5 },
-    birthRate: { field: 7, wire: 0 },
-    totalNumber: { field: 8, wire: 0 },
-    finishAfterPractices: { field: 9, wire: 0 },
-    keepParticlesOnRemove: { field: 10, wire: 0 },
-    mirrorUp: { field: 11, wire: 0 },
+    repeatCount: { field: 3, wire: 0 }, repeatMode: { field: 4, wire: 0 }, removeOnFinish: { field: 5, wire: 0, boolean: true },
+    duration: { field: 6, wire: 5 }, birthRate: { field: 7, wire: 0 }, totalNumber: { field: 8, wire: 0 },
+    finishAfterPractices: { field: 9, wire: 0 }, keepParticlesOnRemove: { field: 10, wire: 0 }, mirrorUp: { field: 11, wire: 0 },
     emitterType: { field: 26, wire: 0 },
   },
   lottie: mediaAnimationScalars(),
@@ -570,7 +568,7 @@ function patchEmitterRange(effect: Uint8Array, property: string, value: string |
 function patchAnimationResource(bytes: Uint8Array, fieldNumber: number, property: string, value: string | number | boolean): Uint8Array {
   if (typeof value !== "string") throw new Error(`BDA 动画资源编号无效：${property}`)
   const resource = animationMessage(bytes, fieldNumber)
-  return replaceField(bytes, fieldNumber, 2, replaceField(resource, 2, 2, new TextEncoder().encode(value)))
+  return replaceField(bytes, fieldNumber, 2, replaceField(resource, 2, 2, encoder.encode(value)))
 }
 
 function animationEffectEntry(bytes: Uint8Array, effectID: string): { entry: RawField; effect: RawField } {
@@ -596,6 +594,26 @@ function updateAnimationEffectMessage(bytes: Uint8Array, effectID: string, updat
  * `effectID` 形如 `alpha:press1`，`property` 见 `ANIMATION_SCALARS`、transform 的 `fromXMin` 等、
  * emitter 的 `lifeMin` / `emitRegionLeft` 以及 `resourceID` / `placeholderID`。
  */
+function patchAnimationEffectProp(effect: Uint8Array, effectID: string, kind: BdaAnimationKind, property: string, value: string | number | boolean): Uint8Array {
+  const scalar = ANIMATION_SCALARS[kind][property]
+  if (scalar) return replaceAnimationScalar(effect, scalar, property, value)
+  if (kind in TRANSFORM_RANGE_FIELDS) {
+    const transform = kind as TransformKind
+    if (property === "from" || property === "to") throw new Error(`BDA 动画效果不支持：${property}`)
+    if (/^(from|to)([XY])?(Min|Max)$/.test(property)) return patchTransformRange(effect, transform, property, value)
+  }
+  if (kind === "emitter" && EMITTER_REGION_EDGES[property] !== undefined) {
+    const edge = EMITTER_REGION_EDGES[property]
+    return replaceField(effect, 12, 2, replaceAnimationFloat(animationMessage(effect, 12), edge, animationNumber(value, property)))
+  }
+  if (kind === "emitter" && /^(life|rotation|spin|scale|scaleSpeed|alpha|alphaSpeed|velocity|velocityDirection|acceleration|accelerationDirection)(Min|Max)$/.test(property)) {
+    return patchEmitterRange(effect, property, value)
+  }
+  if (property === "resourceID" && (kind === "frame" || kind === "lottie" || kind === "video")) return patchAnimationResource(effect, 3, property, value)
+  if (property === "placeholderID" && kind === "video") return patchAnimationResource(effect, 5, property, value)
+  throw new Error(`BDA 动画效果不支持：${effectID} ${property}`)
+}
+
 export function updateBdaAnimationEffect(
   bytes: Uint8Array,
   effectID: string,
@@ -603,28 +621,7 @@ export function updateBdaAnimationEffect(
   value: string | number | boolean,
 ): Uint8Array {
   const kind = animationEffectKind(effectID)
-  return updateAnimationEffectMessage(bytes, effectID, (effect) => {
-    const scalar = ANIMATION_SCALARS[kind][property]
-    if (scalar) return replaceAnimationScalar(effect, scalar, property, value)
-    if (kind in TRANSFORM_RANGE_FIELDS) {
-      const transform = kind as TransformKind
-      if (property === "from" || property === "to") throw new Error(`BDA 动画效果不支持：${property}`)
-      const range = /^(from|to)([XY])?(Min|Max)$/.test(property)
-      if (range) return patchTransformRange(effect, transform, property, value)
-    }
-    if (kind === "emitter" && EMITTER_REGION_EDGES[property] !== undefined) {
-      const edge = EMITTER_REGION_EDGES[property]
-      return replaceField(effect, 12, 2, replaceAnimationFloat(animationMessage(effect, 12), edge, animationNumber(value, property)))
-    }
-    if (kind === "emitter" && /^(life|rotation|spin|scale|scaleSpeed|alpha|alphaSpeed|velocity|velocityDirection|acceleration|accelerationDirection)(Min|Max)$/.test(property)) {
-      return patchEmitterRange(effect, property, value)
-    }
-    if (property === "resourceID" && (kind === "frame" || kind === "lottie" || kind === "video")) {
-      return patchAnimationResource(effect, 3, property, value)
-    }
-    if (property === "placeholderID" && kind === "video") return patchAnimationResource(effect, 5, property, value)
-    throw new Error(`BDA 动画效果不支持：${effectID} ${property}`)
-  })
+  return updateAnimationEffectMessage(bytes, effectID, (effect) => patchAnimationEffectProp(effect, effectID, kind, property, value))
 }
 
 function animationObject(value: unknown): Record<string, unknown> | undefined {
@@ -633,22 +630,27 @@ function animationObject(value: unknown): Record<string, unknown> | undefined {
     : undefined
 }
 
-function normalizedAnimationEffects(value: Record<string, unknown>): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(value)) as Record<string, unknown>
-}
-
 function animationEqual(left: unknown, right: unknown): boolean {
-  if (Object.is(left, right)) return true
+  if (left === right) return true
+  if (typeof left === "number" && typeof right === "number") return Number.isNaN(left) && Number.isNaN(right)
   if (Array.isArray(left) || Array.isArray(right)) {
-    return Array.isArray(left) && Array.isArray(right) && left.length === right.length &&
-      left.every((item, index) => animationEqual(item, right[index]))
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false
+    for (let i = 0; i < left.length; i++) if (!animationEqual(left[i], right[i])) return false
+    return true
   }
   const leftObject = animationObject(left)
   const rightObject = animationObject(right)
   if (!leftObject || !rightObject) return false
-  const keys = Object.keys(leftObject)
-  return keys.length === Object.keys(rightObject).length &&
-    keys.every((key) => key in rightObject && animationEqual(leftObject[key], rightObject[key]))
+  let leftCount = 0
+  for (const key in leftObject) {
+    const lv = leftObject[key]
+    if (lv === undefined) continue
+    leftCount++
+    if (!animationEqual(lv, rightObject[key])) return false
+  }
+  let rightCount = 0
+  for (const key in rightObject) if (rightObject[key] !== undefined) rightCount++
+  return leftCount === rightCount
 }
 
 function animationNumberList(value: unknown, length: number, name: string): number[] {
@@ -665,126 +667,122 @@ function animationIntPair(value: unknown, name: string): [number, number] {
   return pair as [number, number]
 }
 
-function applyAnimationEffectField(
-  bytes: Uint8Array,
+function applyAnimationEffectFieldToMessage(
+  effect: Uint8Array,
   effectID: string,
   kind: BdaAnimationKind,
   property: string,
   value: unknown,
 ): Uint8Array {
   if (ANIMATION_SCALARS[kind][property]) {
-    return updateBdaAnimationEffect(bytes, effectID, property, value as string | number | boolean)
+    return patchAnimationEffectProp(effect, effectID, kind, property, value as string | number | boolean)
   }
   if (property === "kind" || property === "key") throw new Error(`BDA 动画效果标识不能修改：${effectID}`)
   // 图片序列的帧由 updateBdaAnimationFrame 单独写回，这里只跳过序列对象本身。
-  if (kind === "image" && property === "sequence") return bytes
+  if (kind === "image" && property === "sequence") return effect
   if (kind === "group" && property === "items") throw new Error(`暂不支持增删 BDA 组合动画子效果：${effectID}`)
   if (kind === "emitter" && property === "resources") throw new Error(`暂不支持修改 BDA 粒子资源：${effectID}`)
   if (kind === "emitter" && property === "paths") throw new Error(`暂不支持修改 BDA 粒子路径：${effectID}`)
   if (kind === "emitter" && property === "emitRegion") {
     const [left, top, right, bottom] = animationNumberList(value, 4, "粒子发射区域")
-    let output = bytes
+    let out = effect
     for (const [name, number] of [["emitRegionLeft", left], ["emitRegionTop", top], ["emitRegionRight", right], ["emitRegionBottom", bottom]] as const) {
-      output = updateBdaAnimationEffect(output, effectID, name, number)
+      out = patchAnimationEffectProp(out, effectID, kind, name, number)
     }
-    return output
+    return out
   }
   if (kind === "emitter" && EMITTER_RANGE_FIELDS[property] !== undefined) {
     const [min, max] = animationNumberList(value, 2, "粒子参数范围")
-    return updateBdaAnimationEffect(
-      updateBdaAnimationEffect(bytes, effectID, `${property}Min`, min),
-      effectID,
-      `${property}Max`,
-      max,
-    )
+    return patchAnimationEffectProp(patchAnimationEffectProp(effect, effectID, kind, `${property}Min`, min), effectID, kind, `${property}Max`, max)
   }
   if ((property === "from" || property === "to") && kind in TRANSFORM_RANGE_FIELDS) {
     if (!Array.isArray(value) || value.length !== 2) throw new Error(`BDA 动画范围无效：${effectID}.${property}`)
-    let output = bytes
     if (kind === "alpha" || kind === "rotate") {
       const [min, max] = animationIntPair(value[0], "动画范围")
-      return updateBdaAnimationEffect(
-        updateBdaAnimationEffect(bytes, effectID, `${property}Min`, min),
-        effectID,
-        `${property}Max`,
-        max,
-      )
+      return patchAnimationEffectProp(patchAnimationEffectProp(effect, effectID, kind, `${property}Min`, min), effectID, kind, `${property}Max`, max)
     }
+    let out = effect
     for (const [axis, index] of [["X", 0], ["Y", 1]] as const) {
       const [min, max] = animationIntPair(value[index], "动画范围")
-      output = updateBdaAnimationEffect(output, effectID, `${property}${axis}Min`, min)
-      output = updateBdaAnimationEffect(output, effectID, `${property}${axis}Max`, max)
+      out = patchAnimationEffectProp(out, effectID, kind, `${property}${axis}Min`, min)
+      out = patchAnimationEffectProp(out, effectID, kind, `${property}${axis}Max`, max)
     }
-    return output
+    return out
   }
   const nestedPairs: Record<string, [string, string]> = {
-    pivotPx: ["pivotPxX", "pivotPxY"],
-    pivot: ["pivotX", "pivotY"],
-    interpolationXY: ["interpolationXYX", "interpolationXYY"],
+    pivotPx: ["pivotPxX", "pivotPxY"], pivot: ["pivotX", "pivotY"], interpolationXY: ["interpolationXYX", "interpolationXYY"],
   }
   if (property in nestedPairs) {
     const [x, y] = animationIntPair(value, "动画中心")
     const [xProperty, yProperty] = nestedPairs[property]
-    return updateBdaAnimationEffect(
-      updateBdaAnimationEffect(bytes, effectID, xProperty, x),
-      effectID,
-      yProperty,
-      y,
-    )
+    return patchAnimationEffectProp(patchAnimationEffectProp(effect, effectID, kind, xProperty, x), effectID, kind, yProperty, y)
   }
   if (property === "resource" || property === "placeholder") {
     if (property === "placeholder" && kind !== "video") throw new Error(`BDA 动画效果字段不支持：${effectID}.${property}`)
     const resource = animationObject(value)
     if (typeof resource?.resourceID !== "string") throw new Error(`BDA 动画资源无效：${effectID}.${property}`)
-    return updateBdaAnimationEffect(bytes, effectID, property === "resource" ? "resourceID" : "placeholderID", resource.resourceID)
+    return patchAnimationEffectProp(effect, effectID, kind, property === "resource" ? "resourceID" : "placeholderID", resource.resourceID)
   }
   if (property === "relative") throw new Error(`暂不支持切换 BDA 动画相对模式：${effectID}`)
   throw new Error(`BDA 动画效果字段不支持：${effectID}.${property}`)
 }
 
-function applyAnimationEffectFields(
-  bytes: Uint8Array,
-  effectID: string,
-  wanted: Record<string, unknown>,
-  current: Record<string, unknown>,
-): Uint8Array {
-  const kind = animationEffectKind(effectID)
-  let output = bytes
-  for (const [property, value] of Object.entries(wanted)) {
-    if (animationEqual(value, current[property])) continue
-    output = applyAnimationEffectField(output, effectID, kind, property, value)
-  }
-  for (const property of Object.keys(current)) {
-    // 解码出来的可选字段可能显式为 undefined；JSON 回写会丢掉这种键，不算删除。
-    if (current[property] === undefined || property in wanted) continue
-    throw new Error(`暂不支持删除 BDA 动画字段：${effectID}.${property}`)
-  }
-  return output
-}
+const EFFECT_FIELD_TO_KIND = new Map<number, BdaAnimationKind>(
+  Object.entries(ANIMATION_EFFECT_FIELDS).map(([kind, field]) => [field, kind as BdaAnimationKind]),
+)
 
-/**
- * 源码面板 JSON 回写：按 key 对比 `desired` / `current` 的效果对象，只对变化的字段做定点 patch。
- * 两个参数都可以直接传 effects 对象，也可以传带 `effects` 的整份源码对象。
- */
 export function applyBdaAnimationEffects(
   bytes: Uint8Array,
   desired: Record<string, unknown>,
   current: Record<string, unknown>,
 ): Uint8Array {
-  // 与源码面板一致按 JSON 语义比较：显式为 undefined 的可选字段视为不存在。
-  const wanted = normalizedAnimationEffects(animationObject(desired.effects) ?? desired)
-  const actual = normalizedAnimationEffects(animationObject(current.effects) ?? current)
-  let output = bytes
+  // 与源码面板一致按 JSON 语义比较：显式为 undefined 的可选字段视为不存在，无需 JSON 往返克隆。
+  const wanted = animationObject(desired.effects) ?? desired
+  const actual = animationObject(current.effects) ?? current
+  const pending = new Map<string, { kind: BdaAnimationKind; wantedEffect: Record<string, unknown>; currentEffect: Record<string, unknown> }>()
   for (const [effectID, wantedValue] of Object.entries(wanted)) {
+    if (wantedValue === undefined) continue
     const wantedEffect = animationObject(wantedValue)
     const currentEffect = animationObject(actual[effectID])
     if (!wantedEffect) throw new Error(`BDA 动画效果无效：${effectID}`)
     if (!currentEffect) throw new Error(`暂不支持新增 BDA 动画效果：${effectID}`)
     if (animationEqual(wantedEffect, currentEffect)) continue
-    output = applyAnimationEffectFields(output, effectID, wantedEffect, currentEffect)
+    pending.set(effectID, { kind: animationEffectKind(effectID), wantedEffect, currentEffect })
   }
-  for (const effectID of Object.keys(actual)) {
-    if (!(effectID in wanted)) throw new Error(`暂不支持删除 BDA 动画效果：${effectID}`)
+  for (const [effectID, actualValue] of Object.entries(actual)) {
+    if (actualValue !== undefined && wanted[effectID] === undefined) throw new Error(`暂不支持删除 BDA 动画效果：${effectID}`)
   }
-  return output
+  if (!pending.size) return bytes
+  const root = rawFields(bytes)
+  const lastIndexByEffect = new Map<string, number>()
+  for (let i = 0; i < root.length; i++) {
+    const item = root[i]
+    const kind = EFFECT_FIELD_TO_KIND.get(item.number)
+    if (!kind || !item.bytes) continue
+    const key = rawString(rawFields(item.bytes).find((child) => child.number === 1))
+    const id = `${kind}:${key}`
+    if (pending.has(id)) lastIndexByEffect.set(id, i)
+  }
+  const replacements = new Map<number, Uint8Array>()
+  for (const [effectID, { kind, wantedEffect, currentEffect }] of pending) {
+    const rootIndex = lastIndexByEffect.get(effectID)
+    const entry = rootIndex === undefined ? undefined : root[rootIndex]
+    const effectField = entry?.bytes ? rawFields(entry.bytes).find((child) => child.number === 2) : undefined
+    if (!entry?.bytes || !effectField?.bytes) throw new Error(`BDA 动画效果不存在：${effectID}`)
+    let patched = effectField.bytes
+    for (const [property, value] of Object.entries(wantedEffect)) {
+      if (value === undefined || animationEqual(value, currentEffect[property])) continue
+      patched = applyAnimationEffectFieldToMessage(patched, effectID, kind, property, value)
+    }
+    for (const property of Object.keys(currentEffect)) {
+      if (currentEffect[property] === undefined || wantedEffect[property] !== undefined) continue
+      throw new Error(`暂不支持删除 BDA 动画字段：${effectID}.${property}`)
+    }
+    replacements.set(rootIndex!, encodedField(entry.number, 2, replaceField(entry.bytes, 2, 2, patched)))
+  }
+  const parts: Uint8Array[] = []
+  for (let i = 0; i < root.length; i++) {
+    parts.push(replacements.get(i) ?? bytes.subarray(root[i].start, root[i].end))
+  }
+  return join(parts)
 }
