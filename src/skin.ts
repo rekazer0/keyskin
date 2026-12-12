@@ -146,7 +146,7 @@ function canonicalPath(path: string, layout: PackageLayout, bdaRoots?: Map<BdaTh
   }
   if (layout === "bds-single") {
     // A source workspace keeps the original flat light paths and writes newly created dark files under dark/skin/.
-    if (path === "Info.txt" || path === "demo.png" || /^(?:dark\/)?skin\//.test(path)) return path
+    if (path === "Info.txt" || path === "demo.png" || /^(?:(?:dark|light)\/)?skin\//.test(path)) return path
     return `light/skin/${path}`
   }
   return path
@@ -159,20 +159,24 @@ function rawPath(path: string, layout: PackageLayout, bdaRoots?: Map<BdaTheme, s
   }
   if (layout === "bdi-single") {
     if (path === "Info.txt" || path === "demo.png") return `skin/${path}`
-    return path.replace(/^light\/skin\//, "skin/")
+    const candidate = path.replace(/^light\/skin\//, "skin/")
+    return candidate !== path && canonicalPath(candidate, layout, bdaRoots) === path ? candidate : path
   }
   if (layout === "bda-dual" || layout === "bda-single") {
     const themed = path.match(/^(light|dark)\/skin\/(.*)$/)
     if (!themed) return path
     const root = bdaRoots?.get(themed[1] as BdaTheme) ?? themed[1]
-    return root ? `${root}/${themed[2]}` : themed[2]
+    if (!root) return canonicalPath(themed[2], layout, bdaRoots) === path ? themed[2] : path
+    return `${root}/${themed[2]}`
   }
   if (layout === "bds-dual" || layout === "sxi") {
     if (layout === "sxi" && sxiNested) return path
-    return path.replace(/^(dark|light)\/skin\//, "$1/")
+    const candidate = path.replace(/^(dark|light)\/skin\//, "$1/")
+    return candidate !== path && canonicalPath(candidate, layout, bdaRoots) === path ? candidate : path
   }
   if (layout === "bds-single") {
-    return path.replace(/^light\/skin\//, "")
+    const candidate = path.replace(/^light\/skin\//, "")
+    return candidate !== path && canonicalPath(candidate, layout, bdaRoots) === path ? candidate : path
   }
   return path
 }
@@ -222,6 +226,7 @@ export class SkinArchive {
   private bdaRoots?: Map<BdaTheme, string>
   private sxiNested: boolean
   private canonicalToRaw = new Map<string, string>()
+  private rawToCanonical = new Map<string, string>()
   private cachedNames?: string[]
   private changedRaw = new Set<string>()
   readonly changed = new Set<string>()
@@ -246,9 +251,13 @@ export class SkinArchive {
 
   private rebuildPathMap(): void {
     this.canonicalToRaw.clear()
+    this.rawToCanonical.clear()
     for (const raw of this.files.keys()) {
       const canonical = canonicalPath(raw, this.layout, this.bdaRoots)
-      if (canonical && !this.canonicalToRaw.has(canonical)) this.canonicalToRaw.set(canonical, raw)
+      if (canonical && !this.canonicalToRaw.has(canonical)) {
+        this.canonicalToRaw.set(canonical, raw)
+        this.rawToCanonical.set(raw, canonical)
+      }
     }
   }
 
@@ -426,23 +435,39 @@ export class SkinArchive {
   }
 
   setBytes(path: string, bytes: Uint8Array): void {
-    const raw = this.canonicalToRaw.get(path) ?? rawPath(path, this.layout, this.bdaRoots, this.sxiNested)
+    let target = path
+    let raw = this.canonicalToRaw.get(path)
+    if (raw === undefined) {
+      const existingCanonical = this.rawToCanonical.get(path)
+      if (existingCanonical !== undefined) {
+        target = existingCanonical
+        raw = path
+      } else {
+        raw = rawPath(path, this.layout, this.bdaRoots, this.sxiNested)
+        const owner = this.rawToCanonical.get(raw)
+        if (owner !== undefined && owner !== target) {
+          if (!this.rawToCanonical.has(target)) raw = target
+          else throw new Error(`路径映射冲突：${path}`)
+        }
+      }
+    }
     const current = fileBytes(this.files.get(raw))
     if (current && sameBytes(current, bytes)) {
       return
     }
-    const isNewPath = !this.canonicalToRaw.has(path)
+    const isNewPath = !this.canonicalToRaw.has(target)
     this.files.set(raw, bytes)
     this.revision++
-    this.canonicalToRaw.set(path, raw)
+    this.canonicalToRaw.set(target, raw)
+    this.rawToCanonical.set(raw, target)
     if (isNewPath) this.cachedNames = undefined
-    if (this.layout === "sxi" && path === SXI_SKIN_PATH) this.syncSxiInfo(bytes)
+    if (this.layout === "sxi" && target === SXI_SKIN_PATH) this.syncSxiInfo(bytes)
     const original = fileBytes(this.originals.get(raw))
     if (original && sameBytes(original, bytes)) {
-      this.changed.delete(path)
+      this.changed.delete(target)
       this.changedRaw.delete(raw)
     } else {
-      this.changed.add(path)
+      this.changed.add(target)
       this.changedRaw.add(raw)
     }
   }
@@ -459,16 +484,23 @@ export class SkinArchive {
   }
 
   delete(path: string): void {
-    const raw = this.canonicalToRaw.get(path)
-    if (!raw) return
+    let target = path
+    let raw = this.canonicalToRaw.get(path)
+    if (!raw) {
+      const existingCanonical = this.rawToCanonical.get(path)
+      if (!existingCanonical) return
+      target = existingCanonical
+      raw = path
+    }
     this.files.delete(raw)
     this.revision++
-    this.canonicalToRaw.delete(path)
+    this.canonicalToRaw.delete(target)
+    this.rawToCanonical.delete(raw)
     this.cachedNames = undefined
     if (this.originals.has(raw)) {
-      this.changed.add(path)
+      this.changed.add(target)
     } else {
-      this.changed.delete(path)
+      this.changed.delete(target)
     }
     this.changedRaw.delete(raw)
   }
@@ -510,6 +542,7 @@ export class SkinArchive {
         this.bdaRoots = reopened.bdaRoots
         this.sxiNested = reopened.sxiNested
         this.canonicalToRaw = reopened.canonicalToRaw
+        this.rawToCanonical = reopened.rawToCanonical
         this.cachedNames = undefined
         this.revision++
       } else {

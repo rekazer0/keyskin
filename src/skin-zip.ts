@@ -423,14 +423,16 @@ export function patchZip(source: ReturnType<typeof parseZip>, changes: ReadonlyM
   return output
 }
 
+const UNSAFE_PATH_CONTROL = /[\x00-\x1f\x7f]/
+
 export function safePath(path: string): boolean {
-  return (
-    path.length > 0 &&
-    !path.startsWith("/") &&
-    !path.startsWith("\\") &&
-    !/^[A-Za-z]:/.test(path) &&
-    !path.split(/[\\/]/).includes("..")
-  )
+  if (!path || UNSAFE_PATH_CONTROL.test(path) || path[0] === "/" || path[0] === "\\" || /^[A-Za-z]:/.test(path)) return false
+  for (const part of path.split(/[\\/]/)) {
+    if (!part) continue
+    const trimmed = part.trim()
+    if (trimmed === "." || trimmed === ".." || part.endsWith(" ") || part.endsWith(".")) return false
+  }
+  return true
 }
 
 export function validateArchiveLimits(bytes: Uint8Array): void {
@@ -647,6 +649,7 @@ export function unpackArchiveSync(input: Uint8Array): Record<string, Uint8Array>
       if (entry.method !== 0 && entry.method !== 8) throw new Error("unsupported")
       if (entry.local.byteLength < 30) throw new Error("incomplete")
       const header = view(entry.local)
+      const central = view(entry.central)
       const start = 30 + header.getUint16(26, true) + header.getUint16(28, true)
       const end = entry.compressedSize > 0
         ? start + entry.compressedSize
@@ -665,13 +668,18 @@ export function unpackArchiveSync(input: Uint8Array): Record<string, Uint8Array>
       } else {
         data = inflateBounded(slice, remaining)
       }
+      const hasDescriptor = ((header.getUint16(6, true) | central.getUint16(8, true)) & DATA_DESCRIPTOR_FLAG) !== 0
+      const expectedCrc = hasDescriptor
+        ? (central.getUint32(16, true) || header.getUint32(14, true))
+        : (header.getUint32(14, true) || central.getUint32(16, true))
+      if (!(hasDescriptor && expectedCrc === 0) && crc32(data) !== expectedCrc) throw new Error(`皮肤文件校验失败（CRC-32 不符）：${entry.name}`)
       total += data.byteLength
       if (total > MAX_UNPACKED_BYTES) throw new Error("皮肤解压后超过 256 MB")
       files[entry.name] = data
     }
     return files
   } catch (error) {
-    if (error instanceof Error && /^(?:皮肤包含|皮肤解压后超过)/.test(error.message)) throw error
+    if (error instanceof Error && /^(?:皮肤包含|皮肤解压后超过|皮肤文件校验失败)/.test(error.message)) throw error
     parseError = error
   }
   const bytes = clearMissingDataDescriptorFlags(input)
@@ -784,7 +792,7 @@ export async function unpackArchive(
     const unpacked = report ? await unzipWithProgress(bytes, report) : unpackArchiveSync(bytes)
     if (Object.keys(unpacked).length) return unpacked
   } catch (error) {
-    if (error instanceof Error && /^(?:皮肤包含|皮肤解压后超过)/.test(error.message)) throw error
+    if (error instanceof Error && /^(?:皮肤包含|皮肤解压后超过|皮肤文件校验失败)/.test(error.message)) throw error
     // 中央目录不可用，交给下面的本地文件头解包。
   }
   return unzipWithProgress(bytes)

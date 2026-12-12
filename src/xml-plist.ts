@@ -12,17 +12,39 @@ type XmlPlistElement = { tag: string; children: XmlPlistElement[]; text: string 
 const CONTAINER_TAGS = new Set(["plist", "array", "dict"])
 const SCALAR_TAGS = new Set(["string", "integer", "real", "key", "data", "date"])
 
-function decodeEntities(text: string): string {
-  return text
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
-    .replace(/&amp;/g, "&")
+const MAX_PLIST_DEPTH = 256
+
+const NAMED_ENTITIES: Record<string, string> = {
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  amp: "&",
 }
 
-function parseElement(xml: string, start: number): { element: XmlPlistElement | undefined; next: number } {
+function decodeEntities(text: string): string | undefined {
+  let valid = true
+  const decoded = text.replace(/&(lt|gt|quot|apos|amp|#(\d+)|#[xX]([0-9a-fA-F]+));/g, (_, entity: string, dec?: string, hex?: string) => {
+    if (dec !== undefined || hex !== undefined) {
+      const codePoint = dec !== undefined ? Number.parseInt(dec, 10) : Number.parseInt(hex!, 16)
+      if (
+        !Number.isInteger(codePoint) ||
+        codePoint < 1 ||
+        codePoint > 0x10ffff ||
+        (codePoint >= 0xd800 && codePoint <= 0xdfff)
+      ) {
+        valid = false
+        return ""
+      }
+      return String.fromCodePoint(codePoint)
+    }
+    return NAMED_ENTITIES[entity] ?? _
+  })
+  return valid ? decoded : undefined
+}
+
+function parseElement(xml: string, start: number, depth = 0): { element: XmlPlistElement | undefined; next: number } {
+  if (depth > MAX_PLIST_DEPTH) return { element: undefined, next: xml.length }
   let index = start
   while (index < xml.length) {
     const open = xml.indexOf("<", index)
@@ -48,7 +70,12 @@ function parseElement(xml: string, start: number): { element: XmlPlistElement | 
       continue
     }
     const element: XmlPlistElement = { tag, children: [], text: "" }
-    if (tag === "true" || tag === "false") return { element, next: index }
+    if (tag === "true" || tag === "false") {
+      if (selfClosing) return { element, next: index }
+      const end = xml.indexOf(`</${tag}>`, index)
+      if (end < 0 || xml.slice(index, end).trim() !== "") return { element: undefined, next: xml.length }
+      return { element, next: end + tag.length + 3 }
+    }
     if (selfClosing) return { element, next: index }
     if (SCALAR_TAGS.has(tag)) {
       const end = xml.indexOf(`</${tag}>`, index)
@@ -58,7 +85,7 @@ function parseElement(xml: string, start: number): { element: XmlPlistElement | 
     }
     let cursor = index
     while (cursor < xml.length) {
-      const child = parseElement(xml, cursor)
+      const child = parseElement(xml, cursor, depth + 1)
       if (!child.element) return { element, next: child.next }
       element.children.push(child.element)
       cursor = child.next
@@ -68,7 +95,8 @@ function parseElement(xml: string, start: number): { element: XmlPlistElement | 
   return { element: undefined, next: xml.length }
 }
 
-function elementValue(element: XmlPlistElement): XmlPlistValue | undefined {
+function elementValue(element: XmlPlistElement, depth = 0): XmlPlistValue | undefined {
+  if (depth > MAX_PLIST_DEPTH) return undefined
   switch (element.tag) {
     case "true":
       return true
@@ -76,8 +104,10 @@ function elementValue(element: XmlPlistElement): XmlPlistValue | undefined {
       return false
     case "string":
     case "key":
-    case "date":
-      return decodeEntities(element.text).trim()
+    case "date": {
+      const decoded = decodeEntities(element.text)
+      return decoded === undefined ? undefined : decoded.trim()
+    }
     case "integer": {
       const text = element.text.trim()
       if (!/^[+-]?\d+$/.test(text)) return undefined
@@ -88,12 +118,14 @@ function elementValue(element: XmlPlistElement): XmlPlistValue | undefined {
       const value = Number(text)
       return Number.isFinite(value) && text !== "" ? value : undefined
     }
-    case "data":
-      return decodeEntities(element.text).trim()
+    case "data": {
+      const decoded = decodeEntities(element.text)
+      return decoded === undefined ? undefined : decoded.trim()
+    }
     case "array": {
       const result: XmlPlistValue[] = []
       for (const child of element.children) {
-        const value = elementValue(child)
+        const value = elementValue(child, depth + 1)
         if (value === undefined) return undefined
         result.push(value)
       }
@@ -105,15 +137,22 @@ function elementValue(element: XmlPlistElement): XmlPlistValue | undefined {
         const keyElement = element.children[index]
         const valueElement = element.children[index + 1]
         if (!keyElement || !valueElement || keyElement.tag !== "key") return undefined
-        const value = elementValue(valueElement)
+        const decodedKey = decodeEntities(keyElement.text)
+        if (decodedKey === undefined) return undefined
+        const value = elementValue(valueElement, depth + 1)
         if (value === undefined) return undefined
-        result[decodeEntities(keyElement.text).trim()] = value
+        Object.defineProperty(result, decodedKey.trim(), {
+          value,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        })
       }
       return result
     }
     case "plist": {
       const child = element.children[0]
-      return child ? elementValue(child) : undefined
+      return child ? elementValue(child, depth + 1) : undefined
     }
     default:
       return undefined

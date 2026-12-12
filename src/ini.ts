@@ -165,6 +165,34 @@ function buildSectionLines(blocks: SectionBlock[]): Map<string, Line[]> {
   return map
 }
 
+function assertValidIniValue(value: string): void {
+  if (value.includes("\n") || value.includes("\r")) {
+    throw new RangeError("INI value must not contain CR or LF")
+  }
+}
+
+function assertValidIniKey(key: string): void {
+  const trimmed = key.trim()
+  if (
+    !trimmed ||
+    trimmed !== key ||
+    key.includes("=") ||
+    key.includes("\n") ||
+    key.includes("\r") ||
+    key.charCodeAt(0) === 91 ||
+    key.charCodeAt(0) === 59 ||
+    key.charCodeAt(0) === 35
+  ) {
+    throw new RangeError(`Invalid INI key: ${JSON.stringify(key)}`)
+  }
+}
+
+function assertValidIniSection(section: string): void {
+  if (!section || section.includes("]") || section.includes("\n") || section.includes("\r")) {
+    throw new RangeError(`Invalid INI section: ${JSON.stringify(section)}`)
+  }
+}
+
 /** 前景、位置和动效按图层一一对应，空位不能挤掉后面的索引。 */
 export function layerSlots(value: string | undefined): string[] {
   return value?.trim() ? value.split(",").map(token => token.trim() || "0") : []
@@ -294,6 +322,8 @@ export class IniDocument {
   }
 
   set(section: string, key: string, value: string): boolean {
+    assertValidIniKey(key)
+    assertValidIniValue(value)
     let line = this.lookup(section, key)
     if (line) {
       if (line.value === value) return false
@@ -476,6 +506,11 @@ export class IniDocument {
   }
 
   appendSection(section: string, entries: readonly { key: string; value: string }[]): void {
+    assertValidIniSection(section)
+    for (let i = 0; i < entries.length; i++) {
+      assertValidIniKey(entries[i].key)
+      assertValidIniValue(entries[i].value)
+    }
     this.detach()
     const ending = this.getEnding()
     for (let b = this.blocks.length - 1; b >= 0; b--) {
