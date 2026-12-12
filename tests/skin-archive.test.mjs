@@ -641,3 +641,56 @@ test('editing a text file keeps its byte order mark, and undoing the edit leaves
   archive.setText(css, '[STYLE2]\n')
   assert.equal(archive.getBytes(css)[0], 0x5b)
 })
+
+test('保存期间删除文件后，恢复写入的版本会清除修改标记', () => {
+  const archive = SkinArchive.open(sampleArchive(), 'bds')
+  const path = 'light/skin/port/gen.ini'
+  archive.setText(path, 'SIZE=640,480')
+  const revision = archive.revision
+  const bytes = archive.toBytes()
+  archive.delete(path)
+  archive.markSaved(bytes, 'bds', revision)
+  assert.ok(archive.changed.has(path))
+  archive.setText(path, 'SIZE=640,480')
+  assert.equal(archive.changed.size, 0)
+  archive.delete(path)
+  assert.ok(archive.changed.has(path))
+  assert.equal(SkinArchive.open(archive.toBytes(), 'bds').hasFile(path), false)
+})
+
+test('BDS 与 BDI 互转按源格式解析重复样式，保留其他字段和注释', async () => {
+  const css = '[STYLE7]\r\nSHOW=q\r\nFONT_SIZE=20\r\n; note\r\n[STYLE7]\r\nFONT_SIZE=30\r\nHL_COLOR=FFFFFFFF\r\n'
+  const path = 'light/skin/res/default.css'
+  for (const [from, to] of [['bds', 'bdi'], ['bdi', 'bds']]) {
+    const source = SkinArchive.open(zipSync({ [from === 'bds' ? 'res/default.css' : 'skin/res/default.css']: strToU8(css) }), from)
+    const expected = source.readIni(path).get('STYLE7', 'FONT_SIZE')
+    for (const bytes of [source.toBytes(to), await source.toBytesAsync(to)]) {
+      const output = SkinArchive.open(bytes, to).readIni(path)
+      assert.equal(output.get('STYLE7', 'FONT_SIZE'), expected)
+      assert.equal(output.get('STYLE7', 'SHOW'), 'q')
+      assert.equal(output.get('STYLE7', 'HL_COLOR'), 'FFFFFFFF')
+      assert.match(output.toString(), /; note\r\n/)
+    }
+    assert.equal(source.getText(path), css)
+  }
+})
+
+test('BDS 转 BDI 后跳号和从零开始的图集仍引用原来的常态、按下切片', async () => {
+  const source = SkinArchive.open(zipSync({
+    'res/default.css': strToU8('[STYLE1]\nNM_IMG=keys,10\nHL_IMG=keys,0\n'),
+    'res/keys.png': new Uint8Array(),
+    'res/keys.til': strToU8('[IMG10]\nSOURCE_RECT=10,0,10,10\n[IMG0]\nSOURCE_RECT=0,0,10,10\n'),
+    'land/res/default.css': strToU8('[STYLE1]\nNM_IMG=keys,10\nHL_IMG=keys,0\n'),
+    'port/res/keys.png': new Uint8Array(),
+    'port/res/keys.til': strToU8('[IMG0]\nSOURCE_RECT=0,0,10,10\n[IMG5]\nSOURCE_RECT=5,0,10,10\n[IMG10]\nSOURCE_RECT=10日,0,10,10\n'),
+  }), 'bds')
+  for (const bytes of [source.toBytes('bdi'), await source.toBytesAsync('bdi'), await source.packagedBytesAsync('bdi')]) {
+    const target = SkinArchive.open(bytes, 'bdi')
+    for (const orientation of ['port', 'land']) {
+      const resolver = new AtlasResolver(target, 'light', orientation)
+      assert.deepEqual(resolver.sourceRect('1', false), [10, 0, 10, 10])
+      assert.deepEqual(resolver.sourceRect('1', true), [0, 0, 10, 10])
+    }
+  }
+  assert.equal(source.changed.size, 0)
+})

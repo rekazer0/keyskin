@@ -141,9 +141,10 @@ async function exportArchiveBytes(format: ExportFormat, targetBdaPlatform?: Excl
     await waitForInterfacePaint()
     const soundWarnings: string[] = []
     const adjustments: string[] = []
-    const bytes = await appState.archive.toBytesAsync(format, soundWarnings, adjustments)
+    const archive = appState.archive
+    const bytes = await archive.toBytesAsync(format, soundWarnings, adjustments)
     reportExportWarnings(soundWarnings, adjustments)
-    return { bytes, converted: false, warnings: [...adjustments, ...soundWarnings] }
+    return { bytes, converted: archive.format !== format, warnings: [...adjustments, ...soundWarnings] }
   }
   if (!appState.bdaBase) throw new Error("无法加载 BDA 官方基础布局")
   const report = conversionProgress(22, 80, "正在转换 BDA 配置…")

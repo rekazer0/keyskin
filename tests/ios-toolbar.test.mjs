@@ -192,3 +192,14 @@ test('BDS → BDI uses explicit CND function artwork and preserves authored iOS 
   assert.equal(IniDocument.parse(saved.getText('light/skin/port/mine.ini')).get('ICON1', 'TEXT_STYLE'), '107')
   assert.equal(IniDocument.parse(saved.getText('light/skin/port/mine.ini')).get('PANEL', 'BACK_STYLE'), '129')
 })
+
+test('跳号图集转成 BDI 后重新保存图标仍按 iOS 序位取图', async () => {
+  const source = androidSkin('[STYLE115]\nNM_IMG=logo,10\nHL_IMG=logo,0\n')
+  source.setText('light/skin/res/logo.til', '[GLOBAL]\nTILE_NUM=2\n[IMG10]\nSOURCE_RECT=3,0,3,3\n[IMG0]\nSOURCE_RECT=0,0,3,3\n')
+  const bdi = SkinArchive.open(await source.toBytesAsync('bdi'), 'bdi')
+  const path = 'light/skin/res/logo/toolbar-logo_Normal_iphone@3x.png'
+  assert.equal(decodePng(bdi.getBytes(path)).width, 3)
+  bdi.setBytes('light/skin/res/logo.png', image(6, 3, [0, 0, 255, 255]))
+  const saved = SkinArchive.open(await bdi.toBytesAsync('bdi'), 'bdi')
+  assert.deepEqual(decodePng(saved.getBytes(path)), decodePng(image(3, 3, [0, 0, 255, 255])))
+})

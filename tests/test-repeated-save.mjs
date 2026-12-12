@@ -7,6 +7,21 @@ import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { dismissStartupDisclaimer } from './helpers/open-editor-template.mjs'
 import { IniDocument } from '../src/ini.ts'
+import { SkinArchive } from '../src/skin.ts'
+import { BAKED_IMAGE, bakeableStyles, keyForegroundStyleIDs } from '../src/font-bake.ts'
+
+// 模板默认用系统字体。在内存中给一个实际被按键引用的文字样式加粗，确保保存会生成文字图集。
+function skinWithWeightedLabel() {
+  const archive = SkinArchive.open(readFileSync(new URL('../public/sogou-template.bds', import.meta.url)), 'bds')
+  const path = 'light/skin/res/default.css'
+  const ids = keyForegroundStyleIDs([archive.getText('light/skin/port/py_26.ini')])
+  const [label] = bakeableStyles(archive.getText(path), ids)
+  assert.ok(label, '模板拼音 26 键应包含文字前景')
+  const css = archive.readIni(path)
+  css.set(`STYLE${label.id}`, 'FONT_WEIGHT', '700')
+  archive.setText(path, css.toString())
+  return Buffer.from(archive.toBytes())
+}
 
 const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 41873, strictPort: false } })
 await server.listen()
@@ -25,7 +40,7 @@ try {
   })
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
   await dismissStartupDisclaimer(page)
-  await page.locator('#browser-open').setInputFiles({ name: '连续保存.bds', mimeType: 'application/octet-stream', buffer: readFileSync(new URL('../public/sogou-template.bds', import.meta.url)) })
+  await page.locator('#browser-open').setInputFiles({ name: '连续保存.bds', mimeType: 'application/octet-stream', buffer: skinWithWeightedLabel() })
   await page.waitForFunction(() => !document.querySelector('#save').disabled)
   await page.waitForFunction(() => !document.querySelector('#file-operation-dialog').open)
   await page.getByRole('button', { name: '编辑模式', exact: true }).click()
@@ -51,6 +66,7 @@ try {
     await page.locator('#share-dialog').waitFor({ state: 'hidden' })
     assert.equal(await dialog.isVisible(), false)
     assert.equal(await page.locator('#event-log').textContent(), '保存完成')
+    assert.equal(await page.evaluate(() => window.savedFiles.length), writes + 1)
     return unzipSync(new Uint8Array(await page.evaluate(() => window.savedFiles.at(-1))))
   }
   const first = await save()
@@ -71,9 +87,10 @@ try {
     }
     return missing
   }
-  const baked = (files) => Object.keys(files).filter(name => /keyskin_/.test(name)).length
   for (const [label, files] of [['first', first], ['second', second], ['third', third]]) {
-    assert.ok(baked(files) > 0, `${label} save carries the baked images`)
+    assert.ok(files[`res/${BAKED_IMAGE}.png`]?.length, `${label} save carries the baked images`)
+    assert.ok(files[`res/${BAKED_IMAGE}.til`]?.length, `${label} save carries the tile table`)
+    assert.ok(strFromU8(files['res/default.css']).includes(`NM_IMG=${BAKED_IMAGE},`), `${label} save references the generated atlas`)
     assert.deepEqual(dangling(files), [], `${label} save: every style image exists`)
   }
   assert.deepEqual(errors, [])

@@ -1,6 +1,6 @@
 import { strFromU8, strToU8 } from "fflate"
 import { bakedTileText, packTiles } from "./font-bake.ts"
-import { IniDocument } from "./ini.ts"
+import { IniDocument, layerSlots } from "./ini.ts"
 import { appendStyle } from "./ios-toolbar.ts"
 import { foregroundLayerRect } from "./preview-draw.ts"
 import { offsetFromSection, paddedRect, previewItems, type PreviewItem, type Rect } from "./preview-items.ts"
@@ -161,17 +161,17 @@ export function adaptBdiPanels(files: Map<string, Uint8Array>, notes?: string[])
   if (hasOverflow) notes?.push("跨键前景已切片以完整显示；键外部分保留正常态，不随原按键的按下动画变化。")
 }
 
-function addForeground(layout: IniDocument, section: string, id: string): void {
+export function addForeground(layout: IniDocument, section: string, id: string, animation = "0"): void {
   const append = (target: string) => {
-    const fore = layout.get(target, "FORE_STYLE")?.trim().split(",").map((part) => part.trim()).filter(Boolean) ?? []
+    const fore = layerSlots(layout.get(target, "FORE_STYLE"))
     const slots = layout.get(target, "POS_TYPE") ?? layout.get(section, "POS_TYPE")
     if (slots) layout.set(target, "POS_TYPE", [...Array.from({ length: fore.length }, (_, i) => slots.split(",")[i]?.trim() || "0"), "0"].join(","))
     const offsets = layout.get(target, "FORE_OFFSET") ?? layout.get(section, "FORE_OFFSET")
     if (offsets) layout.set(target, "FORE_OFFSET", [...Array.from({ length: fore.length }, (_, i) => offsets.split(";")[i] ?? ""), "0,0"].join(";"))
     const anim = layout.get(target, "FORE_ANIM_STYLE") ?? layout.get(section, "FORE_ANIM_STYLE")
-    if (anim || layout.get(target, "ANIM_STYLE") || layout.get(section, "ANIM_STYLE")) {
-      const values = anim?.split(",") ?? []
-      layout.set(target, "FORE_ANIM_STYLE", [...Array.from({ length: fore.length }, (_, i) => values[i]?.trim() || values[0]?.trim() || "0"), "0"].join(","))
+    if (animation !== "0" || anim || layout.get(target, "ANIM_STYLE") || layout.get(section, "ANIM_STYLE")) {
+      const values = layerSlots(anim)
+      layout.set(target, "FORE_ANIM_STYLE", [...fore.map((_, i) => values[i] ?? "0"), animation].join(","))
     }
     layout.set(target, "FORE_STYLE", [...fore, id].join(","))
   }

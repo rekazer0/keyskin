@@ -163,3 +163,26 @@ test('a warning repeated for many keys or animations is listed once with its cou
     'dark/skin/land/en_26.ini [TIP2] 多前景动画槽位 BDA 只能绑定全部前景，已合并到 scope=0',
   ])
 })
+
+for (const from of ['bdi', 'bds']) {
+  test(`${from} 与另一百度平台互转时保留源文档，同格式仍可保存`, async () => {
+    const to = from === 'bdi' ? 'bds' : 'bdi'
+    const archive = { format: from, toBytesAsync: async () => new Uint8Array([1]) }
+    const context = run(declarations('exportArchiveBytes', 'downloadArchive', 'saveNative', 'exportForSave', 'exportTargetLabel'), {
+      archive, currentPath: 'content://provider/document/42', unsavedNew: true,
+      documentName: { textContent: '源皮肤' },
+      updateFileOperationProgress: () => {}, waitForInterfacePaint: async () => {}, reportExportWarnings: () => {},
+      isAndroidWeb: () => false, isIOSWeb: () => false,
+      writeToChosenFile: async () => '导出.' + to,
+      writeNativePath: async () => assert.fail('不能覆盖源文件'),
+    })
+    context.exportArchive = context.exportArchiveBytes
+    assert.equal((await context.exportArchiveBytes(from)).converted, false)
+    assert.equal((await context.exportArchiveBytes(to)).converted, true)
+    assert.equal(await context.saveNative(false, to, '导出.' + to), true)
+    assert.equal(await context.downloadArchive(to, '导出.' + to), true)
+    assert.equal(context.currentPath, 'content://provider/document/42')
+    assert.equal(context.documentName.textContent, '源皮肤')
+    assert.equal(context.unsavedNew, true)
+  })
+}

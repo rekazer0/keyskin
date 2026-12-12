@@ -32,18 +32,24 @@ export function tilePreviewDestination(sourceWidth: number, sourceHeight: number
   return { x: (canvasWidth - width) / 2, y: (canvasHeight - height) / 2, width, height }
 }
 
-function rect(value: string | undefined): TileRect | undefined {
-  const values = value?.split(",").map(Number)
-  if (!values || values.length !== 4 || values.some((item) => !Number.isFinite(item))) return
-  return values as TileRect
+/** iOS 以文件中的出现顺序为准，首个切片编号为 1。 */
+export function iosTileSection(tiles: IniDocument, index: number): string | undefined {
+  return tiles.sections().filter(section => /^IMG\d+$/i.test(section))[index - 1]
+}
+
+export function tileRect(value: string | undefined, android = false): TileRect | undefined {
+  // Android uses the leading integer, even on legacy tiles such as SOURCE_RECT=0,32日,32日,32.
+  const parsed = value?.split(",").map((part) => android ? Number.parseInt(part, 10) : Number(part))
+  if (!parsed || parsed.length !== 4 || parsed.some((item) => !Number.isFinite(item))) return
+  return parsed as TileRect
 }
 
 export function tileSlices(document: IniDocument): TileSlice[] {
   return document.sections().flatMap((section) => {
     const match = section.match(/^IMG(\d+)$/i)
-    const source = rect(document.get(section, "SOURCE_RECT"))
+    const source = tileRect(document.get(section, "SOURCE_RECT"))
     if (!match || !source) return []
-    const inner = rect(document.get(section, "INNER_RECT"))
+    const inner = tileRect(document.get(section, "INNER_RECT"))
     return [{ index: Number(match[1]), source, ...(inner ? { inner } : {}) }]
   }).sort((a, b) => a.index - b.index)
 }

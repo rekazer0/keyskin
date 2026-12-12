@@ -56,7 +56,7 @@ export function collectConverterEntries(archive: SkinArchive): ConverterEntry[] 
     entries.push({
       path,
       directory: item.directory,
-      bytes: item.directory ? undefined : archive.getBytes(item.canonical),
+      bytes: item.directory ? undefined : archive.conversionBytes(item.canonical),
     })
   }
   if (ios) {

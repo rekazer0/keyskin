@@ -2,6 +2,7 @@ import { indexSkinFiles, fileBytes, type SkinFile } from "./skin-file-index.ts"
 import { strFromU8, strToU8, zipSync } from "fflate"
 import type { ExportFormat } from "./export.ts"
 import { IniDocument } from "./ini.ts"
+import { bdiTilesForAndroid, sortIosTiles } from "./ios-tiles.ts"
 import { parseZip, patchZip, zipArchiveAsync, validateArchiveLimits, MAX_FILES, safePath, MAX_UNPACKED_BYTES, unpackArchive, unpackArchiveSync, isZipEntryEncrypted, hasEncryptedCentralEntries, addZipEntry } from "./skin-zip.ts"
 import { normalizeArchive } from "./skin-zip-repair.ts"
 import { strictUtf8, withoutTextNoise } from "./skin-text.ts"
@@ -200,39 +201,6 @@ function targetPath(path: string, format: ExportFormat, single: boolean): string
   const themed = path.match(/^(dark|light)\/skin\/(.*)$/)
   if (single && themed?.[1] === "light") return themed[2]
   return themed ? `${themed[1]}/${themed[2]}` : path
-}
-
-/** Android finds a .til slice by its [IMGn] name, iOS numbers slices in the order they appear: write them as IMG1, IMG2, … */
-function sortIosTiles(files: Map<string, Uint8Array>): void {
-  for (const [path, bytes] of files) {
-    if (!path.endsWith(".til")) continue
-    const text = strFromU8(bytes)
-    const sections = text.split(/(?=^\[)/m).map((section) => section.endsWith("\n") ? section : `${section}\n`)
-    const index = (section: string) => Number(section.match(/^\[IMG(\d+)\]/i)?.[1] ?? NaN)
-    const tiles = sections.filter((section) => index(section) >= 0)
-    const sorted = [...tiles].sort((a, b) => index(a) - index(b))
-    if (sorted.every((section, i) => section === tiles[i])) continue
-    let next = 0
-    files.set(path, strToU8(sections.map((section) => index(section) >= 0 ? sorted[next++] : section).join("")))
-  }
-}
-
-/** Give each slice its iOS ordinal as the Android section name, without moving its contents. */
-function bdiTilesForAndroid(path: string, bytes: Uint8Array): Uint8Array {
-  const clean = withoutTextNoise(bytes) ?? bytes
-  let text: string
-  try { text = strictUtf8.decode(clean) }
-  catch { throw new Error(`无法转换 ${path}：切片表不是有效的 UTF-8 文本`) }
-  if (text.includes("\0")) throw new Error(`无法转换 ${path}：切片表含有无效字符`)
-  const document = IniDocument.parse(text)
-  if (!document.renumberSections("IMG", "file").size) return clean
-  const count = document.sections().filter((section) => /^IMG\d+$/.test(section)).length
-  if (document.hasSection("GLOBAL")) {
-    document.set("GLOBAL", "TILE_NUM", String(count))
-    return strToU8(document.toString())
-  }
-  const eol = text.match(/\r\n|\n|\r/)?.[0] ?? "\n"
-  return strToU8(document.toString().replace(/^\uFEFF?/, (bom) => `${bom}[GLOBAL]${eol}TILE_NUM=${count}${eol}${eol}`))
 }
 
 /** BDA and SSF each have their own configuration format; only BDI and BDS repackage into each other. */
@@ -523,7 +491,11 @@ export class SkinArchive {
         }
         savedCanonical.delete(canonical)
       }
-      for (const canonical of savedCanonical) this.changed.add(canonical)
+      // 保存期间删除的文件也要保留基准，撤销删除时才能识别已写入的内容。
+      for (const canonical of savedCanonical) {
+        this.originals.set(this.sourcePath(canonical), saved.files.get(saved.sourcePath(canonical))!)
+        this.changed.add(canonical)
+      }
       return
     }
     if (bytes) {
@@ -578,6 +550,16 @@ export class SkinArchive {
     return Object.fromEntries(files)
   }
 
+  conversionBytes(path: string): Uint8Array | undefined {
+    const bytes = this.getBytes(path)
+    if (!bytes || !/(?:^|\/)default\.css$/i.test(path)) return bytes
+    const clean = withoutTextNoise(bytes) ?? bytes
+    let text: string
+    try { text = strictUtf8.decode(clean) } catch { return bytes }
+    const merged = this.readIni(path, text).mergedStyleText()
+    return merged === undefined ? bytes : strToU8(merged)
+  }
+
   private packagedFiles(format: ExportFormat): Record<string, Uint8Array> {
     const bdiToBds = format === "bds" && this.format === "bdi"
     const output = new Map<string, Uint8Array>()
@@ -588,7 +570,7 @@ export class SkinArchive {
     for (const path of this.names()) {
       if (path.endsWith("/")) continue
       const destination = targetPath(path, format, single)
-      const source = this.getBytes(path)
+      const source = format === this.format ? this.getBytes(path) : this.conversionBytes(path)
       if (!destination || !source) continue
       let data = source
       // 转成 Android 包时一并清掉文本文件里的假 BOM 和结尾 NUL，否则下游按 UTF-8 解析会丢掉首个段。
@@ -627,7 +609,9 @@ export class SkinArchive {
   }
 
   private packagedBytes(format: ExportFormat): Uint8Array {
-    return zipSync(this.packagedFiles(format), { level: 6 })
+    const files = new Map(Object.entries(this.packagedFiles(format)))
+    if (format === "bdi" && this.format === "bds") sortIosTiles(files)
+    return zipSync(Object.fromEntries(files), { level: 6 })
   }
 
   private async packagedFilesAsync(format: ExportFormat, notes?: string[]): Promise<Map<string, Uint8Array>> {
@@ -669,7 +653,9 @@ export class SkinArchive {
   /** Repackages files for another layout (such as BDI → BDS geometry & panels) without adapting sounds or Android menu atlases. */
   async packagedBytesAsync(format: ExportFormat, notes?: string[]): Promise<Uint8Array> {
     assertRepackable(this.format, format)
-    return zipArchiveAsync(Object.fromEntries(await this.packagedFilesAsync(format, notes)))
+    const files = await this.packagedFilesAsync(format, notes)
+    if (format === "bdi" && this.format === "bds") sortIosTiles(files)
+    return zipArchiveAsync(Object.fromEntries(files))
   }
 
   /**
@@ -722,8 +708,8 @@ export class SkinArchive {
     if (fromAndroid) {
       const { adaptIosToolbar } = await import("./ios-toolbar.ts")
       await adaptIosToolbar(files, notes)
-      sortIosTiles(files)
     }
+    if (format === "bdi" && this.format === "bds") sortIosTiles(files)
     const { adaptPackageSounds } = await import("./sounds.ts")
     const adapted = await adaptPackageSounds(files, format)
     warnings?.push(...adapted.warnings)

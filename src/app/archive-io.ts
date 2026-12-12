@@ -385,16 +385,20 @@ async function exportForSave(format: ExportFormat) {
   if (!archive) throw new Error("当前没有可保存的皮肤")
   const revision = archive.revision
   const result = await exportArchive(format)
-  return result && { ...result, archive, revision }
+  if (result && appState.archive === archive) return { ...result, archive, revision }
 }
 
 async function saveNative(saveAs: boolean, format: ExportFormat, suggestedName: string): Promise<boolean> {
   if (!appState.archive) throw new Error("当前没有可保存的皮肤")
+  const archive = appState.archive
+  const originalPath = appState.currentPath
+  const stillCurrent = () => appState.archive === archive && appState.currentPath === originalPath
   await appState.sourceWorkspaceCreation
+  if (!stillCurrent()) return false
   const exported = await exportForSave(format)
-  if (!exported) return false
-  let path = appState.currentPath
-  if (saveAs || !path || (!path.startsWith("content://") && exportFormatFromPath(path) !== format)) {
+  if (!exported || !stillCurrent()) return false
+  let path = originalPath
+  if (saveAs || exported.converted || !path || (!path.startsWith("content://") && exportFormatFromPath(path) !== format)) {
     const written = await writeToChosenFile(suggestedName, exported.bytes, exportTargetLabel(format))
     if (!written) return false
     path = written
@@ -416,17 +420,24 @@ async function saveNative(saveAs: boolean, format: ExportFormat, suggestedName: 
       path = authorized
     }
   }
-  if (!exported.converted && appState.archive === exported.archive) {
+  if (!stillCurrent()) return false
+  if (!exported.converted) {
     const firstSave = appState.unsavedNew
     const changedPath = appState.currentPath !== path
-    if (changedPath && appState.sourceWorkspacePath) await flushSourceAutosave()
+    if (changedPath && appState.sourceWorkspacePath) {
+      await flushSourceAutosave()
+      if (!stillCurrent()) return false
+    }
     appState.currentPath = path
     appState.unsavedNew = false
     // The written file's baked images are not part of the document; the next save starts from the document again.
     exported.archive.markSaved(exported.document, format, exported.revision)
     documentName.textContent = documentNameForPath(path, exported.archive)
     if (firstSave || changedPath) {
-      if (changedPath && !firstSave) await activateSourceWorkspace("")
+      if (changedPath && !firstSave) {
+        await activateSourceWorkspace("")
+        if (appState.archive !== archive || appState.currentPath !== path) return false
+      }
       recordRecentFile(path, documentName.textContent, appState.sourceWorkspacePath, appState.currentTemplatePath)
       if (!appState.sourceWorkspacePath) startSourceWorkspace(exported.archive, path, documentName.textContent)
     }

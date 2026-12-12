@@ -1,5 +1,6 @@
 // iOS Baidu needs FIX_SIZE to draw custom CND toolbar edge images. Native fallback icons are tinted from logo.ini (V6 p160).
 import { strFromU8, strToU8 } from "fflate"
+import { iosTileSection, tileRect } from "./tiles.ts"
 import { IniDocument } from "./ini.ts"
 import { parseXmlPlist, type XmlPlistValue } from "./xml-plist.ts"
 import { pngSize } from "./png-size.ts"
@@ -252,7 +253,7 @@ export function refreshIosLogo(archive: SkinArchive): void {
     const css = text(`${root}res/default.css`)
     const logo = cand && foreStyle(IniDocument.parse(cand), "F31")
     if (!css || !logo) continue
-    for (const [path, bytes] of logoFiles(root, IniDocument.parse(css), logo, sliceReader(root, read))) archive.setBytes(path, bytes)
+    for (const [path, bytes] of logoFiles(root, IniDocument.parse(css), logo, sliceReader(root, read, true))) archive.setBytes(path, bytes)
   }
 }
 
@@ -263,12 +264,15 @@ function foreStyle(cand: IniDocument, action: string): string | undefined {
   return section ? cand.get(section, "FORE_STYLE")?.split(",")[0].trim() : undefined
 }
 
-function sliceReader(root: string, read: (path: string) => Uint8Array | undefined): SliceReader {
+function sliceReader(root: string, read: (path: string) => Uint8Array | undefined, ios = false): SliceReader {
   return (resource, tile) => {
     const bytes = read(`${root}res/${resource}.png`)
     const til = read(`${root}res/${resource}.til`)
-    const rect = til ? IniDocument.parse(strFromU8(til)).get(`IMG${tile}`, "SOURCE_RECT")?.split(",").map(Number) : undefined
-    return bytes && rect?.length === 4 && rect.every(Number.isFinite) ? { bytes, rect } : undefined
+    if (!bytes || !til) return
+    const tiles = IniDocument.parse(strFromU8(til))
+    const section = ios ? iosTileSection(tiles, Number(tile)) : `IMG${tile}`
+    const rect = section && tileRect(tiles.get(section, "SOURCE_RECT"), !ios)
+    return rect ? { bytes, rect } : undefined
   }
 }
 

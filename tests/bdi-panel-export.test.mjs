@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { addForeground } from '../src/bdi-panel-export.ts'
 import { SkinArchive } from '../src/skin.ts'
 import { IniDocument } from '../src/ini.ts'
 import { buildSxiZip } from '../src/palm/palm-export.ts'
@@ -9,6 +10,32 @@ import { SsfPackage } from '../src/ssf/ssf-package.ts'
 import { previewDrawOrder, previewItems } from '../src/preview-items.ts'
 import { decodePng, encodePng } from '../src/ssf/ssf-png.ts'
 import { nativeToolbarFixture } from './helpers/native-toolbar-fixture.mjs'
+
+test('addForeground keeps missing and empty animation slots inactive', () => {
+  for (const [input, expected] of [['100', '100,0,200'], ['100,', '100,0,200'], [',100', '0,100,200']]) {
+    const doc = IniDocument.parse(`[KEY1]\nFORE_STYLE=1,2\nFORE_ANIM_STYLE=${input}\n`)
+    addForeground(doc, 'KEY1', '3', '200')
+    assert.equal(doc.get('KEY1', 'FORE_STYLE'), '1,2,3')
+    assert.equal(doc.get('KEY1', 'FORE_ANIM_STYLE'), expected, input)
+  }
+})
+
+test('addForeground pads inherited and overridden TIP animations to each TIP layer count', () => {
+  const doc = IniDocument.parse(`[KEY1]
+FORE_STYLE=1,2
+FORE_ANIM_STYLE=100
+STAT_STYLE=S4_1,S5_2
+[TIP1]
+FORE_STYLE=3,4,5
+[TIP2]
+FORE_STYLE=6,7
+FORE_ANIM_STYLE=101,
+`)
+  addForeground(doc, 'KEY1', '8', '200')
+  assert.equal(doc.get('KEY1', 'FORE_ANIM_STYLE'), '100,0,200')
+  assert.equal(doc.get('TIP1', 'FORE_ANIM_STYLE'), '100,0,0,200')
+  assert.equal(doc.get('TIP2', 'FORE_ANIM_STYLE'), '101,0,200')
+})
 
 const layout = `[PANEL]
 SIZE=120,90

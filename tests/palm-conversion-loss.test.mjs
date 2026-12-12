@@ -77,3 +77,19 @@ test("Palm animation fields that the Baidu writer skips are reported", async () 
   assert.ok(converted.warnings.some((warning) => warning.includes("a1.palm_extra 未映射到 百度")))
   assert.ok(converted.warnings.some((warning) => warning.includes("a15 未映射到 百度")))
 })
+
+test('百度转手心保留前景、偏移和动效的空位及重复样式中的有效字段', () => {
+  const source = SkinArchive.open(zipSync({
+    'Info.txt': strToU8('Name=layers\n'),
+    'light/port/gen.ini': strToU8('[PANEL]\nSIZE=500,300\n'),
+    'light/port/py_26.ini': strToU8('[KEY1]\nVIEW_RECT=0,0,100,100\nFORE_STYLE=3,,4\nPOS_TYPE=,,2\nFORE_ANIM_STYLE=8,,9\nCENTER=q\n'),
+    'light/res/default.css': strToU8('[STYLE3]\nSHOW=q\nFONT_SIZE=20\n[STYLE3]\nFONT_SIZE=30\n'),
+  }), 'bds')
+  const skin = parseSkinJson(SkinArchive.open(buildSxiZip(source).bytes, 'sxi').getText('skin.json')).default
+  const key = skin.port_layout.b.full26Pinyin.keys[0].b
+  assert.deepEqual(key.base_f, [3, 0, 4])
+  assert.deepEqual(key.base_o, [0, 0, 2])
+  assert.deepEqual(key.base_fa, [8, 0, 9])
+  assert.equal(skin.s_info.ss_1['3'].s_1.text, 'q')
+  assert.equal(skin.s_info.ss_1['3'].s_1.f_s, 30)
+})

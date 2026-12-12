@@ -1,6 +1,7 @@
 // Palm `PalmSkin` model builders: each ports a Swift model's `init(entries:)`, turning one
 // INI/CSS/`.til` section into the JSON `skin.json` stores for it.
 
+import { layerSlots } from "../ini.ts"
 import { boardTypeFromIniCode } from "./palm-board-types.ts"
 import {
   actionCode,
@@ -94,8 +95,9 @@ export function indexKey(sectionName: string, prefix: string): number | undefine
 
 // `SkinBaseModel.init(entries:)`.
 export function baseModel(entries: Ini): Json {
-  const foreStyle = entries["FORE_STYLE"] === undefined ? undefined : toIntArray(entries["FORE_STYLE"])
-  const offsets = entries["POS_TYPE"] === undefined ? undefined : toIntArray(entries["POS_TYPE"])
+  const layers = (key: string) => entries[key] === undefined ? undefined : layerSlots(entries[key]).map(id => toInt(id) ?? 0)
+  const foreStyle = layers("FORE_STYLE")
+  const offsets = layers("POS_TYPE")
   return {
     base_b: toInt(entries["BACK_STYLE"]),
     base_f: foreStyle,
@@ -104,7 +106,7 @@ export function baseModel(entries: Ini): Json {
     base_ba: toInt(entries["BACK_ANIM_STYLE"]),
     base_o: offsets === undefined ? undefined : offsets.slice(0, foreStyle?.length ?? 0),
     base_pa: toInt(entries["PANEL_ANIM_STYLE"]),
-    base_fa: entries["FORE_ANIM_STYLE"] === undefined ? undefined : toIntArray(entries["FORE_ANIM_STYLE"]),
+    base_fa: layers("FORE_ANIM_STYLE"),
     base_a: toLastInt(entries["FORE_ANIM_STYLE"]),
   }
 }

@@ -23,6 +23,11 @@ const PARSE_CACHE_LIMIT = 64
 const cloneLines = (lines: Line[]): Line[] => lines.map((line) => ({ ...line }))
 const entryId = (section: string, key: string): string => `${section}\0${key}`
 
+/** 前景、位置和动效按图层一一对应，空位不能挤掉后面的索引。 */
+export function layerSlots(value: string | undefined): string[] {
+  return value?.trim() ? value.split(",").map(token => token.trim() || "0") : []
+}
+
 export class IniDocument {
   private lines: Line[]
   // get/set 每次交互调用数千次，按 段+键 建索引代替线性查找；结构变化时置空重建。
@@ -212,9 +217,8 @@ export class IniDocument {
         value: entry.value,
       }
       this.lines.push(line)
-      // Appended lines come last: they only fill keys no earlier line defines (the first one wins).
       const id = entryId(section, entry.key)
-      if (this.index && !this.index.has(id)) this.index.set(id, line)
+      if (this.index && (this.duplicateKeys === "last" || !this.index.has(id))) this.index.set(id, line)
       if (this.sectionLines) {
         const lines = this.sectionLines.get(section)
         if (lines) lines.push(line)
@@ -261,6 +265,37 @@ export class IniDocument {
       line.section = next
     }
     return renamed
+  }
+
+  /** 跨格式写出时合并重复样式，避免目标平台用不同的优先级重新解释它们。 */
+  mergedStyleText(): string | undefined {
+    const groups = new Map<string, Line[]>()
+    const blocks: Line[][] = [[]]
+    let block = blocks[0]
+    let changed = false
+    for (const line of this.lines) {
+      if (line.section !== undefined && line.key === undefined) {
+        const style = /^STYLE\d+$/.test(line.section)
+        const previous = style && groups.get(line.section)
+        if (previous) {
+          block = previous
+          changed = true
+          continue
+        }
+        block = []
+        blocks.push(block)
+        if (style) groups.set(line.section, block)
+      }
+      if (line.key && line.section && groups.has(line.section) && this.lookup(line.section, line.key) !== line) {
+        changed = true
+        continue
+      }
+      block.push(line)
+    }
+    if (!changed) return
+    const ending = this.lines.find(line => line.ending)?.ending ?? "\n"
+    const lines = blocks.flat()
+    return lines.map((line, i) => line.raw + (!line.ending && i < lines.length - 1 ? ending : "")).join("")
   }
 
   toString(): string {

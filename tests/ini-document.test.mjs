@@ -78,3 +78,14 @@ test('BDS styles use the later value for a duplicate ID without rewriting the so
   document.remove('STYLE388', 'NM_IMG')
   assert.equal(document.get('STYLE388', 'NM_IMG'), undefined, 'clearing does not reactivate the old value')
 })
+
+test('追加重复段前是否读取过索引，不影响样式优先级', () => {
+  for (const policy of ['first', 'last']) {
+    const doc = IniDocument.parse('[STYLE1]\nSHOW=a\n', policy)
+    assert.equal(doc.get('STYLE1', 'SHOW'), 'a')
+    doc.appendSection('STYLE1', [{ key: 'SHOW', value: 'b' }])
+    assert.equal(doc.get('STYLE1', 'SHOW'), policy === 'first' ? 'a' : 'b')
+    doc.set('STYLE1', 'SHOW', 'c')
+    assert.equal(IniDocument.parse(doc.toString(), policy).get('STYLE1', 'SHOW'), 'c')
+  }
+})

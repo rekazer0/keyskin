@@ -213,3 +213,28 @@ test('readBrowserSkinFile rejects oversized files before allocating and releases
   )
   assert.equal(released, 1, 'reader.releaseLock() runs in finally on stream failure')
 })
+
+for (const stage of ['workspace', 'export', 'flush']) {
+  test(`原生保存等待 ${stage} 时切换文档，不覆盖新文档或其路径`, async () => {
+    const archive = {}
+    const replace = () => {
+      context.archive = {}
+      context.currentPath = 'new.bdi'
+    }
+    const context = run(declarations('saveNative'), {
+      archive, currentPath: 'old.bdi', sourceWorkspacePath: 'old',
+      exportForSave: async () => {
+        if (stage === 'export') replace()
+        return { archive, converted: false, bytes: new Uint8Array([1]) }
+      },
+      exportFormatFromPath: () => 'bdi',
+      exportTargetLabel: () => 'BDI',
+      writeNativePath: async () => assert.fail('不应写入新文档'),
+      writeToChosenFile: async () => 'copy.bdi',
+      flushSourceAutosave: async () => replace(),
+    })
+    if (stage === 'workspace') context.sourceWorkspaceCreation = Promise.resolve().then(replace)
+    assert.equal(await context.saveNative(stage === 'flush', 'bdi', 'old.bdi'), false)
+    assert.equal(context.currentPath, 'new.bdi')
+  })
+}
