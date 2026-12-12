@@ -9,11 +9,8 @@ import type {
 
 export type {
   SourceEditorCursorMove,
-  SourceEditorDecorations,
-  SourceEditorLanguage,
   SourceEditorValueClick,
   SourceEditorValueRange,
-  SourceEditorValuePreviewRenderer,
 } from "./source-editor.ts"
 
 type SourceEditorFeatures = {

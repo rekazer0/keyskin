@@ -23,7 +23,7 @@ export function numbers(value: Json): number[] | undefined {
   return Array.isArray(value) && value.every((item) => typeof item === "number") ? value as number[] : undefined
 }
 
-export function rectOf(value: Json): Rect | undefined {
+function rectOf(value: Json): Rect | undefined {
   const parts = rectParts(value)
   if (!parts || parts[2] <= 0 || parts[3] <= 0) return
   return { x: parts[0], y: parts[1], width: parts[2], height: parts[3] }

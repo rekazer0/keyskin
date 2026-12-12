@@ -188,7 +188,7 @@ function welcomeVisible(): boolean {
   return canvasWrap.classList.contains("empty")
 }
 
-export function waitForPreviewFrame(): Promise<void> {
+function waitForPreviewFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()))
 }
 

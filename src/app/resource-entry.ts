@@ -78,10 +78,6 @@ export async function renderStyleResourceDetail(embedded?: Parameters<typeof imp
   return inspector.renderStyleResourceDetail(embedded)
 }
 
-export function updateResourceActionButtons(): void {
-  bundles?.inspector.updateResourceActionButtons()
-}
-
 export function renderResourceCatalogSearch(): boolean {
   if (bundles) return bundles.page.renderResourceCatalogSearch()
   if (appState.resourceCatalog === "font") {

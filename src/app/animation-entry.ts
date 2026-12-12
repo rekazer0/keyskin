@@ -10,7 +10,7 @@ export function selectedAnimationSourceID(): string | undefined {
   }
 }
 
-export function selectedAnimationStyle(): string | undefined {
+function selectedAnimationStyle(): string | undefined {
   return appState.animationStyle[selectionKey()]
 }
 

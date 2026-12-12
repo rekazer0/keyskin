@@ -9,7 +9,6 @@ import { appState } from "./state"
 
 export const baseScopes = ["overall", "keyboard", "background"] as const
 
-type LayerScope = "overall" | PreviewLayer
 type CanvasLayersHandle = {
   openPicker: () => Promise<void>
   stepScope: (direction: 1 | -1) => void
@@ -196,5 +195,3 @@ export function wireCanvasLayers(): void {
   observer.observe(workspaceNavigation, { subtree: true, attributes: true, attributeFilter: ["aria-current"] })
   syncShellStatus()
 }
-
-export type { LayerScope }

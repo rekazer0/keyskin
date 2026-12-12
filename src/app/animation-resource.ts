@@ -26,10 +26,6 @@ export function shownInAnimationView(particle: boolean): boolean {
   return appState.animationDesignMode === "all" || appState.animationWorkspace?.hosts?.allTypes === true || particle === (appState.animationDesignMode === "particle")
 }
 
-export function selectedAnimationSourceID(): string | undefined {
-  if (appState.animationDesignMode !== "all" && !appState.animationStyleEditing) return appState.selectedAnimations[selectionKey()]
-}
-
 /** The remembered animation, or the first one when it is gone (deleted, undone, never chosen). */
 export function selectedAnimation(items: readonly AnimationListItem[]): string | undefined {
   const remembered = appState.selectedAnimations[selectionKey()]
@@ -184,11 +180,6 @@ export function openAnimation(path: string, particle: boolean, id: string): void
   selectFile(path, "overview", mode)
 }
 
-/** Part of the inspector's selection context: another animation is another object (fresh change marks). */
-export function animationSelectionContext(): string {
-  return `${appState.animationDesignMode}|${appState.animationStyleEditing ? `style:${selectedAnimationStyle() ?? ""}` : appState.selectedAnimations[selectionKey()] ?? ""}`
-}
-
 /** Where 「自动创建」 puts the animation configuration of a skin that has none (BDI/BDS anim.ini, Palm ss_2, SSF anim.ini). */
 function newAnimationConfigLocation(): string | undefined {
   const format = appState.archive?.format
@@ -198,11 +189,6 @@ function newAnimationConfigLocation(): string | undefined {
     const folder = sogouDocuments?.ssfThemeFolder()
     return folder ? `${folder}anim.ini` : undefined
   }
-}
-
-/** The overview offers 动效设计 / 粒子设计 even without a configuration; this one creates it. */
-export function canCreateAnimationConfig(): boolean {
-  return Boolean(newAnimationConfigLocation())
 }
 
 /** Creates an empty animation configuration (one undo step, so no confirmation) and opens the view. */
