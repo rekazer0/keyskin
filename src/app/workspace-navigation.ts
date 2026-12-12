@@ -58,6 +58,7 @@ export function wireWorkspaceNavigation(): void {
   }
   for (const button of pages) button.addEventListener("click", () => {
     const page = button.dataset.workspacePage
+    if (page === "ai" && button.hidden) return
     if (page === "files") $("#recent-files").click()
     else if (page === "tools") workspaceToolsDialog.showModal()
     else if (appState.archive) {

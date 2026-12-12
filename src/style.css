@@ -2721,7 +2721,7 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   #mobile-editor-toolbar > .ui-icon-button:active::before { background: color-mix(in srgb, var(--text) 10%, transparent); }
   #mobile-editor-toolbar > .ui-icon-button[aria-pressed="true"]::before { background: var(--accent-soft); }
   #mobile-editor-toolbar > .ui-icon-button:last-child { margin-right: calc((var(--mobile-control-height) - var(--icon-size-md)) / -2); }
-  :root:is([data-mobile-page="edit"], [data-mobile-page="animation"]) #mobile-inspector-resize { display: flex; flex: none; align-self: center; }
+  :root:is([data-mobile-page="edit"], [data-mobile-page="animation"]) #mobile-inspector-resize { display: flex; flex: none; }
   :root[data-mobile-page] .source #mobile-inspector-groups { justify-items: center; gap: var(--space-xs); padding-top: 0; }
   :root[data-mobile-page] .source #mobile-inspector-groups::before { display: none; }
   /* 分组多于可视高度时底边渐隐，提示分类栏还能滚动。 */
@@ -3156,7 +3156,7 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
 
   /* 底栏与底部面板。 */
   #share-dialog { padding: 0; }
-  #share-dialog .ui-share-content { display: flex; flex-direction: column; gap: var(--space-md); max-height: calc(var(--viewport-height) * 0.92); padding-top: var(--space-xl); }
+  #share-dialog .ui-share-content { display: flex; flex-direction: column; gap: var(--space-md); height: auto; max-height: calc(var(--viewport-height) * 0.92); padding-top: var(--space-xl); padding-bottom: calc(var(--space-lg) + var(--safe-area-bottom)); }
   #share-dialog .ui-share-content > .ui-dialog-body { gap: var(--space-md); padding-bottom: var(--space-sm); }
   #share-dialog .ui-share-formats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); }
   #share-dialog .ui-share-formats .ui-list-item { position: relative; min-height: calc(var(--mobile-control-height) + var(--space-sm)); padding: var(--space-sm); gap: var(--space-sm); border: 1px solid var(--mobile-control-border); border-radius: var(--radius-lg); background: var(--panel); }
@@ -3169,7 +3169,8 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   #share-dialog .ui-share-formats .ui-list-item > .ui-badge { position: absolute; right: var(--space-sm); bottom: var(--space-xs); }
   #share-dialog .ui-share-grid { padding: var(--space-xs) var(--space-md); border: 1px solid var(--line-soft); border-radius: var(--radius-xl); background: var(--content); }
   #share-dialog .ui-share-action > [data-icon] { background: var(--panel); border-color: var(--line-soft); }
-  #share-dialog .ui-share-resource-check { padding-top: var(--space-md); }
+  #share-dialog .ui-share-resource-check { gap: var(--space-sm); padding-top: var(--space-md); }
+  #share-dialog .ui-share-resource-check > .ui-button { border: 1px solid var(--line-soft); background: var(--content); }
   #share-dialog .ui-share-export-footer > .ui-button { border-radius: var(--radius-full); padding-inline: var(--space-lg); font-weight: var(--font-weight-semibold); }
   #share-dialog .ui-dialog-header h2 { font-size: var(--font-size-title); }
   #workspace-tools-dialog { height: auto; max-height: 86%; padding: 0; }

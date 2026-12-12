@@ -143,6 +143,13 @@ try {
       const tabs = page.locator("#mobile-editor-tabs")
       const tab = name => tabs.getByRole("button", { name, exact: true })
       assert.equal(heading.height, 37, "页签栏高 36px，另加 1px 分隔线")
+      assert.equal(await tabs.locator('[data-mobile-editor-page="ai"]').isHidden(), true, "网页端隐藏移动端 AI 设计页签")
+      assert.equal(await page.locator('#mobile-workbench [data-workbench-page="ai"]').isHidden(), true, "网页端隐藏工作台 AI 设计磁贴")
+      assert.deepEqual(await tabs.getByRole("button").allTextContents(), ["属性", "源代码"])
+      // 放出原生端 AI 入口以继续验证三页签切换、手势与工作台入口。
+      await page.evaluate(() => {
+        for (const el of document.querySelectorAll('[data-mobile-editor-page="ai"], [data-workbench-page="ai"], [data-inspector-tab="ai"]')) el.hidden = false
+      })
       assert.deepEqual(await tabs.getByRole("button").allTextContents(), ["属性", "AI 设计", "源代码"])
       assert.equal(await page.locator("#mobile-editor-source").count(), 0, "不再保留重复的源代码图标按钮")
       assert.ok(!await isVisible(page, "#selected-key") && !await isVisible(page, "#selected-key-context") && !await isVisible(page, "#selected-key-preview"))
@@ -217,7 +224,7 @@ try {
       assert.equal(await panelHeight(), 50)
 
       const hitArea = await handle.boundingBox()
-      assert.ok(hitArea.width >= 44 && hitArea.height === 12, "拖柄保留 44px 宽度，顶部仅占 12px")
+      assert.ok(hitArea.width === inspector.width && hitArea.height === 12, "拖柄触控区占满面板顶部 12px 高的整行")
       const grip = await rect(page, "#mobile-inspector-resize > span")
       assert.ok(await page.locator("main > .source > #mobile-inspector-resize").count(), "拖柄内嵌在检查器中")
       assert.ok(hitArea.y >= inspector.top && hitArea.y + hitArea.height <= heading.top, "拖柄触控区不覆盖画布或页签")
@@ -226,10 +233,9 @@ try {
       const minTop = inspector.bottom - available * 0.90
       const maxTop = inspector.bottom - available * 0.32
       const cdp = await context.newCDPSession(page)
-      const dragHandle = async (delta, end = "touchEnd") => {
+      const dragHandle = async (delta, end = "touchEnd", x = inspector.left + inspector.width / 2) => {
         const pane = await rect(page, "main > .source")
         const grip = await rect(page, "#mobile-inspector-resize > span")
-        const x = grip.x + grip.width / 2
         const y = grip.y + grip.height / 2
         await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] })
         await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y + delta }] })
@@ -241,8 +247,8 @@ try {
         const released = await rect(page, "main > .source")
         assert.ok(Math.abs(released.top - (end === "touchCancel" ? pane.top : moved.top)) < 1, "松手保持位置，手势取消时还原")
       }
-      await dragHandle(-4)
-      await dragHandle(7)
+      await dragHandle(-4, "touchEnd", inspector.left + 32)
+      await dragHandle(7, "touchEnd", inspector.right - 32)
       assert.ok(await panelHeight() < 50 && await panelHeight() > 48, "小幅拖动停在任意高度")
       await dragHandle(-0.25 * available)
       const heightBeforeCancel = await panelHeight()
@@ -444,6 +450,8 @@ try {
         await page.waitForSelector("#share-dialog[open]")
         assert.equal(await page.locator("#share-dialog .ui-dialog-header .ui-mobile-back").count(), 0, "分享面板只有关闭")
         assert.equal(await page.locator("#share-dialog .ui-share-formats .ui-list-item").count(), 6, "分享面板列出六种格式")
+        const shareBox = await rect(page, "#share-dialog")
+        assert.ok(shareBox.height >= height * 0.5 && shareBox.height <= height * 0.93, "分享面板高度正常不塌陷")
         assert.ok(await isVisible(page, "#save"), "分享面板可保存")
         await page.keyboard.press("Escape")
       }

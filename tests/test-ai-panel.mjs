@@ -80,7 +80,7 @@ try {
     document.querySelector('#ai-design-thinking').hidden = false
     document.querySelector('#ai-design-intensity').hidden = false
     document.querySelector('.ai-design-toolbar .ai-design-settings').hidden = true
-    document.querySelector('[data-inspector-tab="ai"]').hidden = false
+    for (const el of document.querySelectorAll('[data-inspector-tab="ai"], [data-workspace-page="ai"]')) el.hidden = false
   })
   assert.equal(thinkingRequests.length, 0, 'opening a skin does not load model thinking catalogs')
   const aiPage = page.locator('[data-workspace-page="ai"]')

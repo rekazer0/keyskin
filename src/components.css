@@ -44,9 +44,6 @@
 .ui-button[data-variant="primary"], .ui-icon-button[data-variant="primary"] { background: var(--accent-fill); color: var(--on-accent); }
 .ui-button[data-variant="quiet"] { background: transparent; color: var(--secondary); }
 .ui-button[data-variant="danger"] { background: transparent; color: var(--state-danger); }
-.ui-button[data-variant="resize-handle"] { --_height: var(--space-md); min-width: var(--mobile-control-height); padding: 0; border: 0; background: transparent; cursor: row-resize; touch-action: none; }
-.ui-button[data-variant="resize-handle"] > span { width: var(--space-2xl); height: var(--space-xs); border-radius: var(--radius-full); background: var(--tertiary); }
-.ui-button[data-variant="resize-handle"]:focus-visible > span { background: var(--accent); }
 /* 画布工具条、资源操作条：带底色的图标按钮 */
 .ui-icon-button[data-variant="filled"] { background: var(--material-content); color: var(--text); }
 
@@ -1446,7 +1443,9 @@ body {
   .ui-dialog[data-variant="tools"] > form { padding: var(--space-md); gap: var(--space-md); }
   .ui-dialog.ui-mobile-sheet { --_dialog-travel: translateY(var(--space-2xl)); }
   :is(.ui-button, .ui-icon-button, .ui-list-item, .ui-segmented > button, .ui-switch, .ui-workbench-tile, .ui-style-card, .ui-image-card, .ui-style-ref-open) { -webkit-tap-highlight-color: transparent; }
-  .ui-button[data-variant="resize-handle"] > span { width: var(--control-height-md); background: var(--line-strong); transition: transform var(--duration-fast) var(--ease-emphasized), background-color var(--duration-fast) var(--ease-standard); }
+  .ui-button[data-variant="resize-handle"] { --_height: var(--space-md); padding: 0; border: 0; background: transparent; transform: none; cursor: row-resize; touch-action: none; }
+  .ui-button[data-variant="resize-handle"] > span { width: var(--control-height-md); height: var(--space-xs); border-radius: var(--radius-full); background: var(--line-strong); transition: transform var(--duration-fast) var(--ease-emphasized), background-color var(--duration-fast) var(--ease-standard); }
+  .ui-button[data-variant="resize-handle"]:focus-visible > span { background: var(--accent); }
   .ui-button[data-variant="resize-handle"][data-dragging="true"] > span { background: var(--accent); transform: scaleX(1.22); }
   .ui-switch,
   :where(.ui-form) :where(input[type="checkbox"][role="switch"]) { width: var(--mobile-switch-width); height: var(--mobile-switch-height); }
@@ -1918,23 +1917,24 @@ body {
   .ui-share-formats .ui-list-item-text { flex-direction: column; align-items: flex-start; gap: 0; }
 }
 @media (max-width: 760px) and (orientation: portrait) {
-  .ui-share-content { height: 100%; max-height: 100%; }
+  .ui-share-content { height: auto; max-height: calc(var(--viewport-height) * 0.92); padding-bottom: calc(var(--space-lg) + var(--safe-area-bottom)); }
   @supports not (inset: 0) {
     .ui-dialog[data-variant="share"] { position: fixed; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: var(--viewport-height); max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0; background: var(--window); }
+    .ui-share-content { height: 100%; max-height: 100%; }
     .ui-share-content > .ui-dialog-header { margin-bottom: var(--space-md); }
     .ui-share-content > .ui-dialog-body { flex: 1; min-height: 0; }
     .ui-share-section, .ui-share-document { margin-bottom: var(--space-md); }
     .ui-share-section h3 { margin-bottom: var(--space-sm); }
     .ui-share-export-footer > .ui-button + .ui-button { margin-left: var(--space-md); }
-    .ui-dialog[data-inline="true"] .ui-dialog-header > div { flex: 1; }
     .ui-dialog[data-inline="true"] .ui-dialog-header p { overflow-wrap: break-word; }
     .ui-dialog[data-variant="operation"] .ui-dialog-body { overflow-y: auto; }
   }
 }
 .ui-dialog[data-variant="operation"][data-inline="true"] .ui-dialog-header { flex: none; flex-direction: row; align-items: center; justify-content: flex-start; min-height: 0; padding: 0; text-align: left; }
+.ui-dialog[data-variant="operation"][data-inline="true"] .ui-dialog-header > div { flex: 1; min-width: 0; }
 .ui-dialog[data-variant="operation"][data-inline="true"] .ui-dialog-icon { flex: none; width: var(--skin-preview-size); height: var(--skin-preview-size); }
 .ui-dialog[data-variant="operation"][data-inline="true"] .ui-dialog-header h2 { font-size: var(--font-size-lg); }
-.ui-dialog[data-variant="operation"][data-inline="true"] .ui-dialog-body { flex: 1; max-height: none; white-space: pre-line; }
+.ui-dialog[data-variant="operation"][data-inline="true"] .ui-dialog-body { flex: 1; min-height: 0; max-height: none; white-space: pre-line; }
 .ui-dialog[data-variant="operation"][data-inline="true"] .ui-dialog-meter { display: block; margin: 0; }
 
 @media (max-height: 500px) {
@@ -2467,6 +2467,7 @@ body {
 .ui-workbench-header p:empty { display: none; }
 .ui-workbench-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: min-content; align-content: start; gap: var(--space-sm); padding: 0 var(--mobile-page-right) var(--space-lg) var(--mobile-page-left); }
 .ui-workbench-tile { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: var(--space-sm); row-gap: var(--space-2xs); align-content: center; align-items: center; min-height: calc(var(--mobile-control-height) + var(--space-2xl)); padding: var(--space-md); border: 1px solid var(--line); border-color: var(--mobile-control-border); border-radius: var(--radius-xl); background: var(--content); color: var(--text); font: inherit; text-align: left; transition: transform var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard); }
+.ui-workbench-tile[hidden] { display: none; }
 .ui-workbench-tile strong { min-width: 0; font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); }
 .ui-workbench-tile small { grid-column: 2; min-width: 0; overflow: hidden; color: var(--tertiary); font-size: var(--font-size-xs); text-overflow: ellipsis; white-space: nowrap; }
 .ui-workbench-icon { display: grid; grid-row: 1 / 3; place-items: center; width: var(--control-height-lg); height: var(--control-height-lg); border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent); border-radius: var(--radius-md); background: var(--accent-soft); color: var(--accent); box-shadow: none; }

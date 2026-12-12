@@ -28,6 +28,7 @@ export function bindNavigationKeys(container: HTMLElement, selector: string, opt
 export function bindPageReorder(group: HTMLElement, pages: HTMLButtonElement[]): void {
   const storageKey = "workspace-navigation-order"
   const ordered = () => Array.from(group.children) as HTMLButtonElement[]
+  const visibleOrdered = () => ordered().filter(button => !button.hidden)
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "[]")
     if (Array.isArray(saved) && saved.length) {
@@ -49,9 +50,11 @@ export function bindPageReorder(group: HTMLElement, pages: HTMLButtonElement[]):
   for (const page of pages) page.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown")
   group.addEventListener("keydown", event => {
     const page = event.target as HTMLButtonElement
-    if (!event.altKey || !pages.includes(page) || !["ArrowUp", "ArrowDown"].includes(event.key)) return
+    if (!event.altKey || !pages.includes(page) || page.hidden || !["ArrowUp", "ArrowDown"].includes(event.key)) return
     event.preventDefault()
-    const sibling = event.key === "ArrowUp" ? page.previousElementSibling : page.nextElementSibling
+    const visible = visibleOrdered()
+    const index = visible.indexOf(page)
+    const sibling = event.key === "ArrowUp" ? visible[index - 1] : visible[index + 1]
     if (sibling) place(page, event.key === "ArrowUp" ? sibling : sibling.nextElementSibling)
     page.scrollIntoView({ block: "nearest" })
   })
@@ -74,7 +77,7 @@ export function bindPageReorder(group: HTMLElement, pages: HTMLButtonElement[]):
   const targetAt = (x: number, y: number) => {
     const { left, right, top, bottom } = group.getBoundingClientRect()
     if (x < left || x >= right || y < top || y >= bottom) return
-    const others = ordered().filter(page => page !== gesture?.page)
+    const others = visibleOrdered().filter(page => page !== gesture?.page)
     const before = others.find(page => {
       const { top, height } = page.getBoundingClientRect()
       return y < top + height / 2

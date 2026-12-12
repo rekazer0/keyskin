@@ -111,8 +111,10 @@ function openSource(): void {
 }
 
 function openAi(standalone = false): void {
+  const aiTab = inspectorTabs.querySelector<HTMLButtonElement>('[data-inspector-tab="ai"]')
+  if (!aiTab || aiTab.hidden) return
   appState.mobileStandaloneAi = standalone
-  inspectorTabs.querySelector<HTMLButtonElement>('[data-inspector-tab="ai"]')?.click()
+  aiTab.click()
 }
 
 let workbenchMod: Promise<typeof import("./mobile-workbench")> | undefined
@@ -310,8 +312,9 @@ export function wireMobileStudio(): void {
     swipe = undefined
     if (Math.abs(dx) < 32 || Math.abs(dx) < Math.abs(dy) * 1.5) return
     suppressTap = true
-    const current = tabs.findIndex(tab => tab.ariaPressed === "true")
-    if (current >= 0) tabs[current + (dx < 0 ? 1 : -1)]?.click()
+    const visibleTabs = tabs.filter(tab => !tab.hidden)
+    const current = visibleTabs.findIndex(tab => tab.ariaPressed === "true")
+    if (current >= 0) visibleTabs[current + (dx < 0 ? 1 : -1)]?.click()
   })
   editorTabs.addEventListener("click", event => {
     if (suppressTap && event.detail) event.stopImmediatePropagation()

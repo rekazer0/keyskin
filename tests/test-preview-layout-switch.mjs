@@ -71,6 +71,10 @@ try {
   await page.mouse.click(end.x, end.y)
   await checkSwitch(nine, 'KEY1 · CENTER · F3', 'KEY15')
   const ai = page.locator('[data-workspace-page="ai"]')
+  assert.equal(await ai.isHidden(), true, 'web hides AI design in workspace navigation')
+  await page.evaluate(() => {
+    for (const el of document.querySelectorAll('[data-workspace-page="ai"], [data-inspector-tab="ai"]')) el.hidden = false
+  })
   await ai.click()
   await page.locator('#preview-layout').selectOption(full)
   const aiKey = await keyPoint('KEY1')

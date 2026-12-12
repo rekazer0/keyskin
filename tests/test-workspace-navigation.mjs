@@ -19,6 +19,12 @@ try {
     await dismissStartupDisclaimer(page)
     const nav = page.locator("#workspace-navigation")
     const entry = name => nav.getByRole("button", { name, exact: true })
+    assert.equal(await nav.locator('[data-workspace-page="ai"]').isHidden(), true, "web hides AI design in workspace navigation")
+    assert.deepEqual(await nav.locator("[data-workspace-page]:visible").evaluateAll(nodes => nodes.map(node => node.ariaLabel)), ["文件", "概览", "资源", "工具", "动画", "源代码"])
+    // 网页端隐藏了 AI 设计入口；放出后继续验证原生客户端完整导航与排序。
+    await page.evaluate(() => {
+      for (const el of document.querySelectorAll('[data-workspace-page="ai"], [data-inspector-tab="ai"]')) el.hidden = false
+    })
     assert.deepEqual(await nav.locator("[data-workspace-page]").evaluateAll(nodes => nodes.map(node => node.ariaLabel)), ["文件", "概览", "资源", "工具", "动画", "源代码", "AI 设计"])
     assert.deepEqual(await nav.locator("button > span:last-child").allTextContents(), ["文件", "概览", "资源", "工具", "动画", "源代码", "AI 设计", "导出", "设置"])
     assert.equal(await entry("资源").isDisabled(), true)
@@ -232,6 +238,9 @@ try {
   }
   const touchPage = await browser.newPage({ viewport: { width: 1000, height: 560 }, hasTouch: true })
   await touchPage.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+  await touchPage.evaluate(() => {
+    for (const el of document.querySelectorAll('[data-workspace-page="ai"], [data-inspector-tab="ai"]')) el.hidden = false
+  })
   const group = touchPage.locator(".ui-workspace-navigation-pages")
   const file = group.getByRole("button", { name: "文件", exact: true })
   await group.locator('[data-workspace-page="files"][aria-keyshortcuts]').waitFor()

@@ -44,7 +44,10 @@ export function wireFileHome(): void {
     hydrateIcons(root)
     hydrateShortcuts(root)
   }
-  $('[data-inspector-tab="ai"]').hidden = !nativeSettings
+  // 网页端没有模型设置，隐藏全部 AI 设计入口（检查器标签、桌面侧栏、移动编辑页签与工作台）。
+  for (const entry of document.querySelectorAll<HTMLElement>('[data-inspector-tab="ai"], [data-workspace-page="ai"], [data-workbench-page="ai"], [data-mobile-editor-page="ai"]')) {
+    entry.hidden = !nativeSettings
+  }
   readAppearance()
   wireAppTheme()
   const disclaimer = showStartupDisclaimer()

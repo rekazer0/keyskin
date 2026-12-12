@@ -844,7 +844,7 @@ await check("web: recent files and AI design are hidden; AI composer keeps keys 
   assert.equal(await page.locator("#welcome-recent-open").isVisible(), true)
   for (const selector of [".welcome-recent h2", "#welcome-recent-empty"]) assert.equal(await page.locator(selector).isHidden(), true, selector)
   await openTemplate(page)
-  for (const selector of ["#recent-files", '[data-inspector-tab="ai"]']) assert.equal(await page.locator(selector).isHidden(), true, selector)
+  for (const selector of ["#recent-files", '[data-inspector-tab="ai"]', '[data-workspace-page="ai"]', '[data-workbench-page="ai"]', '[data-mobile-editor-page="ai"]']) assert.equal(await page.locator(selector).isHidden(), true, selector)
   // 网页端隐藏了 AI 设计标签；面板本身与桌面端相同，在这里放出标签继续检查它。
   await page.locator('[data-inspector-tab="ai"]').evaluate((tab) => { tab.hidden = false })
   await editMode(page)
