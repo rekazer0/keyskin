@@ -53,8 +53,8 @@
 
 ### INV-P02 — Contiguous Collision-Free Section Renumbering **[PROVEN]**
 - **Location**: `src/ini.ts:246-268`
-- **Formal Statement**: For any `IniDocument` $D$, regex-literal `prefix`, and `order` $\in \{\text{"index"}, \text{"file"}\}$, letting $S = \{s \in D.\text{sections}() \mid s \text{ matches } \hat{}\text{prefix}(\backslash d+)\$\}$ with $k = |S| > 0$:
-  1. After `D.renumberSections(prefix, order)`, the matching section set is $\{\text{prefix}(b + j) \mid 0 \le j < k\}$ where $b = 1$ if `order="file"` else $\min(1, \min_{s \in S} \text{idx}(s))$.
+- **Formal Statement**: For any `IniDocument` $D$, regex-literal `prefix`, and `order` $\in \{\text{"index"}, \text{"file"}\}$, letting $S = \{s \in D.\text{sections}() \mid s \text{ matches } \texttt{new RegExp(\`\textasciicircum\$\{prefix\}(\textbackslash\textbackslash d+)\$\`, order === "file" ? "i" : "")}\}$ (case-sensitive for `order = "index"`, case-insensitive `/i` for `order = "file"`) with $k = |S| > 0$:
+  1. After `D.renumberSections(prefix, order)`, the set of renamed/matching sections is $\{\text{prefix}(b + j) \mid 0 \le j < k\}$ where $b = 1$ if `order="file"` else $\min(1, \min_{s \in S} \text{idx}(s))$.
   2. Simultaneous swaps (e.g., `[KEY2]` and `[KEY1]`) never collide or clobber each other.
 - **Preconditions**: `prefix` contains no RegExp metacharacters; `sections()` deduplicates section names so duplicate headers of the same section rename identically.
 - **Caller Check**: All call sites pass literal prefixes (`"KEY"`, `"IMG"`, `"STYLE"`).
@@ -355,12 +355,12 @@
 - **Location**: `src/tiles.ts:57-62, 66-98, 113-131, 138-152`
 - **Formal Statement**:
   1. `nextTileIndex(doc)` returns $\min\{k \in \mathbb{Z}_{\ge 1} \mid \text{IMG}k \notin \text{doc}\}$.
-  2. Whenever `doc.hasSection("GLOBAL")`, after `updateTileSlice` or `removeTileSlice`, `Number(doc.get("GLOBAL", "TILE_NUM")) === max(0, ...imgIndices)`.
+  2. Whenever `doc.hasSection("GLOBAL")`, `Number(doc.get("GLOBAL", "TILE_NUM")) === max(0, ...imgIndices)` holds after every `updateTileSlice(doc, slice)`, and after `removeTileSlice(doc, idx)` whenever `removeTileSlice` returns `true` (or unconditionally if `TILE_NUM` was already synchronized prior to the call).
   3. $\forall a, b \in \mathbb{R}^2$: `tileRectFromPoints(a, b)` equals `tileRectFromPoints(b, a)` and whenever defined has integer coords with $w, h \ge 1$.
   4. For integer $0 < w \le W, 0 < h \le H$ and finite $\Delta x, \Delta y$, `moveTileRect([x, y, w, h], Δx, Δy, W, H)` satisfies $0 \le x' \le W - w$ and $0 \le y' \le H - h$.
 - **Proof**:
   1. `nextTileIndex` collects all `IMG<n>` indices into `used` and scans `index = 1, 2, ...` stopping at the first missing integer.
-  2. Both `updateTileSlice` (lines 76, 88) and `removeTileSlice` (line 129) invoke `syncTileCount`, which sets `TILE_NUM` to `highestTileIndex(document)` whenever `[GLOBAL]` exists.
+  2. `updateTileSlice` (lines 76, 88) unconditionally invokes `syncTileCount`, and `removeTileSlice` (line 129) invokes `if (removed) syncTileCount(document)`, which sets `TILE_NUM` to `highestTileIndex(document)` whenever `[GLOBAL]` exists (when `removed === false`, no `IMG` section changed, so an already-synchronized `TILE_NUM` remains synchronized).
   3. `Math.min(a.x, b.x)` and `Math.max(a.x, b.x)` are symmetric; `if (right <= left || bottom <= top) return` guarantees integer $w = \text{right} - \text{left} \ge 1, h \ge 1$.
   4. Since $W - w \ge 0$, $\text{clamp}(x + \Delta x, 0, W - w) \in [0, W - w]$, and rounding preserves integer bounds $[0, W - w]$. $\blacksquare$
 
@@ -415,10 +415,11 @@
 ### INV-S01 — History Stack Boundedness & Coalescing Telescoping **[PROVEN]**
 - **Location**: `src/history.ts:7-23`
 - **Formal Statement**:
-  1. After any `trimHistory(stack)` or `pushChange(stack, change, coalesce)`, `stack.length <= 200`.
+  1. After any `trimHistory(stack)`, `stack.length <= 200` unconditionally. After any `pushChange(stack, change, coalesce)`, `stack.length <= 200` holds under the inductive precondition `prior stack.length <= 200` (and unconditionally whenever `coalesce === false` or the coalescing guard does not match, because the coalescing branch at `src/history.ts:15-18` mutates the top entry in place without calling `trimHistory`).
   2. When `pushChange` coalesces $c_1, \dots, c_m$ on the same text path, the single stored entry has `before = c_1.before` and `after = c_m.after` whenever $c_i.\text{after} = c_{i+1}.\text{before}$.
+- **Preconditions**: For (1) across arbitrary `pushChange` calls with `coalesce = true`, the stack must be maintained exclusively through `pushChange`/`trimHistory` (starting from `stack.length <= 200`).
 - **Proof**:
-  1. `trimHistory` (`lines 9-11`) splices `stack.length - 200` elements whenever `stack.length > 200`, establishing `stack.length <= 200`. In `pushChange`, the coalescing branch leaves length unchanged (assuming prior length $\le 200$); the push branch immediately invokes `trimHistory`.
+  1. `trimHistory` (`lines 9-11`) splices `stack.length - 200` elements whenever `stack.length > 200`, establishing `stack.length <= 200` unconditionally. In `pushChange`, the non-coalescing branch pushes one entry and immediately invokes `trimHistory` (yielding `stack.length <= 200`); the coalescing branch (`lines 15-18`) does not change `stack.length`, preserving `stack.length <= 200` from the inductive precondition.
   2. Coalescing triggers only when `previous.path === change.path && previous.after === change.before` (`lines 16-17`), updating only `previous.after = change.after` while leaving `previous.before` intact. By induction, after $m$ contiguous coalesced changes, `entry = { before: c_1.before, after: c_m.after }`. $\blacksquare$
 
 ### INV-S02 — Read-Only Purity of `inspectSkin` **[PROVEN]**

@@ -229,9 +229,9 @@ const cases = [
   ['INV-G08', 'Medium', 'baiduOffsetWriter rejects non-finite offsets', () => {
     const gen = IniDocument.parse('[PANEL]\n')
     const lay = IniDocument.parse('[KEY1]\nFORE_STYLE=1\n')
-    baiduOffsetWriter(gen)(lay, 'KEY1', [[Number.NaN, 0]])
+    baiduOffsetWriter(gen)(lay, 'KEY1', [[Number.NaN, Number.POSITIVE_INFINITY]])
     const pos = gen.get('OFFSET1', 'POS')
-    return { violated: pos === 'NaN,0', expected: 'rejected / ignored', actual: pos }
+    return { violated: pos === 'NaN,Infinity', expected: 'rejected / ignored', actual: pos }
   }],
   ['INV-S05', 'High', 'compactGestureChanges preserves final state across mixed text/bytes edits on same path', () => {
     const record = createGestureHistory()
