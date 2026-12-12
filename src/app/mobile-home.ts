@@ -16,14 +16,35 @@ function releasePreview(node: HTMLCanvasElement | HTMLImageElement | undefined):
 }
 
 export function wireMobileHome(): void {
-  $("#mobile-welcome-current").addEventListener("click", () => {
-    if (appState.archive && !appState.fileOperationRunning) {
-      void import("./recent-actions").then(actions => actions.resumeCurrentDocument())
-    }
-  })
+  for (const selector of ["#mobile-welcome-current", "#desktop-welcome-current"]) {
+    $(selector).addEventListener("click", () => {
+      if (appState.archive && !appState.fileOperationRunning) {
+        void import("./recent-actions").then(actions => actions.resumeCurrentDocument())
+      }
+    })
+  }
+}
+
+export function syncDesktopCurrentCard(): void {
+  const archive = appState.archive
+  const recents = document.querySelector(".welcome-recent:not([data-platform-hidden]) #welcome-recent-grid")
+  const currentPath = appState.currentTemplatePath || (appState.unsavedNew ? "" : appState.currentPath)
+  const listed = currentPath && recents?.querySelector(`[data-recent="${CSS.escape(currentPath)}"]`)
+  const current = listed ? undefined : archive
+  const container = $("#desktop-current-card")
+  container.hidden = !current
+  if (!current) return
+  const name = stripSkinExtension(documentName.textContent ?? "") || "未命名皮肤"
+  const layout = previewLayout.selectedOptions[0]?.textContent?.trim() || ""
+  const saved = dirty.hidden ? "已保存" : "未保存"
+  setText($("#desktop-welcome-current-name"), name)
+  setText($("#desktop-welcome-current-format"), current.format.toUpperCase())
+  setText($("#desktop-welcome-current-meta"), [layout, saved].filter(Boolean).join(" · "))
+  $("#desktop-welcome-current").setAttribute("aria-label", `继续编辑 ${name}`)
 }
 
 export function syncMobileHome(): void {
+  syncDesktopCurrentCard()
   const archive = appState.archive
   const recents = document.querySelector(".welcome-recent:not([data-platform-hidden]) #welcome-recent-grid")
   const currentPath = appState.currentTemplatePath || (appState.unsavedNew ? "" : appState.currentPath)
@@ -32,6 +53,7 @@ export function syncMobileHome(): void {
   const empty = !archive && !recents?.childElementCount
   $("#mobile-home-empty").hidden = !empty
   $(".mobile-supported").hidden = !empty
+  $("#mobile-active-shortcuts").hidden = !current || Boolean(recents?.childElementCount)
   if (empty) {
     const host = $("#mobile-welcome-example-preview")
     if (!host.dataset.preview) {

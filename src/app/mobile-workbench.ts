@@ -48,16 +48,16 @@ function syncWorkbench(): void {
   const loaded = Boolean(appState.archive)
   const resourceMeta = $("#workbench-resources-meta")
   const styleCount = $(".resource-count[data-resource-count='style']")?.textContent || document.querySelector("[data-resource-count='style']")?.textContent || ""
-  resourceMeta.textContent = styleCount ? `${styleCount} 个样式 · 切片与音效` : "样式、图片与音效"
+  resourceMeta.textContent = styleCount ? `${styleCount} 个样式` : "样式 · 图片 · 音效"
   const animationMeta = $("#workbench-animation-meta")
   const animationCount = $("#animation-library .ui-badge")?.textContent?.trim()
   animationMeta.textContent = animationCount ? `${animationCount} 段动效` : "动效与粒子"
   const sourceMeta = $("#workbench-source-meta")
   const sourceName = $("#source-name")?.textContent?.trim()
-  sourceMeta.textContent = sourceName || appState.selectedPath?.split("/").pop() || "当前文件"
+  sourceMeta.textContent = (sourceName || appState.selectedPath || "").split("/").pop() || "查看与编辑"
   const aiMeta = $("#workbench-ai-meta")
   const model = $("#ai-design-model") as HTMLSelectElement | null
-  aiMeta.textContent = model?.value ? "已连接模型" : "对话设计"
+  aiMeta.textContent = model?.value ? "已连接模型" : "对话辅助设计"
   for (const button of mobileWorkbench.querySelectorAll<HTMLButtonElement>("[data-workbench-page]")) {
     const page = button.dataset.workbenchPage
     if (page === "settings") continue

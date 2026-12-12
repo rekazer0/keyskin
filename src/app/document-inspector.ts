@@ -376,7 +376,7 @@ export function populateDocumentInspector(layer?: PreviewLayer): void {
     commitTextChanges([{ path, before, after: document.toString() }])
   }
   const renderEntry = (entry: typeof entries[number]): HTMLElement[] => {
-    const label = translatedConfigLabel(entry.key)
+    const label = entry.section === "PANEL" && entry.key === "SIZE" ? "面板尺寸" : translatedConfigLabel(entry.key)
     if (panelBackground && entry.section === "PANEL" && entry.key === "BACK_STYLE") {
       const path = appState.selectedPath
       const local = resolvePanelBackgroundStyle(document)
@@ -423,7 +423,8 @@ export function populateDocumentInspector(layer?: PreviewLayer): void {
       return [row({ kind: "parts", affixes: pair, values }, (next: string[]) => commit(baiduInspectorTuple(next)))]
     }
     if (numeric && documentRectFields.has(entry.key) && values.length === 4) {
-      return ([["位置", ["X", "Y"], 0], ["尺寸", ["W", "H"], 2]] as const).map(([name, affixes, start]) =>
+      const rectLabels = entry.section === "PANEL" ? ([["显示位置", ["X", "Y"], 0], ["显示尺寸", ["W", "H"], 2]] as const) : ([["位置", ["X", "Y"], 0], ["尺寸", ["W", "H"], 2]] as const)
+      return rectLabels.map(([name, affixes, start]) =>
         row({ kind: "parts", affixes, values: values.slice(start, start + 2) }, (next: string[]) => {
           values.splice(start, 2, ...next)
           commit(baiduInspectorTuple(values))

@@ -10,7 +10,7 @@ import { ask, confirmDeletion } from "./ask"
 import { openActionMenu } from "./context-menu"
 import { cssTimeMs, playPageSlide } from "../motion"
 import { renderBlobPreview, archiveDemoImage, MissingPreviewImageError, renderBuiltInTemplatePreview, releaseArchivePreview, showMissingPreview } from "../template-preview"
-import { syncMobileHome } from "./mobile-home"
+import { syncDesktopCurrentCard, syncMobileHome } from "./mobile-home"
 
 const recentFilesKey = "recent-files"
 
@@ -644,6 +644,7 @@ export function renderRecentFiles(): void {
   }
   renderRecentPage(items)
   if (mobilePortraitQuery.matches && welcomeVisible()) syncMobileHome()
+  else if (welcomeVisible()) syncDesktopCurrentCard()
   // 预览图按路径缓存，这里裁掉已不在列表里的条目并释放它们占用的 blob URL
   const listed = new Set(items.map((item) => item.path))
   for (const [path, cached] of [...recentPreviewCache]) {

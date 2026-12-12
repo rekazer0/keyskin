@@ -21,7 +21,7 @@ import {
   UserRound, Plug, Gamepad2, ShieldCheck, Wrench, PanelsTopLeft, House,
   Italic, Underline, Strikethrough,
   Shirt, Pause, Blend, Scaling, ListVideo, Route, Orbit, Waves, PartyPopper, Rabbit, Repeat, Snail,
-  SkipBack, Rotate3d, ArrowUpRight, Square, ImageOff, SunMoon, SearchX,
+  SkipBack, Rotate3d, ArrowUpRight, Square, ImageOff, SunMoon, SearchX, SwatchBook, Package,
 } from "lucide"
 
 // Exact Lucide names from 属性检查器.pen, read through Pen MCP.
@@ -62,6 +62,7 @@ const icons: Record<string, IconNode> = {
   smile: Smile, laugh: Laugh, "smile-plus": SmilePlus, "layout-template": LayoutTemplate,
   "panel-bottom": PanelBottom, "square-dashed-bottom": SquareDashedBottom,
   "layout-dashboard": LayoutDashboard, "columns-3": Columns3, "table-2": Table2, box: Box,
+  "swatch-book": SwatchBook, package: Package,
   // 源文件树
   folder: Folder, file: File, "flask-conical": FlaskConical, history: History,
   // 工具栏、菜单与状态

@@ -196,7 +196,7 @@ export function updateResourcePage(title: string, count: number, fontCatalog = f
   setText("#resource-page-description", `${total.toLocaleString()} ${folderCount === undefined ? `个${title}` : "张图片"}${kind === "style" ? ` · ${counts.all.toLocaleString()} 个资源` : ""}${count !== total ? ` · 筛出 ${count.toLocaleString()} 项` : ""}`)
   const create = $<HTMLButtonElement>("#resource-create-style")
   create.hidden = false
-  create.lastChild!.textContent = kind === "style" ? (mobileLayoutQuery.matches ? "新建样式" : "新建资源") : kind === "image" ? "上传" : "添加"
+  create.lastChild!.textContent = kind === "style" ? "新建样式" : kind === "image" ? "上传" : "添加"
   create.disabled = !isEditing() || kind === "style" && !canAddStyle()
 }
 

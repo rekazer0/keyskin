@@ -114,7 +114,7 @@ export function wireMobileSettings(): void {
     disclaimerTitle.scrollIntoView({ block: "start" })
   })
   $(".settings-layout").prepend(overview)
-  const subtitle = Object.assign(element("p", "ui-field-note mobile-settings-subtitle"), { textContent: "键设 KeySkin · 键盘皮肤编辑器" })
+  const subtitle = Object.assign(element("p", "ui-field-note mobile-settings-subtitle"), { textContent: "键设 KeySkin · 输入法键盘皮肤编辑器" })
   $("#settings-title").after(subtitle)
   const density = $(".mobile-settings-density")
   const actions = $(".settings-footer-actions")

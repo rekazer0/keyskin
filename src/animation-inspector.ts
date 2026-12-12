@@ -431,7 +431,7 @@ function previewSection(view: AnimationResourceView, item: AnimationListItem): H
 /** The strip under the keyboard canvas on desktop: what is playing, the player and its warnings. */
 function stageContent(view: AnimationResourceView, item: AnimationListItem | undefined): HTMLElement[] {
   if (!item) {
-    return [emptyState("play")]
+    return [emptyState("play", "从左侧选择或新建动画，在此预览播放与调整时间轴")]
   }
   const heading = element("div", "animation-stage-heading")
   const label = element("span", "animation-stage-label")
@@ -485,6 +485,8 @@ export function renderAnimationResource(container: HTMLElement, view: AnimationR
         container.append(section(styles.noun === "目标" ? "触发目标" : "动画样式", links, { className: view.sectionClass }))
       }
       container.append(...view.sections)
+    } else if (!view.listRows?.length) {
+      container.append(emptyState("clapperboard", "选择或新建动画，在此编辑时长、曲线与粒子参数"))
     }
     return
   }

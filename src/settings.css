@@ -39,6 +39,7 @@
 @media (min-width: 761px) {
   :root.macos[data-window-material-kind="glass"][data-window-material="on"] #settings-workspace:not([hidden]) { background: transparent; }
   :root.macos[data-window-material-kind="glass"][data-window-material="on"] #settings-workspace .settings-layout { background: var(--panel); }
+  #settings-workspace .settings-sidebar { background: var(--content); }
 }
 #settings-workspace .settings-sidebar {
   display: flex;
@@ -61,7 +62,7 @@
 /* —— 页面、分组与行 —— */
 #settings-workspace .settings-content { min-width: 0; min-height: 0; padding: var(--space-2xl) clamp(var(--space-lg), 4vw, calc(2 * var(--space-xl))); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
 #settings-workspace :is(.settings-category-header, .settings-page) { max-width: var(--settings-content-width); margin-inline: auto; }
-#settings-workspace .settings-category-header { margin-bottom: var(--space-2xl); }
+#settings-workspace .settings-category-header { padding-bottom: var(--space-lg); margin-bottom: var(--space-xl); border-bottom: 1px solid var(--line-soft); }
 #settings-workspace .settings-category-header h3 { margin: 0; font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); }
 #settings-workspace .settings-category-header p { margin: var(--space-xs) 0 0; color: var(--secondary); }
 #settings-workspace .settings-page:not([hidden]) { display: grid; align-content: start; gap: var(--space-xl); }
@@ -98,11 +99,13 @@
   grid-auto-flow: column;
   grid-auto-columns: var(--settings-theme-card-width);
   gap: var(--space-sm);
-  padding: var(--space-xs);
+  padding: var(--space-xs) var(--space-md) var(--space-sm) var(--space-xs);
   overflow-x: auto;
   overscroll-behavior-inline: contain;
+  scroll-snap-type: x proximity;
   scroll-padding-inline: var(--space-xs);
 }
+.settings-preview-list > * { scroll-snap-align: start; }
 @media (pointer: fine) {
   .settings-preview-list { scrollbar-color: var(--scrollbar-thumb) transparent; }
 }
@@ -353,7 +356,7 @@
   #settings-workspace .settings-about .ui-button { min-height: var(--mobile-control-height); border-radius: var(--radius-full); }
   #settings-workspace[data-mobile-settings="index"] .mobile-settings-subtitle { display: block; margin: var(--space-2xs) 0 0; color: var(--tertiary); font-size: var(--font-size-xs); }
   /* 页面左右边距由 .settings-layout 提供，概览不再重复内边距，标题与卡片左边对齐。 */
-  #settings-workspace[data-mobile-settings="index"] .mobile-settings-overview { display: flex; flex: 1; flex-direction: column; gap: var(--space-lg); overflow-y: auto; padding: var(--space-md) 0 var(--space-lg); overscroll-behavior: contain; }
+  #settings-workspace[data-mobile-settings="index"] .mobile-settings-overview { display: flex; flex: 1; flex-direction: column; gap: var(--space-lg); overflow-y: auto; padding: var(--space-md) 0 var(--_mobile-page-bottom, var(--space-lg)); overscroll-behavior: contain; }
   .mobile-settings-group { flex: none; display: grid; gap: var(--space-sm); }
   .mobile-settings-group > h3 { display: flex; align-items: center; gap: var(--space-xs); margin: 0; padding-inline: var(--space-xs); color: var(--secondary); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); }
   .mobile-settings-group > h3 > .ui-icon { width: var(--icon-size-sm); height: var(--icon-size-sm); color: var(--tertiary); }
@@ -406,7 +409,7 @@
   :root[data-mobile-page="settings"] main > :not(#settings-workspace) { display: none; }
   :root[data-mobile-page="settings"] #settings-workspace { position: absolute; inset: 0; display: flex; flex: 1; flex-direction: column; height: var(--viewport-height); }
   :root[data-mobile-page="settings"] body.app-window main { height: var(--viewport-height); }
-  :root[data-mobile-page="settings"] .settings-header { min-height: var(--titlebar-height); padding: calc(var(--safe-area-top) + var(--space-md)) var(--mobile-page-right) var(--space-sm) var(--mobile-page-left); }
+  :root[data-mobile-page="settings"] .settings-header { min-height: var(--titlebar-height); padding: calc(var(--safe-area-top) + var(--space-md)) var(--mobile-page-right) var(--space-md) var(--mobile-page-left); border-bottom: 1px solid var(--line-soft); background: var(--panel); }
   :root[data-mobile-page="settings"] .settings-header h2 { font-size: var(--font-size-page); }
   :root[data-mobile-page="settings"] .settings-layout { flex: 1; min-height: 0; display: block; overflow-y: auto; padding: 0 var(--mobile-page-right) var(--_mobile-page-bottom) var(--mobile-page-left); }
   :root[data-mobile-page="settings"] .settings-sidebar { display: none; }
@@ -415,13 +418,13 @@
   :root[data-mobile-page="settings"] .settings-group { padding: var(--space-sm) 0; border: 0; }
   :root[data-mobile-page="settings"] .settings-row { min-height: var(--mobile-control-height); }
   :root[data-mobile-page="settings"] .settings-footer { display: none; }
-  :root[data-mobile-page="settings"] .mobile-settings-overview { display: grid; gap: var(--space-lg); }
+  :root[data-mobile-page="settings"] .mobile-settings-overview { display: grid; gap: var(--space-md); }
   :root[data-mobile-page="settings"] .mobile-settings-group { display: grid; gap: var(--space-sm); }
   :root[data-mobile-page="settings"] .mobile-settings-group > h3 { display: flex; align-items: center; gap: var(--space-xs); margin: 0; padding-inline: var(--space-xs); color: var(--secondary); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); }
-  :root[data-mobile-page="settings"] .mobile-settings-group > h3 .ui-icon { width: var(--icon-size-sm); height: var(--icon-size-sm); color: var(--tertiary); }
+  :root[data-mobile-page="settings"] .mobile-settings-group > h3 .ui-icon { width: var(--icon-size-sm); height: var(--icon-size-sm); color: var(--accent); }
   :root[data-mobile-page="settings"] .mobile-settings-rows { display: grid; overflow: hidden; border: 1px solid var(--line); border-color: var(--mobile-control-border); border-radius: var(--radius-xl); background: var(--panel); box-shadow: none; }
   :root[data-mobile-page="settings"] #settings-workspace .mobile-settings-rows > .settings-row,
-  :root[data-mobile-page="settings"] #settings-workspace .mobile-settings-rows > .ui-list-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); min-height: var(--mobile-primary-height); padding: var(--space-xs) var(--space-lg); margin: 0; border: 0; border-bottom: 1px solid var(--line-soft); border-radius: 0; background: transparent; font-size: var(--font-size-sm); }
+  :root[data-mobile-page="settings"] #settings-workspace .mobile-settings-rows > .ui-list-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); min-height: calc(var(--mobile-control-height) + var(--space-xs)); padding: var(--space-xs) var(--space-lg); margin: 0; border: 0; border-bottom: 1px solid var(--line-soft); border-radius: 0; background: transparent; font-size: var(--font-size-sm); }
   :root[data-mobile-page="settings"] .mobile-settings-rows > .settings-row > span { display: grid; gap: var(--space-2xs); min-width: 0; }
   :root[data-mobile-page="settings"] .mobile-settings-rows > .settings-row > :is(.ui-input, .ui-segmented, .ui-switch, .settings-range, .ui-color) { flex: none; }
   :root[data-mobile-page="settings"] .mobile-settings-rows > :last-child { border-bottom: 0; }

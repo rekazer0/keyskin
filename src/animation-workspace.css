@@ -29,6 +29,36 @@
 .animation-workspace .animation-stage-resize-handle[aria-busy="true"] { background: var(--accent); }
 .animation-workspace .animation-stage-resize-handle:focus-visible { background: var(--accent); }
 .animation-workspace .animation-stage { display: flex; flex-direction: column; grid-row: 3; gap: var(--space-sm); min-height: 0; padding: var(--space-md) var(--space-lg); overflow: auto; box-sizing: border-box; position: relative; border-top: 1px solid transparent; background: var(--panel); }
+.animation-workspace .animation-stage > .ui-empty:only-child { flex: 1; justify-content: center; gap: var(--space-sm); }
+.animation-workspace .animation-stage > .ui-empty:only-child > .ui-icon {
+  box-sizing: border-box;
+  width: var(--workspace-navigation-button-size);
+  height: var(--workspace-navigation-button-size);
+  padding: var(--space-sm);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-lg);
+  background: var(--content);
+  color: var(--accent);
+}
+.animation-workspace #document-fields-group:has(> #document-fields > .ui-empty:only-child),
+.animation-workspace #document-fields:has(> .ui-empty:only-child) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  min-height: calc(var(--control-height-lg) * 8);
+}
+.animation-workspace #document-fields > .ui-empty:only-child { gap: var(--space-sm); padding: var(--space-2xl) var(--space-lg); }
+.animation-workspace #document-fields > .ui-empty:only-child > .ui-icon {
+  box-sizing: border-box;
+  width: calc(var(--control-height-lg) + var(--space-lg));
+  height: calc(var(--control-height-lg) + var(--space-lg));
+  padding: var(--space-md);
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
+  border-radius: var(--radius-lg);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
 /* 「最近打开」回到启动页时不关闭皮肤，播放条跟着画布一起收起 */
 body:has(.canvas-wrap.empty) :is(.animation-stage, .animation-stage-resize-handle) { display: none; }
 /* 标题行：动画名称、类型与当前播放时间。 */

@@ -7,7 +7,7 @@ import { ask } from "./ask"
 import { hydrateIcons } from "../icons"
 import { hydrateShortcuts } from "../dom-element"
 import { loadEditor, editorReady } from "./editor-loader"
-import { syncMobileHome, wireMobileHome } from "./mobile-home"
+import { syncDesktopCurrentCard, syncMobileHome, wireMobileHome } from "./mobile-home"
 import { renderRecentFiles, wireRecentPage } from "./recent-files"
 import { isSupportedSkinPath } from "./skin-path"
 import { wireAppTheme } from "./app-theme"
@@ -74,10 +74,10 @@ export function wireFileHome(): void {
     const [editor, bytes] = await Promise.all([loadEditor(), loadBuiltInProjectTemplate(id)])
     await editor.createProject(id, bytes)
   }))
-  for (const button of welcome.querySelectorAll<HTMLElement>("#mobile-welcome-new, #mobile-empty-new, #mobile-welcome-example")) {
+  for (const button of welcome.querySelectorAll<HTMLElement>("#mobile-welcome-new, #mobile-empty-new, #mobile-active-new, #mobile-welcome-example")) {
     button.addEventListener("click", () => newButton.click())
   }
-  for (const button of welcome.querySelectorAll<HTMLElement>("#mobile-welcome-open, #mobile-empty-open, #welcome-recent-open")) {
+  for (const button of welcome.querySelectorAll<HTMLElement>("#mobile-welcome-open, #mobile-empty-open, #mobile-active-open, #welcome-recent-open")) {
     button.addEventListener("click", () => openButton.click())
   }
   openButton.addEventListener("click", () => {
@@ -161,6 +161,7 @@ export function wireFileHome(): void {
       button.ariaCurrent = target === mobileCurrent ? "page" : null
     }
     if (settingsWorkspace.hidden && mobilePortraitQuery.matches) syncMobileHome()
+    else if (settingsWorkspace.hidden) syncDesktopCurrentCard()
   }
   $(".welcome-recent").toggleAttribute("data-platform-hidden", !nativeSettings)
   wireMobileHome()

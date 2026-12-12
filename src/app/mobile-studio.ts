@@ -88,10 +88,14 @@ async function openAnimation(): Promise<void> {
   const entry = entries.find(button => button.dataset.path === appState.selectedPath) ?? entries[0]
   await openAnimationWorkspace(entry)
   if (appState.animationDesignMode === "all") return
+  const properties = inspectorTabs.querySelector<HTMLButtonElement>('[data-inspector-tab="properties"]')
+  if (properties && properties.getAttribute("aria-selected") !== "true") properties.click()
   setMobilePane("inspector")
+  quickInspector.scrollTop = 0
   window.setTimeout(() => {
     const rail = [...document.querySelectorAll<HTMLButtonElement>("#mobile-inspector-groups > button")]
-    rail.find(button => /动效|动画/.test(button.textContent ?? ""))?.click()
+    const target = rail.find(button => /动效|动画/.test(button.textContent ?? ""))
+    if (target && target.getAttribute("aria-pressed") !== "true") target.click()
   }, 160)
 }
 
@@ -272,15 +276,15 @@ export function wireMobileStudio(): void {
       appState.mobileStandaloneAi = false
       if (dockedSourceVisible()) inspectorSourceToggle.click()
       else if (dockedAiVisible()) inspectorTabs.querySelector<HTMLButtonElement>('[data-inspector-tab="properties"]')?.click()
-      else if (page !== "edit") goEdit()
+      else if (page !== "edit" && page !== "animation") goEdit()
     } else if (target === "ai") {
       if (dockedAiVisible() || page === "ai") return
-      if (page === "edit") openAi(false)
+      if (page === "edit" || page === "animation") openAi(false)
       else openPage("ai")
     } else if (target === "source") {
       if (dockedSourceVisible() || page === "source") return
       appState.mobileStandaloneAi = false
-      if (page === "edit") {
+      if (page === "edit" || page === "animation") {
         if (!inspectorSourceToggle.hidden) inspectorSourceToggle.click()
         else {
           const button = inspectorTabs.querySelector<HTMLButtonElement>('[data-inspector-tab="source"]')
@@ -330,7 +334,9 @@ export function wireMobileStudio(): void {
     }
     const root = document.documentElement
     if (root.dataset.mobilePage !== page) root.dataset.mobilePage = page
-    const view = page === "edit" && dockedSource ? "source" : page === "edit" && dockedAi ? "ai" : page
+    const view = (page === "edit" || page === "animation") && dockedSource ? "source"
+      : (page === "edit" || page === "animation") && dockedAi ? "ai"
+      : page === "animation" ? "edit" : page
     for (const tab of tabs) {
       const selected = String(tab.dataset.mobileEditorPage === view)
       if (tab.ariaPressed !== selected) tab.ariaPressed = selected

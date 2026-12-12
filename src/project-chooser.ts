@@ -14,7 +14,12 @@ export function initializeProjectChooser(form: HTMLFormElement): void {
   header.className = "ui-dialog-header"
   const title = element("div")
   const count = element("span", "project-template-count")
-  title.append(heading, count, Object.assign(element("p"), { textContent: "社区模板仅供技术交流，请勿商用；如有侵权，请联系作者下架。" }))
+  title.append(
+    heading,
+    count,
+    Object.assign(element("p"), { textContent: "单击任意模板即可创建并开始编辑；社区模板仅供技术交流，请勿商用，如有侵权请联系作者下架。" }),
+    Object.assign(element("p", "mobile-project-chooser-subtitle"), { textContent: "点选模板作为起点，创建后可自由编辑" }),
+  )
   header.replaceChildren(title)
 
   const body = element("div", "ui-dialog-body project-chooser-body")

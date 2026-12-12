@@ -209,8 +209,10 @@ function updateSourceContext(): void {
   const variant = palm ? palm[0] === "night" ? "dark" : palm[0] === "default" ? "light" : undefined
     : /^(light|dark)\//.exec(path ?? "")?.[1]
   const themeLabel = variant === "dark" ? "深色" : variant === "light" ? "浅色" : ""
+  const fileName = path?.split("/").pop() ?? ""
   const detail = image ? "图片参数" : selectedPath === layoutPath
-    ? [...previewLayout.options].find(option => option.value === selectedPath)?.textContent ?? "" : ""
+    ? [...previewLayout.options].find(option => option.value === selectedPath)?.textContent ?? fileName
+    : fileName
   sourceContext.textContent = [themeLabel, detail].filter(Boolean).join(" · ")
 }
 
