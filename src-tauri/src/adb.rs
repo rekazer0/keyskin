@@ -44,10 +44,7 @@ fn is_expected_adb_filename(name: &str) -> bool {
 
 fn validate_adb_executable(raw: &str) -> Result<(), String> {
     let executable = raw.trim();
-    if executable.is_empty()
-        || executable.starts_with('-')
-        || raw.chars().any(char::is_control)
-    {
+    if executable.is_empty() || executable.starts_with('-') || raw.chars().any(char::is_control) {
         return Err("请在设置中填写 ADB 可执行文件路径".into());
     }
     if is_bare_adb_name(executable) {
@@ -1664,7 +1661,13 @@ mod tests {
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
         assert!(run_adb_input(
             executable.to_str().unwrap(),
-            &["-s", "dev", "shell", "cat", "/data/local/tmp/keyskin-window.xml"],
+            &[
+                "-s",
+                "dev",
+                "shell",
+                "cat",
+                "/data/local/tmp/keyskin-window.xml"
+            ],
             None,
             Duration::from_secs(5),
             None

@@ -261,7 +261,9 @@ test('INV-P11 [FIXED]: normalizeArchive bounds-checks oversized/truncated ZIP64 
 test('INV-P12 [FIXED]: unpackArchiveSync and indexSkinFiles reject CRC-32 corrupted payloads', () => {
   const bytes = zipSync({ 'Info.txt': strToU8('Name=Ok\n'), 'res/a.txt': strToU8('hello') }, { level: 0 })
   const corrupted = bytes.slice()
-  corrupted[strFromU8(corrupted).indexOf('hello')] = 0x58 // 'X' without updating CRC32
+  const payloadOffset = Buffer.from(corrupted).indexOf('hello')
+  assert.ok(payloadOffset >= 0)
+  corrupted[payloadOffset] = 0x58 // 'X' without updating CRC32
   assert.throws(() => SkinArchive.open(corrupted), /CRC-32/)
   const indexed = indexSkinFiles(corrupted)
   assert.ok(indexed)

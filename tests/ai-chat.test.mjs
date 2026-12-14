@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import ts from 'typescript'
 import vm from 'node:vm'
 import { readFileSync } from 'node:fs'
+import { aiChatAuxiliaryStyle } from '../src/ai-chat-styles.ts'
 
 const source = readFileSync(new URL('../src/ai-chat.ts', import.meta.url), 'utf8')
   .replace(/^import .*$/gm, '').replace('export async function connectAiChat', 'async function connectAiChat')
@@ -11,6 +12,7 @@ const frames = []
 const runFrames = () => frames.splice(0).forEach(callback => callback())
 async function setup(run) {
   const context = vm.createContext({
+    aiChatAuxiliaryStyle,
     iconMarkup: (name) => `<svg data-icon="${name}"></svg>`,
     requestAnimationFrame: callback => frames.push(callback), cancelAnimationFrame: () => {},
     exports: {}, AbortController, DOMException,
@@ -152,6 +154,7 @@ test('finishRun cancels pending thinking animation frames and ignores stale repa
   const cancelled = []
   const localFrames = []
   const context = vm.createContext({
+    aiChatAuxiliaryStyle,
     iconMarkup: (name) => `<svg data-icon="${name}"></svg>`,
     requestAnimationFrame: (cb) => { localFrames.push(cb); return localFrames.length },
     cancelAnimationFrame: (id) => cancelled.push(id),

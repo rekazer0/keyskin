@@ -553,9 +553,7 @@ fn authorize_write_path(app: &tauri::AppHandle, raw: &str) -> Result<PathBuf, St
     {
         return Err("无效的文件路径".into());
     }
-    let parent = path
-        .parent()
-        .ok_or_else(|| "无效的文件路径".to_string())?;
+    let parent = path.parent().ok_or_else(|| "无效的文件路径".to_string())?;
     let file_name = path
         .file_name()
         .ok_or_else(|| "无效的文件路径".to_string())?;
@@ -650,10 +648,7 @@ fn ensure_default_source_root(app: &tauri::AppHandle) -> Result<PathBuf, String>
     fs::canonicalize(directory).map_err(|error| error.to_string())
 }
 
-fn authorized_source_root(
-    app: &tauri::AppHandle,
-    path: Option<String>,
-) -> Result<PathBuf, String> {
+fn authorized_source_root(app: &tauri::AppHandle, path: Option<String>) -> Result<PathBuf, String> {
     match path.filter(|value| !value.trim().is_empty()) {
         Some(value) => authorize_source_directory(app, &value),
         None => ensure_default_source_root(app),
@@ -812,9 +807,7 @@ fn read_source_files_bounded(
             let entry = entry.map_err(|error| error.to_string())?;
             let path = entry.path();
             let name = entry.file_name();
-            if directory == root
-                && (is_reserved_source_name(&name) || name == ".DS_Store")
-            {
+            if directory == root && (is_reserved_source_name(&name) || name == ".DS_Store") {
                 continue;
             }
             let file_type = entry.file_type().map_err(|error| error.to_string())?;
@@ -1363,10 +1356,7 @@ fn start_source_observer(
 }
 
 #[tauri::command]
-fn stop_source_observer(
-    window: tauri::WebviewWindow,
-    app: tauri::AppHandle,
-) -> Result<(), String> {
+fn stop_source_observer(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<(), String> {
     ensure_main_window(&window)?;
     #[cfg(target_os = "android")]
     return tauri_plugin_native_share::stop_source_observer(&app);
@@ -1410,7 +1400,11 @@ fn read_regular_file_capped(path: &Path, limit: u64, limit_err: &str) -> Result<
 
 #[cfg(test)]
 fn read_file_bytes(path: &str) -> Result<Vec<u8>, String> {
-    read_regular_file_capped(Path::new(path), MAX_ARCHIVE_BYTES, "skin file exceeds 64 MB")
+    read_regular_file_capped(
+        Path::new(path),
+        MAX_ARCHIVE_BYTES,
+        "skin file exceeds 64 MB",
+    )
 }
 
 /// 皮肤动辄十几 MB：必须走二进制 IPC，把 `Vec<u8>` 序列化成 JSON 数字数组会额外产生
@@ -2911,8 +2905,7 @@ mod tests {
             configuration.provider = "zhipu-ai".into();
             configuration.api_key = key.into();
             configuration.model = model.into();
-            let result =
-                tauri::async_runtime::block_on(test_model_connection_inner(configuration));
+            let result = tauri::async_runtime::block_on(test_model_connection_inner(configuration));
             assert!(result.err().expect("must fail").contains(expected));
         }
     }
@@ -3378,8 +3371,9 @@ mod tests {
 
     #[test]
     fn default_source_root_is_not_blocked_when_app_config_equals_app_data() {
-        let shared =
-            std::path::PathBuf::from("/Users/test/Library/Application Support/io.github.rekazer0.keyskin");
+        let shared = std::path::PathBuf::from(
+            "/Users/test/Library/Application Support/io.github.rekazer0.keyskin",
+        );
         let default_source = shared.join("skin-sources");
         let workspace = default_source.join("my-skin");
         let secret = shared.join("model-config.json");
@@ -3408,7 +3402,8 @@ mod tests {
 
     #[test]
     fn persisted_source_roots_preserve_history_and_legacy_single_format() {
-        let root = std::env::temp_dir().join(format!("keyskin-persisted-roots-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("keyskin-persisted-roots-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).expect("create temp root");
         let config = root.join("source-directory.json");
@@ -3418,8 +3413,11 @@ mod tests {
         fs::create_dir_all(&dir_b).unwrap();
 
         // 兼容旧版单字符串格式
-        fs::write(&config, serde_json::to_vec(&Some(dir_a.to_string_lossy().into_owned())).unwrap())
-            .unwrap();
+        fs::write(
+            &config,
+            serde_json::to_vec(&Some(dir_a.to_string_lossy().into_owned())).unwrap(),
+        )
+        .unwrap();
         assert_eq!(
             super::read_persisted_source_root_entries(&config),
             vec![dir_a.to_string_lossy().into_owned()]

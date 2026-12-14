@@ -786,7 +786,10 @@ mod tests {
         assert!(response.contains("Content-Security-Policy: default-src 'none'\r\n"));
         assert!(!response.contains("<script>"));
         assert!(response.contains("&lt;script&gt;alert(&#39;x&amp;&quot;y&#39;)&lt;/script&gt;"));
-        assert_eq!(escape_html("a<b&c>d\"e'f"), "a&lt;b&amp;c&gt;d&quot;e&#39;f");
+        assert_eq!(
+            escape_html("a<b&c>d\"e'f"),
+            "a&lt;b&amp;c&gt;d&quot;e&#39;f"
+        );
     }
 
     static TEST_LOGIN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());

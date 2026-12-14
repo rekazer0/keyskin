@@ -155,10 +155,9 @@ pub async fn start_resource_drag(
     bytes: Vec<u8>,
 ) -> Result<(), String> {
     super::ensure_main_window(&window)?;
-    let (files, path) =
-        tauri::async_runtime::spawn_blocking(move || drag_file(&name, &bytes))
-            .await
-            .map_err(|error| error.to_string())??;
+    let (files, path) = tauri::async_runtime::spawn_blocking(move || drag_file(&name, &bytes))
+        .await
+        .map_err(|error| error.to_string())??;
     let (sender, mut receiver) = tauri::async_runtime::channel(1);
     let target = window.clone();
     window
