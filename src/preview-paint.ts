@@ -303,8 +303,17 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     else panelOverlaySprites.push(sprite)
   }
   const sequences = !capture && !layered && !material ? self.animationVisuals ?? [] : []
-  const underlaySequences = sequences.filter((item) => item.underlay)
-  const overlaySequences = sequences.filter((item) => !item.underlay)
+  const backSequences = new Map<string, Visual[]>()
+  const foreSequences = new Map<string, Visual[]>()
+  const underlaySequences: typeof sequences = []
+  const overlaySequences: typeof sequences = []
+  for (const seq of sequences) {
+    const kind = seq.layer ?? (seq.underlay ? "back" : "overlay")
+    if (kind === "back") backSequences.set(seq.key.section, [...(backSequences.get(seq.key.section) ?? []), seq.visual])
+    else if (kind === "fore") foreSequences.set(seq.key.section, [...(foreSequences.get(seq.key.section) ?? []), seq.visual])
+    else if (kind === "underlay") underlaySequences.push(seq)
+    else overlaySequences.push(seq)
+  }
   const animatedBackgrounds = new Map<string, SceneSprite>()
   if (!capture && !layered && !material && self.legacyClipStates.length) {
     for (const state of self.legacyClipStates) {
@@ -391,15 +400,28 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     const hasBack = Boolean(back?.image || back?.borderColor || back?.color && !isTransparentColor(back.color))
     const fallbackText = previewFallbackText(key, hasForeground)
     const animation = animatedBackgrounds.get(key.section)
-    if ((only === undefined || only === 0) && (animation || shouldDrawItemBackground(key, self.panelStyle, self.panelWidth, self.panelHeight)) && (!layer || hasBack)) {
+    const keyBackSequences = !layer ? backSequences.get(key.section) : undefined
+    const keyForeSequences = !layer ? foreSequences.get(key.section) : undefined
+    if ((only === undefined || only === 0) && (animation || keyBackSequences?.length || shouldDrawItemBackground(key, self.panelStyle, self.panelWidth, self.panelHeight)) && (!layer || hasBack)) {
       captureImage(back, area)
       const context = part(0, area, !hasBack)
       if (animation) drawSprite(context, animation)
       else withMotion(context, area, backMotion, () => {
         drawKeyImage(context, back, area, 0)
+        if (keyBackSequences) {
+          for (const seqVisual of keyBackSequences) drawVisual(context, seqVisual, area, true)
+        }
       })
     } else if (!material && layer && key.editable && !hasForeground && !fallbackText && only === undefined) part(0, undefined, true)
     if (only === 0) return
+    if (keyForeSequences?.length) {
+      const context = part(1)
+      withMotion(context, area, foreMotion(), () => {
+        for (const seqVisual of keyForeSequences) drawVisual(context, seqVisual, area, true)
+      })
+      if (flat && !layer) strokeSelection(self, flat, key, scene)
+      return
+    }
     const paintForegroundText = (slot: number) => {
       if (material && !material.includeText || only !== undefined && only !== slot + 1) return
       const styleText = styleTexts[slot]
@@ -564,12 +586,24 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   focus?.sections.clear()
   paintPanel(context)
   if (focusContext && focusSlot === undefined) paintPanel(focusContext)
+  const drawFittedSequence = (visual: Visual, rect: Rect) => {
+    const [, , sw = rect.width, sh = rect.height] = visual.source ?? []
+    const scale = Math.min(1, rect.width / Math.max(1, sw), rect.height / Math.max(1, sh))
+    const width = sw * scale
+    const height = sh * scale
+    drawVisual(context, visual, {
+      x: rect.x + (rect.width - width) / 2,
+      y: rect.y + (rect.height - height) / 2,
+      width,
+      height,
+    }, true)
+  }
   if (underlaySprites.length || underlaySequences.length) {
     context.save()
     context.beginPath()
     context.rect(0, 0, self.panelWidth, self.surfaceHeight)
     context.clip()
-    for (const seq of underlaySequences) drawVisual(context, seq.visual, seq.key.rect, false)
+    for (const seq of underlaySequences) drawFittedSequence(seq.visual, seq.key.rect)
     for (const sprite of underlaySprites) drawSprite(context, sprite)
     context.restore()
   }
@@ -656,7 +690,7 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   }
 
   for (const seq of overlaySequences) {
-    drawVisual(context, seq.visual, seq.key.rect, false)
+    drawFittedSequence(seq.visual, seq.key.rect)
   }
 
   paintToolbar?.(context)

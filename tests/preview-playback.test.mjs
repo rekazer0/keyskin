@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { Preview } from '../src/preview.ts'
 import { IniDocument } from '../src/ini.ts'
 import { keyAnimationStyles, previewItems } from '../src/preview-items.ts'
-import { legacyParticleFrames, parseLegacyAnimation, parseLegacyParticleEmitter } from '../src/preview-animation.ts'
+import { bdaEffectDuration, bdaTransforms, legacyParticleFrames, parseLegacyAnimation, parseLegacyParticleEmitter } from '../src/preview-animation.ts'
 import { playAnimation } from '../src/preview-playback.ts'
 import { pointerDown, pointerUp } from '../src/preview-pointer.ts'
 
@@ -368,4 +368,54 @@ test('re-pressing a key clears its active GIF clip immediately and drops stale s
   pending.get(4).resolve('revived')
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.equal(preview.legacyClipStates.length, 0)
+})
+
+test('BDA sequential group animations sum child durations, play in order, and preserve pivot', () => {
+  const effects = new Map([
+    ['scale:down', { kind: 'scale', key: 'down', repeatCount: 1, repeatMode: 0, delay: 0, removeOnFinish: true, duration: 130, interpolation: 0, from: [[100, 100], [100, 100]], to: [[90, 90], [90, 90]], relative: true, pivot: [50, 50] }],
+    ['scale:up', { kind: 'scale', key: 'up', repeatCount: 1, repeatMode: 0, delay: 0, removeOnFinish: true, duration: 130, interpolation: 0, from: [[90, 90], [90, 90]], to: [[100, 100], [100, 100]], relative: true, pivot: [50, 50] }],
+    ['group:bounce', { kind: 'group', key: 'bounce', buildMode: 1, repeatCount: 1, repeatMode: 0, removeOnFinish: false, delay: 0, items: [{ kind: 'scale', key: 'down' }, { kind: 'scale', key: 'up' }] }],
+  ])
+  const animation = {
+    targets: ['KEY_Q'],
+    sequences: new Map(),
+    effects,
+    bindings: new Map(),
+    targetBindings: new Map([['KEY_Q', [{ kind: 'group', key: 'bounce', scope: 1, event: 1, isolated: false }]]]),
+  }
+  assert.equal(bdaEffectDuration(effects.get('group:bounce'), animation), 260)
+  const start = bdaTransforms(animation, keys[0], 0, 'back')
+  const midDown = bdaTransforms(animation, keys[0], 65, 'back')
+  const peak = bdaTransforms(animation, keys[0], 130, 'back')
+  const midUp = bdaTransforms(animation, keys[0], 195, 'back')
+  const end = bdaTransforms(animation, keys[0], 260, 'back')
+  assert.deepEqual(start.scale, [1, 1])
+  assert.deepEqual(midDown.scale, [0.95, 0.95])
+  assert.deepEqual(peak.scale, [0.9, 0.9])
+  assert.deepEqual(midUp.scale, [0.95, 0.95])
+  assert.deepEqual(end.scale, [1, 1])
+  assert.deepEqual(peak.pivot, [0.5, 0.5])
+
+  // removeOnFinish=false holds finished scale across a delayed alpha child and is replaced (not multiplied) by a later scale child
+  const holdEffects = new Map([
+    ['scale:shrink', { kind: 'scale', key: 'shrink', repeatCount: 1, repeatMode: 0, delay: 0, removeOnFinish: false, duration: 100, interpolation: 0, from: [[100, 100], [100, 100]], to: [[80, 80], [80, 80]], relative: true, pivot: [0, 0] }],
+    ['alpha:fade', { kind: 'alpha', key: 'fade', repeatCount: 1, repeatMode: 0, delay: 40, removeOnFinish: false, duration: 100, interpolation: 0, from: [[255, 255], [255, 255]], to: [[0, 0], [0, 0]], relative: false }],
+    ['scale:grow', { kind: 'scale', key: 'grow', repeatCount: 1, repeatMode: 0, delay: 0, removeOnFinish: false, duration: 100, interpolation: 0, from: [[80, 80], [80, 80]], to: [[100, 100], [100, 100]], relative: true }],
+    ['group:seq', { kind: 'group', key: 'seq', buildMode: 1, repeatCount: 1, repeatMode: 0, removeOnFinish: false, delay: 0, items: [{ kind: 'scale', key: 'shrink' }, { kind: 'alpha', key: 'fade' }, { kind: 'scale', key: 'grow' }] }],
+  ])
+  const holdAnim = {
+    targets: ['KEY_Q'],
+    sequences: new Map(),
+    effects: holdEffects,
+    bindings: new Map(),
+    targetBindings: new Map([['KEY_Q', [{ kind: 'group', key: 'seq', scope: 1, event: 1, isolated: false }]]]),
+  }
+  const duringDelay = bdaTransforms(holdAnim, keys[0], 120, 'back')
+  assert.deepEqual(duringDelay.scale, [0.8, 0.8])
+  assert.deepEqual(duringDelay.pivot, [0, 0])
+  assert.equal(duringDelay.opacity, undefined)
+  const duringGrow = bdaTransforms(holdAnim, keys[0], 290, 'back')
+  assert.deepEqual(duringGrow.scale, [0.9, 0.9])
+  assert.equal(duringGrow.pivot, undefined)
+  assert.equal(duringGrow.opacity, 0)
 })

@@ -133,3 +133,27 @@ test('图标自带 VIEW_RECT 时仍画出 gen.ini 的候选栏，其它工具栏
     ['SWITCH', 'CAND', 'MORE', 'LIST', 'PANEL', 'ICON1'],
   )
 })
+
+test('键盘面板里的空 [CAND] 不继承 gen.ini 的候选栏矩形，而带 [PANEL] 的工具栏仍保留候选栏', () => {
+  const general = IniDocument.parse('[CAND]\nVIEW_RECT=0,0,1080,102\n')
+  const py9 = IniDocument.parse([
+    '[CAND]', 'BACK_STYLE=1009884',
+    '[PANEL]', 'KEY_NUM=1',
+    '[KEY2]', 'VIEW_RECT=426,16,230,147', 'CENTER=b',
+  ].join('\n'))
+  const items = previewItems(py9, 1080, 641, general)
+  assert.equal(items.some((item) => item.section === 'CAND'), false)
+  assert.equal(items.length, 1)
+  assert.equal(items[0].section, 'KEY2')
+
+  const panelToolbar = IniDocument.parse([
+    '[PANEL]', 'SIZE=1080,102', 'BACK_STYLE=4',
+    '[CAND]',
+    '[ICON1]', 'VIEW_RECT=0,0,150,102', 'KEY=F31',
+  ].join('\n'))
+  const toolbarItems = previewItems(panelToolbar, 1080, 102, general)
+  assert.ok(toolbarItems.some((item) => item.section === 'CAND'), '不含按键的工具栏仍应继承 gen.ini 候选栏')
+
+  const emptyKeyboard = IniDocument.parse('[PANEL]\nKEY_NUM=1\n[CAND]\n[KEY1]\nCENTER=a\n')
+  assert.equal(previewItems(emptyKeyboard, 1080, 641, general).some((item) => item.section === 'CAND'), false)
+})

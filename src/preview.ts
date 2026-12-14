@@ -117,8 +117,8 @@ export class Preview {
   skinState?: number
   private persistentOnly = false
   animation?: BdaAnimation
-  animationVisuals: Array<{ key: PreviewItem; visual: Visual; underlay: boolean }> = []
-  get animationVisual(): { key: PreviewItem; visual: Visual; underlay: boolean } | undefined { return this.animationVisuals[0] }
+  animationVisuals: Array<{ key: PreviewItem; visual: Visual; underlay: boolean; layer?: "back" | "fore" | "underlay" | "overlay" }> = []
+  get animationVisual(): { key: PreviewItem; visual: Visual; underlay: boolean; layer?: "back" | "fore" | "underlay" | "overlay" } | undefined { return this.animationVisuals[0] }
   openingSprites?: import("./native-motion.ts").SceneSprite[]
   animationTimers: number[] = []
   animationPlayback = 0

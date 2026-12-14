@@ -560,6 +560,7 @@ export function previewItems(
     }
   }
   // A CAND VIEW_RECT and ICON POS/SIZE can coexist in the same file.
+  const isKeyboardPanel = [...allSections].some((section) => /^KEY\d+$/i.test(section)) || Number(document.get("PANEL", "KEY_NUM")) > 0
   const sections: string[] = []
   if (real.length) {
     for (const section of allSections) {
@@ -567,6 +568,7 @@ export function previewItems(
     }
   } else {
     for (const section of allSections) {
+      if (isKeyboardPanel && section === "CAND") continue
       if (/^(CAND|SWITCH|PANEL|LIST|MORE|ICON\d+)$/.test(section)) sections.push(section)
     }
   }
@@ -574,9 +576,10 @@ export function previewItems(
   // 未写候选栏区域时，从两侧图标估算可用宽度。gen.ini 的 VIEW_RECT 就是栏的矩形。
   let leftIconWidth = 0, rightIconWidth = 0
   const inheritedBar = parseRect(defaults?.get("CAND", "VIEW_RECT"))
-  // real 里已有带 VIEW_RECT 的图标时，没有自己区域的 CAND 不会进入 sections，仍要补上 gen.ini 的栏。
+  // real 里已有带 VIEW_RECT 的图标时，没有自己区域的 CAND 不会进入 sections，仍要补上 gen.ini 的栏；
+  // 键盘面板自带的 [CAND] 只放候选样式，候选栏已在上方独立渲染，不能叠回键盘画布顶行。
   const candMissing = Boolean(
-    inheritedBar && allSections.has("CAND") &&
+    !isKeyboardPanel && inheritedBar && allSections.has("CAND") &&
     !realSections.has("CAND") && !sections.includes("CAND"),
   )
   for (const section of inheritedBar ? [] : sections) {

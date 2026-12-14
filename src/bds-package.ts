@@ -9,6 +9,7 @@ import { BAKED_IMAGE, packTiles } from "./font-bake.ts"
 import { type TileRect } from "./tiles.ts"
 import { normalizeBdsStyles } from "./bds-styles.ts"
 import { isLegacyAnimationConfig, normalizeLegacyAnimationCounts } from "./legacy-animation.ts"
+import { logoLayout, solidColorStyle } from "./ios-toolbar.ts"
 import { isPng } from "./png-size.ts"
 import { strictUtf8, withoutTextNoise } from "./skin-text.ts"
 
@@ -39,12 +40,13 @@ export async function completeBdsPackage(archive: SkinArchive, compose: ComposeA
     archive.setText(path, text)
   }
   // 安卓按 SupportDarkMode 决定从根目录还是 light/dark 找配置，必须与实际目录一致。
-  // Info.txt 换行不是 CRLF 时报错 288（“当前皮肤不完整”）。
+  // Info.txt 换行不是 CRLF 时报错 288（“当前皮肤不完整”）；单行达 128 UTF-8 字节时 SkinSysIO.readInfo 溢出（index=-128）。
   if (archive.getBytes("Info.txt")) {
     const info = IniDocument.parse(archive.getText("Info.txt"))
     const themed = archive.sourcePaths().some((path) => /^(?:light|dark)\/(?:port|land|res)\//.test(path))
     if (themed || info.get("", "SupportDarkMode") !== undefined) info.set("", "SupportDarkMode", themed ? "1" : "0")
-    update("Info.txt", info.toString().replace(/\r?\n/g, "\r\n"))
+    const lines = info.toString().split(/\r?\n/).map((line) => truncateUtf8Bytes(line, 127))
+    update("Info.txt", lines.join("\r\n"))
   }
   // default.css 的 [GLOBAL] 不在开头时能启用，但键盘一片空白。
   for (const path of skinStylePaths(archive.names())) update(path, globalFirst(archive.getText(path)))
@@ -70,7 +72,87 @@ export async function completeBdsPackage(archive: SkinArchive, compose: ComposeA
         update(path, withInheritedSections(archive.getText(path)))
       }
     }
+    ensureAndroidToolbarIcons(archive, theme, update)
     await packImages(archive, theme, compose)
+  }
+}
+
+function truncateUtf8Bytes(text: string, maxBytes: number): string {
+  if (strToU8(text).byteLength <= maxBytes) return text
+  let used = 0
+  let result = ""
+  for (const ch of text) {
+    const size = strToU8(ch).byteLength
+    if (used + size > maxBytes) break
+    used += size
+    result += ch
+  }
+  return result
+}
+
+/**
+ * 百度安卓仅在 logo.ini [GLOBAL] VERSION=1 且 gen.ini 声明 [LOGO] LAYOUT_NAME=logo 时加载
+ * res/logo/pop_menu_icons，且 LogoIconSource 只读取 n < TILE_NUM 的切片。
+ */
+function ensureAndroidToolbarIcons(
+  archive: SkinArchive,
+  theme: string,
+  update: (path: string, text: string) => void,
+): void {
+  const prefix = `${theme}/skin/`
+  const pngBytes = archive.getBytes(`${prefix}res/logo/pop_menu_icons.png`)
+  const tilPath = `${prefix}res/logo/pop_menu_icons.til`
+  if (!pngBytes || !isPng(pngBytes) || !archive.getBytes(tilPath)) return
+  const tiles = IniDocument.parse(archive.getText(tilPath))
+  const indices = tiles.sections()
+    .flatMap((section) => /^IMG(\d+)$/i.test(section) ? [Number(section.slice(3))] : [])
+  if (!indices.length) return
+  const maxIndex = Math.max(...indices)
+  const declared = Number(tiles.get("GLOBAL", "TILE_NUM"))
+  if (!tiles.hasSection("GLOBAL")) tiles.appendSection("GLOBAL", [])
+  if (!Number.isFinite(declared) || declared <= maxIndex) tiles.set("GLOBAL", "TILE_NUM", String(maxIndex + 1))
+  if (tiles.get("GLOBAL", "USE_ALPHA") === undefined) tiles.set("GLOBAL", "USE_ALPHA", "1")
+  update(tilPath, tiles.toString())
+
+  for (const orientation of ["port", "land"]) {
+    const dir = `${prefix}${orientation}/`
+    const genPath = `${dir}gen.ini`
+    const candPath = `${dir}cand1.cnd`
+    if (!archive.getBytes(genPath) || !archive.getBytes(candPath)) continue
+    const gen = IniDocument.parse(archive.getText(genPath))
+    const logoName = gen.get("LOGO", "LAYOUT_NAME")?.trim() || "logo"
+    if (!gen.hasSection("LOGO")) gen.appendSection("LOGO", [])
+    if (!gen.get("LOGO", "LAYOUT_NAME")?.trim()) gen.set("LOGO", "LAYOUT_NAME", logoName)
+    update(genPath, gen.toString())
+
+    const logoPath = `${dir}${logoName}.ini`
+    if (archive.getBytes(logoPath)) {
+      const logo = IniDocument.parse(archive.getText(logoPath))
+      if (!logo.hasSection("GLOBAL")) logo.appendSection("GLOBAL", [])
+      if (logo.get("GLOBAL", "VERSION")?.trim() === undefined) logo.set("GLOBAL", "VERSION", "1")
+      update(logoPath, logo.toString())
+      continue
+    }
+    const cssPath = archive.getBytes(`${dir}res/default.css`) ? `${dir}res/default.css` : `${prefix}res/default.css`
+    const cand = IniDocument.parse(archive.getText(candPath))
+    const textStyle = cand.get("CAND", "FORE_STYLE")?.split(",")[0].trim() || "160"
+    let backStyle = cand.get("CAND", "BACK_STYLE")?.split(",")[0].trim() || "117"
+    if (archive.getBytes(cssPath)) {
+      const css = IniDocument.parse(archive.getText(cssPath))
+      const slice = (resource: string, tile: string) => {
+        const resDir = archive.getBytes(`${dir}res/${resource}.png`) ? `${dir}res/` : `${prefix}res/`
+        const bytes = archive.getBytes(`${resDir}${resource}.png`)
+        const til = archive.getBytes(`${resDir}${resource}.til`)
+        if (!bytes || !til) return
+        const rect = rectOf(IniDocument.parse(archive.getText(`${resDir}${resource}.til`)).get(`IMG${tile}`, "SOURCE_RECT"))
+        return rect ? { bytes, rect } : undefined
+      }
+      const before = css.toString()
+      backStyle = solidColorStyle(css, backStyle, slice)
+      const after = css.toString()
+      if (after !== before) update(cssPath, after)
+    }
+    update(logoPath, logoLayout(backStyle, textStyle))
   }
 }
 

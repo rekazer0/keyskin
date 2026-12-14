@@ -384,7 +384,7 @@ export function animationSequenceForKey(
   if (animation.sequences.size === 1) return animation.sequences.values().next().value
 }
 
-function bdaTargetForKey(animation: BdaAnimation, item: PreviewItem): string | undefined {
+export function bdaTargetForKey(animation: BdaAnimation, item: PreviewItem): string | undefined {
   const candidates = [item.section, item.center, item.down, `KEY_${item.center}`]
     .map((value) => value.trim().toUpperCase()).filter(Boolean)
   const exact = animation.targets.find((value) => candidates.includes(value.toUpperCase()))
@@ -414,7 +414,27 @@ export function bdaBindingEffects(animation: BdaAnimation, binding: BdaAnimation
   })
 }
 
-export function bdaEffectDuration(effect: BdaAnimationEffect): number {
+export function bdaEffectDuration(
+  effect: BdaAnimationEffect,
+  animation?: BdaAnimation,
+  seen = new Set<string>(),
+): number {
+  if (effect.kind === "group") {
+    const id = `group:${effect.key}`
+    if (!animation || seen.has(id)) return 0
+    seen.add(id)
+    const childDurations = effect.items.map((item) => {
+      const child = animation.effects.get(`${item.kind}:${item.key}`)
+      return child ? bdaEffectDuration(child, animation, seen) : 0
+    })
+    seen.delete(id)
+    const pass = effect.buildMode === 1
+      ? childDurations.reduce((sum, value) => sum + value, 0)
+      : Math.max(0, ...childDurations)
+    if (pass <= 0) return 0
+    const cycles = Math.max(1, effect.repeatCount) * (effect.repeatMode === 1 ? 2 : 1)
+    return effect.delay + pass * cycles
+  }
   if (effect.kind === "emitter") return Math.max(
     effect.duration * 1000,
     effect.totalNumber / Math.max(0.1, effect.birthRate) * 1000 + effect.life[1],
@@ -432,6 +452,7 @@ type BdaTransformState = {
   translation?: readonly [number, number]
   rotation?: number
   opacity?: number
+  pivot?: readonly [number, number]
 }
 
 export function bdaTransforms(
@@ -441,31 +462,100 @@ export function bdaTransforms(
   scope: "back" | "fore",
 ): BdaTransformState {
   if (!animation || elapsed < 0) return {}
-  const result: BdaTransformState = {}
-  const accepts = (binding: BdaAnimationBinding) => binding.scope === 2 || binding.scope === (scope === "back" ? 1 : 0)
-  for (const binding of bdaAnimationBindingsForKey(animation, item).filter(accepts)) {
-    for (const effect of bdaBindingEffects(animation, binding)) {
-      if (!["alpha", "scale", "shift", "rotate"].includes(effect.kind)) continue
-      const transform = effect as BdaTransformAnimation
-      const start = transform.delay
-      const repetitions = Math.max(1, transform.repeatCount)
-      const cycles = repetitions * (transform.repeatMode === 1 ? 2 : 1)
-      const total = transform.duration * cycles
-      if (elapsed < start || elapsed > start + total) continue
-      const raw = transform.duration ? (elapsed - start) / transform.duration : cycles
-      let progress = raw >= cycles ? (transform.repeatMode === 1 ? 0 : 1) : raw % (transform.repeatMode === 1 ? 2 : 1)
-      if (transform.repeatMode === 1 && progress > 1) progress = 2 - progress
-      progress = animationEasing(transform.interpolation, Math.max(0, Math.min(1, progress)))
-      // random protobuf ranges use their midpoint for a stable editor preview.
-      const midpoint = (range: readonly [number, number]) => (range[0] + range[1]) / 2
-      const value = (axis: 0 | 1) => midpoint(transform.from[axis]) + (midpoint(transform.to[axis]) - midpoint(transform.from[axis])) * progress
-      if (transform.kind === "alpha") result.opacity = value(0) / 255
-      else if (transform.kind === "scale") result.scale = [value(0) / 100, value(1) / 100]
-      else if (transform.kind === "rotate") result.rotation = value(0)
-      else result.translation = transform.relative
-        ? [value(0) * item.rect.width / 100, value(1) * item.rect.height / 100]
-        : [value(0), value(1)]
+  const accepts = (binding: BdaAnimationBinding) =>
+    !binding.isolated && (binding.scope === 2 || binding.scope === (scope === "back" ? 1 : 0))
+  const compose = (target: BdaTransformState, next: BdaTransformState, replace: boolean) => {
+    if (next.opacity !== undefined) target.opacity = replace || target.opacity === undefined ? next.opacity : target.opacity * next.opacity
+    if (next.scale) target.scale = replace || !target.scale ? next.scale : [target.scale[0] * next.scale[0], target.scale[1] * next.scale[1]]
+    if (next.rotation !== undefined) target.rotation = replace || target.rotation === undefined ? next.rotation : target.rotation + next.rotation
+    if (next.translation) target.translation = replace || !target.translation ? next.translation : [target.translation[0] + next.translation[0], target.translation[1] + next.translation[1]]
+    if (replace && (next.scale || next.rotation !== undefined)) target.pivot = next.pivot
+    else if (next.pivot && !target.pivot) target.pivot = next.pivot
+  }
+  const sampleTransform = (transform: BdaTransformAnimation, localElapsed: number, holdFinished: boolean): BdaTransformState => {
+    const start = transform.delay
+    const repetitions = Math.max(1, transform.repeatCount)
+    const cycles = repetitions * (transform.repeatMode === 1 ? 2 : 1)
+    const total = transform.duration * cycles
+    if (localElapsed < start) return {}
+    if (localElapsed > start + total) {
+      if (!holdFinished || transform.removeOnFinish) return {}
+      localElapsed = start + total
     }
+    const raw = transform.duration ? (localElapsed - start) / transform.duration : cycles
+    let progress = raw >= cycles ? (transform.repeatMode === 1 ? 0 : 1) : raw % (transform.repeatMode === 1 ? 2 : 1)
+    if (transform.repeatMode === 1 && progress > 1) progress = 2 - progress
+    progress = animationEasing(transform.interpolation, Math.max(0, Math.min(1, progress)))
+    // random protobuf ranges use their midpoint for a stable editor preview.
+    const midpoint = (range: readonly [number, number]) => (range[0] + range[1]) / 2
+    const value = (axis: 0 | 1) => midpoint(transform.from[axis]) + (midpoint(transform.to[axis]) - midpoint(transform.from[axis])) * progress
+    const state: BdaTransformState = {}
+    if (transform.kind === "alpha") state.opacity = value(0) / 255
+    else if (transform.kind === "scale") state.scale = [value(0) / 100, value(1) / 100]
+    else if (transform.kind === "rotate") state.rotation = value(0)
+    else state.translation = transform.relative
+      ? [value(0) * item.rect.width / 100, value(1) * item.rect.height / 100]
+      : [value(0), value(1)]
+    if (transform.kind === "scale" || transform.kind === "rotate") {
+      if (transform.pivot) state.pivot = [transform.pivot[0] / 100, transform.pivot[1] / 100]
+      else if (transform.pivotPx && item.rect.width > 0 && item.rect.height > 0) {
+        state.pivot = [transform.pivotPx[0] / item.rect.width, transform.pivotPx[1] / item.rect.height]
+      }
+    }
+    return state
+  }
+  const evaluate = (effect: BdaAnimationEffect, localElapsed: number, holdFinished = false, seen = new Set<string>()): BdaTransformState => {
+    if (effect.kind === "group") {
+      const id = `group:${effect.key}`
+      if (seen.has(id)) return {}
+      let afterDelay = localElapsed - effect.delay
+      if (afterDelay < 0) return {}
+      seen.add(id)
+      const children = effect.items.flatMap((child) => {
+        const resolved = animation.effects.get(`${child.kind}:${child.key}`)
+        return resolved ? [{ effect: resolved, duration: bdaEffectDuration(resolved, animation, seen) }] : []
+      })
+      const pass = effect.buildMode === 1
+        ? children.reduce((sum, child) => sum + child.duration, 0)
+        : Math.max(0, ...children.map((child) => child.duration))
+      const cycles = Math.max(1, effect.repeatCount) * (effect.repeatMode === 1 ? 2 : 1)
+      const state: BdaTransformState = {}
+      if (pass > 0) {
+        if (afterDelay > pass * cycles) {
+          if (!holdFinished || effect.removeOnFinish) { seen.delete(id); return {} }
+          afterDelay = pass * cycles
+        }
+        const cycleProgress = afterDelay >= pass * cycles
+          ? (effect.repeatMode === 1 ? 0 : pass)
+          : afterDelay % (pass * (effect.repeatMode === 1 ? 2 : 1))
+        const passElapsed = effect.repeatMode === 1 && cycleProgress > pass ? 2 * pass - cycleProgress : cycleProgress
+        if (effect.buildMode === 1) {
+          let cursor = 0
+          for (const child of children) {
+            const end = cursor + child.duration
+            if (passElapsed < cursor) break
+            if (passElapsed <= end) {
+              compose(state, evaluate(child.effect, passElapsed - cursor, true, seen), true)
+              break
+            }
+            if (!child.effect.removeOnFinish) compose(state, evaluate(child.effect, child.duration, true, seen), true)
+            cursor = end
+          }
+        } else {
+          for (const child of children) compose(state, evaluate(child.effect, passElapsed, true, seen), false)
+        }
+      }
+      seen.delete(id)
+      return state
+    }
+    return ["alpha", "scale", "shift", "rotate"].includes(effect.kind)
+      ? sampleTransform(effect as BdaTransformAnimation, localElapsed, holdFinished)
+      : {}
+  }
+  const result: BdaTransformState = {}
+  for (const binding of bdaAnimationBindingsForKey(animation, item).filter(accepts)) {
+    const effect = animation.effects.get(`${binding.kind}:${binding.key}`)
+    if (effect) compose(result, evaluate(effect, elapsed), false)
   }
   return result
 }

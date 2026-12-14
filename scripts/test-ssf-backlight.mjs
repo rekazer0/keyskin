@@ -71,6 +71,10 @@ async function checkConvertedPress(page) {
     "[Stars]", "DOWN_ANIM_OBJ=Decoration", "[Decoration]", "IMG=effects.webp",
     "POS_ANCHOR=0", "RATE_KEY_W=3.4", "RATE_KEY_H=3.4",
   ].join("\n"))
+  files["1080/status1/day_bg.mp4"] = Uint8Array.of(0, 0, 0, 8, 102, 116, 121, 112)
+  files["1080/status1/day_bg.png"] = encodePng(solid(64, 64, [40, 50, 80], 255))
+  files["op.ini"] = strToU8(new TextDecoder().decode(files["op.ini"]) +
+    "[VideoInfo]\r\nvideo_item=VideoItem1\r\n[VideoItem1]\r\nvideo_path=day_bg.mp4\r\nkeyboard_bg=day_bg.png\r\ntime_status=status1\r\n")
   await page.route("**/press-test.ssf", route => route.fulfill({ body: Buffer.from(zipSync(files)) }))
   const reports = await page.evaluate(async () => {
     const { SkinArchive } = await import("/src/skin.ts")
@@ -106,12 +110,16 @@ async function checkConvertedPress(page) {
       const glow = preview.animationVisuals.some(item => item.underlay) || preview.legacyClipStates.some(state => state.underlay)
       let sides
       if (format === "bda") {
-        const starBinding = preview.animation.targetBindings.get("KEY_Q")?.find(b => b.kind === "image" && b.isolated)
-        const starSeq = starBinding && preview.animation.sequences.get(starBinding.key)
-        const visuals = starSeq ? await Promise.all(starSeq.frames.map(f => preview.resolveResource(f.resourceID))) : []
-        const hasOverlay = preview.animationVisuals.some(item => !item.underlay)
-        const uniform = visuals.length > 0 && visuals.every(v => v?.image && v.image.width === visuals[0].image.width && v.image.height === visuals[0].image.height)
-        sides = hasOverlay && uniform ? visuals.filter(v => v?.image).map(visual => {
+        const keyBindings = preview.animation.targetBindings.get("KEY_Q") ?? []
+        const scope1Binding = keyBindings.find(b => b.kind === "image" && !b.isolated && b.scope === 1)
+        const hasIsolated = keyBindings.some(b => b.kind === "image" && b.isolated)
+        const seq = scope1Binding && preview.animation.sequences.get(scope1Binding.key)
+        const visuals = seq ? await Promise.all(seq.frames.map(f => preview.resolveResource(f.resourceID))) : []
+        const playingBack = preview.animationVisuals.some(item => item.underlay && item.layer === "back")
+        const videoEffect = [...preview.animation.effects.values()].find(e => e.kind === "video")
+        const placeholderKept = Boolean(videoEffect?.placeholder?.resourceID && output.getBytes(res + videoEffect.placeholder.resourceID + ".png"))
+        const uniform = placeholderKept && visuals.length > 0 && visuals.every(v => v?.image && v.image.width === visuals[0].image.width && v.image.height === visuals[0].image.height)
+        sides = !hasIsolated && playingBack && uniform ? visuals.filter(v => v?.image).map(visual => {
           const canvas = new OffscreenCanvas(20, 20)
           const context = canvas.getContext("2d")
           context.drawImage(visual.image, 0, 0, 20, 20)

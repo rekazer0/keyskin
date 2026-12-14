@@ -43,8 +43,12 @@ export async function playAnimation(self: Preview, key: PreviewItem, phase: "pre
   if (!self.legacyShowAnimation?.get(self.panelAnimationStyle)?.particles.length) stopLegacyPanelAnimation(self)
   if (animationModule) playLegacyAnimation(self, key, animationModule.animationDuration)
   const bindings = animationModule?.bdaAnimationBindingsForKey(self.animation, key) ?? []
-  const effects = animationModule ? bindings.flatMap(binding => animationModule.bdaBindingEffects(self.animation!, binding)) : []
-  const duration = animationModule ? Math.max(0, ...effects.map(animationModule.bdaEffectDuration)) : 0
+  const duration = animationModule
+    ? Math.max(0, ...bindings.map((binding) => {
+        const effect = self.animation?.effects.get(`${binding.kind}:${binding.key}`)
+        return effect ? animationModule.bdaEffectDuration(effect, self.animation) : 0
+      }))
+    : 0
   if (self.bdaAnimationTimer) window.cancelAnimationFrame(self.bdaAnimationTimer)
   self.bdaAnimationState = duration ? { key, startedAt: Date.now() } : undefined
   if (duration) {
@@ -71,24 +75,27 @@ export async function playAnimation(self: Preview, key: PreviewItem, phase: "pre
     return [{ clip: { file: effect.resource.resourceID, delay: 0, repeat: Math.max(1, effect.repeatCount) }, underlay: !binding.isolated && binding.scope === 1 }]
   })
   if (clips.length || self.legacyAnimation) void playKeyClips(self, key, clips, playback)
-  const sequences: Array<{ sequence: import("./bda.ts").BdaAnimationSequence; underlay: boolean }> = []
+  const sequences: Array<{ sequence: import("./bda.ts").BdaAnimationSequence; underlay: boolean; layer: "back" | "fore" | "underlay" | "overlay" }> = []
   const seenSequences = new Set<string>()
   for (const binding of bindings) {
     if (binding.kind !== "image") continue
     const sequence = self.animation?.sequences.get(binding.key)
-    const underlay = !binding.isolated && binding.scope === 1
-    const tag = `${binding.key}:${underlay}`
+    const layer = binding.isolated
+      ? (binding.location === 1 ? "underlay" : "overlay")
+      : (binding.scope === 1 ? "back" : "fore")
+    const underlay = layer === "back" || layer === "underlay"
+    const tag = `${binding.key}:${layer}`
     if (!sequence?.frames.length || seenSequences.has(tag)) continue
     seenSequences.add(tag)
-    sequences.push({ sequence, underlay })
+    sequences.push({ sequence, underlay, layer })
   }
   if (!sequences.length) {
     const fallback = animationModule?.animationSequenceForKey(self.animation, key)
-    if (fallback?.frames.length) sequences.push({ sequence: fallback, underlay: false })
+    if (fallback?.frames.length) sequences.push({ sequence: fallback, underlay: false, layer: "overlay" })
   }
   if (!sequences.length || !self.resolver?.resolveResource) return
-  const playSequence = ({ sequence, underlay }: { sequence: import("./bda.ts").BdaAnimationSequence; underlay: boolean }): Promise<void> => {
-    let current: { key: PreviewItem; visual: import("./atlas.ts").Visual; underlay: boolean } | undefined
+  const playSequence = ({ sequence, underlay, layer }: { sequence: import("./bda.ts").BdaAnimationSequence; underlay: boolean; layer: "back" | "fore" | "underlay" | "overlay" }): Promise<void> => {
+    let current: { key: PreviewItem; visual: import("./atlas.ts").Visual; underlay: boolean; layer: "back" | "fore" | "underlay" | "overlay" } | undefined
     let timer = 0
     const clearSlot = () => {
       if (!current) return
@@ -108,7 +115,7 @@ export async function playAnimation(self: Preview, key: PreviewItem, phase: "pre
       if (playback !== self.animationPlayback) return
       if (!visual) return play(index + 1)
       clearSlot()
-      current = { key, visual, underlay }
+      current = { key, visual, underlay, layer }
       self.animationVisuals = [...self.animationVisuals, current]
       self.draw()
       if (timer) self.animationTimers = (self.animationTimers ?? []).filter((id) => id !== timer)

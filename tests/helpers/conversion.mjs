@@ -20,7 +20,15 @@ export async function startConversion(page, server) {
 async function finishOperation(page) {
   await page.waitForFunction(() => !document.querySelector('#open').disabled, null, { timeout })
   const close = page.locator('#file-operation-dialog[open] #file-operation-close')
-  if (await close.isVisible()) await close.click()
+  if (await close.isVisible()) {
+    await close.click()
+    await page.locator('#file-operation-dialog').waitFor({ state: 'hidden', timeout })
+  }
+  const shareClose = page.locator('#share-dialog[open] > .ui-share-content > .ui-dialog-header button')
+  if (await shareClose.isVisible()) {
+    await shareClose.click()
+    await page.locator('#share-dialog').waitFor({ state: 'hidden', timeout })
+  }
 }
 
 export async function openConversionSkin(page, name, bytes) {

@@ -5,6 +5,7 @@ import { strToU8, unzipSync, zipSync } from 'fflate'
 import { decodeBdaAnimation } from '../src/bda-decode.ts'
 import { convertBdaArchive } from '../src/bda-convert.ts'
 import { decodeGifRgbaFrames, encodeAnimatedGif } from '../src/gif-encode.ts'
+import { decodePng } from '../src/png-codec.ts'
 import { IniDocument } from '../src/ini.ts'
 import { SkinArchive } from '../src/skin.ts'
 import { convertSsfSxi } from '../src/palm/ssf-sxi-convert.ts'
@@ -351,4 +352,82 @@ test('sparse unmapped SSF backlight keys do not falsely promote FUNCTION_KEY or 
   assert.ok((decoded.targetBindings.get('KEY_F36') ?? []).some((b) => b.kind === 'image'))
   assert.ok(!(decoded.targetBindings.get('MAIN_KEY') ?? []).some((b) => b.kind === 'image'), '1 of 26 letters must not promote MAIN_KEY')
   assert.ok(!(decoded.targetBindings.get('FUNCTION_KEY') ?? []).some((b) => b.kind === 'image'), '1 active + unmapped function keys must not promote FUNCTION_KEY')
+})
+
+test('SSF backlight prioritizes py_9 over py_26 for shared targets like KEY_B across port and land', async () => {
+  const baseZip = unzipSync(ssfFixture())
+  const pink = encodePng(solid(80, 80, [255, 110, 170], 220))
+  const blue = encodePng(solid(80, 80, [90, 130, 255], 220))
+  const op = [
+    '[General]', 'theme_bg_type=4',
+    '[KeyBackgroundAnimationInfo]', 'key_bg_animation_item=KeyBgAnimationDay',
+    '[KeyBgAnimationDay]', 'key_bg_animation_data=ClipPink,ClipBlue', 'time_status=status1',
+    'key_info_9key=Day9', 'key_info_26key=Day26',
+    '[ClipPink]', 'time_delay=28', 'image_list=pink.png',
+    '[ClipBlue]', 'time_delay=28', 'image_list=blue.png',
+    '[Day9]', 'animation_key_50=ClipPink',
+    '[Day26]', 'animation_key_98=ClipBlue', 'animation_key_113=ClipBlue', '',
+  ].join('\r\n')
+  const pkg = await SsfPackage.open(zipSync({
+    ...baseZip,
+    'op.ini': strToU8(op),
+    '1080/status1/9key.png': encodePng(solid(64, 48, [255, 255, 255], 204)),
+    '1080/status1/pink.png': pink,
+    '1080/status1/blue.png': blue,
+  }))
+  const bda = SkinArchive.open(read('../public/default-template.bda'), 'bda')
+  const { applySsfBacklightToBda } = await import('../src/ssf/ssf-backlight-to-bda.ts')
+  applySsfBacklightToBda(pkg, bda, [])
+  for (const orientation of ['port', 'land']) {
+    const decoded = decodeBdaAnimation(bda.getBytes(`light/skin/${orientation}/animationConfig`))
+    const keyB = (decoded.targetBindings.get('KEY_B') ?? []).find((b) => b.kind === 'image' && b.scope === 1)
+    assert.ok(keyB && keyB.key.includes('ClipPink'), `${orientation} KEY_B should follow py_9 ClipPink, got ${keyB?.key}`)
+    const frameId = decoded.sequences.get(keyB.key).frames[0].resourceID
+    const png = decodePng(bda.getBytes(`light/skin/res/${frameId}.png`))
+    const center = (Math.floor(png.height / 2) * png.width + Math.floor(png.width / 2)) * 4
+    assert.ok(png.data[center + 3] > 40 && png.data[center + 3] < 160, `${orientation} backlight alpha should be frosted-attenuated, got ${png.data[center + 3]}`)
+  }
+})
+
+test('SSF→BDA isolates port/land sequences, skips corrupt py_9 clips, and namespaces video placeholders', async () => {
+  const baseZip = unzipSync(ssfFixture())
+  const validPng = encodePng(solid(80, 80, [90, 130, 255], 220))
+  const placeholderPng = encodePng(solid(64, 64, [40, 50, 80], 255))
+  const op = [
+    '[General]', 'theme_bg_type=4',
+    '[VideoInfo]', 'video_item=VideoItem1',
+    '[VideoItem1]', 'video_path=day_bg.mp4', 'keyboard_bg=day_bg.png', 'time_status=status1',
+    '[KeyBackgroundAnimationInfo]', 'key_bg_animation_item=KeyBgAnimationDay',
+    '[KeyBgAnimationDay]', 'key_bg_animation_data=ClipBroken,ClipValid', 'time_status=status1',
+    'key_info_9key=Day9', 'key_info_26key=Day26',
+    '[ClipBroken]', 'time_delay=28', 'image_list=broken.png',
+    '[ClipValid]', 'time_delay=28', 'image_list=valid.png',
+    '[Day9]', 'animation_key_50=ClipBroken',
+    '[Day26]', 'animation_key_98=ClipValid', 'animation_key_113=ClipValid', '',
+  ].join('\r\n')
+  const pkg = await SsfPackage.open(zipSync({
+    ...baseZip,
+    'op.ini': strToU8(op),
+    '1080/status1/broken.png': strToU8('not-a-png'),
+    '1080/status1/valid.png': validPng,
+    '1080/status1/day_bg.png': placeholderPng,
+    '1080/status1/day_bg.mp4': Uint8Array.of(0, 0, 0, 8, 102, 116, 121, 112),
+  }))
+  const bda = SkinArchive.open(read('../public/default-template.bda'), 'bda')
+  const { applySsfBacklightToBda } = await import('../src/ssf/ssf-backlight-to-bda.ts')
+  applySsfBacklightToBda(pkg, bda, [])
+
+  const portAnim = decodeBdaAnimation(bda.getBytes('light/skin/port/animationConfig'))
+  const landAnim = decodeBdaAnimation(bda.getBytes('light/skin/land/animationConfig'))
+  const portB = (portAnim.targetBindings.get('KEY_B') ?? []).find((b) => b.kind === 'image')
+  const landB = (landAnim.targetBindings.get('KEY_B') ?? []).find((b) => b.kind === 'image')
+  assert.ok(portB && portB.key.includes('ClipValid'), 'corrupt py_9 clip must fall back to valid py_26 clip')
+  assert.ok(landB && landB.key !== portB.key, 'land and port sequence keys must stay isolated')
+  const portFrame = decodePng(bda.getBytes(`light/skin/res/${portAnim.sequences.get(portB.key).frames[0].resourceID}.png`))
+  const landFrame = decodePng(bda.getBytes(`light/skin/res/${landAnim.sequences.get(landB.key).frames[0].resourceID}.png`))
+  assert.deepEqual([portFrame.width, portFrame.height], [150, 136])
+  assert.deepEqual([landFrame.width, landFrame.height], [180, 116])
+  const videoEffect = [...portAnim.effects.values()].find((e) => e.kind === 'video')
+  assert.ok(videoEffect?.placeholder?.resourceID && !videoEffect.placeholder.resourceID.startsWith('ssf_bg_'))
+  assert.ok(bda.getBytes(`light/skin/res/${videoEffect.placeholder.resourceID}.png`), 'video placeholder PNG exists')
 })

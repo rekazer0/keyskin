@@ -262,3 +262,31 @@ test('BDS 合图忽略非法 PNG，且大小写不敏感地重写 .pop 中的图
   assert.equal(popRef, cssRef)
   assert.match(popRef, /^keyskin_atlas\d+,\d+$/)
 })
+
+test('BDS 导出截断 Info.txt 超长行（避免 SkinSysIO.readInfo 溢出）并激活安卓工具栏图集', async () => {
+  const png = encodePng({ width: 72, height: 72, data: new Uint8Array(72 * 72 * 4).fill(0xff) })
+  const longDesc = 'Description=' + '可爱草莓少女心双主题动效皮肤测试说明'.repeat(6)
+  assert.ok(strToU8(longDesc).byteLength > 128)
+  const files = {
+    'Info.txt': strToU8(`Name=草莓测试\n${longDesc}\nSupportPlatform=A\n`),
+    'light/port/gen.ini': strToU8('[PANEL]\nSIZE=1080,585\n'),
+    'light/port/cand1.cnd': strToU8('[CAND]\nBACK_STYLE=117\nFORE_STYLE=160\n'),
+    'light/port/res/default.css': strToU8('[GLOBAL]\nSTYLE_NUM=160\n[STYLE117]\nNM_COLOR=FFF0F6\nHL_COLOR=FFF0F6\n[STYLE160]\nNM_COLOR=70324D\n'),
+    'light/res/logo/pop_menu_icons.png': png,
+    'light/res/logo/pop_menu_icons.til': strToU8('[GLOBAL]\nTILE_NUM=67\n[IMG25]\nSOURCE_RECT=0,0,72,72\n[IMG67]\nSOURCE_RECT=0,0,72,72\n'),
+  }
+  const out = unzipSync(await completeBdsBytes(zipSync(files), () => assert.fail('无需合图')))
+  const infoLines = strFromU8(out['Info.txt']).split('\r\n')
+  for (const line of infoLines) {
+    assert.ok(strToU8(line).byteLength <= 127, `Info.txt line exceeds 127 bytes: ${line}`)
+  }
+  const menuTil = IniDocument.parse(strFromU8(out['light/res/logo/pop_menu_icons.til']))
+  assert.equal(menuTil.get('GLOBAL', 'TILE_NUM'), '68')
+  assert.equal(menuTil.get('GLOBAL', 'USE_ALPHA'), '1')
+  const gen = IniDocument.parse(strFromU8(out['light/port/gen.ini']))
+  assert.equal(gen.get('LOGO', 'LAYOUT_NAME'), 'logo')
+  const logo = IniDocument.parse(strFromU8(out['light/port/logo.ini']))
+  assert.equal(logo.get('GLOBAL', 'VERSION'), '1')
+  assert.equal(logo.get('PANEL', 'BACK_STYLE'), '117')
+  assert.equal(logo.get('ICON1', 'FORE_STYLE'), '160')
+})
