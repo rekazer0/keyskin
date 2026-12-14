@@ -70,8 +70,8 @@ export function initializeSettings(workspace: HTMLElement, setGuides: (enabled: 
     control.value = button.dataset.value!
     control.dispatchEvent(new Event('change', { bubbles: true }))
   })
-  // Directory actions retain their explicit, immediate semantics; the model page keeps its own draft.
-  const controls = [...workspace.querySelectorAll<Control>('input[id], select[id]')].filter(control => !/^(source-directory|model-|image-model-)/.test(control.id))
+  // Directory actions retain their explicit, immediate semantics; the model and MCP pages keep their own drafts.
+  const controls = [...workspace.querySelectorAll<Control>('input[id], select[id]')].filter(control => !/^(source-directory|model-|image-model-|mcp-)/.test(control.id))
   const storageKeys = [...controls.map(control => control.id), 'window-glass-opacity', 'window-acrylic-opacity']
   let values = new Map<Control, string>()
   const draft = createSettingsDraft(localStorage, storageKeys)

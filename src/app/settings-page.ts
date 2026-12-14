@@ -1,14 +1,15 @@
 import { ask } from "./ask"
 import { playEnter } from "../motion"
 import { wireMobileSettings } from "./mobile-settings"
-import { isTauri, mobilePortraitQuery, nativeSettings } from "./platform"
+import { isTauri, mobilePortraitQuery, nativeSettings, supportsMcp } from "./platform"
 import { initializeSettings } from "../settings"
 import { saveFileRetentionLimit } from "./recent-files"
 import { loadModelPreferences, modelSettingsDraft } from "./ai-workspace"
+import { loadMcpPreferences, mcpSettingsDraft } from "./mcp-preferences"
 import { wireCanvasPreferences } from "./canvas-preferences"
 import { wireWindowMaterial } from "./window-material"
 import { hydrateIcons } from "../icons"
-import { checkUpdateButton, updateStatus, downloadUpdate, aboutUpdate, settingsWorkspace, settingsModelNav, settingsStorageSection, settingsModelSection, toolbarMenus, aboutDiagnostics, exportLogsButton, exportLogsStatus, copyQqGroupButton, mobileNavigation, $ } from "./dom"
+import { checkUpdateButton, updateStatus, downloadUpdate, aboutUpdate, settingsWorkspace, settingsModelNav, settingsStorageSection, settingsModelSection, settingsMcpNav, settingsMcpPanel, toolbarMenus, aboutDiagnostics, exportLogsButton, exportLogsStatus, copyQqGroupButton, $ } from "./dom"
 
 const settingsNavItems = Array.from(settingsWorkspace.querySelectorAll<HTMLButtonElement>("[data-settings-page]"))
 const settingsPages = Array.from(settingsWorkspace.querySelectorAll<HTMLElement>("[data-settings-panel]"))
@@ -46,6 +47,7 @@ const settingsDescriptions: Record<string, string> = {
   files: nativeSettings ? "管理皮肤的打开记录和本地源码。" : "设置「我的皮肤」的记录保留数量。",
   source: "调整编辑器显示与输入辅助。",
   model: "管理 AI 设计使用的对话和图像模型。",
+  mcp: "配置本地 AI 设计 MCP 服务与访问密钥。",
   adb: "配置 Android 设备连接与皮肤预览。",
 }
 
@@ -55,6 +57,7 @@ function showSettingsPage(page: string): void {
   if (!target) return
   const current = target.dataset.settingsPanel!
   if (current === "model") void loadModelPreferences().catch(error => ask({ title: "加载模型设置失败", detail: String(error), actions: [{ value: "close", label: "关闭" }] }))
+  if (current === "mcp") void loadMcpPreferences().catch(error => ask({ title: "加载 MCP 设置失败", detail: String(error), actions: [{ value: "close", label: "关闭" }] }))
   const category = settingsNavItems.find(tab => tab.dataset.settingsPage === current)?.textContent?.trim() ?? ""
   const header = settingsWorkspace.querySelector<HTMLElement>(".settings-category-header")!
   header.hidden = current === "about"
@@ -65,7 +68,7 @@ function showSettingsPage(page: string): void {
   if (mobilePortraitQuery.matches) {
     settingsWorkspace.dataset.mobileSettings = "detail"
     const title = settingsWorkspace.querySelector<HTMLElement>("#settings-title")!
-    title.textContent = ({ appearance: "外观设置", canvas: "预览与画布设置", files: "文件设置", source: "源代码设置", model: "AI 模型设置", about: "关于与帮助" } as Record<string, string>)[current] ?? category
+    title.textContent = ({ appearance: "外观设置", canvas: "预览与画布设置", files: "文件设置", source: "源代码设置", model: "AI 模型设置", mcp: "MCP 服务设置", about: "关于与帮助" } as Record<string, string>)[current] ?? category
     if (!settingsWorkspace.hidden) title.focus({ preventScroll: true })
   }
   const changed = target.hidden
@@ -82,7 +85,16 @@ function showSettingsPage(page: string): void {
 
 export function wireSettingsPage() {
   const fileRetentionLimitInput = settingsWorkspace.querySelector<HTMLInputElement>("#recent-history-limit")!
-  const settingsController = initializeSettings(settingsWorkspace, () => document.dispatchEvent(new Event("settings-guides-change")), modelSettingsDraft, () => {
+  const externalSettingsDraft = {
+    begin() { modelSettingsDraft.begin(); mcpSettingsDraft.begin() },
+    cancel() { modelSettingsDraft.cancel(); mcpSettingsDraft.cancel() },
+    dirty() { return modelSettingsDraft.dirty() || mcpSettingsDraft.dirty() },
+    async save() {
+      if (modelSettingsDraft.dirty()) await modelSettingsDraft.save()
+      if (mcpSettingsDraft.dirty()) await mcpSettingsDraft.save()
+    },
+  }
+  const settingsController = initializeSettings(settingsWorkspace, () => document.dispatchEvent(new Event("settings-guides-change")), externalSettingsDraft, () => {
     saveFileRetentionLimit(fileRetentionLimitInput.valueAsNumber)
   })
   fileRetentionLimitInput.addEventListener("invalid", () => showSettingsPage("files"))
@@ -137,6 +149,7 @@ export function wireSettingsPage() {
   let confirmingSettingsExit = false
   settingsWorkspace.addEventListener("settings-exit", () => {
     modelSettingsDraft.cancel()
+    mcpSettingsDraft.cancel()
     const fallback = $('[data-settings-entry="settings"]')
     const button = settingsTrigger?.getClientRects().length ? settingsTrigger : fallback
     button.focus({ preventScroll: true })
@@ -186,13 +199,6 @@ export function wireSettingsPage() {
     event.stopImmediatePropagation()
     void leaveSettings(button)
   }, true)
-  mobileNavigation.addEventListener("click", (event) => {
-    if (settingsWorkspace.hidden) return
-    const button = (event.target as Element).closest<HTMLButtonElement>("[data-mobile-nav]")
-    if (!button || button.dataset.mobileNav === "settings" || button.disabled) return
-    event.stopImmediatePropagation()
-    void leaveSettings(button)
-  }, true)
   for (const button of settingsNavItems) {
     button.addEventListener("click", () => showSettingsPage(button.dataset.settingsPage ?? "appearance"))
     button.addEventListener("keydown", (event) => {
@@ -209,6 +215,9 @@ export function wireSettingsPage() {
   settingsModelNav.hidden = !nativeSettings
   settingsStorageSection.hidden = !nativeSettings
   settingsModelSection.toggleAttribute("data-platform-hidden", !nativeSettings)
+  const mcpSupported = supportsMcp()
+  settingsMcpNav.hidden = !mcpSupported
+  settingsMcpPanel.toggleAttribute("data-platform-hidden", !mcpSupported)
   // 网页端拿不到文件路径，不记录最近打开。
   $(".welcome-recent")!.toggleAttribute("data-platform-hidden", !nativeSettings)
   showSettingsPage("appearance")

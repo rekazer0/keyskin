@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event"
 import { onBackButtonPress } from "@tauri-apps/api/app"
 import { wireWindowMaterial } from "./window-material"
 import { wireWindowControls } from "./window-controls"
-import { supportsAdb, isAndroidTauri, LAST_SOURCE_WORKSPACE_KEY } from "./platform"
+import { supportsAdb, supportsMcp, isAndroidTauri, LAST_SOURCE_WORKSPACE_KEY } from "./platform"
 import { editorReady, loadEditor } from "./editor-loader"
 import { isSupportedSkinPath } from "./skin-path"
 import { ask } from "./ask"
@@ -27,6 +27,7 @@ export async function wireNativeHome(disclaimer: Promise<void>): Promise<void> {
   document.documentElement.classList.toggle("macos", navigator.userAgent.includes("Macintosh"))
   document.documentElement.classList.toggle("windows", navigator.userAgent.includes("Windows"))
   if (supportsAdb()) (await import("./adb-share")).wireAdbShare()
+  if (supportsMcp()) (await import("./mcp-host")).wireMcpHost()
   wireWindowControls()
   wireWindowMaterial()
   wireAndroidInsets(document.documentElement)

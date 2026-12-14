@@ -150,6 +150,8 @@ export function initializeModelSettings(section: HTMLElement, options: {
   const $ = <T extends HTMLElement>(id: string) => section.querySelector<T>(`#${id}`)!
   const profiles = $<HTMLUListElement>("model-profiles")
   const editor = $<HTMLElement>("model-editor")
+  const editorTitle = section.querySelector<HTMLElement>("#model-editor-title")
+  const editorBadge = section.querySelector<HTMLElement>("#model-editor-badge")
   const provider = $<HTMLSelectElement>("model-provider")
   const apiUrl = $<HTMLInputElement>("model-api-url")
   const apiKey = $<HTMLInputElement>("model-api-key")
@@ -349,7 +351,13 @@ export function initializeModelSettings(section: HTMLElement, options: {
     const group = current()
     editor.hidden = test.hidden = !group
     if (!group) return
-    const subscription = Boolean(modelProviderPreset(group.provider).subscription)
+    const preset = modelProviderPreset(group.provider)
+    const subscription = Boolean(preset.subscription)
+    if (editorTitle) editorTitle.textContent = preset.label
+    if (editorBadge) {
+      editorBadge.hidden = false
+      editorBadge.textContent = subscription ? "订阅账号" : "API"
+    }
     // A subscription signs in instead of taking an address and key; listing its models is the connection test.
     for (const row of keyRows) row.hidden = subscription
     accountRow.hidden = !subscription
@@ -726,8 +734,9 @@ export function initializeModelSettings(section: HTMLElement, options: {
     }
   }
 
-  void load()
+  const ready = load()
   return {
+    ready,
     begin(): void {
       draft = groupModelConfigurations(chatModels(saved))
       imageDraft = cloneJson(savedImage())

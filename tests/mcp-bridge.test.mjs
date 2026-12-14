@@ -1,0 +1,441 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { handleMcpRequest, mcpTools } from "../src/mcp-bridge.ts"
+
+function createMockHost(overrides = {}) {
+  const applied = []
+  const files = new Map([
+    ["light/skin/port/py_9.ini", { path: "light/skin/port/py_9.ini", syntax: "ini", text: "[PANEL]\nKEY_NUM=1\n[KEY1]\nVIEW_RECT=0,0,100,80\nBACK_STYLE=10\nFORE_STYLE=72\n" }],
+    ["light/skin/port/res/default.css", { path: "light/skin/port/res/default.css", syntax: "ini", text: "[GLOBAL]\nSTYLE_NUM=72\n[STYLE10]\nNM_COLOR=222222\n[STYLE72]\nSHOW=ABC\nNM_COLOR=FFFFFF\n" }],
+    ["skin.json/default/s_port/ss_1", { path: "skin.json/default/s_port/ss_1", syntax: "json", text: JSON.stringify({ ss_1: { 118: { s_1: { c_normal: "111111" } } } }, null, 2) }],
+  ])
+  const images = new Map([
+    ["light/skin/port/res/key.png", { path: "light/skin/port/res/key.png", bytes: new Uint8Array([137, 80, 78, 71, 1, 2, 3]), slices: [{ index: 1, source: [0, 0, 4, 4] }] }],
+  ])
+  const state = {
+    open: true,
+    editing: true,
+    busy: false,
+    hasImageModel: true,
+    theme: "light",
+    orientation: "port",
+    layout: "py_9.ini",
+    ...overrides,
+  }
+  const host = {
+    applied,
+    state,
+    files,
+    images,
+    snapshot() {
+      if (!state.open) return undefined
+      return {
+        format: "bds",
+        skinName: "测试皮肤",
+        skinPath: "test.bds",
+        theme: state.theme,
+        orientation: state.orientation,
+        layout: state.layout,
+        availableLayouts: ["py_9.ini", "en_26.ini"],
+        panelPath: `${state.theme}/skin/${state.orientation}/${state.layout}`,
+        editing: state.editing,
+        selectedKey: { label: "ABC", sections: ["KEY1"], values: { BACK_STYLE: "10" } },
+        files: [...files.values()].map((f) => ({ ...f })),
+        images: [...images.values()].map((img) => ({ ...img, bytes: img.bytes.slice() })),
+        hasImageModel: state.hasImageModel,
+      }
+    },
+    previewImage() {
+      return { data: "PREVIEW_BASE64", mimeType: "image/jpeg" }
+    },
+    capturePreviewPng() {
+      return new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
+    },
+    isBusy() {
+      return state.busy
+    },
+    switchView(view) {
+      if (view.theme) state.theme = view.theme
+      if (view.orientation) state.orientation = view.orientation
+      if (view.layout) state.layout = view.layout
+    },
+    applyChanges(_scope, _snapshot, changes) {
+      applied.push(...changes)
+      for (const change of changes) {
+        if (change.syntax === "png") {
+          const prev = images.get(change.path)
+          images.set(change.path, prev ? { ...prev, bytes: change.after.slice() } : { path: change.path, bytes: change.after.slice() })
+        } else {
+          files.set(change.path, { path: change.path, syntax: change.syntax, text: change.after })
+        }
+      }
+    },
+    async generateImage(_path, _slice, prompt, referencePng) {
+      assert.ok(prompt.length > 0)
+      host.lastGenerateCall = { path: _path, slice: _slice, prompt, referencePng }
+      return state.generatedBytes ?? new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 9, 9, 9])
+    },
+  }
+  return host
+}
+
+function mockImageApis(t) {
+  const origCreate = globalThis.createImageBitmap
+  const origCanvas = globalThis.OffscreenCanvas
+  globalThis.createImageBitmap = async () => ({ width: 4, height: 4, close() {} })
+  globalThis.OffscreenCanvas = class {
+    constructor(width, height) { this.width = width; this.height = height }
+    getContext() {
+      const data = new Uint8ClampedArray(this.width * this.height * 4)
+      for (let i = 0; i < data.length; i += 4) { data[i] = 20; data[i + 1] = 100; data[i + 2] = 220; data[i + 3] = 255 }
+      return {
+        globalCompositeOperation: "source-over",
+        drawImage() {},
+        clearRect() {},
+        getImageData: () => ({ data }),
+        putImageData() {},
+      }
+    }
+    async convertToBlob() { return new Blob([new Uint8Array([137, 80, 78, 71, 42])]) }
+  }
+  t.after(() => {
+    globalThis.createImageBitmap = origCreate
+    globalThis.OffscreenCanvas = origCanvas
+  })
+}
+
+test("tools/list respects allowWrite and host generateImage capability even without an open skin", async () => {
+  const host = createMockHost({ open: false, hasImageModel: false })
+  const ro = await handleMcpRequest({ requestId: "1", method: "tools/list", params: {}, allowWrite: false, defaultScope: "panel" }, host)
+  assert.equal(ro.ok, true)
+  const roNames = ro.result.tools.map((t) => t.name)
+  assert.ok(roNames.includes("get_skin_context"))
+  assert.ok(roNames.includes("list_ini_sections"))
+  assert.ok(!roNames.includes("set_ini_value"))
+  assert.ok(!roNames.includes("paint_image"))
+  assert.ok(!roNames.includes("generate_image"))
+
+  const rw = await handleMcpRequest({ requestId: "2", method: "tools/list", params: {}, allowWrite: true, defaultScope: "panel" }, host)
+  const rwNames = rw.result.tools.map((t) => t.name)
+  assert.ok(rwNames.includes("set_ini_values"))
+  assert.ok(rwNames.includes("paint_image"))
+  assert.ok(rwNames.includes("generate_image"))
+
+  const noGenHost = { ...host, generateImage: undefined }
+  const rwNoGen = await handleMcpRequest({ requestId: "3", method: "tools/list", params: {}, allowWrite: true, defaultScope: "panel" }, noGenHost)
+  assert.ok(!rwNoGen.result.tools.some((t) => t.name === "generate_image"))
+  assert.ok(!mcpTools(true, false).some((t) => t.name === "generate_image"))
+  assert.ok(mcpTools(true, true).some((t) => t.name === "generate_image"))
+})
+
+test("read tools, resources, prompts, and switch_view work end-to-end", async () => {
+  const host = createMockHost()
+  const ctx = await handleMcpRequest({ requestId: "1", method: "tools/call", params: { name: "get_skin_context", arguments: {} }, allowWrite: true, defaultScope: "panel" }, host)
+  assert.equal(ctx.ok, true)
+  const parsed = JSON.parse(ctx.result.content[0].text)
+  assert.equal(parsed.format, "bds")
+  assert.equal(parsed.files.length, 3)
+
+  const sections = await handleMcpRequest({ requestId: "2", method: "tools/call", params: { name: "list_ini_sections", arguments: { path: "light/skin/port/res/default.css", prefix: "STYLE" } }, allowWrite: true, defaultScope: "panel" }, host)
+  assert.deepEqual(JSON.parse(sections.result.content[0].text).sections, ["STYLE10", "STYLE72"])
+
+  const jsonKeys = await handleMcpRequest({ requestId: "2b", method: "tools/call", params: { name: "list_json_keys", arguments: { path: "skin.json/default/s_port/ss_1", pointer: "ss_1" } }, allowWrite: true, defaultScope: "panel" }, host)
+  assert.deepEqual(JSON.parse(jsonKeys.result.content[0].text).keys, ["118"])
+
+  const preview = await handleMcpRequest({ requestId: "3", method: "tools/call", params: { name: "get_skin_preview", arguments: {} }, allowWrite: true, defaultScope: "panel" }, host)
+  assert.equal(preview.result.content[1].type, "image")
+  assert.equal(preview.result.content[1].data, "PREVIEW_BASE64")
+
+  const switched = await handleMcpRequest({ requestId: "4", method: "tools/call", params: { name: "switch_view", arguments: { theme: "dark", layout: "en_26.ini" } }, allowWrite: true, defaultScope: "panel" }, host)
+  assert.equal(JSON.parse(switched.result.content[0].text).theme, "dark")
+  assert.equal(host.state.layout, "en_26.ini")
+
+  const resList = await handleMcpRequest({ requestId: "5", method: "resources/list", params: {}, allowWrite: true, defaultScope: "panel" }, host)
+  assert.equal(resList.result.resources.length, 3)
+
+  const skillRes = await handleMcpRequest({ requestId: "6", method: "resources/read", params: { uri: "keyskin://skin/skill" }, allowWrite: true, defaultScope: "panel" }, host)
+  assert.match(skillRes.result.contents[0].text, /BDI\/BDS/)
+
+  const promptRes = await handleMcpRequest({ requestId: "7", method: "prompts/get", params: { name: "design-skin", arguments: { goal: "赛博霓虹风格" } }, allowWrite: true, defaultScope: "panel" }, host)
+  assert.match(promptRes.result.messages[0].content.text, /赛博霓虹风格/)
+})
+
+test("INI, JSON, and image write tools apply validated changes and enforce guardrails", async (t) => {
+  mockImageApis(t)
+  const host = createMockHost()
+
+  // INI batch update
+  const iniEdit = await handleMcpRequest({
+    requestId: "w1",
+    method: "tools/call",
+    params: {
+      name: "set_ini_values",
+      arguments: {
+        path: "light/skin/port/res/default.css",
+        changes: [
+          { section: "STYLE10", key: "NM_COLOR", value: "102030" },
+          { section: "STYLE72", key: "SHOW", value: "键设" },
+        ],
+      },
+    },
+    allowWrite: true,
+    defaultScope: "panel",
+  }, host)
+  assert.equal(iniEdit.result.isError, undefined)
+  assert.match(host.files.get("light/skin/port/res/default.css").text, /SHOW=键设/)
+
+  // JSON update
+  const jsonEdit = await handleMcpRequest({
+    requestId: "w2",
+    method: "tools/call",
+    params: {
+      name: "set_json_value",
+      arguments: {
+        path: "skin.json/default/s_port/ss_1",
+        pointer: "ss_1/118/s_1/c_normal",
+        valueJson: '"FF5500"',
+      },
+    },
+    allowWrite: true,
+    defaultScope: "panel",
+  }, host)
+  assert.equal(jsonEdit.result.isError, undefined)
+  assert.match(host.files.get("skin.json/default/s_port/ss_1").text, /FF5500/)
+
+  // Recolor image & paint_image & generate_image
+  const recolor = await handleMcpRequest({
+    requestId: "w3",
+    method: "tools/call",
+    params: { name: "recolor_image", arguments: { path: "light/skin/port/res/key.png", slice: 1, color: "FF6B9D" } },
+    allowWrite: true,
+    defaultScope: "panel",
+  }, host)
+  assert.equal(recolor.result.isError, undefined)
+  assert.equal(JSON.parse(recolor.result.content[0].text).applied, true)
+
+  const paint = await handleMcpRequest({
+    requestId: "w4",
+    method: "tools/call",
+    params: { name: "paint_image", arguments: { path: "light/skin/port/res/key.png", slice: 1, pngBase64: "data:image/png;base64,iVBORw0KGgo=", keepShape: true } },
+    allowWrite: true,
+    defaultScope: "panel",
+  }, host)
+  assert.equal(paint.result.isError, undefined)
+  assert.equal(JSON.parse(paint.result.content[0].text).painted, true)
+
+  const gen = await handleMcpRequest({
+    requestId: "w5",
+    method: "tools/call",
+    params: { name: "generate_image", arguments: { path: "light/skin/port/res/key.png", slice: 1, prompt: "matte porcelain keycap" } },
+    allowWrite: true,
+    defaultScope: "panel",
+  }, host)
+  assert.equal(gen.result.isError, undefined)
+  assert.equal(JSON.parse(gen.result.content[0].text).painted, true)
+  assert.equal(gen.result.content[1].type, "image")
+  assert.ok(host.lastGenerateCall.referencePng, "passes existing slice as reference by default")
+
+  // generate_image with useReference: false omits reference
+  const genNoRef = await handleMcpRequest({
+    requestId: "w5b",
+    method: "tools/call",
+    params: { name: "generate_image", arguments: { path: "light/skin/port/res/key.png", slice: 1, prompt: "minimalist keycap", useReference: false } },
+    allowWrite: true,
+    defaultScope: "panel",
+  }, host)
+  assert.equal(genNoRef.result.isError, undefined)
+  assert.equal(host.lastGenerateCall.referencePng, undefined)
+
+  // generate_image to a NEW path creates a PNG asset (even if image model returns JPEG bytes)
+  host.state.generatedBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16])
+  const genNew = await handleMcpRequest({
+    requestId: "w5c",
+    method: "tools/call",
+    params: { name: "generate_image", arguments: { path: "light/skin/res/generated_bg.png", prompt: "celadon gradient background" } },
+    allowWrite: true,
+    defaultScope: "panel",
+  }, host)
+  assert.equal(genNew.result.isError, undefined)
+  const genNewMeta = JSON.parse(genNew.result.content[0].text)
+  assert.equal(genNewMeta.created, true)
+  assert.equal(genNewMeta.applied, true)
+  assert.equal(genNew.result.content[1].type, "image")
+  assert.ok(host.images.has("light/skin/res/generated_bg.png"))
+
+  // Standalone generate_image without path works even when no skin is open
+  host.state.open = false
+  const genStandalone = await handleMcpRequest({
+    requestId: "w5d",
+    method: "tools/call",
+    params: { name: "generate_image", arguments: { prompt: "sakura blossom icon" } },
+    allowWrite: true,
+    defaultScope: "panel",
+  }, host)
+  host.state.open = true
+  host.state.generatedBytes = undefined
+  assert.equal(genStandalone.result.isError, undefined)
+  assert.equal(JSON.parse(genStandalone.result.content[0].text).generated, true)
+  assert.equal(genStandalone.result.content[1].type, "image")
+  assert.equal(genStandalone.result.content[1].mimeType, "image/jpeg")
+
+  // Create anim.ini, preview_animation, create_image, and create_sound
+  const createdAnim = await handleMcpRequest({
+    requestId: "w6",
+    method: "tools/call",
+    params: { name: "create_project_file", arguments: { path: "light/skin/res/anim.ini", text: "[GLOBAL]\nANIM_NUM=1\n[ANIM1]\nCATEGORY=0\nTYPE=3\nFROM=100,100\nTO=94,94\nDURATION=120\n" } },
+    allowWrite: true,
+    defaultScope: "panel",
+  }, host)
+  assert.equal(createdAnim.result.isError, undefined)
+  const animPreview = await handleMcpRequest({
+    requestId: "w7",
+    method: "tools/call",
+    params: { name: "preview_animation", arguments: { path: "light/skin/res/anim.ini", section: "ANIM1" } },
+    allowWrite: true,
+    defaultScope: "panel",
+  }, host)
+  assert.equal(animPreview.result.isError, undefined)
+  assert.equal(JSON.parse(animPreview.result.content[0].text).duration, 120)
+
+  const createdImg = await handleMcpRequest({
+    requestId: "w8",
+    method: "tools/call",
+    params: { name: "create_image", arguments: { path: "light/skin/res/dew.png", pngBase64: "iVBORw0KGgo=" } },
+    allowWrite: true,
+    defaultScope: "panel",
+  }, host)
+  assert.equal(createdImg.result.isError, undefined)
+
+  // Valid minimal RIFF/WAVE header (16 bytes)
+  const wavBase64 = Buffer.from("RIFF\x08\x00\x00\x00WAVEfmt ", "binary").toString("base64")
+  const createdSound = await handleMcpRequest({
+    requestId: "w9",
+    method: "tools/call",
+    params: { name: "create_sound", arguments: { path: "light/skin/res/tap.wav", audioBase64: wavBase64 } },
+    allowWrite: true,
+    defaultScope: "panel",
+  }, host)
+  assert.equal(createdSound.result.isError, undefined)
+  assert.equal(JSON.parse(createdSound.result.content[0].text).created, true)
+
+  const updatedDemo = await handleMcpRequest({
+    requestId: "w10",
+    method: "tools/call",
+    params: { name: "update_skin_preview", arguments: {} },
+    allowWrite: true,
+    defaultScope: "panel",
+  }, host)
+  assert.equal(updatedDemo.result.isError, undefined)
+  assert.equal(JSON.parse(updatedDemo.result.content[0].text).path, "demo.png")
+
+  // Guardrails: read-only mode
+  const roBlocked = await handleMcpRequest({
+    requestId: "g1",
+    method: "tools/call",
+    params: { name: "set_ini_value", arguments: { path: "light/skin/port/res/default.css", section: "STYLE10", key: "NM_COLOR", value: "000000" } },
+    allowWrite: false,
+    defaultScope: "panel",
+  }, host)
+  assert.equal(roBlocked.result.isError, true)
+  assert.match(roBlocked.result.content[0].text, /只读模式/)
+
+  // Guardrails: preview-only mode
+  host.state.editing = false
+  const previewBlocked = await handleMcpRequest({
+    requestId: "g2",
+    method: "tools/call",
+    params: { name: "set_ini_value", arguments: { path: "light/skin/port/res/default.css", section: "STYLE10", key: "NM_COLOR", value: "000000" } },
+    allowWrite: true,
+    defaultScope: "panel",
+  }, host)
+  assert.equal(previewBlocked.result.isError, true)
+  assert.match(previewBlocked.result.content[0].text, /交互预览模式/)
+
+  // Guardrails: busy AI design
+  host.state.editing = true
+  host.state.busy = true
+  const busyBlocked = await handleMcpRequest({
+    requestId: "g3",
+    method: "tools/call",
+    params: { name: "set_ini_value", arguments: { path: "light/skin/port/res/default.css", section: "STYLE10", key: "NM_COLOR", value: "000000" } },
+    allowWrite: true,
+    defaultScope: "panel",
+  }, host)
+  assert.equal(busyBlocked.result.isError, true)
+  assert.match(busyBlocked.result.content[0].text, /正在运行中/)
+
+  // Guardrails: no open skin
+  host.state.open = false
+  const noSkin = await handleMcpRequest({
+    requestId: "g4",
+    method: "tools/call",
+    params: { name: "get_skin_context", arguments: {} },
+    allowWrite: true,
+    defaultScope: "panel",
+  }, host)
+  assert.equal(noSkin.result.isError, true)
+  assert.match(noSkin.result.content[0].text, /未打开任何皮肤/)
+})
+
+test("validate_skin reports Info.txt overflow, .til INNER_RECT errors, and Android toolbar activation issues", async () => {
+  const host = createMockHost()
+  host.files.set("Info.txt", {
+    path: "Info.txt",
+    syntax: "ini",
+    text: `Name=测试皮肤.bds\r\nDescription=${"粉樱少女心动效皮肤说明".repeat(6)}\r\n`,
+  })
+  host.files.set("light/skin/port/gen.ini", {
+    path: "light/skin/port/gen.ini",
+    syntax: "ini",
+    text: "[PANEL]\nSIZE=1080,585\n",
+  })
+  host.files.set("light/skin/res/space.til", {
+    path: "light/skin/res/space.til",
+    syntax: "ini",
+    text: "[GLOBAL]\nTILE_NUM=2\n[IMG1]\nSOURCE_RECT=0,0,128,86\n[IMG2]\nSOURCE_RECT=0,86,128,86\nINNER_RECT=40,36,48,14\n",
+  })
+  host.files.set("light/skin/res/logo/pop_menu_icons.til", {
+    path: "light/skin/res/logo/pop_menu_icons.til",
+    syntax: "ini",
+    text: "[GLOBAL]\nTILE_NUM=67\n[IMG25]\nSOURCE_RECT=0,0,72,72\n[IMG67]\nSOURCE_RECT=72,0,72,72\n",
+  })
+  host.images.set("light/skin/res/logo/pop_menu_icons.png", {
+    path: "light/skin/res/logo/pop_menu_icons.png",
+    bytes: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 144, 0, 0, 0, 72]),
+  })
+
+  const res = await handleMcpRequest({
+    requestId: "v1",
+    method: "tools/call",
+    params: { name: "validate_skin", arguments: { scope: "project" } },
+    allowWrite: false,
+    defaultScope: "project",
+  }, host)
+  assert.equal(res.ok, true)
+  const report = JSON.parse(res.result.content[0].text)
+  assert.equal(report.ok, false)
+  const errorCodes = new Set(report.errors.map((item) => item.code))
+  assert.ok(errorCodes.has("info_line_too_long"))
+  assert.ok(errorCodes.has("til_inner_rect_outside_source"))
+  assert.ok(errorCodes.has("toolbar_tile_num_too_small"))
+  assert.ok(errorCodes.has("toolbar_missing_gen_logo"))
+  assert.ok(report.warnings.some((item) => item.code === "info_name_extension"))
+
+  // Fix every reported error and verify validate_skin passes cleanly
+  host.files.set("Info.txt", { path: "Info.txt", syntax: "ini", text: "Name=测试皮肤\r\nStyle=default\r\n" })
+  host.files.set("light/skin/port/gen.ini", { path: "light/skin/port/gen.ini", syntax: "ini", text: "[PANEL]\nSIZE=1080,585\n[LOGO]\nLAYOUT_NAME=logo\n" })
+  host.files.set("light/skin/port/logo.ini", { path: "light/skin/port/logo.ini", syntax: "ini", text: "[GLOBAL]\nICON_NUM=1\nVERSION=1\n[PANEL]\nBACK_STYLE=10\n" })
+  host.files.set("light/skin/res/space.til", { path: "light/skin/res/space.til", syntax: "ini", text: "[GLOBAL]\nTILE_NUM=2\n[IMG1]\nSOURCE_RECT=0,0,128,86\n[IMG2]\nSOURCE_RECT=0,86,128,86\nINNER_RECT=40,122,48,14\n" })
+  host.files.set("light/skin/res/logo/pop_menu_icons.til", { path: "light/skin/res/logo/pop_menu_icons.til", syntax: "ini", text: "[GLOBAL]\nUSE_ALPHA=1\nTILE_NUM=68\n[IMG25]\nSOURCE_RECT=0,0,72,72\n[IMG67]\nSOURCE_RECT=72,0,72,72\n" })
+
+  const clean = await handleMcpRequest({
+    requestId: "v2",
+    method: "tools/call",
+    params: { name: "validate_skin", arguments: { scope: "project" } },
+    allowWrite: false,
+    defaultScope: "project",
+  }, host)
+  const cleanReport = JSON.parse(clean.result.content[0].text)
+  assert.equal(cleanReport.ok, true)
+  assert.deepEqual(cleanReport.errors, [])
+})

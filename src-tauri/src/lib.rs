@@ -12,7 +12,12 @@ use tauri::Manager;
 use tauri_plugin_fs::FsExt;
 mod adb;
 mod binary_ipc;
+mod mcp;
 use adb::{pair_adb_device, share_skin_adb, test_adb_connection};
+use mcp::{
+    create_mcp_api_key, delete_mcp_api_key, load_mcp_state, mcp_respond, save_mcp_settings,
+    toggle_mcp_api_key, McpServerState,
+};
 mod model_oauth;
 #[cfg(target_os = "macos")]
 mod resource_drag;
@@ -3452,6 +3457,7 @@ pub fn run() {
         .plugin(tauri_plugin_native_share::init())
         .manage(ClientLog(Mutex::new(())))
         .manage(OpenedFiles(Mutex::new(Vec::new())))
+        .manage(McpServerState::default())
         .setup(|app| {
             #[cfg(desktop)]
             {
@@ -3551,6 +3557,12 @@ pub fn run() {
         model_oauth_cancel,
         model_oauth_logout,
         model_oauth_token,
+        load_mcp_state,
+        save_mcp_settings,
+        create_mcp_api_key,
+        toggle_mcp_api_key,
+        delete_mcp_api_key,
+        mcp_respond,
         prepare_source_directory,
         create_source_workspace,
         open_source_workspace,
@@ -3599,6 +3611,12 @@ pub fn run() {
         model_oauth_cancel,
         model_oauth_logout,
         model_oauth_token,
+        load_mcp_state,
+        save_mcp_settings,
+        create_mcp_api_key,
+        toggle_mcp_api_key,
+        delete_mcp_api_key,
+        mcp_respond,
         prepare_source_directory,
         create_source_workspace,
         open_source_workspace,
@@ -3616,6 +3634,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("failed to build BDI editor")
         .run(|app, event| {
+            #[cfg(desktop)]
+            if let tauri::RunEvent::Exit = &event {
+                app.state::<McpServerState>().shutdown();
+            }
             #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android")))]
             let _ = (&app, &event);
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]

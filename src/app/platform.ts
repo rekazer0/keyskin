@@ -34,3 +34,11 @@ export function supportsAdb(): boolean {
     && !/Android|iPhone|iPad|iPod/.test(navigator.userAgent)
     && !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
 }
+
+/** Local AI Design MCP server is desktop Tauri only and never shown on web or mobile. */
+export function supportsMcp(): boolean {
+  return isTauri()
+    && !isAndroidTauri()
+    && !/iPhone|iPad|iPod/i.test(navigator.userAgent)
+    && !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+}
