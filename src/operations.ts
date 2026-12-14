@@ -64,6 +64,8 @@ const builtInProjectTemplatePaths: Record<string, string> = {
   "xiaomi-unified-rounded-blur": "/templates/xiaomi-unified-rounded-blur.bds",
   "huawei-swipe-symbols-1080": "/templates/huawei-swipe-symbols-1080.bds",
   "palm-harmony": "/templates/palm-harmony.sxi",
+  "celadon-dew": "/templates/celadon-dew.bds",
+  "strawberry-puff-dream": "/templates/strawberry-puff-dream.bds",
 }
 
 const builtInProjectTemplatePreviewPaths: Record<string, string> = {
@@ -75,6 +77,8 @@ const builtInProjectTemplatePreviewPaths: Record<string, string> = {
   "palm-harmony": "/templates/palm-harmony.webp",
   "xiaomi-unified-rounded-blur": "/templates/xiaomi-unified-rounded-blur.webp",
   "official-android-bds": "/templates/official-android-bds.png",
+  "celadon-dew": "/templates/celadon-dew.webp",
+  "strawberry-puff-dream": "/templates/strawberry-puff-dream.webp",
 }
 
 export function builtInProjectTemplatePreviewURL(id: string): string | undefined {
