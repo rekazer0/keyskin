@@ -44,13 +44,10 @@ interface Hotspot {
 /** Tolerance per RGB channel (5% = 12.75/255) */
 const TOLERANCE_PER_CHANNEL = 12.75
 
-/** SSIM window size (11x11 Gaussian) */
+/** SSIM window size (11x11) */
 const SSIM_WINDOW = 11
 const SSIM_C1 = 6.5025
 const SSIM_C2 = 58.5225
-
-/** Morphological operation kernel size */
-const MORPH_KERNEL_SIZE = 3
 
 /** Minimum hotspot size (pixels) to cluster */
 const MIN_HOTSPOT_SIZE = 50
@@ -82,69 +79,44 @@ export function compareScreenshots(
   const dataActual = actual.data
   const pixelCount = width * height
 
-  // Generate diff mask and heatmap
-  const diffMask = new Uint8Array(pixelCount) // 0=same, 1=different
+  const diffMask = new Uint8Array(pixelCount)
   const heatmap = new Uint8ClampedArray(pixelCount * 4)
   let diffPixelCount = 0
   let mseSum = 0
 
-  for (let i = 0; i < dataExpected.length; i += 4) {
-    const pixelIdx = i / 4
-    const r1 = dataExpected[i]
-    const g1 = dataExpected[i + 1]
-    const b1 = dataExpected[i + 2]
-    const a1 = dataExpected[i + 3]
+  for (let p = 0, i = 0; p < pixelCount; p++, i += 4) {
+    const rDiff = Math.abs(dataExpected[i] - dataActual[i])
+    const gDiff = Math.abs(dataExpected[i + 1] - dataActual[i + 1])
+    const bDiff = Math.abs(dataExpected[i + 2] - dataActual[i + 2])
+    const alphaDiff = Math.abs(dataExpected[i + 3] - dataActual[i + 3])
 
-    const r2 = dataActual[i]
-    const g2 = dataActual[i + 1]
-    const b2 = dataActual[i + 2]
-    const a2 = dataActual[i + 3]
-
-    // Alpha always must match exactly (not subject to tolerance)
-    const alphaDiff = Math.abs(a1 - a2)
-
-    // RGB tolerance: ±5% per channel for anti-aliasing
-    const rDiff = Math.abs(r1 - r2)
-    const gDiff = Math.abs(g1 - g2)
-    const bDiff = Math.abs(b1 - b2)
-
-    const isRDiffExceed = rDiff > TOLERANCE_PER_CHANNEL
-    const isGDiffExceed = gDiff > TOLERANCE_PER_CHANNEL
-    const isBDiffExceed = bDiff > TOLERANCE_PER_CHANNEL
-    const isAlphaDiffExceed = alphaDiff > 0
-
-    const isDifferent =
-      isRDiffExceed ||
-      isGDiffExceed ||
-      isBDiffExceed ||
-      isAlphaDiffExceed
-
-    if (isDifferent) {
+    if (
+      rDiff > TOLERANCE_PER_CHANNEL ||
+      gDiff > TOLERANCE_PER_CHANNEL ||
+      bDiff > TOLERANCE_PER_CHANNEL ||
+      alphaDiff > 0
+    ) {
       diffPixelCount++
-      diffMask[pixelIdx] = 1
+      diffMask[p] = 1
     }
 
-    // Heatmap: magnitude of difference (red channel encodes severity)
-    const diffMagnitude = Math.max(rDiff, gDiff, bDiff, alphaDiff)
-    heatmap[pixelIdx * 4] = Math.min(255, diffMagnitude * 2) // R: red = diff
-    heatmap[pixelIdx * 4 + 1] = 0 // G
-    heatmap[pixelIdx * 4 + 2] = 0 // B
-    heatmap[pixelIdx * 4 + 3] = 255 // A: always opaque
+    let diffMagnitude = rDiff > gDiff ? rDiff : gDiff
+    if (bDiff > diffMagnitude) diffMagnitude = bDiff
+    if (alphaDiff > diffMagnitude) diffMagnitude = alphaDiff
+    const heat = diffMagnitude * 2
+    heatmap[i] = heat > 255 ? 255 : heat
+    heatmap[i + 3] = 255
 
-    // MSE: sum squared errors (normalized per channel)
-    mseSum += (rDiff * rDiff + gDiff * gDiff + bDiff * bDiff + alphaDiff * alphaDiff) / 4
+    mseSum += (rDiff * rDiff + gDiff * gDiff + bDiff * bDiff + alphaDiff * alphaDiff) * 0.25
   }
 
   const mse = mseSum / pixelCount
   const ssim = calculateSSIM(dataExpected, dataActual, width, height)
 
-  // Apply morphological filtering to remove noise
-  const filteredMask = morphologicalFilter(diffMask, width, height)
+  const hotspots = diffPixelCount > 0
+    ? clusterHotspots(morphologicalFilter(diffMask, width, height), heatmap, width, height)
+    : []
 
-  // Cluster diff regions into hotspots
-  const hotspots = clusterHotspots(filteredMask, heatmap, width, height)
-
-  // Convert MSE to similarity score (0-100, 100=identical)
   const similarity = Math.max(0, 100 - mse / 2.55)
 
   return {
@@ -160,288 +132,218 @@ export function compareScreenshots(
 }
 
 // ============================================================================
-// SSIM Calculation
+// SSIM Calculation (single-pass 3-channel window accumulation)
 // ============================================================================
 
-/**
- * Calculate Structural Similarity Index (SSIM) between two images.
- * SSIM measures perceived quality degradation, 0-1 scale (1=identical).
- */
 function calculateSSIM(
   data1: Uint8ClampedArray,
   data2: Uint8ClampedArray,
   width: number,
   height: number
 ): number {
+  if (!(width > 0 && height > 0)) return 1
+  const win = Math.min(SSIM_WINDOW, width, height)
   let ssimSum = 0
   let count = 0
+  const step = Math.max(1, Math.floor(win / 2))
+  const invN = 1 / (win * win)
+  const stride = width * 4
+  const maxY = height - win
+  const maxX = width - win
 
-  // Sample every SSIM_WINDOW pixels to reduce computation
-  const step = Math.max(1, Math.floor(SSIM_WINDOW / 2))
+  // 末个窗口贴紧右侧和底部，避免未整除步长时漏掉边缘。
+  const rows = Math.ceil(maxY / step) + 1
+  const columns = Math.ceil(maxX / step) + 1
+  for (let row = 0; row < rows; row++) {
+    const y = Math.min(row * step, maxY)
+    for (let col = 0; col < columns; col++) {
+      const x = Math.min(col * step, maxX)
+      let s1r = 0, s2r = 0, sq1r = 0, sq2r = 0, covr = 0
+      let s1g = 0, s2g = 0, sq1g = 0, sq2g = 0, covg = 0
+      let s1b = 0, s2b = 0, sq1b = 0, sq2b = 0, covb = 0
 
-  for (let y = 0; y < height - SSIM_WINDOW; y += step) {
-    for (let x = 0; x < width - SSIM_WINDOW; x += step) {
-      const ssimLocal = calculateSSIMLocal(data1, data2, width, x, y)
-      ssimSum += ssimLocal
+      let rowBase = (y * width + x) * 4
+      for (let dy = 0; dy < win; dy++) {
+        let idx = rowBase
+        for (let dx = 0; dx < win; dx++, idx += 4) {
+          const r1 = data1[idx], r2 = data2[idx]
+          s1r += r1; s2r += r2; sq1r += r1 * r1; sq2r += r2 * r2; covr += r1 * r2
+          const g1 = data1[idx + 1], g2 = data2[idx + 1]
+          s1g += g1; s2g += g2; sq1g += g1 * g1; sq2g += g2 * g2; covg += g1 * g2
+          const b1 = data1[idx + 2], b2 = data2[idx + 2]
+          s1b += b1; s2b += b2; sq1b += b1 * b1; sq2b += b2 * b2; covb += b1 * b2
+        }
+        rowBase += stride
+      }
+
+      const m1r = s1r * invN, m2r = s2r * invN
+      const v1r = sq1r * invN - m1r * m1r, v2r = sq2r * invN - m2r * m2r, cr = covr * invN - m1r * m2r
+      const dr = (m1r * m1r + m2r * m2r + SSIM_C1) * (v1r + v2r + SSIM_C2)
+      const sr = dr > 0 ? ((2 * m1r * m2r + SSIM_C1) * (2 * cr + SSIM_C2)) / dr : 1
+
+      const m1g = s1g * invN, m2g = s2g * invN
+      const v1g = sq1g * invN - m1g * m1g, v2g = sq2g * invN - m2g * m2g, cg = covg * invN - m1g * m2g
+      const dg = (m1g * m1g + m2g * m2g + SSIM_C1) * (v1g + v2g + SSIM_C2)
+      const sg = dg > 0 ? ((2 * m1g * m2g + SSIM_C1) * (2 * cg + SSIM_C2)) / dg : 1
+
+      const m1b = s1b * invN, m2b = s2b * invN
+      const v1b = sq1b * invN - m1b * m1b, v2b = sq2b * invN - m2b * m2b, cb = covb * invN - m1b * m2b
+      const db = (m1b * m1b + m2b * m2b + SSIM_C1) * (v1b + v2b + SSIM_C2)
+      const sb = db > 0 ? ((2 * m1b * m2b + SSIM_C1) * (2 * cb + SSIM_C2)) / db : 1
+
+      ssimSum += (sr + sg + sb) / 3
       count++
     }
   }
 
-  return count > 0 ? ssimSum / count : 1
-}
-
-/**
- * Calculate SSIM for a local window (11x11).
- */
-function calculateSSIMLocal(
-  data1: Uint8ClampedArray,
-  data2: Uint8ClampedArray,
-  width: number,
-  startX: number,
-  startY: number
-): number {
-  const count = SSIM_WINDOW * SSIM_WINDOW
-  let channelSum = 0
-
-  for (let channel = 0; channel < 3; channel++) {
-    let mean1 = 0
-    let mean2 = 0
-    for (let dy = 0; dy < SSIM_WINDOW; dy++) {
-      for (let dx = 0; dx < SSIM_WINDOW; dx++) {
-        const idx = ((startY + dy) * width + (startX + dx)) * 4 + channel
-        mean1 += data1[idx]
-        mean2 += data2[idx]
-      }
-    }
-    mean1 /= count
-    mean2 /= count
-
-    let var1 = 0
-    let var2 = 0
-    let covar = 0
-    for (let dy = 0; dy < SSIM_WINDOW; dy++) {
-      for (let dx = 0; dx < SSIM_WINDOW; dx++) {
-        const idx = ((startY + dy) * width + (startX + dx)) * 4 + channel
-        const diff1 = data1[idx] - mean1
-        const diff2 = data2[idx] - mean2
-        var1 += diff1 * diff1
-        var2 += diff2 * diff2
-        covar += diff1 * diff2
-      }
-    }
-    var1 /= count
-    var2 /= count
-    covar /= count
-
-    const numerator = (2 * mean1 * mean2 + SSIM_C1) * (2 * covar + SSIM_C2)
-    const denominator = (mean1 * mean1 + mean2 * mean2 + SSIM_C1) * (var1 + var2 + SSIM_C2)
-    channelSum += denominator > 0 ? numerator / denominator : 1
-  }
-
-  return channelSum / 3
+  const ssim = count > 0 ? ssimSum / count : 1
+  return ssim < 0 ? 0 : ssim > 1 ? 1 : ssim
 }
 
 // ============================================================================
-// Morphological Operations
+// Morphological Operations (separable 3×3 erode then dilate)
 // ============================================================================
 
-/**
- * Apply morphological filter (erode then dilate) to remove noise from diff mask.
- * This reduces isolated diff pixels while preserving larger regions.
- */
 function morphologicalFilter(
   mask: Uint8Array,
   width: number,
   height: number
 ): Uint8Array {
-  // Erode: remove isolated pixels
-  const eroded = erodeMask(mask, width, height)
-  // Dilate: restore some boundaries
-  const dilated = dilateMask(eroded, width, height)
-  return dilated
+  // Erode: remove isolated pixels; dilate: restore boundaries
+  const eroded = morphMask(mask, width, height, true)
+  return morphMask(eroded, width, height, false)
 }
 
 /**
- * Erode: a pixel is set only if all neighbors in kernel are set.
+ * Separable 3x3 morphological pass on a 0/1 mask: horizontal 1x3 then vertical 3x1
+ * (AND for erode, OR for dilate) using branchless threshold shifts.
  */
-function erodeMask(
+function morphMask(
   mask: Uint8Array,
   width: number,
-  height: number
+  height: number,
+  erode: boolean
 ): Uint8Array {
-  const result = new Uint8Array(mask.length)
-  const r = Math.floor(MORPH_KERNEL_SIZE / 2)
+  const horiz = new Uint8Array(mask.length)
+  if (width === 0 || height === 0) return horiz
+  const edgeBias = erode ? 2 : 3
+  const midBias = erode ? 1 : 3
 
   for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const idx = y * width + x
-      let allSet = true
-
-      for (let dy = -r; dy <= r; dy++) {
-        for (let dx = -r; dx <= r; dx++) {
-          const ny = y + dy
-          const nx = x + dx
-          if (ny >= 0 && ny < height && nx >= 0 && nx < width) {
-            if (mask[ny * width + nx] === 0) {
-              allSet = false
-              break
-            }
-          }
-        }
-        if (!allSet) break
-      }
-
-      result[idx] = allSet ? 1 : 0
+    const row = y * width
+    if (width === 1) {
+      horiz[row] = mask[row]
+      continue
     }
+    horiz[row] = (mask[row] + mask[row + 1] + edgeBias) >> 2
+    const last = row + width - 1
+    for (let i = row + 1; i < last; i++) {
+      horiz[i] = (mask[i - 1] + mask[i] + mask[i + 1] + midBias) >> 2
+    }
+    horiz[last] = (mask[last - 1] + mask[last] + edgeBias) >> 2
   }
 
-  return result
-}
-
-/**
- * Dilate: a pixel is set if any neighbor in kernel is set.
- */
-function dilateMask(
-  mask: Uint8Array,
-  width: number,
-  height: number
-): Uint8Array {
+  if (height === 1) return horiz
   const result = new Uint8Array(mask.length)
-  const r = Math.floor(MORPH_KERNEL_SIZE / 2)
-
-  for (let y = 0; y < height; y++) {
+  for (let x = 0; x < width; x++) result[x] = (horiz[x] + horiz[width + x] + edgeBias) >> 2
+  for (let y = 1; y < height - 1; y++) {
+    const row = y * width
+    const prev = row - width
+    const next = row + width
     for (let x = 0; x < width; x++) {
-      const idx = y * width + x
-      let anySet = false
-
-      for (let dy = -r; dy <= r; dy++) {
-        for (let dx = -r; dx <= r; dx++) {
-          const ny = y + dy
-          const nx = x + dx
-          if (ny >= 0 && ny < height && nx >= 0 && nx < width) {
-            if (mask[ny * width + nx] === 1) {
-              anySet = true
-              break
-            }
-          }
-        }
-        if (anySet) break
-      }
-
-      result[idx] = anySet ? 1 : 0
+      result[row + x] = (horiz[prev + x] + horiz[row + x] + horiz[next + x] + midBias) >> 2
     }
   }
-
+  const lastRow = (height - 1) * width
+  const prevRow = lastRow - width
+  for (let x = 0; x < width; x++) result[lastRow + x] = (horiz[prevRow + x] + horiz[lastRow + x] + edgeBias) >> 2
   return result
 }
 
 // ============================================================================
-// Hotspot Clustering
+// Hotspot Clustering (O(P) flat typed-array BFS without queue.shift())
 // ============================================================================
 
-/**
- * Cluster diff regions into hotspots using connected component analysis.
- * Each hotspot is a bounding box around a connected region of differences.
- */
 function clusterHotspots(
   diffMask: Uint8Array,
   heatmap: Uint8ClampedArray,
   width: number,
   height: number
 ): Hotspot[] {
-  const visited = new Uint8Array(diffMask.length)
+  const total = diffMask.length
+  const visited = new Uint8Array(total)
+  const queue = new Int32Array(total)
   const hotspots: Hotspot[] = []
 
-  for (let i = 0; i < diffMask.length; i++) {
-    if (diffMask[i] === 1 && visited[i] === 0) {
-      const component = floodFill(diffMask, visited, i, width, height)
-      if (component.length >= MIN_HOTSPOT_SIZE) {
-        const hotspot = boundingBoxToHotspot(component, heatmap, width)
-        if (hotspot.severity >= MIN_HOTSPOT_SEVERITY) {
-          hotspots.push(hotspot)
+  for (let start = 0; start < total; start++) {
+    if (diffMask[start] !== 1 || visited[start] !== 0) continue
+
+    let head = 0
+    let tail = 0
+    queue[tail++] = start
+    visited[start] = 1
+
+    let minX = width
+    let maxX = -1
+    let minY = height
+    let maxY = -1
+    let severitySum = 0
+
+    while (head < tail) {
+      const idx = queue[head++]
+      const y = (idx / width) | 0
+      const x = idx - y * width
+
+      if (x < minX) minX = x
+      if (x > maxX) maxX = x
+      if (y < minY) minY = y
+      if (y > maxY) maxY = y
+      severitySum += heatmap[idx * 4]
+
+      if (y > 0) {
+        const up = idx - width
+        if (diffMask[up] === 1 && visited[up] === 0) {
+          visited[up] = 1
+          queue[tail++] = up
         }
+      }
+      if (y + 1 < height) {
+        const down = idx + width
+        if (diffMask[down] === 1 && visited[down] === 0) {
+          visited[down] = 1
+          queue[tail++] = down
+        }
+      }
+      if (x > 0) {
+        const left = idx - 1
+        if (diffMask[left] === 1 && visited[left] === 0) {
+          visited[left] = 1
+          queue[tail++] = left
+        }
+      }
+      if (x + 1 < width) {
+        const right = idx + 1
+        if (diffMask[right] === 1 && visited[right] === 0) {
+          visited[right] = 1
+          queue[tail++] = right
+        }
+      }
+    }
+
+    if (tail >= MIN_HOTSPOT_SIZE) {
+      const severity = Math.min(1, severitySum / (tail * 255))
+      if (severity >= MIN_HOTSPOT_SEVERITY) {
+        hotspots.push({
+          x: minX,
+          y: minY,
+          width: maxX - minX + 1,
+          height: maxY - minY + 1,
+          severity,
+          pixelCount: tail,
+        })
       }
     }
   }
 
   return hotspots
-}
-
-/**
- * Flood fill to find connected components of differences.
- */
-function floodFill(
-  mask: Uint8Array,
-  visited: Uint8Array,
-  start: number,
-  width: number,
-  height: number
-): number[] {
-  const component: number[] = []
-  const queue = [start]
-  visited[start] = 1
-
-  while (queue.length > 0) {
-    const idx = queue.shift()!
-    component.push(idx)
-    const x = idx % width
-    const y = Math.floor(idx / width)
-
-    // 4-connectivity neighbors without wrapping across row boundaries
-    const neighbors: Array<[number, number]> = [
-      [x, y - 1],
-      [x, y + 1],
-      [x - 1, y],
-      [x + 1, y],
-    ]
-
-    for (const [nx, ny] of neighbors) {
-      if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue
-      const nIdx = ny * width + nx
-      if (mask[nIdx] === 1 && visited[nIdx] === 0) {
-        visited[nIdx] = 1
-        queue.push(nIdx)
-      }
-    }
-  }
-
-  return component
-}
-
-/**
- * Convert connected component pixels to a hotspot with bounding box.
- */
-function boundingBoxToHotspot(
-  component: number[],
-  heatmap: Uint8ClampedArray,
-  width: number
-): Hotspot {
-  let minX = Infinity
-  let maxX = -Infinity
-  let minY = Infinity
-  let maxY = -Infinity
-  let severitySum = 0
-
-  for (const idx of component) {
-    const y = Math.floor(idx / width)
-    const x = idx % width
-    minX = Math.min(minX, x)
-    maxX = Math.max(maxX, x)
-    minY = Math.min(minY, y)
-    maxY = Math.max(maxY, y)
-
-    // Sum heatmap red channel (severity)
-    severitySum += heatmap[idx * 4]
-  }
-
-  const severity = Math.min(1, severitySum / (component.length * 255))
-
-  return {
-    x: minX,
-    y: minY,
-    width: maxX - minX + 1,
-    height: maxY - minY + 1,
-    severity,
-    pixelCount: component.length,
-  }
 }

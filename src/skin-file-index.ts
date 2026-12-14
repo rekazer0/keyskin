@@ -1,5 +1,6 @@
 import { inflateSync } from "fflate"
 import { parseZip, view, safePath, MAX_FILES, MAX_UNPACKED_BYTES } from "./skin-zip.ts"
+import { crc32 } from "./zip-write.ts"
 
 type DeferredFile = { byteLength: number; read(): Uint8Array }
 export type SkinFile = Uint8Array | DeferredFile
@@ -15,6 +16,7 @@ export function indexSkinFiles(input: Uint8Array) {
   const bytes = input.slice()
   let zip: ReturnType<typeof parseZip>
   try { zip = parseZip(bytes) } catch { return }
+  if (!zip.entries.length && bytes.length > zip.end.length) return
   const end = view(zip.end)
   if (end.getUint16(8, true) !== end.getUint16(10, true) ||
       zip.entries.reduce((size, entry) => size + entry.central.length, 0) !== end.getUint32(12, true)) return
@@ -32,10 +34,11 @@ export function indexSkinFiles(input: Uint8Array) {
     const flags = header.getUint16(6, true)
     const nameLength = header.getUint16(26, true)
     const start = 30 + nameLength + header.getUint16(28, true)
+    const expectedCrc = header.getUint32(14, true)
     if (flags !== central.getUint16(8, true) || (flags & ~0x806) !== 0 ||
         header.getUint16(8, true) !== method || start + compressedSize !== local.length ||
         header.getUint32(18, true) !== compressedSize || header.getUint32(22, true) !== uncompressedSize ||
-        header.getUint32(14, true) !== central.getUint32(16, true) ||
+        expectedCrc !== central.getUint32(16, true) ||
         nameLength !== central.getUint16(28, true) || !local.subarray(30, 30 + nameLength).every((v, i) => v === entry.central[46 + i]) ||
         method === 0 && compressedSize !== uncompressedSize) return
     let cached: Uint8Array | undefined
@@ -46,6 +49,7 @@ export function indexSkinFiles(input: Uint8Array) {
         // Leave room for one excess byte so a size mismatch is detected even with bounded output.
         const data = method === 0 ? local.slice(start) : inflateSync(local.subarray(start), { out: new Uint8Array(uncompressedSize + 1) })
         if (data.length !== uncompressedSize) throw new Error(`皮肤文件大小不符：${name}`)
+        if (crc32(data) !== expectedCrc) throw new Error(`皮肤文件校验失败（CRC-32 不符）：${name}`)
         cached = data
         return data
       },

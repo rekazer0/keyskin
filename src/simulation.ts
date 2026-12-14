@@ -7,29 +7,31 @@ export function compositionSkinState(value: string, current?: number): number | 
   return value ? 4 : current === 4 ? undefined : current
 }
 
+function clampSelection(value: string, start: number, end: number): [number, number] {
+  const safeStart = Math.max(0, Math.min(start, value.length))
+  return [safeStart, Math.max(safeStart, Math.min(end, value.length))]
+}
+
 export function insertText(
   value: string,
   start: number,
   end: number,
   insertion: string,
 ): { value: string; caret: number } {
-  const safeStart = Math.max(0, Math.min(start, value.length))
-  const safeEnd = Math.max(safeStart, Math.min(end, value.length))
+  const [safeStart, safeEnd] = clampSelection(value, start, end)
   return {
     value: value.slice(0, safeStart) + insertion + value.slice(safeEnd),
     caret: safeStart + insertion.length,
   }
 }
 
-export function deleteBackward(
-  value: string,
-  start: number,
-  end: number,
-): { value: string; caret: number } {
-  const safeStart = Math.max(0, Math.min(start, value.length))
-  const safeEnd = Math.max(safeStart, Math.min(end, value.length))
-  if (safeEnd > safeStart) {
-    return { value: value.slice(0, safeStart) + value.slice(safeEnd), caret: safeStart }
+function deleteAdjacent(value: string, start: number, end: number, forward: boolean): { value: string; caret: number } {
+  const [safeStart, safeEnd] = clampSelection(value, start, end)
+  if (safeEnd > safeStart) return { value: value.slice(0, safeStart) + value.slice(safeEnd), caret: safeStart }
+  if (forward) {
+    if (safeStart === value.length) return { value, caret: safeStart }
+    const next = Array.from(value.slice(safeStart))[0] ?? ""
+    return { value: value.slice(0, safeStart) + value.slice(safeStart + next.length), caret: safeStart }
   }
   if (safeStart === 0) return { value, caret: 0 }
   const previous = Array.from(value.slice(0, safeStart)).at(-1) ?? ""
@@ -37,20 +39,8 @@ export function deleteBackward(
   return { value: value.slice(0, caret) + value.slice(safeStart), caret }
 }
 
-export function deleteForward(
-  value: string,
-  start: number,
-  end: number,
-): { value: string; caret: number } {
-  const safeStart = Math.max(0, Math.min(start, value.length))
-  const safeEnd = Math.max(safeStart, Math.min(end, value.length))
-  if (safeEnd > safeStart) {
-    return { value: value.slice(0, safeStart) + value.slice(safeEnd), caret: safeStart }
-  }
-  if (safeStart === value.length) return { value, caret: safeStart }
-  const next = Array.from(value.slice(safeStart))[0] ?? ""
-  return { value: value.slice(0, safeStart) + value.slice(safeStart + next.length), caret: safeStart }
-}
+export const deleteBackward = (value: string, start: number, end: number) => deleteAdjacent(value, start, end, false)
+export const deleteForward = (value: string, start: number, end: number) => deleteAdjacent(value, start, end, true)
 
 function compositionBeforeCaret(value: string, caret: number): string {
   const safeCaret = Math.max(0, Math.min(caret, value.length))
@@ -69,8 +59,7 @@ export function moveCaret(
   end: number,
   direction: -1 | 1,
 ): { start: number; end: number } {
-  const safeStart = Math.max(0, Math.min(start, value.length))
-  const safeEnd = Math.max(safeStart, Math.min(end, value.length))
+  const [safeStart, safeEnd] = clampSelection(value, start, end)
   if (safeEnd > safeStart) {
     const caret = direction < 0 ? safeStart : safeEnd
     return { start: caret, end: caret }
@@ -91,8 +80,7 @@ export function moveCaretVertical(
   end: number,
   direction: -1 | 1,
 ): { start: number; end: number } {
-  const safeStart = Math.max(0, Math.min(start, value.length))
-  const safeEnd = Math.max(safeStart, Math.min(end, value.length))
+  const [safeStart, safeEnd] = clampSelection(value, start, end)
   const caret = direction < 0 ? safeStart : safeEnd
   const lineStart = value.lastIndexOf("\n", Math.max(0, caret - 1)) + 1
   const lineEndMatch = value.indexOf("\n", caret)

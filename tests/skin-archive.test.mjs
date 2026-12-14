@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { deflateSync, strFromU8, strToU8, zipSync } from 'fflate'
+import { deflateSync, strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { SkinArchive } from "../src/skin.ts"
 import { isZipEntryEncrypted, parseZip, readArchiveEntry } from "../src/skin-zip.ts"
 import { AtlasResolver } from "../src/atlas.ts"
@@ -61,13 +61,13 @@ test('unpacked source files use the unpacked byte limit, not a temporary ZIP lim
   assert.equal(archive.getBytes('light/skin/res/tile64.png')[0], 7)
 })
 
-function sampleArchive() {
+function sampleArchive(level = 0) {
   return zipSync({
     'Info.txt': strToU8('AtomSkinName=test'),
     'light/port/gen.ini': strToU8('[PANEL]\nSIZE=480,320'),
     'light/port/py_9.ini': strToU8('[PANEL]\nSIZE=480,320'),
     'light/port/res/default.css': strToU8('[GLOBAL]\n'),
-  }, { level: 0 })
+  }, { level })
 }
 
 function dataView(bytes) {
@@ -693,4 +693,125 @@ test('BDS 转 BDI 后跳号和从零开始的图集仍引用原来的常态、�
     }
   }
   assert.equal(source.changed.size, 0)
+})
+
+test('EOCD 计数与长度同时丢失时，读取、直接另存和编辑保存均保留原文件', async () => {
+  for (const level of [0, 6]) {
+    const zip = sampleArchive(level)
+    const original = SkinArchive.open(zip)
+    zip.fill(0, zip.length - 14, zip.length - 6)
+    const damaged = zip.slice()
+    for (const archive of [SkinArchive.open(zip), await SkinArchive.openAsync(zip), await SkinArchive.openAsync(zip, 'bds', () => {})]) {
+      assert.deepEqual(archive.names(), original.names())
+      assert.equal(parseZip(archive.toBytes()).entries.length, original.names().length)
+      archive.setText('Info.txt', 'Name=changed')
+      const saved = SkinArchive.open(await archive.toBytesAsync('bds'))
+      assert.deepEqual(saved.names(), original.names())
+      for (const name of original.names()) {
+        if (name !== 'Info.txt') assert.deepEqual(saved.getBytes(name), original.getBytes(name))
+      }
+    }
+    assert.deepEqual(zip, damaged)
+  }
+})
+
+test('CRC 校验覆盖计数清零、头不一致、仅本地头、假描述符和进度回调', async () => {
+  for (const damage of ['counts', 'central-crc', 'method', 'local-only', 'descriptor']) {
+    const bytes = zipSync({ 'Info.txt': strToU8('Name=hello'), 'port/gen.ini': strToU8('[PANEL]') }, { level: 0 })
+    const view = dataView(bytes)
+    const central = view.getUint32(bytes.length - 6, true)
+    bytes[Buffer.from(bytes).indexOf('hello')] = 88
+    assert.equal(readArchiveEntry(bytes, name => name === 'Info.txt'), undefined)
+    if (damage === 'counts') bytes.fill(0, bytes.length - 14, bytes.length - 10)
+    if (damage === 'central-crc') view.setUint32(central + 16, 123, true)
+    if (damage === 'method') breakCentralMethods(bytes)
+    if (damage === 'local-only') bytes.fill(0, bytes.length - 14, bytes.length - 2)
+    if (damage === 'descriptor') {
+      view.setUint16(6, 8, true)
+      view.setUint32(14, 0, true)
+      view.setUint32(central + 16, 0, true)
+    }
+    assert.throws(() => SkinArchive.open(bytes).infoField('Name'), /CRC-32/, damage)
+    for (const progress of [undefined, () => {}]) {
+      await assert.rejects(async () => (await SkinArchive.openAsync(bytes, 'bds', progress)).infoField('Name'), /CRC-32/, damage)
+    }
+  }
+})
+
+test('单主题根布局与嵌套副本独立，删除重开及恢复不受条目顺序影响', async () => {
+  const layout = 'light/skin/port/gen.ini'
+  const files = [[layout, 'nested'], ['port/gen.ini', 'flat'], ['port/other.ini', 'other']]
+  for (const order of [files, [...files].reverse()]) {
+    const zip = zipSync(Object.fromEntries(order.map(([name, value]) => [name, strToU8(value)])))
+    const archive = await SkinArchive.openAsync(zip, 'bds')
+    assert.equal(archive.getText(layout), 'flat')
+    const copy = archive.canonicalSourcePath(layout)
+    assert.notEqual(copy, layout)
+    assert.equal(archive.getText(copy), 'nested')
+    archive.delete(layout)
+    const reopened = SkinArchive.open(archive.toBytes(), 'bds')
+    assert.ok(!reopened.names().includes(layout))
+    assert.equal(reopened.hasFile(layout), false)
+    assert.equal(reopened.getBytes(layout), undefined)
+    reopened.setText(layout, 'restored')
+    assert.equal(reopened.getText(copy), 'nested')
+    assert.equal(reopened.getText(layout), 'restored')
+  }
+})
+
+test('单主题 BDS 转 BDI 时根信息和预览图优先，缺失时使用主题副本', async () => {
+  for (const root of [true, false]) {
+    const archive = SkinArchive.open(zipSync({
+      'port/gen.ini': strToU8('[PANEL]'),
+      ...(root ? { 'Info.txt': strToU8('Name=root'), 'demo.png': Uint8Array.of(1) } : {}),
+    }), 'bds')
+    archive.setText('light/skin/Info.txt', 'Name=theme')
+    archive.setBytes('light/skin/demo.png', Uint8Array.of(2))
+    for (const bytes of [archive.toBytes('bdi'), await archive.toBytesAsync('bdi')]) {
+      const saved = SkinArchive.open(bytes, 'bdi')
+      assert.equal(saved.infoField('Name'), root ? 'root' : 'theme')
+      assert.equal(saved.getBytes('demo.png')[0], root ? 1 : 2)
+    }
+  }
+})
+
+test('平铺 BDA 重开后保留根信息和独立的主题副本', () => {
+  const archive = SkinArchive.fromFiles(new Map([
+    ['port/appearanceConfig', new Uint8Array()], ['Info.txt', strToU8('Name=root')],
+  ]), 'bda')
+  archive.setText('light/skin/Info.txt', 'Name=theme')
+  archive.setBytes('light/skin/demo.png', Uint8Array.of(1))
+  const saved = SkinArchive.open(archive.toBytes(), 'bda')
+  assert.deepEqual(saved.names(), archive.names())
+  for (const name of archive.names()) assert.deepEqual(saved.getBytes(name), archive.getBytes(name))
+})
+
+test('目录少报条目、偏移清零或压缩方法损坏时，直接另存与编辑保存都能用标准 ZIP 读取', async () => {
+  const files = { 'Info.txt': strToU8('Name=root'), 'port/gen.ini': strToU8('[PANEL]'), 'res/test.txt': strToU8('x') }
+  for (const damage of ['partial', 'no-offset', 'bad-local-offset', 'method']) {
+    const bytes = zipSync(files)
+    if (damage === 'partial') {
+      for (const field of [14, 12]) dataView(bytes).setUint16(bytes.length - field, 1, true)
+    } else if (damage === 'no-offset') bytes.fill(0, bytes.length - 14, bytes.length - 2)
+    else if (damage === 'bad-local-offset') dataView(parseZip(bytes).entries[0].central).setUint32(42, 1, true)
+    else breakCentralMethods(bytes)
+    for (const archive of [SkinArchive.open(bytes, 'bds'), await SkinArchive.openAsync(bytes, 'bds', () => {})]) {
+      assert.deepEqual(unzipSync(archive.toBytes()), files, damage)
+      assert.deepEqual(unzipSync(await archive.toBytesAsync()), files, damage)
+      archive.setText('Info.txt', 'Name=changed')
+      assert.deepEqual(unzipSync(await archive.toBytesAsync()), { ...files, 'Info.txt': strToU8('Name=changed') }, damage)
+    }
+  }
+})
+
+test('平铺 BDA 删除布局后嵌套文件不会接管原路径', () => {
+  const path = 'light/skin/port/page.ini'
+  const archive = SkinArchive.open(zipSync({
+    'port/appearanceConfig': new Uint8Array(), 'port/page.ini': strToU8('root'), [path]: strToU8('copy'),
+  }), 'bda')
+  assert.equal(archive.getText(path), 'root')
+  archive.delete(path)
+  const saved = SkinArchive.open(archive.toBytes(), 'bda')
+  assert.equal(saved.hasFile(path), false)
+  assert.equal(saved.getText(saved.canonicalSourcePath(path)), 'copy')
 })

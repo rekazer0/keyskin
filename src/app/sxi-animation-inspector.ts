@@ -7,11 +7,10 @@ import { confirmDeletion } from "./ask"
 // into skin.json as one undo step through the same helpers the rest of the Palm inspector uses.
 
 import { element, iconButton } from "../dom-element.ts"
-import { ANIMATION_PRESETS } from "../animation-presets.ts"
 import { buildAnimationWrap } from "../palm/palm-animation.ts"
 import { addPalmStyle } from "../palm/palm-style-edit.ts"
 import {
-  animationWarning, comboList, renderAnimationResource,
+  animationWarning, comboList,
   type AnimationListItem,
 } from "../animation-inspector.ts"
 import { animatedImageMimeType, decodeFrames } from "../native-motion.ts"
@@ -51,7 +50,7 @@ import { isEditing } from "./edit-history"
 import { showError } from "./file-operations"
 import { bindFieldReset, field as propertyField, section, subsection, type FieldSpec } from "./property-rows"
 import { editSxi, sxiValue, writeSxiValue, type SxiPointer } from "./sxi-fields"
-import { keyAnimationItems, keyPlaysStyle, keyboardPlayback, rememberAnimation, selectAnimation, selectedAnimation, selectAnimationStyle, selectedAnimationStyle, shownInAnimationView, styleAnimationItems } from "./animation-resource"
+import { animationPresetBar, keyAnimationItems, keyPlaysStyle, keyboardPlayback, rememberAnimation, renderAppAnimationResource, selectedAnimation, selectAnimationStyle, selectedAnimationStyle, shownInAnimationView, styleAnimationItems } from "./animation-resource"
 import type { PreviewItem } from "../preview-items.ts"
 import { openPalmSkin, palmTheme, sxiPointer } from "./sxi-documents"
 import { appState } from "./state"
@@ -522,14 +521,11 @@ export function populateSxiAnimationInspector(container: HTMLElement): boolean {
   }
   const baseClip = entry && palmPreviewClip(table, entry.id, { readFile })
   const clip = entry && baseClip ? (isLiveSpecial(entry) ? liveSpecialClip(entry, baseClip) : baseClip) : undefined
-  renderAnimationResource(container, {
-    listSource: appState.archive,
-    mode: appState.animationDesignMode,
+  return renderAppAnimationResource(container, {
     particleCount: allEntries.filter(entry => entry.kind === "a4").length,
     totalCount: allEntries.length,
     context: `${SXI_SKIN_PATH} · ${pointer.join(".")}`,
     styleLinks: entry && styleItems.filter(style => styleAnimations.get(style.id)?.has(entry.id)),
-    sectionClass: "document-property-section",
     items,
     selected,
     keyFilter,
@@ -542,25 +538,19 @@ export function populateSxiAnimationInspector(container: HTMLElement): boolean {
         : { clip: thumbBase, key: `${appState.selectedPath}|${id}`, resolver, readFile }
     },
     styleFilter,
-    editable: isEditing(),
-    presets: {
-      items: ANIMATION_PRESETS.filter(preset => shownInAnimationView(preset.category === "particle")),
-      label: appState.animationKeys.length ? `应用到 ${appState.animationKeys.length} 个按键` : "应用",
-      apply: preset => editSxi(current => appendAnimation(current, pointer, id => {
-        const wrap = asObject(buildAnimationWrap({ name: `ANIM${id}`, entries: { ...preset.fields, INFO: preset.label } }))!
-        const board = sxiPointer(appState.layoutPath)
-        const keys = board && asObject(sxiValue(current, board))?.keys
-        if (Array.isArray(keys) && appState.animationKeys.length) {
-          const selected = keys.map(asObject).filter(key => key && appState.animationKeys.includes(`KEY${key.id}`))
-          if (selected.length) {
-            const style = Number(addPalmStyle(current, palmTheme(), { s_5: { "1": Number(id) } }))
-            for (const key of selected) { key!.b = { ...asObject(key!.b), asi: style } }
-          }
+    presets: animationPresetBar(preset => editSxi(current => appendAnimation(current, pointer, id => {
+      const wrap = asObject(buildAnimationWrap({ name: `ANIM${id}`, entries: { ...preset.fields, INFO: preset.label } }))!
+      const board = sxiPointer(appState.layoutPath)
+      const keys = board && asObject(sxiValue(current, board))?.keys
+      if (Array.isArray(keys) && appState.animationKeys.length) {
+        const selected = keys.map(asObject).filter(key => key && appState.animationKeys.includes(`KEY${key.id}`))
+        if (selected.length) {
+          const style = Number(addPalmStyle(current, palmTheme(), { s_5: { "1": Number(id) } }))
+          for (const key of selected) { key!.b = { ...asObject(key!.b), asi: style } }
         }
-        return wrap
-      })),
-    },
-    onSelect: selectAnimation,
+      }
+      return wrap
+    }))),
     create: {
       options: ANIMATION_FAMILIES.filter((candidate) => shownInAnimationView(candidate.id === "a4"))
         .map((candidate) => [candidate.id, candidate.id === "a4" ? "粒子" : candidate.label]),
@@ -600,8 +590,6 @@ export function populateSxiAnimationInspector(container: HTMLElement): boolean {
       : [],
     sections: entry ? parameterSections(pointer, entry, table) : [],
   })
-  container.dataset.path = appState.selectedPath
-  return true
 }
 
 export function sxiAnimationInspectorTitle(): { name: string; context: string } | undefined {

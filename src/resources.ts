@@ -6,15 +6,16 @@ export function firstExistingPath(
   return candidates.map((name) => `${directory}/${name}`).find((path) => names.includes(path))
 }
 
-export function resourceImagePaths(
+export function themeResourcePaths(
   names: readonly string[],
   theme: string,
   orientation: string,
+  match: (path: string) => boolean,
 ): string[] {
   const roots = [`${theme}/skin/${orientation}/res/`, `${theme}/skin/res/`]
   const relative = new Set<string>()
   return roots.flatMap((root) => names
-    .filter((path) => path.startsWith(root) && path.toLowerCase().endsWith(".png"))
+    .filter((path) => path.startsWith(root) && match(path))
     .sort()
     .flatMap((path) => {
       const name = path.slice(root.length)
@@ -22,6 +23,14 @@ export function resourceImagePaths(
       relative.add(name)
       return [path]
     }))
+}
+
+export function resourceImagePaths(
+  names: readonly string[],
+  theme: string,
+  orientation: string,
+): string[] {
+  return themeResourcePaths(names, theme, orientation, (path) => path.toLowerCase().endsWith(".png"))
 }
 
 /** Keep direct logo images separate from each first-level subfolder. */

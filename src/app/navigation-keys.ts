@@ -1,4 +1,4 @@
-export type NavigationKeysOptions = {
+type NavigationKeysOptions = {
   horizontal?: boolean
   selectOnMove?: boolean | ((target: HTMLButtonElement) => boolean)
 }

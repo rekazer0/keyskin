@@ -377,6 +377,18 @@ function sameStylePreview(id: string, styles: IniDocument | undefined): boolean 
     && (fill?.for_back !== true || argbColor(fill.c_normal)?.toLowerCase() === argbColor(fill.c_hl ?? fill.c_normal)?.toLowerCase())
 }
 
+function prepareStyleGalleryShell(count: number): void {
+  listHeader("样式", count)
+  resourceUploadButton.hidden = true
+  resourceDownloadButton.hidden = true
+  resourceDeleteButton.hidden = true
+  soundResourceDetail.hidden = true
+  resourceListView.hidden = Boolean(appState.selectedStyleID) && !document.body.classList.contains("style-workspace")
+  resourceDetail.hidden = !appState.selectedStyleID
+  resourceGallery.setAttribute("role", "listbox")
+  resourceGallery.setAttribute("aria-label", "样式")
+}
+
 async function renderStyleResourceGallery(galleryCanvas: ReturnType<typeof thumbnailRecycler>): Promise<void> {
   if (appState.archive?.format === "bda") {
     await renderBdaStyleResourceGallery(galleryCanvas)
@@ -407,17 +419,9 @@ async function renderStyleResourceGallery(galleryCanvas: ReturnType<typeof thumb
     if (appState.archive === archive && appState.resourceConfigActive && appState.resourceInspectorMode === "style" && !appState.resourceCatalog) renderResourceInspector()
     return
   }
-  listHeader("样式", styleIDs.length)
-  resourceUploadButton.hidden = true
-  resourceDownloadButton.hidden = true
-  resourceDeleteButton.hidden = true
-  soundResourceDetail.hidden = true
-  resourceListView.hidden = Boolean(appState.selectedStyleID) && !document.body.classList.contains("style-workspace")
-  resourceDetail.hidden = !appState.selectedStyleID
+  prepareStyleGalleryShell(styleIDs.length)
   const resolver = visualResolver()
   if (!resolver) return
-  resourceGallery.setAttribute("role", "listbox")
-  resourceGallery.setAttribute("aria-label", "样式")
   const editable = canAddStyle() && isEditing()
   styleListToolbar.hidden = !editable
   const names = appState.archive.names()
@@ -502,15 +506,7 @@ async function renderBdaStyleResourceGallery(galleryCanvas: ReturnType<typeof th
   const categories = appState.styleUsageFilter !== "all" ? styleLibraryCategories() : undefined
   const entries = sortResources((sharedCategories ? Object.values(definitions) : Object.values(definitions).filter(({ type }) => styleCategory(type) === group)).flatMap(({ type, styles }) =>
     [...styles.keys()].map(key => ({ type, key }))).filter(ref => styleMatches({ kind: ref.type, categories: categories?.get(bdaEditor!.bdaStyleID(ref)) ?? [], search: String(ref.key) }, category, appState.styleUsageFilter, query)), ref => String(ref.key))
-  listHeader("样式", entries.length)
-  resourceUploadButton.hidden = true
-  resourceGallery.setAttribute("role", "listbox")
-  resourceGallery.setAttribute("aria-label", "样式")
-  resourceDownloadButton.hidden = true
-  resourceDeleteButton.hidden = true
-  soundResourceDetail.hidden = true
-  resourceListView.hidden = Boolean(appState.selectedStyleID) && !document.body.classList.contains("style-workspace")
-  resourceDetail.hidden = !appState.selectedStyleID
+  prepareStyleGalleryShell(entries.length)
   const resolver = visualResolver()
   const choose = (ref: BdaStyleRef) => {
     const group = ref.type === "image" ? "imageStyles" : ref.type === "text" ? "textStyles" : "colorStyles"

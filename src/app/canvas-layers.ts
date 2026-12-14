@@ -18,18 +18,11 @@ import { clearTransformDrafts, layerMoveSnap, place, previewTransforms, refreshL
 import { requestEditMode } from "./mobile-layout"
 import type { CanvasLayerScope as Scope } from "./canvas-layer-picker"
 
-import { baseScopes } from "./canvas-layers-entry"
+import { baseScopes, isCanvasLayersAvailable as available, isLayerSurface, type CanvasLayersHandle } from "./canvas-layers-entry"
 
 const scopeName = (scope: Scope) => scope === "overall" ? "整体" :
   `${foregroundSlot(scope) === undefined ? "" : "按键"}${previewLayerInfo(scope).label}`
 const contains = (rect: Rect, x: number, y: number) => x >= rect.x && y >= rect.y && x <= rect.x + rect.width && y <= rect.y + rect.height
-const isLayerSurface = (element: Element | null) => Boolean(element?.closest("#panel-viewport, .ui-exploded-preview-surface, #preview-exploded:not([inert])"))
-
-function available(): boolean {
-  const page = mobileLayoutQuery.matches ? undefined : workspaceNavigation.querySelector('[aria-current="page"][data-workspace-page]')?.getAttribute("data-workspace-page")
-  return Boolean(appState.archive && !deviceShell.hidden && !canvasWrap.classList.contains("empty") && !appState.layoutOverview &&
-    settingsWorkspace.hidden && (!page || page === "overview" || page === "source"))
-}
 
 const interactive = () => available() && !document.querySelector("dialog[open]")
 
@@ -40,15 +33,7 @@ function stage(layer?: PreviewLayer): HTMLElement | null {
   return preview.canvas.parentElement
 }
 
-export function initCanvasLayers(shell: { status: HTMLButtonElement; activeName: HTMLElement; showPosition: (current: number, total: number) => void }): {
-  openPicker: () => Promise<void>
-  stepScope: (direction: 1 | -1) => void
-  selectAll: () => void
-  pickLayer: (layer: PreviewLayer) => void
-  handleDragOver: (event: DragEvent) => void
-  handleKeyDown: (event: KeyboardEvent) => void
-  handleArrowKeyDown: (event: KeyboardEvent) => void
-} {
+export function initCanvasLayers(shell: { status: HTMLButtonElement; activeName: HTMLElement; showPosition: (current: number, total: number) => void }): CanvasLayersHandle {
   let scope: Scope = "overall"
   let scopeBeforePlanePick: Scope | undefined
   let projectedMove: { id: number; surface: HTMLElement } | undefined

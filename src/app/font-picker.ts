@@ -3,22 +3,11 @@ import { bindListboxKeys, bindOptionActivation, element, emptyState, searchField
 import { releaseOnRemove } from "../dom-lifecycle.ts"
 import { createDialog } from "../dialog.ts"
 import { createIcon } from "../icons.ts"
-import { resolveFontChoice, type FontChoice } from "./font-choice-model.ts"
+import { fontControlShell, resolveFontChoice, type FontChoice } from "./font-choice-model.ts"
 
 /** 可手输名称，也可点字形预览选择；两种操作共用同一个字段。 */
 export function fontControl(spec: { value: string; choices: FontChoice[]; placeholder?: string }, label: string, commit: (value: string) => void, state: { editable: boolean; mixed?: boolean }): HTMLElement {
-  const wrap = element("span", "ui-input ui-font-control")
-  const input = element("input")
-  input.value = spec.value
-  input.placeholder = state.mixed ? "混合" : spec.placeholder ?? "系统默认"
-  input.setAttribute("aria-label", label)
-  input.disabled = !state.editable
-  input.addEventListener("change", () => commit(input.value.trim()))
-  const button = element("button", "ui-button ui-font-picker")
-  button.type = "button"
-  button.setAttribute("aria-label", `选择${label}`)
-  button.setAttribute("aria-haspopup", "dialog")
-  button.disabled = !state.editable
+  const { wrap, button } = fontControlShell(spec, label, commit, state)
   const choice = spec.choices.find(choice => choice.value === spec.value) ?? { value: spec.value, label: spec.value, family: spec.value, missing: /\.(?:ttf|otf|ttc)$/i.test(spec.value) }
   button.append(fontSample(state.mixed ? { value: "", label: "混合" } : choice, state.mixed ? "混合" : "Aa"), createIcon("chevron-down", 14))
   button.title = choice.detail ?? choice.label
@@ -29,7 +18,6 @@ export function fontControl(spec: { value: string; choices: FontChoice[]; placeh
       if (wrap.isConnected && state.editable) commit(value)
     })
   })
-  wrap.append(input, button)
   return wrap
 }
 

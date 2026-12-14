@@ -32,15 +32,51 @@ export function tilePreviewDestination(sourceWidth: number, sourceHeight: number
   return { x: (canvasWidth - width) / 2, y: (canvasHeight - height) / 2, width, height }
 }
 
+type TileSectionCache = {
+  version: number
+  sections: string[]
+  byIndex: Map<number, string>
+  maxIndex: number
+}
+
+const tileSectionCache = new WeakMap<IniDocument, TileSectionCache>()
+
+function getTileSectionCache(document: IniDocument): TileSectionCache {
+  const version = document.sectionVersion
+  const cached = tileSectionCache.get(document)
+  if (cached && cached.version === version) return cached
+  const sections: string[] = []
+  const byIndex = new Map<number, string>()
+  let maxIndex = 0
+  for (const section of document.sectionSet()) {
+    const index = tileSectionIndex(section)
+    if (index === undefined) continue
+    sections.push(section)
+    if (!byIndex.has(index)) byIndex.set(index, section)
+    if (index > maxIndex) maxIndex = index
+  }
+  const entry: TileSectionCache = { version, sections, byIndex, maxIndex }
+  tileSectionCache.set(document, entry)
+  return entry
+}
+
 /** iOS 以文件中的出现顺序为准，首个切片编号为 1。 */
 export function iosTileSection(tiles: IniDocument, index: number): string | undefined {
-  return tiles.sections().filter(section => /^IMG\d+$/i.test(section))[index - 1]
+  return getTileSectionCache(tiles).sections[index - 1]
 }
 
 export function tileRect(value: string | undefined, android = false): TileRect | undefined {
   // Android uses the leading integer, even on legacy tiles such as SOURCE_RECT=0,32日,32日,32.
-  const parsed = value?.split(",").map((part) => android ? Number.parseInt(part, 10) : Number(part))
-  if (!parsed || parsed.length !== 4 || parsed.some((item) => !Number.isFinite(item))) return
+  const parts = value?.split(",")
+  if (!parts || parts.length !== 4) return
+  const parsed: number[] = []
+  for (const part of parts) {
+    if (!part.trim()) return
+    const item = android ? Number.parseInt(part, 10) : Number(part)
+    if (!Number.isFinite(item)) return
+    parsed.push(item)
+  }
+  if (parsed[2] < 0 || parsed[3] < 0) return
   return parsed as TileRect
 }
 
@@ -64,8 +100,10 @@ export function nextTileIndex(document: IniDocument): number {
 const defaultTileScale = "1,1,1,1,1"
 
 export function updateTileSlice(document: IniDocument, slice: TileSlice): void {
-  const section = document.sections().find((name) => tileSectionIndex(name) === slice.index) ?? `IMG${slice.index}`
-  if (!document.sections().includes(section)) {
+  const cache = getTileSectionCache(document)
+  const existing = cache.byIndex.get(slice.index)
+  const section = existing ?? `IMG${slice.index}`
+  if (!existing) {
     document.appendSection(section, [
       { key: "SOURCE_RECT", value: slice.source.join(",") },
       ...(slice.inner ? [
@@ -73,7 +111,12 @@ export function updateTileSlice(document: IniDocument, slice: TileSlice): void {
         { key: "INNER_RECT", value: slice.inner.join(",") },
       ] : []),
     ])
-    syncTileCount(document)
+    // Keep cache hot in O(1) across repeated appends instead of rescanning all sections.
+    cache.version = document.sectionVersion
+    cache.sections.push(section)
+    cache.byIndex.set(slice.index, section)
+    if (slice.index > cache.maxIndex) cache.maxIndex = slice.index
+    if (document.hasSection("GLOBAL")) document.set("GLOBAL", "TILE_NUM", String(cache.maxIndex))
     return
   }
   document.set(section, "SOURCE_RECT", slice.source.join(","))
@@ -89,7 +132,7 @@ export function updateTileSlice(document: IniDocument, slice: TileSlice): void {
 }
 
 function highestTileIndex(document: IniDocument): number {
-  return document.sections().reduce((max, name) => Math.max(max, tileSectionIndex(name) ?? 0), 0)
+  return getTileSectionCache(document).maxIndex
 }
 
 // 工具书 V6 p43：TILE_NUM 与最高切片编号一致；改动切片后立即同步，调用方不必再包一层。

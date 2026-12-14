@@ -34,6 +34,8 @@ export function decodeAiffPcm(bytes: Uint8Array): DecodedSound {
       channels = view.getUint16(start)
       frames = view.getUint32(start + 2)
       bits = view.getUint16(start + 6)
+      // 80-bit extended sample rate: bit 15 of the exponent word is the sign. Negative rates are invalid.
+      if ((bytes[start + 8] & 0x80) !== 0) throw new Error("AIFF 缺少可播放的 PCM 数据")
       const exponent = ((bytes[start + 8] & 0x7f) << 8) | bytes[start + 9]
       const mantissa = view.getUint32(start + 10) * 2 ** 32 + view.getUint32(start + 14)
       sampleRate = mantissa * 2 ** (exponent - 16383 - 63)
@@ -79,19 +81,35 @@ export function decodeAiffPcm(bytes: Uint8Array): DecodedSound {
   return { channelData, samplesDecoded, sampleRate }
 }
 
+function writeAscii(bytes: Uint8Array, offset: number, value: string): void {
+  for (let index = 0; index < value.length; index++) bytes[offset + index] = value.charCodeAt(index)
+}
+
+function writePcm16(view: DataView, offset: number, sound: DecodedSound, littleEndian: boolean): void {
+  const channels = sound.channelData.length
+  for (let frame = 0; frame < sound.samplesDecoded; frame++) {
+    for (let channel = 0; channel < channels; channel++) {
+      const sample = Math.max(-1, Math.min(1, sound.channelData[channel][frame] ?? 0))
+      // Scale by 32768 (the decode divisor), not 32767, so PCM16 → float → PCM16 is lossless.
+      let pcm = Math.round(sample * 0x8000)
+      if (pcm > 0x7fff) pcm = 0x7fff
+      else if (pcm < -0x8000) pcm = -0x8000
+      view.setInt16(offset, pcm, littleEndian)
+      offset += 2
+    }
+  }
+}
+
 function encodeAiffPcm16(sound: DecodedSound): Uint8Array {
   const channels = sound.channelData.length
   const frames = sound.samplesDecoded
   const dataLength = frames * channels * 2
   const bytes = new Uint8Array(54 + dataLength)
   const view = new DataView(bytes.buffer)
-  const ascii = (offset: number, value: string) => {
-    for (let index = 0; index < value.length; index++) bytes[offset + index] = value.charCodeAt(index)
-  }
-  ascii(0, "FORM")
+  writeAscii(bytes, 0, "FORM")
   view.setUint32(4, bytes.length - 8)
-  ascii(8, "AIFF")
-  ascii(12, "COMM")
+  writeAscii(bytes, 8, "AIFF")
+  writeAscii(bytes, 12, "COMM")
   view.setUint32(16, 18)
   view.setUint16(20, channels)
   view.setUint32(22, frames)
@@ -103,33 +121,22 @@ function encodeAiffPcm16(sound: DecodedSound): Uint8Array {
   const mantissa = rate * 2 ** (63 - exponent)
   view.setUint32(30, Math.floor(mantissa / 2 ** 32))
   view.setUint32(34, mantissa % 2 ** 32)
-  ascii(38, "SSND")
+  writeAscii(bytes, 38, "SSND")
   view.setUint32(42, 8 + dataLength)
-  let offset = 54
-  for (let frame = 0; frame < frames; frame++) {
-    for (let channel = 0; channel < channels; channel++) {
-      const sample = Math.max(-1, Math.min(1, sound.channelData[channel][frame] ?? 0))
-      view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff)
-      offset += 2
-    }
-  }
+  writePcm16(view, 54, sound, false)
   return bytes
 }
 
 function encodeWavPcm16(sound: DecodedSound): Uint8Array {
   const channels = sound.channelData.length
-  const frames = sound.samplesDecoded
-  const dataLength = frames * channels * 2
+  const dataLength = sound.samplesDecoded * channels * 2
   const bytes = new Uint8Array(44 + dataLength)
   const view = new DataView(bytes.buffer)
-  const ascii = (offset: number, value: string) => {
-    for (let index = 0; index < value.length; index++) bytes[offset + index] = value.charCodeAt(index)
-  }
   const rate = Math.round(sound.sampleRate)
-  ascii(0, "RIFF")
+  writeAscii(bytes, 0, "RIFF")
   view.setUint32(4, bytes.length - 8, true)
-  ascii(8, "WAVE")
-  ascii(12, "fmt ")
+  writeAscii(bytes, 8, "WAVE")
+  writeAscii(bytes, 12, "fmt ")
   view.setUint32(16, 16, true)
   view.setUint16(20, 1, true)
   view.setUint16(22, channels, true)
@@ -137,16 +144,9 @@ function encodeWavPcm16(sound: DecodedSound): Uint8Array {
   view.setUint32(28, rate * channels * 2, true)
   view.setUint16(32, channels * 2, true)
   view.setUint16(34, 16, true)
-  ascii(36, "data")
+  writeAscii(bytes, 36, "data")
   view.setUint32(40, dataLength, true)
-  let offset = 44
-  for (let frame = 0; frame < frames; frame++) {
-    for (let channel = 0; channel < channels; channel++) {
-      const sample = Math.max(-1, Math.min(1, sound.channelData[channel][frame] ?? 0))
-      view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true)
-      offset += 2
-    }
-  }
+  writePcm16(view, 44, sound, true)
   return bytes
 }
 

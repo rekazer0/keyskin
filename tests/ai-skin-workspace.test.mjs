@@ -74,3 +74,15 @@ test('batch INI and JSON writes apply multiple updates in one pass', () => {
   assert.match(iniDraft.after, /HL_COLOR=BB0000/)
   assert.equal(JSON.parse(jsonDraft.after).ss_1['2'].s_1.c_hl, 'BB0000')
 })
+
+test('写入相同 JSON 值保留原始排版且不产生草稿', () => {
+  const path = 'skin.json'
+  const text = '{"x":1,"nested":{"enabled":true}}\n'
+  const workspace = new AiSkinWorkspace([{ path, syntax: 'json', text }])
+  workspace.readFile(path)
+  assert.equal(workspace.setJsonValue(path, 'x', '1'), 'unchanged')
+  assert.deepEqual(workspace.setJsonValues(path, [{ pointer: 'nested', valueJson: '{"enabled": true}' }]),
+    { created: 0, updated: 0, unchanged: 1 })
+  assert.equal(workspace.readFile(path).text, text)
+  assert.deepEqual(workspace.changes(), [])
+})

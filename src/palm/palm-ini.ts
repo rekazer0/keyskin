@@ -9,6 +9,7 @@ export type IniSection = { name: string; entries: Record<string, string> }
 const GRAPHEME_EXTEND = /\p{Grapheme_Extend}/u
 
 export function stripSpaces(text: string): string {
+  if (text.indexOf(" ") < 0) return text
   const scalars = Array.from(text)
   let result = ""
   for (let index = 0; index < scalars.length; index += 1) {
@@ -101,7 +102,8 @@ export function toPoint(text: string | undefined): [number, number] | undefined 
   if (parts.length !== 2) return undefined
   const x = toDouble(parts[0])
   const y = toDouble(parts[1])
-  return x === undefined || y === undefined ? undefined : [x, y]
+  if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) return undefined
+  return [x, y]
 }
 
 export function toRect(
@@ -111,7 +113,7 @@ export function toRect(
   const parts = text.split(",")
   if (parts.length !== 4) return undefined
   const values = parts.map((part) => toDouble(part))
-  if (values.some((value) => value === undefined)) return undefined
+  if (values.some((value) => value === undefined || !Number.isFinite(value))) return undefined
   const [x, y, width, height] = values as [number, number, number, number]
   return [[x, y], [width, height]]
 }
@@ -123,7 +125,7 @@ export function toInsets(text: string | undefined): PalmInsets | undefined {
   const parts = text.split(",")
   if (parts.length !== 4) return undefined
   const values = parts.map((part) => toDouble(part))
-  if (values.some((value) => value === undefined)) return undefined
+  if (values.some((value) => value === undefined || !Number.isFinite(value))) return undefined
   const [left, top, right, bottom] = values as [number, number, number, number]
   return { top, left, bottom, right }
 }
@@ -243,9 +245,12 @@ export function toRectFromCorners(
   const parts = text.split(",")
   if (parts.length !== 4) return undefined
   const values = parts.map((part) => toDouble(part.trim()))
-  if (values.some((value) => value === undefined)) return undefined
+  if (values.some((value) => value === undefined || !Number.isFinite(value))) return undefined
   const [x1, y1, x2, y2] = values as [number, number, number, number]
-  return [[x1, y1], [x2 - x1, y2 - y1]]
+  const width = x2 - x1
+  const height = y2 - y1
+  if (!Number.isFinite(width) || !Number.isFinite(height)) return undefined
+  return [[x1, y1], [width, height]]
 }
 
 // PLAY_SPEED_RATE only applies when it holds exactly three strictly positive rates.
@@ -257,7 +262,7 @@ export function toPlaySpeedRates(text: string | undefined): number[] | undefined
       const value = toDouble(part.trim())
       return value === undefined ? [] : [value]
     })
-  return rates.length === 3 && rates.every((rate) => rate > 0) ? rates : undefined
+  return rates.length === 3 && rates.every((rate) => Number.isFinite(rate) && rate > 0) ? rates : undefined
 }
 
 // `SkinState` only accepts these raw values; `state<S>n` also drops the "S" prefix.

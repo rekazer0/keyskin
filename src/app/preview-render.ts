@@ -246,6 +246,14 @@ export function refreshPreview(): void {
   preview.setDefaults(previewDefaults)
   preview.setTheme(theme.value === "dark" ? "dark" : "light")
   preview.setTransparent(devicePreviewTransparent())
+  const applyCandidateText = (width: number, input: TextVisual | undefined, normal: TextVisual | undefined, first: TextVisual | undefined) => {
+    appState.candidateTextWidth = width
+    appState.firstCandidateTextVisual = first
+    applyCandidateTextVisual(candidateInput, input, width)
+    applyCandidateTextVisual(candidateWords, normal ?? { color: "#ffffff" }, width)
+    const firstCandidate = candidateWords.firstElementChild as HTMLElement | null
+    if (firstCandidate) applyCandidateTextVisual(firstCandidate, first, width)
+  }
   if (context && appState.layoutDocument && resolver) {
     const symbolPanel = candidateArea.hidden
     const candidatePath = toolbarConfigPath()
@@ -263,18 +271,7 @@ export function refreshPreview(): void {
     const inputVisual = merged(resolveCandidateInputTextVisual(context.gen, resolver, candidateLayout, inputBarInKeyboard(), skinFont), native?.input)
     const candidateVisual = merged(builtIn.normal, native?.words)
     const firstCandidateVisual = native?.first ? merged(builtIn.first ?? builtIn.normal, native.first) : builtIn.first
-    appState.firstCandidateTextVisual = firstCandidateVisual
-    appState.candidateTextWidth = config.width
-    applyCandidateTextVisual(candidateInput, inputVisual, appState.candidateTextWidth)
-    applyCandidateTextVisual(
-      candidateWords,
-      candidateVisual ?? { color: "#ffffff" },
-      appState.candidateTextWidth,
-    )
-    const firstCandidate = candidateWords.firstElementChild as HTMLElement | null
-    if (firstCandidate) {
-      applyCandidateTextVisual(firstCandidate, appState.firstCandidateTextVisual, appState.candidateTextWidth)
-    }
+    applyCandidateText(config.width, inputVisual, candidateVisual, firstCandidateVisual)
     preview.setPanel(
       config.styleID,
       config.width,
@@ -312,16 +309,7 @@ export function refreshPreview(): void {
     const { normal: candidateVisual, first: firstVisual } = resolver
       ? resolveCandidateTextVisuals(candidateDocument, bdaGen, resolver)
       : { normal: undefined, first: undefined }
-    appState.candidateTextWidth = panelWidth
-    appState.firstCandidateTextVisual = firstVisual
-    applyCandidateTextVisual(candidateInput, inputVisual, appState.candidateTextWidth)
-    applyCandidateTextVisual(
-      candidateWords,
-      candidateVisual ?? { color: "#ffffff" },
-      appState.candidateTextWidth,
-    )
-    const firstCandidate = candidateWords.firstElementChild as HTMLElement | null
-    if (firstCandidate) applyCandidateTextVisual(firstCandidate, firstVisual, appState.candidateTextWidth)
+    applyCandidateText(panelWidth, inputVisual, candidateVisual, firstVisual)
     preview.setPanel(
       bdaEditor!.bdaStyleID(panel?.wholeBackStyle ?? panel?.backStyle),
       panelWidth,

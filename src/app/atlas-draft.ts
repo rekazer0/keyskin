@@ -51,16 +51,20 @@ function applyDraftChanges(edits: Map<string, FileChange>, changes: FileChange[]
   }
 }
 
-export function stageAtlasChanges(changes: FileChange[], coalesce = false): void {
-  const edits = appState.atlasEdits!
-  const changed = changes.filter(({ before, after }) => !sameContent(before, after))
-  if (!changed.length) return
+function pushAtlasUndo(edits: Map<string, FileChange>, coalesce: boolean): void {
   const { undo, redo } = appState.atlasHistory
   if (!coalesce || !undo.length || redo.length) {
     undo.push(snapshot(edits))
     trimHistory(undo)
   }
   redo.length = 0
+}
+
+export function stageAtlasChanges(changes: FileChange[], coalesce = false): void {
+  const edits = appState.atlasEdits!
+  const changed = changes.filter(({ before, after }) => !sameContent(before, after))
+  if (!changed.length) return
+  pushAtlasUndo(edits, coalesce)
   applyDraftChanges(edits, changed)
 }
 
@@ -68,12 +72,7 @@ export function stageSsfSlice(slice: TileSlice, image?: Extract<Change, { kind: 
   const edits = appState.atlasEdits!
   const imageChanged = image && !sameContent(image.before, image.after) ? [image] : []
   if (!imageChanged.length && sameTileSlice(appState.ssfAtlasSlice, slice)) return
-  const { undo, redo } = appState.atlasHistory
-  if (!coalesce || !undo.length || redo.length) {
-    undo.push(snapshot(edits))
-    trimHistory(undo)
-  }
-  redo.length = 0
+  pushAtlasUndo(edits, coalesce)
   appState.ssfAtlasSlice = cloneTileSlice(slice)
   applyDraftChanges(edits, imageChanged)
 }

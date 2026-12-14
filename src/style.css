@@ -62,11 +62,7 @@
   background: var(--window);
 }
 
-:root[data-window-material="off"] * {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
+:root[data-window-material="off"] *,
 :root.windows[data-window-material="on"] * {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -683,10 +679,7 @@ aside:has(.raw-files:not([hidden])) #files { height: 100%; }
   outline-color: transparent;
 }
 
-.canvas-wrap.empty ~ .preview-zoom-control {
-  display: none;
-}
-
+.canvas-wrap.empty ~ .preview-zoom-control,
 .workspace:has(#workspace-image-figure:not([hidden])) .preview-zoom-control:not(#atlas-zoom) {
   display: none;
 }
@@ -968,12 +961,8 @@ body:has(.canvas-wrap.empty) main {
   grid-template-columns: minmax(0, 1fr);
 }
 
-body:has(.canvas-wrap.empty) main > :is(.sidebar, .source, .inspector-resize-handle) {
-  display: none;
-}
-
-/* 未打开皮肤时收起画布工具栏与状态栏 */
-
+/* 未打开皮肤时收起侧栏、检查器、画布工具栏与状态栏 */
+body:has(.canvas-wrap.empty) main > :is(.sidebar, .source, .inspector-resize-handle),
 body:has(.canvas-wrap.empty) .preview-toolbar,
 body:has(.canvas-wrap.empty) .workspace-status {
   display: none;
@@ -1018,10 +1007,7 @@ body:has(.canvas-wrap.empty) .workspace {
 
 
 [data-text-style][hidden],
-#tile-preview-wrap[hidden] {
-  display: none;
-}
-
+#tile-preview-wrap[hidden],
 #resource-inspector[hidden],
 #resource-list-view[hidden],
 #resource-detail[hidden],
@@ -1157,10 +1143,7 @@ body:has(.canvas-wrap.empty) .workspace {
 }
 
 .resource-filter-label,
-.resource-filter-actions {
-  display: none;
-}
-
+.resource-filter-actions,
 .resource-filters > [hidden],
 .resource-filter-options > [hidden],
 .resource-filter-field[hidden],
@@ -1935,9 +1918,6 @@ main {
   .inspector-resize-handle::before { content: ""; position: absolute; inset-block: var(--space-xs); left: -1px; width: 1px; background: var(--line); border-radius: var(--radius-full); pointer-events: none; }
   .sidebar-resize-handle::before { left: auto; right: 0; }
   .inspector-resize-handle.dragging::before { opacity: 0; }
-  @media (hover: hover) {
-    .inspector-resize-handle:hover::before { opacity: 0; }
-  }
 }
 
 @media (min-width: 761px) and (min-height: 601px), (min-width: 951px) {
@@ -1957,10 +1937,10 @@ main {
   :root[data-overview-layout="sidebar"] body:not(.resource-workspace, .animation-workspace, :has(#files .raw-files:not([hidden]))) > main #toggle-guides { grid-column: 1; justify-self: start; }
   :root[data-overview-layout="sidebar"] body:not(.resource-workspace, .animation-workspace, :has(#files .raw-files:not([hidden]))) > main #device-control { grid-column: 2; grid-row: 1; width: 100%; max-width: none; }
   :root[data-overview-layout="sidebar"] body:not(.resource-workspace, .animation-workspace, :has(#files .raw-files:not([hidden]))) > main #device-control > select { width: 100%; field-sizing: fixed; }
-  :root[data-overview-layout="sidebar"] body:not(.resource-workspace, .animation-workspace, :has(#files .raw-files:not([hidden]))) > main #preview-layout-control { display: none; }
-  .sidebar > .pane-heading { display: none; }
-  #files .nav-resource-inventory { display: none; }
-  #files [data-overview-group="资源配置"]:not(:has(.nav-item:not([data-nav-mode="motion"], [data-nav-mode="particle"]))) { display: none; }
+  :root[data-overview-layout="sidebar"] body:not(.resource-workspace, .animation-workspace, :has(#files .raw-files:not([hidden]))) > main #preview-layout-control,
+  .sidebar > .pane-heading,
+  #files .nav-resource-inventory,
+  #files [data-overview-group="资源配置"]:not(:has(.nav-item:not([data-nav-mode="motion"], [data-nav-mode="particle"]))),
   #files .sidebar-overview :is([data-nav-mode="motion"], [data-nav-mode="particle"]) { display: none; }
   body:has(> .ui-workspace-navigation) > :is(.titlebar, main) { margin-left: var(--workspace-navigation-width); }
   body:has(.canvas-wrap.empty) main { height: var(--viewport-height); }
@@ -2436,10 +2416,6 @@ main {
 
 }
 
-.mobile-quick-actions {
-  display: none;
-}
-
 /* 标题栏、源文件工具条、画布工具条里的控件：外观全部来自 .ui-icon-button / .ui-segmented / .ui-menu，这里只排位置 */
 .toolbar-more { position: relative; flex: none; }
 .toolbar-more > summary { list-style: none; }
@@ -2451,7 +2427,7 @@ main {
 /* 标题栏控件统一放大一档，左侧菜单与右侧撤销/重做、模式切换、更多保持同高 */
 .titlebar :is(.ui-icon-button, .ui-segmented) { --_height: var(--control-height-lg); }
 .titlebar .mode-control > button { font-size: var(--font-size-sm); }
-.mobile-quick-actions { display: none; }
+.mobile-quick-actions,
 body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick-actions, .mode-control) { display: none; }
 .source .tile-mode-control { margin-right: auto; }
 .source-find-fab { position: absolute; right: var(--space-lg); bottom: calc(var(--space-lg) + var(--source-find-bar-height, 0px)); z-index: 6; border-radius: var(--radius-full); box-shadow: var(--shadow-md); }
@@ -2617,9 +2593,6 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   :root:is([data-mobile-page="edit"], [data-mobile-page="animation"]) .canvas-wrap { min-height: 0; margin: 0; padding: var(--space-md); border: 0; border-radius: 0; }
   :root[data-mobile-page="edit"] .canvas-wrap.empty { display: none; }
   :root[data-mobile-page="edit"] .device-shell { margin: 0 auto; }
-  :root[data-mobile-pane="inspector"] .canvas-wrap > .device-shell:not(.canvas-only)[data-orientation="port"] {
-    max-height: calc(var(--mobile-preview-height) - 2 * var(--space-md));
-  }
   :root[data-mobile-pane="inspector"] .canvas-wrap > .device-shell:not(.canvas-only)[data-orientation="port"] {
     max-height: calc(var(--mobile-preview-height) - 2 * var(--space-md));
   }
@@ -2911,15 +2884,11 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   :root:is([data-mobile-page="resources"], [data-mobile-page="source"], [data-mobile-page="ai"]) main > .workspace { display: none; }
   :root:is([data-mobile-page="source"], [data-mobile-page="ai"]) main > .source { position: absolute; inset: var(--titlebar-height) 0 0; display: flex; flex-direction: column; width: 100%; height: auto; border: 0; border-radius: 0; background: var(--window); }
   :root[data-mobile-page="resources"] main > .source { position: absolute; inset: 0; display: flex; flex-direction: column; width: 100%; height: auto; border: 0; border-radius: 0; background: var(--window); }
-  :root:is([data-mobile-page="resources"], [data-mobile-page="source"], [data-mobile-page="ai"]) .source .inspector-rail { display: none; }
-  :root[data-mobile-page="source"] #quick-inspector,
-  :root[data-mobile-page="ai"] #quick-inspector,
-  :root[data-mobile-page="source"] #resource-inspector,
-  :root[data-mobile-page="ai"] #resource-inspector { display: none; }
+  :root:is([data-mobile-page="resources"], [data-mobile-page="source"], [data-mobile-page="ai"]) .source .inspector-rail,
+  :root:is([data-mobile-page="source"], [data-mobile-page="ai"]) :is(#quick-inspector, #resource-inspector) { display: none; }
   :root[data-mobile-page="source"] #source-editor,
   :root[data-mobile-page="ai"] #ai-design-panel { display: flex; flex: 1; min-height: 0; }
-  :root[data-mobile-page="source"] #source-name,
-  :root[data-mobile-page="source"] #source-context { display: none; }
+  :root[data-mobile-page="source"] :is(#source-name, #source-context),
   .mobile-source-file { display: none; }
   :root[data-mobile-page="source"] #source-editor { flex-direction: column; background: var(--panel); }
   :root[data-mobile-page="source"] #source-editor > .mobile-source-file { display: flex; flex: none; min-height: var(--mobile-control-height); margin: var(--space-sm) var(--mobile-page-right) var(--space-sm) var(--mobile-page-left); border: 1px solid var(--mobile-control-border); border-radius: var(--radius-lg); background: var(--content); }

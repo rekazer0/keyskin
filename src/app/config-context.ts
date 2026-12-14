@@ -198,7 +198,7 @@ export function isToolbarPath(path: string): boolean {
 }
 
 /** INI / CND / POP 是属性面板能描述并回写的布局配置文档。 */
-export function isConfigLayoutPath(path: string): boolean {
+function isConfigLayoutPath(path: string): boolean {
   return /\.(ini|cnd|pop)$/i.test(path)
 }
 

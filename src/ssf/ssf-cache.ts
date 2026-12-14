@@ -6,13 +6,18 @@ const LIMIT = 1024
 const fingerprints = new WeakMap<Uint8Array, string>()
 const entries = new Map<string, unknown>()
 
-/** FNV-1a and length of `bytes`, remembered per array (package files are replaced, never mutated). */
+/** Little-endian word hash and length of `bytes`, remembered per array (package files are replaced, never mutated). */
 export function fingerprint(bytes: Uint8Array): string {
   let value = fingerprints.get(bytes)
   if (!value) {
     let hash = 0x811c9dc5
-    for (const byte of bytes) hash = Math.imul(hash ^ byte, 0x01000193)
-    value = `${(hash >>> 0).toString(16)}:${bytes.length}`
+    const len = bytes.length
+    let i = 0
+    // DataView 同时支持对齐和非对齐的子视图，不能让底层偏移改变内容指纹。
+    const view = new DataView(bytes.buffer, bytes.byteOffset, len)
+    for (; i + 4 <= len; i += 4) hash = Math.imul(hash ^ view.getUint32(i, true), 0x01000193)
+    for (; i < len; i++) hash = Math.imul(hash ^ bytes[i], 0x01000193)
+    value = `${(hash >>> 0).toString(16)}:${len}`
     fingerprints.set(bytes, value)
   }
   return value

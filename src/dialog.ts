@@ -40,7 +40,7 @@ export function bindDialog(dialog: HTMLDialogElement, cancel: () => void = () =>
   })
 }
 
-export type DialogOptions = {
+type DialogOptions = {
   id?: string
   className?: string
   title: string
@@ -60,7 +60,7 @@ export type DialogOptions = {
   ephemeral?: boolean
 }
 
-export type DialogParts = {
+type DialogParts = {
   dialog: HTMLDialogElement
   form: HTMLFormElement
   header: HTMLElement

@@ -235,25 +235,8 @@ export class AiSkinWorkspace {
 
   /** Replaces one existing object member or array element, or adds a member to an existing object. */
   setJsonValue(path: string, pointer: string, valueJson: string): "created" | "updated" | "unchanged" {
-    const file = this.requireFile(path)
-    this.requireRead(path)
-    const root = this.jsonRoot(path)
-    const found = jsonSlot(root, pointer)
-    if (!found || found.key === undefined) throw new Error(`JSON 路径无效：${pointer}`)
-    const parent = found.parent as Record<string, unknown>
-    if (Array.isArray(parent) && !Object.hasOwn(parent, found.key)) throw new Error(`数组下标不存在：${pointer}`)
-    let value: unknown
-    try {
-      value = JSON.parse(valueJson)
-    } catch {
-      throw new Error("valueJson 不是有效 JSON")
-    }
-    const created = !Object.hasOwn(parent, found.key)
-    parent[found.key] = value
-    const next = JSON.stringify(root, null, 2)
-    if (next === file.text) return "unchanged"
-    this.applyMutation(file, next)
-    return created ? "created" : "updated"
+    const { created, updated } = this.setJsonValues(path, [{ pointer, valueJson }])
+    return created ? "created" : updated ? "updated" : "unchanged"
   }
 
   /** Applies multiple JSON path writes in one parse/serialize pass. */
@@ -285,8 +268,7 @@ export class AiSkinWorkspace {
       else if (isNew) created += 1
       else updated += 1
     }
-    const next = JSON.stringify(root, null, 2)
-    if (next !== file.text) this.applyMutation(file, next)
+    if (created || updated) this.applyMutation(file, JSON.stringify(root, null, 2))
     return { created, updated, unchanged }
   }
 

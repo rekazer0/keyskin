@@ -8,6 +8,7 @@
 // Light/dark themes become day/night statuses.
 
 import { strToU8, zipSync } from "fflate"
+import { sameBytes } from "../bytes.ts"
 import { IniDocument, layerSlots } from "../ini.ts"
 import { skinPlatform } from "../bda-platform.ts"
 import { candidateInputBackgroundStyle, resolveCandidateRect } from "../candidate-style.ts"
@@ -24,6 +25,7 @@ import { ssfBoard, ssfKeyBinding, ssfQwerty, type SsfKeyBinding } from "./ssf-ke
 import type { SogouKeySize } from "./ssf-key-sizes.ts"
 import { ssfClassTextStyles } from "./ssf-parts.ts"
 import { BaiduSsfMotion, collectBaiduBacklightOp } from "./baidu-anim-to-ssf.ts"
+import { fingerprint } from "./ssf-cache.ts"
 import { compositeImage, cropImage, decodePng, encodePng, nineSliceImage, placeImage, resizeImage, MAX_PIXELS, type RgbaImage } from "./ssf-png.ts"
 
 type Theme = "light" | "dark"
@@ -93,12 +95,7 @@ function fitSlice(slice: SliceImage, target?: SogouKeySize): SliceImage {
   }
 }
 
-/** FNV-1a over the pixels: identical slices cut for different keys share one file. */
-function contentHash(data: Uint8Array): string {
-  let hash = 0x811c9dc5
-  for (const byte of data) hash = Math.imul(hash ^ byte, 0x01000193)
-  return (hash >>> 0).toString(16)
-}
+const contentHash = fingerprint
 
 /** Resolves Baidu `STYLEn` ids of one theme into cropped slice images and colours. */
 class BaiduStyles {
@@ -217,7 +214,7 @@ class StatusWriter {
   file(image: RgbaImage, name?: string): string {
     const key = `${image.width}x${image.height}:${contentHash(image.data)}`
     const candidates = this.images.get(key) ?? []
-    const same = name ? undefined : candidates.find((entry) => entry.data.length === image.data.length && entry.data.every((byte, index) => byte === image.data[index]))
+    const same = name ? undefined : candidates.find((entry) => sameBytes(entry.data, image.data))
     if (same) return same.filename
     const filename = name ?? `bd${this.nextImage++}.png`
     this.output.set(`${this.folder}${filename}`, encodePng(image))
@@ -274,34 +271,35 @@ function foreground(layers: Array<{ pair?: StylePair; offset: [number, number] }
   // A layer may only have a pressed image (HL_IMG alone): nothing on the resting key, artwork while pressed.
   const images = layers.filter((layer) => layer.pair?.normal || layer.pair?.pressed)
   if ((!images.length && !blank) || width <= 0 || height <= 0 || width * height > MAX_PIXELS) return
-  const draw = (pick: (pair: StylePair) => SliceImage | undefined) => images.reduce((canvas, { pair, offset }) => {
-    const image = pick(pair!)?.image
-    if (!image) return canvas
-    return compositeImage(canvas, placeImage(image, width, height, Math.round((width - image.width) / 2 + offset[0]), Math.round((height - image.height) / 2 + offset[1])))
-  }, { width, height, data: new Uint8Array(width * height * 4) } as RgbaImage)
+  const draw = (pick: (pair: StylePair) => SliceImage | undefined): RgbaImage => {
+    let canvas: RgbaImage | undefined
+    for (let i = 0; i < images.length; i++) {
+      const { pair, offset } = images[i]
+      const image = pick(pair!)?.image
+      if (!image) continue
+      const placed = placeImage(image, width, height, Math.round((width - image.width) / 2 + offset[0]), Math.round((height - image.height) / 2 + offset[1]))
+      canvas = canvas ? compositeImage(canvas, placed) : placed
+    }
+    return canvas ?? { width, height, data: new Uint8Array(width * height * 4) }
+  }
+  const samePressed = images.every(({ pair }) => !pair!.pressed || pair!.pressed === pair!.normal)
   const normal = draw((pair) => pair.normal)
-  const pressed = draw((pair) => pair.pressed ?? pair.normal)
-  let [left, top, right, bottom] = [width, height, 0, 0]
+  const pressed = samePressed ? normal : draw((pair) => pair.pressed ?? pair.normal)
+  let left = width, top = height, right = 0, bottom = 0
+  const nData = normal.data, pData = pressed.data
   for (let y = 0; y < height; y++) {
+    const rowOff = y * width * 4 + 3
     for (let x = 0; x < width; x++) {
-      const offset = (y * width + x) * 4 + 3
-      if (!normal.data[offset] && !pressed.data[offset]) continue
-      left = Math.min(left, x)
-      top = Math.min(top, y)
-      right = Math.max(right, x + 1)
-      bottom = Math.max(bottom, y + 1)
+      const off = rowOff + x * 4
+      if (!nData[off] && (samePressed || !pData[off])) continue
+      if (x < left) left = x; if (y < top) top = y; if (x + 1 > right) right = x + 1; if (y + 1 > bottom) bottom = y + 1
     }
   }
-  // Layers that draw nothing still hide the glyph a template would put there.
   if (right <= left || bottom <= top) [left, top, right, bottom] = [0, 0, 1, 1]
   const fraction = (value: number) => Number(value.toFixed(3))
-  // Sogou images are in its own pixels, so a 480-wide Baidu skin's glyphs grow to match.
   const cut = (image: RgbaImage) => resizeImage(cropImage(image, left, top, right - left, bottom - top), Math.max(1, Math.round((right - left) * scale)), Math.max(1, Math.round((bottom - top) * scale)))
-  return {
-    normal: cut(normal),
-    pressed: cut(pressed),
-    rect: [left / width, top / height, right / width, bottom / height].map(fraction).join(","),
-  }
+  const cutNormal = cut(normal)
+  return { normal: cutNormal, pressed: samePressed ? cutNormal : cut(pressed), rect: [left / width, top / height, right / width, bottom / height].map(fraction).join(",") }
 }
 
 /** Collects, per Sogou key class, the first Baidu key that reaches it. */
@@ -729,7 +727,7 @@ async function soundFiles(archive: SkinArchive, themes: Theme[], output: Map<str
           if (!sound) continue
           const previous = keySounds.get(key)
           if (!previous || priority > previous.priority) keySounds.set(key, { ...sound, theme, priority })
-          else if (priority === previous.priority && (previous.bytes.length !== sound.bytes.length || !previous.bytes.every((byte, index) => byte === sound.bytes[index]))) {
+          else if (priority === previous.priority && !sameBytes(previous.bytes, sound.bytes)) {
             warnings.push(`${key} 在百度布局中配置了不同按键音，搜狗只能保留优先布局的音效`)
           }
         }
@@ -739,13 +737,13 @@ async function soundFiles(archive: SkinArchive, themes: Theme[], output: Map<str
 
   const fallback = themes.map((theme) => defaults.get(theme)).find(Boolean)
   const defaultConflict = themes.map((theme) => defaults.get(theme)).filter((sound): sound is { name: string; bytes: Uint8Array } => Boolean(sound))
-    .some((sound) => sound.bytes.length !== fallback?.bytes.length || !sound.bytes.every((byte, index) => byte === fallback?.bytes[index]))
+    .some((sound) => !sameBytes(sound.bytes, fallback?.bytes))
   if (defaultConflict) warnings.push("百度白天和夜间的默认按键音不同，搜狗格式只有一份默认音效，已优先使用白天音效")
   const sounds = IniDocument.parse("")
   sounds.appendSection("General", [{ key: "SUPPORT_SCREEN", value: String(SOGOU_WIDTH) }, { key: "VERSION", value: "1" }])
   if (fallback) sounds.appendSection("Key", [{ key: "sound", value: fallback.name }])
   for (const [section, sound] of keySounds) {
-    if (fallback && sound.bytes.length === fallback.bytes.length && sound.bytes.every((byte, index) => byte === fallback.bytes[index])) continue
+    if (fallback && sameBytes(sound.bytes, fallback.bytes)) continue
     sounds.appendSection(section, [{ key: "sound", value: sound.name }])
   }
   if (fallback || keySounds.size) output.set("default/sound_android.ini", strToU8(sounds.toString()))
@@ -760,7 +758,7 @@ export async function convertBaiduToSsf(
 ): Promise<{ bytes: Uint8Array; warnings: string[] }> {
   if (archive.format === "bda") throw new Error("BDA 需要先转换为 BDS 再导出搜狗皮肤")
   const android = skinPlatform(archive) === "android"
-  if (archive.format === "bdi") archive = SkinArchive.open(await archive.packagedBytesAsync("bds"), "bds")
+  if (archive.format === "bdi") archive = await archive.packagedArchiveAsync("bds")
   const warnings: string[] = []
   const output = new Map<string, Uint8Array>()
   const themes = (["light", "dark"] as const).filter((theme) =>

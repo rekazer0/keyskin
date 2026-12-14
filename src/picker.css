@@ -102,9 +102,6 @@
   .style-library-preview[data-variant="sound"] .style-library-preview-info > strong { grid-column: 2; grid-row: 1; }
   .style-library-preview[data-variant="sound"] .style-library-preview-info > small { grid-column: 2; grid-row: 2; }
   .style-library-preview[data-variant="sound"] .style-library-preview-actions { grid-column: 1 / -1; grid-row: 3; }
-}
-
-@media (max-width: 760px) {
   .picker-toolbar #picker-title { font-size: var(--font-size-title); }
   .style-library-preview-actions > #style-library-apply { justify-content: center; }
   .style-library-preview-actions > #style-library-cancel { justify-content: center; background: var(--content); }

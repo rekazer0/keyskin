@@ -5,10 +5,10 @@ import { builtInProjectTemplateExtension } from "../operations"
 import { symbolSpan } from "../icons"
 import { isTauri, mobilePortraitQuery, LAST_SOURCE_WORKSPACE_KEY } from "./platform"
 import { $, canvasWrap, welcomeScroller } from "./dom"
-import { bindListActionKeys, bindListboxKeys, iconButton } from "../dom-element"
+import { bindListActionKeys, bindListboxKeys, bindLongPress, iconButton } from "../dom-element"
 import { ask, confirmDeletion } from "./ask"
 import { openActionMenu } from "./context-menu"
-import { cssTimeMs, playPageSlide } from "../motion"
+import { playPageSlide } from "../motion"
 import { renderBlobPreview, archiveDemoImage, MissingPreviewImageError, renderBuiltInTemplatePreview, releaseArchivePreview, showMissingPreview } from "../template-preview"
 import { syncDesktopCurrentCard, syncMobileHome } from "./mobile-home"
 
@@ -188,7 +188,7 @@ function welcomeVisible(): boolean {
   return canvasWrap.classList.contains("empty")
 }
 
-export function waitForPreviewFrame(): Promise<void> {
+function waitForPreviewFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()))
 }
 
@@ -507,33 +507,16 @@ function wireRecentSelection(grid: HTMLElement): void {
     renderRecentFiles()
   })
 
-  let press: { id: number; x: number; y: number; timer: number } | undefined
-  let held: HTMLButtonElement | undefined
-  const stopPress = () => {
-    if (press) clearTimeout(press.timer)
-    press = undefined
-  }
-  grid.addEventListener("pointerdown", event => {
-    const card = cardAt(event)
-    if (!card || event.button !== 0 || !event.isPrimary || appState.recentDeleting) return
-    stopPress()
-    held = undefined
-    const delay = cssTimeMs(getComputedStyle(grid).getPropertyValue("--long-press-delay"))
-    press = { id: event.pointerId, x: event.clientX, y: event.clientY, timer: window.setTimeout(() => {
-      if (!card.isConnected || !welcomeVisible() || appState.fileOperationRunning || appState.recentDeleting) return
-      held = card
-      toggle(card)
-    }, delay) }
+  const longPress = bindLongPress(grid, {
+    target: cardAt,
+    canStart: () => !appState.recentDeleting,
+    canTrigger: () => welcomeVisible() && !appState.fileOperationRunning && !appState.recentDeleting,
+    onTrigger: card => toggle(card),
+    onCancelOnDrag: true,
   })
-  grid.addEventListener("pointermove", event => {
-    if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) stopPress()
-  })
-  for (const name of ["pointercancel", "pointerleave", "pointerup"] as const) grid.addEventListener(name, stopPress)
-  grid.addEventListener("dragstart", event => { event.preventDefault(); stopPress() })
   grid.addEventListener("click", event => {
     const card = cardAt(event)
-    if (!card || appState.recentDeleting) return
-    if (held === card && event.detail) { held = undefined; return }
+    if (!card || appState.recentDeleting || longPress.consumeHeld(card, event.detail)) return
     if (appState.recentSelection || event.shiftKey) toggle(card)
     else {
       const item = readRecentFiles().find(item => item.path === card.dataset.recent)
@@ -550,7 +533,7 @@ function wireRecentSelection(grid: HTMLElement): void {
     if (!card) return
     event.preventDefault()
     if (event.button === 2 && (event as PointerEvent).pointerType !== "touch") {
-      stopPress()
+      longPress.stop()
       context(card, event.clientX, event.clientY)
     }
   })
