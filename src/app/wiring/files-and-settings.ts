@@ -185,6 +185,12 @@ export function wireFilesAndSettings(): void {
   document.addEventListener("drop", (event) => {
     const files = Array.from(event.dataTransfer?.files ?? [])
     const image = files.find(file => isLayerImagePath(file.name))
+    if (image && appState.layoutImageDrop) {
+      event.preventDefault()
+      event.stopPropagation()
+      appState.layoutImageDrop(image.name, async () => new Uint8Array(await image.arrayBuffer()))
+      return
+    }
     if (image && appState.canvasLayerFiles?.drop(event, image.name, async () => new Uint8Array(await image.arrayBuffer()))) {
       event.preventDefault()
       event.stopPropagation()

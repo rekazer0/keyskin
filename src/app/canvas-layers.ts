@@ -1,5 +1,5 @@
 import type { LayerMultiSelect } from "../preview.ts"
-import { foregroundLayer, foregroundSlot, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
+import { foregroundLayer, foregroundSlot, layerImageTarget, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
 import { usesAppleShortcuts } from "../dom-element.ts"
 import { cssTimeMs } from "../motion.ts"
 import { foregroundOffset, paddedRect, visiblePreviewItems, type Rect } from "../preview-items.ts"
@@ -45,7 +45,7 @@ export function initCanvasLayers(shell: { status: HTMLButtonElement; activeName:
   let focusedPlane: HTMLElement | undefined
   let styleDrop: HTMLElement | undefined
   let drag: { identity: string | File; image?: ImageBitmap; size?: ReturnType<typeof deviceArtworkSize>; latest: PointerLocation; previewKey?: string } | undefined
-  type PointerLocation = { clientX: number; clientY: number; target: EventTarget | null }
+  type PointerLocation = { clientX: number; clientY: number; target: EventTarget | null; altKey?: boolean }
   type DropTarget = LayerArtworkTarget | { section: string; icon: Rect; native: boolean; stretch: boolean }
   const { status, activeName } = shell
   let statusArchive: typeof appState.archive, statusPath: string
@@ -673,6 +673,17 @@ export function initCanvasLayers(shell: { status: HTMLButtonElement; activeName:
     drawDrop()
   }
 
+  function openDropStyleDialog(name: string, read: () => Promise<Uint8Array>, layer: PreviewLayer, pressed: boolean, sections?: readonly string[], single?: boolean, candidate = false): void {
+    const archive = appState.archive
+    void import("./layout-image-dialog").then(({ openLayoutImageDialog }) => {
+      if (archive === appState.archive) openLayoutImageDialog({
+        target: candidate ? "candidate" : layerImageTarget(layer, pressed),
+        foregroundSlot: candidate ? undefined : foregroundSlot(layer),
+        sections, single, file: { name, read },
+      })
+    }).catch(error => showError(error, "加载替换键盘样式"))
+  }
+
   function drop(event: PointerLocation, name: string, read: () => Promise<Uint8Array>): boolean {
     const card = styleDropTarget(event.target)
     const hit = event.target instanceof Element ? previewLayerTarget(event.target) : undefined
@@ -682,6 +693,7 @@ export function initCanvasLayers(shell: { status: HTMLButtonElement; activeName:
       const layer = card.dataset.artworkLayer as PreviewLayer
       const pressed = card.hasAttribute("data-artwork-pressed")
       const sections = [...appState.selectedKeySections]
+      if (event.altKey) { openDropStyleDialog(name, read, layer, pressed, sections); return true }
       const guard = artworkGuard()
       const check = () => {
         guard()
@@ -703,10 +715,19 @@ export function initCanvasLayers(shell: { status: HTMLButtonElement; activeName:
     if (!initial) {
       if (interactive() && candidatePoint(event)) return true
       if (!hit) return false
+      if (event.altKey) {
+        if (!isEditing()) { requestEditMode(); return true }
+        openDropStyleDialog(name, read, hit.layer, appState.previewLayerPressed, undefined, undefined, hit.region?.dataset.previewSource === "candidate-background-preview")
+        return true
+      }
       replacePreviewLayer(hit, name, read)
       return true
     }
     if (!isEditing()) { requestEditMode(); return true }
+    if (event.altKey && "layer" in initial) {
+      openDropStyleDialog(name, read, initial.layer, appState.previewLayerPressed, initial.section ? [initial.section] : undefined, Boolean(initial.section))
+      return true
+    }
     const check = artworkGuard()
     doEdit(async () => {
       const image = await loadLayerArtwork(name, read)

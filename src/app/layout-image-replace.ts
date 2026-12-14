@@ -2,13 +2,15 @@ import type { Change } from "../history.ts"
 import { packTiles } from "../font-bake.ts"
 import { designPixelBudget } from "../raster-budget.ts"
 import { layout } from "./dom"
-import { IniDocument } from "../ini.ts"
+import { IniDocument, normalizeKeySections } from "../ini.ts"
 import type { Visual } from "../atlas.ts"
 import { preview } from "./canvas-interaction"
 import { effectivePreviewItem, paddedRect } from "../preview-items.ts"
 import { appState } from "./state"
 import { resourceRootPath, currentConfigPath, styleConfigPath, genConfigPath, toolbarConfigPath, setSourceValue, layoutSource } from "./config-context"
-import { type LayoutImageTarget, type LayoutKeyGeometry, planLayoutImage, layoutImageTileBytes, applyCandidateImageStyles, layoutKeyRects, type LayoutImagePlan, validateKeyRects, applyLayoutImageStyles } from "../layout-image.ts"
+import { type LayoutImageTarget, type LayoutKeyGeometry, planLayoutImage, layoutImageTileBytes, applyCandidateImageStyles, layoutKeyRects, type LayoutImagePlan, validateKeyRects, applyLayoutImageStyles, matchLayoutKeysToCells, planLayoutImageSlices, applyLayoutImageRects } from "../layout-image.ts"
+import { detectGridCells } from "../layout-scan.ts"
+import type { LayoutImageConfig } from "./types"
 import { resolvePanelConfig } from "../keyboard.ts"
 import { candidateBarBackgroundStyle, resolveCandidateRect } from "../candidate-style.ts"
 import { fitPngTo, showStatus, decodePngMask, composePng, pngImage } from "./file-operations"
@@ -63,6 +65,7 @@ export type LayoutImageInput = {
   width: number
   height: number
   sections: readonly string[]
+  config?: LayoutImageConfig
   images?: readonly LayerImage[]
   stretches?: readonly LayerStretch[]
   textResizes?: readonly TextResize[]
@@ -114,13 +117,55 @@ async function packLayerImages(input: LayoutImageInput, keys: LayoutKeyGeometry[
   return { source, plan }
 }
 
-export async function sliceLayoutImage(input: LayoutImageInput, keys: LayoutKeyGeometry[], panelWidth: number, panelHeight: number): Promise<{ source: Uint8Array; plan: LayoutImagePlan }> {
-  if (input.images?.length) return packLayerImages(input, keys)
+export async function sliceLayoutImage(
+  input: LayoutImageInput,
+  keys: LayoutKeyGeometry[],
+  panelWidth: number,
+  panelHeight: number,
+  matchKeys?: (keys: LayoutKeyGeometry[], cells: TileRect[]) => LayoutKeyGeometry[],
+): Promise<{ source: Uint8Array; plan: LayoutImagePlan; width: number; height: number }> {
+  if (input.images?.length) {
+    const packed = await packLayerImages(input, keys)
+    return { ...packed, width: panelWidth, height: panelHeight }
+  }
   const { target, layer } = input
+  const config = input.config ?? "none"
   const keyTarget = target !== "panel"
-  const single = keyTarget && layer.single
+  const single = keyTarget && (layer.single || config === "single")
   if (keyTarget && !keys.length) throw new Error("当前布局没有可替换的按键")
-  if (single && keys.length > 1) return repeatLayoutImage(input, keys)
+  if (single && keys.length > 1) {
+    const repeated = await repeatLayoutImage(input, keys)
+    return { ...repeated, width: panelWidth, height: panelHeight }
+  }
+  if (keyTarget && !single && (config === "image-follows-layout" || config === "layout-follows-image")) {
+    let source = input.bytes
+    const scan = await decodePngMask(source)
+    let cells = detectGridCells(scan.mask, scan.width, scan.height)
+    if (!cells.length) throw new Error("未在图片中识别出按键区域，请确认按键之间有透明间隔或切换其他匹配方式。")
+    if (config === "image-follows-layout" && cells.length === 1 && keys.length) {
+      const maxWidth = Math.max(...keys.map(({ rect }) => rect[2]))
+      const maxHeight = Math.max(...keys.map(({ rect }) => rect[3]))
+      const scale = Math.min(1, maxWidth / scan.width, maxHeight / scan.height)
+      if (scale < 1) {
+        const width = Math.max(1, Math.round(scan.width * scale))
+        const height = Math.max(1, Math.round(scan.height * scale))
+        source = await fitPngTo(source, width, height)
+        cells = cells.map(([x, y, cellWidth, cellHeight]) => [
+          Math.round(x * scale),
+          Math.round(y * scale),
+          Math.max(1, Math.round(cellWidth * scale)),
+          Math.max(1, Math.round(cellHeight * scale)),
+        ])
+      }
+    }
+    const matchedKeys = config === "layout-follows-image" ? (matchKeys ? matchKeys(keys, cells) : keys) : keys
+    const plan = planLayoutImageSlices(target, matchedKeys, cells, IniDocument.parse(""))
+    plan.replaceLayer = true
+    plan.foregroundSlot = layer.foregroundSlot
+    plan.layerPressed = layer.pressed ?? target.endsWith("-highlight")
+    setLayerStretch(plan, layer.stretch)
+    return { source, plan, width: scan.width, height: scan.height }
+  }
   if (keyTarget && !single) {
     const error = validateKeyRects(keys, panelWidth, panelHeight)
     if (error) throw new Error(error)
@@ -132,7 +177,7 @@ export async function sliceLayoutImage(input: LayoutImageInput, keys: LayoutKeyG
   const plan = planLayoutImage(target, single ? keys.map(({ section }) => ({ section, rect: [0, 0, width, height] })) : keys, tiles, width, height)
   plan.replaceLayer = true
   plan.foregroundSlot = layer.foregroundSlot
-  plan.layerPressed = layer.pressed ?? target.endsWith("-highlight")
+  plan.layerPressed = target === "panel" ? layer.pressed : (layer.pressed ?? target.endsWith("-highlight"))
   setLayerStretch(plan, layer.stretch)
   if (!single && !layer.keepEmpty && target.startsWith("fore") && appState.archive?.format !== "ssf") {
     const { pixels } = await decodePngMask(source)
@@ -146,7 +191,7 @@ export async function sliceLayoutImage(input: LayoutImageInput, keys: LayoutKeyG
     const visible = new Set(plan.slices.map(slice => slice.index))
     for (const [section, index] of plan.indices) if (!visible.has(index)) plan.indices.delete(section)
   }
-  return { source, plan }
+  return { source, plan, width, height }
 }
 
 function layerStretchChanges({ target, stretches, layer }: LayoutImageInput, layout: IniDocument, styles: IniDocument): Change[] {
@@ -214,7 +259,7 @@ export async function replaceLayoutImage(input: LayoutImageInput, highlight?: La
       plan = planLayoutImage(target, [], IniDocument.parse(""), width, height)
       plan.replaceLayer = true
       setLayerStretch(plan, layer.stretch)
-      plan.layerPressed = layer.pressed ?? false
+      plan.layerPressed = layer.pressed
       applyCandidateImageStyles(stylesDoc, candDoc, plan, name, candidateBarBackgroundStyle(gen, cand))
     }
     const tilesBytes = layoutImageTileBytes(plan, alphaMode)
@@ -239,7 +284,8 @@ export async function replaceLayoutImage(input: LayoutImageInput, highlight?: La
     return
   }
   let keys = layoutKeyRects(layout, input.sections, [panel.width, panel.height])
-  if (target !== "panel") {
+  const followLayout = input.config === "layout-follows-image" && target !== "panel"
+  if (target !== "panel" && !followLayout) {
     const views = new Map(preview.keys.map(key => [key.section,
       preview.stateDocument ? effectivePreviewItem(preview.stateDocument, key, preview.skinState ?? 0) : key]))
     keys = keys.map(key => {
@@ -257,10 +303,15 @@ export async function replaceLayoutImage(input: LayoutImageInput, highlight?: La
   const changes: Change[] = []
   for (const [variant, suffix] of [[input, ""], [highlight, "_pressed"]] as const) {
     if (!variant || variant.stretches?.length && !variant.images?.length) continue
-    const sliced = await sliceLayoutImage(variant, keys, panel.width, panel.height)
+    const sliced = await sliceLayoutImage(variant, keys, panel.width, panel.height,
+      (ordered, cells) => matchLayoutKeysToCells(layoutDoc, ordered, cells))
     layer.check()
+    if (variant.config === "layout-follows-image" && variant.target !== "panel") {
+      applyLayoutImageRects(layoutDoc, sliced.plan.keys, sliced.plan.slices.map((slice) => slice.source), sliced.width, sliced.height)
+    }
     applyLayoutImageStyles(variant.target, layoutDoc, stylesDoc, sliced.plan, name + suffix,
       { skinState: preview.skinState, panelStyle: layoutDoc.get("PANEL", "BACK_STYLE")?.split(",")[0].trim() ?? panel.styleID })
+    if (variant.config === "layout-follows-image" && variant.target !== "panel") normalizeKeySections(layoutDoc)
     changes.push(
       { kind: "bytes", path: `${base}${suffix}.png`, after: sliced.source },
       { kind: "bytes", path: `${base}${suffix}.til`, after: layoutImageTileBytes(sliced.plan, alphaMode) },

@@ -6,7 +6,7 @@ import { cloneJson } from "../clone-json.ts"
 
 import type { LayoutImagePlan } from "../layout-image.ts"
 import type { TileRect } from "../tiles.ts"
-import { asObject, type Json, type JsonObject } from "./sxi-ini.ts"
+import { asObject, rectParts, type Json, type JsonObject } from "./sxi-ini.ts"
 import { encodeSkinJson, parseSkinJson } from "./sxi-json.ts"
 
 const STYLE_TABLES = ["s_info", "s_port", "s_land"]
@@ -16,6 +16,8 @@ type SxiLayoutImage = {
   name: string
   /** The picture's package path for the theme's resource list (`r_info`), as the package spells paths. */
   resource?: string
+  /** 布局跟随图片: each key's new rect and the board's new size. */
+  follow?: { rects: Map<string, TileRect>; size: [number, number] }
 }
 
 function object(owner: JsonObject, key: string): JsonObject {
@@ -117,6 +119,16 @@ export function applySxiLayoutImage(text: string, pointer: readonly string[], pl
         base.base_f = fores
       }
     }
+    for (const [section, cell] of image.follow?.rects ?? []) {
+      const key = keys.get(section)
+      if (!key) continue
+      // A touch area equal to the key moves with it, as editing VIEW_RECT does.
+      const old = rectParts(key.rect ?? null)
+      const hit = rectParts(key.hit_rect ?? null)
+      key.rect = rect(cell)
+      if (old && hit && old.every((value, at) => value === hit[at])) key.hit_rect = rect(cell)
+    }
+    if (image.follow) ownBoard(board, global).size = [...image.follow.size]
   }
   return encodeSkinJson(skin)
 }

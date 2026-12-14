@@ -130,7 +130,20 @@ export function wirePreviewLayerFiles(): void {
         }
       })
     })
-    openActionMenu(anchor, x, y, `${destination.label}操作`, [...actions, replace])
+    const replaceAdvanced = iconButton("image-down", "替换样式…", () => {
+      if (!isEditing()) { requestEditMode(); return }
+      const archive = appState.archive
+      void import("./layout-image-dialog").then(({ openLayoutImageDialog }) => {
+        if (archive === appState.archive) {
+          openLayoutImageDialog({
+            target: destination.target,
+            foregroundSlot: destination.target === "candidate" ? undefined : foregroundSlot(destination.layer),
+            trigger: anchor,
+          })
+        }
+      })
+    })
+    openActionMenu(anchor, x, y, `${destination.label}操作`, [...actions, replace, replaceAdvanced])
   }
   previewExploded.addEventListener("contextmenu", event => {
     const target = event.target as HTMLElement

@@ -26,6 +26,9 @@ export async function replaceBdaLayoutImage(input: LayoutImageInput): Promise<vo
   const panel = info?.appearance.panels.get(name)
   if (!info || !layout || !panel || !archive) throw new Error("请先在画布上打开一个 BDA 键盘布局。")
   const { target, layer } = input
+  if (input.config === "layout-follows-image" && target !== "panel" && target !== "candidate") {
+    throw new Error("BDA 皮肤的按键位置由输入法决定，不能让布局跟随图片。")
+  }
   let source = input.bytes
   let plan
   if (target === "candidate") {
@@ -37,7 +40,7 @@ export async function replaceBdaLayoutImage(input: LayoutImageInput): Promise<vo
     source = await fitPngTo(source, width, height)
     plan = planLayoutImage(target, [], IniDocument.parse(""), width, height)
     plan.replaceLayer = true
-    plan.layerPressed = layer.pressed ?? false
+    plan.layerPressed = layer.pressed
     setLayerStretch(plan, layer.stretch)
   } else {
     // Native BDA layouts often inherit SIZE from gen.ini; use the same resolved size as the canvas.

@@ -21,7 +21,7 @@ import {
   UserRound, Plug, Gamepad2, ShieldCheck, Wrench, PanelsTopLeft, House,
   Italic, Underline, Strikethrough,
   Shirt, Pause, Blend, Scaling, ListVideo, Route, Orbit, Waves, PartyPopper, Rabbit, Repeat, Snail,
-  SkipBack, Rotate3d, ArrowUpRight, Square, ImageOff, SunMoon, SearchX, SwatchBook, Package,
+  SkipBack, Rotate3d, ArrowUpRight, Square, ImageOff, ImageDown, SunMoon, SearchX, SwatchBook, Package,
 } from "lucide"
 
 // Exact Lucide names from 属性检查器.pen, read through Pen MCP.
@@ -45,7 +45,7 @@ const icons: Record<string, IconNode> = {
   "square-stack": SquareStack, ruler: Ruler, search: Search, "search-x": SearchX, plus: Plus, x: X,
   upload: Upload, download: Download,
   save: Save, "square-plus": SquarePlus, "copy-plus": CopyPlus, "file-text": FileText, "file-code": FileCode, list: List,
-  keyboard: Keyboard, image: Image, settings: Settings, "pen-line": PenLine, asterisk: Asterisk,
+  keyboard: Keyboard, image: Image, "image-down": ImageDown, settings: Settings, "pen-line": PenLine, asterisk: Asterisk,
   "app-window": AppWindow, "message-square": MessageSquare,
   // 概览文件图标：每个文件一个。
   "grid-3x3": Grid3x3, "pen-tool": PenTool, "pen-off": PenOff, "pencil-line": PencilLine, brush: Brush,
@@ -104,6 +104,11 @@ export function createIcon(name: string, size = 14): SVGElement {
 
 export function groupIcon(label: string): SVGElement {
   const name = label === "布局" ? "frame"
+    : label === "键盘布局" ? "keyboard"
+    : label === "数字与符号" ? "hash"
+    : label.startsWith("手写") ? "pen-line"
+    : label === "键盘组件" ? "component"
+    : label === "资源" ? "swatch-book"
     : label === "预览" ? "play"
     : /时间|循环/.test(label) ? "timer"
     : label === "引用" ? "link"

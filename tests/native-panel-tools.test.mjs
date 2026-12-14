@@ -9,6 +9,7 @@ import { SkinArchive } from '../src/skin.ts'
 import { archiveCopyPaths } from '../src/panel-tools.ts'
 import { adaptSxiForIos26 } from '../src/palm/sxi-ios26.ts'
 import { applySxiCopies, scaleSxiPart, sxiCopyParts, sxiFolderParts, sxiPartAddresses } from '../src/palm/sxi-panel-copy.ts'
+import { applyLayoutImageRects, matchLayoutKeysToCells, planLayoutImageSlices } from '../src/layout-image.ts'
 import { applySxiLayoutImage } from '../src/palm/sxi-layout-image.ts'
 import { encodeSkinJson } from '../src/palm/sxi-json.ts'
 import { adaptSsfSkinForIos26, isSsfSkinFile } from '../src/ssf/ssf-ios26.ts'
@@ -197,6 +198,31 @@ test('Palm style replacement: tiles, cloned styles, foreground layers, candidate
     ...keys, slices: [{ index: 1, source: [0, 0, 50, 50], inner: [8, 9, 30, 32] }],
   }, { name: 'stretch' }))
   assert.deepEqual(stretched.default.s_info.info.stretch[0].rect2, [[8, 9], [30, 32]])
+
+  const follow = JSON.parse(applySxiLayoutImage(text, pointer, keys, { name: 'k', follow: { rects: new Map([['KEY1', [5, 5, 40, 40]]]), size: [90, 45] } }))
+  const moved = follow.default.port_layout.b.full26Pinyin
+  assert.deepEqual(moved.keys[0].rect, [[5, 5], [40, 40]])
+  assert.deepEqual(moved.keys[0].hit_rect, [[5, 5], [40, 40]], 'a touch area equal to the key moves with it')
+  assert.deepEqual(moved.board, { b: { base_b: 1 }, size: [90, 45] })
+})
+
+test('layout-image grid matching, slicing and rect follow', () => {
+  const layout = IniDocument.parse('[PANEL]\nSIZE=300,100\n[KEY1]\nVIEW_RECT=150,0,100,80\nCENTER=w\n[KEY2]\nVIEW_RECT=10,0,100,80\nCENTER=q\n')
+  const keys = [
+    { section: 'KEY1', rect: [150, 0, 100, 80] },
+    { section: 'KEY2', rect: [10, 0, 100, 80] },
+  ]
+  const cells = [[0, 0, 80, 60], [90, 0, 80, 60], [180, 0, 80, 60]]
+  const matched = matchLayoutKeysToCells(layout, keys, cells)
+  assert.deepEqual(matched.map((k) => k.section), ['KEY2', 'KEY1', 'KEY3'])
+  const plan = planLayoutImageSlices('key-normal', matched, cells, IniDocument.parse(''))
+  assert.equal(plan.slices.length, 3)
+  assert.deepEqual(plan.slices[0].source, [0, 0, 80, 60])
+  applyLayoutImageRects(layout, plan.keys, plan.slices.map((s) => s.source), 260, 60)
+  assert.equal(layout.get('PANEL', 'SIZE'), '260,60')
+  assert.equal(layout.get('KEY2', 'VIEW_RECT'), '0,0,80,60')
+  assert.equal(layout.get('KEY1', 'VIEW_RECT'), '90,0,80,60')
+  assert.equal(layout.get('KEY3', 'VIEW_RECT'), '180,0,80,60')
 })
 
 test('Sogou style replacement: per-key image sections, kept states, one foreground and the backgrounds', () => {

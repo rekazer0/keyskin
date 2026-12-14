@@ -96,3 +96,5 @@ export interface RecentThumb {
 }
 
 export type WindowMaterialKind = "glass" | "acrylic" | "none"
+
+export type LayoutImageConfig = "none" | "single" | "image-follows-layout" | "layout-follows-image"

@@ -55,6 +55,7 @@ export function openCanvasLayerPicker(trigger: HTMLButtonElement, scopes: readon
     orientation.value === direction && theme.value === appearance
   const confirm = () => { void closeDialog(dialog, "apply") }
   let pendingDelete: PreviewLayer | undefined
+  let pendingReplace: PreviewLayer | undefined
 
   function openMenu(scope: CanvasLayerScope, button: HTMLButtonElement, x: number, y: number): void {
     const title = label(scope)
@@ -64,6 +65,12 @@ export function openCanvasLayerPicker(trigger: HTMLButtonElement, scopes: readon
         return (await renderLayerStyles(pressed, undefined, undefined, scope)).get(scope)!.canvas
       }))]
     if (scope !== "overall") {
+      const replace = iconButton("image-down", "替换样式…", () => {
+        if (!isEditing()) { requestEditMode(); return }
+        pendingReplace = scope
+        void closeDialog(dialog, "replace")
+      })
+      actions.push(replace)
       const remove = iconButton("trash-2", "删除图层…", async () => {
         if (!isEditing()) { requestEditMode(); return }
         if (!await confirmDeletion(`删除「${title}」？`) || !dialog.open || !currentDocument()) return
@@ -113,6 +120,13 @@ export function openCanvasLayerPicker(trigger: HTMLButtonElement, scopes: readon
     if (currentDocument()) {
       if (dialog.returnValue === "apply") apply(selected, count)
       if (dialog.returnValue === "delete" && pendingDelete) deleteLayer(pendingDelete)
+      if (dialog.returnValue === "replace" && pendingReplace) {
+        const scope = pendingReplace
+        void import("./layout-image-dialog").then(({ openLayoutImageDialog, targetForPreviewLayer }) => {
+          if (currentDocument()) openLayoutImageDialog({ ...targetForPreviewLayer(scope, pressed), trigger })
+        })
+        return
+      }
     }
     trigger.focus({ preventScroll: true })
   }, { once: true })

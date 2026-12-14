@@ -1,6 +1,7 @@
 import { element, emptyState } from "../dom-element.ts"
 import { createIcon } from "../icons.ts"
 import { createDialog } from "../dialog.ts"
+import { closeDialog } from "../motion.ts"
 import { constrainedCanvasSize } from "../preview-draw.ts"
 import { paintPreview } from "../preview-paint.ts"
 import { foregroundSlot, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
@@ -97,12 +98,22 @@ function openLayerPreview(layer: PreviewLayer, pressed: boolean, trigger: HTMLBu
     stage.removeAttribute("data-layer-drop")
     replace(event.dataTransfer?.files[0])
   })
+  const advancedButton = Object.assign(element("button", "ui-button"), { type: "button" })
+  advancedButton.dataset.variant = "quiet"
+  advancedButton.append(createIcon("image-down", 14), "替换样式…")
+  advancedButton.addEventListener("click", () => {
+    if (!isEditing()) { requestEditMode(); return }
+    void import("./layout-image-dialog").then(({ openLayoutImageDialog, targetForPreviewLayer }) => {
+      if (!current()) return
+      void closeDialog(dialog, "replace").then(() => openLayoutImageDialog({ ...targetForPreviewLayer(layer, pressed), trigger }))
+    })
+  })
   const download = Object.assign(element("button", "ui-button"), { type: "button", disabled: true })
   download.dataset.variant = "primary"
   download.append(createIcon("download", 14), "下载 PNG…")
   download.addEventListener("click", () => exportLayerPng(title, current,
     async () => (await renderLayerStyles(pressed, undefined, undefined, layer)).get(layer)!.canvas))
-  footer.append(file, status, replaceButton, download)
+  footer.append(file, status, advancedButton, replaceButton, download)
   let revision = 0
   const draw = async () => {
     const frame = ++revision

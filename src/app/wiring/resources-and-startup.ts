@@ -186,6 +186,10 @@ export function wireResourcesAndStartup(): void {
         layerImageDragged = undefined
         setSourceDropTarget()
         const image = payload.paths.find(isLayerImagePath)
+        if (image && appState.layoutImageDrop) {
+          appState.layoutImageDrop(image, read(image))
+          return
+        }
         if (image && appState.canvasLayerFiles?.drop(point, image, read(image))) return
         appState.canvasLayerFiles?.clear()
         const archive = appState.archive

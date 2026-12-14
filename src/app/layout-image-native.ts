@@ -62,6 +62,7 @@ export async function replaceSxiLayoutImage(input: LayoutImageInput): Promise<vo
   const themeKey = pointer[0] as PalmTheme
   const board = new PalmBoard(skin, themeKey, pointer[1].replace(/_layout$/, "") as PalmOrientation, pointer[3])
   if (!(board.width > 0 && board.height > 0)) throw new Error("这个手心键盘布局没有面板尺寸。")
+  let follow: { rects: Map<string, TileRect>; size: [number, number] } | undefined
   let plan: LayoutImagePlan
   let source: Uint8Array
   if (target === "candidate") {
@@ -72,10 +73,17 @@ export async function replaceSxiLayoutImage(input: LayoutImageInput): Promise<vo
     source = await composePng(width, height, [{ image, rect: [0, 0, width, height] }])
     image.close()
     plan = planLayoutImage(target, [], IniDocument.parse(""), width, height)
-    plan.layerPressed = input.layer.pressed ?? false
+    plan.layerPressed = input.layer.pressed
     setLayerStretch(plan, input.layer.stretch)
   } else {
-    ;({ plan, source } = await sliceLayoutImage(input, palmKeyRects(board, input.sections), board.width, board.height))
+    const sliced = await sliceLayoutImage(input, palmKeyRects(board, input.sections), board.width, board.height, (keys, cells) => {
+      if (cells.length === keys.length) return keys
+      throw new Error(`手心皮肤不能增删按键：图片里识别出 ${cells.length} 个按键区域，当前布局有 ${keys.length} 个按键。`)
+    })
+    ;({ plan, source } = sliced)
+    if (input.config === "layout-follows-image" && target !== "panel") {
+      follow = { rects: new Map(plan.keys.map(({ section }, index) => [section, plan.slices[index].source])), size: [sliced.width, sliced.height] }
+    }
   }
   const directory = THEME_DIRECTORY[themeKey]
   const base = nextResourceBase(`${directory}/skin/res`)
@@ -83,7 +91,7 @@ export async function replaceSxiLayoutImage(input: LayoutImageInput): Promise<vo
   const resources = asObject(skin[themeKey] ?? null)?.r_info
   const nested = Array.isArray(resources) && resources.some((path) => typeof path === "string" && path.startsWith(`${directory}/skin/`))
   const before = archive.getText(SXI_SKIN_PATH)
-  const after = applySxiLayoutImage(before, pointer, plan, { name, resource: `${directory}/${nested ? "skin/" : ""}res/${name}.png` })
+  const after = applySxiLayoutImage(before, pointer, plan, { name, resource: `${directory}/${nested ? "skin/" : ""}res/${name}.png`, follow })
   input.layer.check()
   commitBatch([
     { kind: "bytes", path: `${base}.png`, before: archive.getBytes(`${base}.png`), after: source },
@@ -102,6 +110,9 @@ export async function replaceSsfLayoutImage(input: LayoutImageInput): Promise<vo
   const folder = ssfThemeFolder()
   const layout = appState.layoutDocument
   if (!pkg || !folder || !layout || !isSsfBoardPath(appState.layoutPath)) throw new Error("请先在画布上打开一个搜狗键盘。")
+  if (input.config === "layout-follows-image" && input.target !== "panel" && input.target !== "candidate") {
+    throw new Error("搜狗皮肤的按键位置由输入法决定，不能让布局跟随图片。")
+  }
   const gen = currentGenDocument()
   const panel = panelSizeFrom(layout) ?? panelSizeFrom(gen)
   const candPath = toolbarConfigPath()
