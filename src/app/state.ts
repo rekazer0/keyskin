@@ -79,10 +79,11 @@ export const appState = {
   previewLayerSelection: undefined as { source: Preview } & PreviewLayerSelection | undefined,
   previewLayerPressed: false,
   canvasLayerFiles: undefined as {
-    over: (point: { clientX: number; clientY: number; target: EventTarget | null }, path: string, read: () => Promise<Uint8Array>) => void
-    drop: (point: { clientX: number; clientY: number; target: EventTarget | null }, name: string, read: () => Promise<Uint8Array>) => boolean
+    over: (point: { clientX: number; clientY: number; target: EventTarget | null; altKey?: boolean }, path: string, read: () => Promise<Uint8Array>) => void
+    drop: (point: { clientX: number; clientY: number; target: EventTarget | null; altKey?: boolean }, name: string, read: () => Promise<Uint8Array>) => boolean
     clear: () => void
   } | undefined,
+  layoutImageDrop: undefined as ((name: string, read: () => Promise<Uint8Array>) => void) | undefined,
   selectedToolbarSections: [] as string[],
   selectedCandidate: false as CandidateSelection,
   /** Which text the 文字 group edits for the candidate bar or whole layout (候选字、首选、输入码……). */
@@ -93,7 +94,7 @@ export const appState = {
   assetURL: "",
   assetReturnPath: "",
   inspectorTab: "properties" as "properties" | "source" | "ai",
-  mobileStandaloneAi: false,
+  mobileStandaloneTab: undefined as "source" | "ai" | undefined,
   sourceFindVisible: false,
   sourceSearchIndex: -1,
   sourceInputHighlightTimer: undefined as number | undefined,

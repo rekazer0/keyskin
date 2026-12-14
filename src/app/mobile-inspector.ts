@@ -37,7 +37,9 @@ function setFullscreen(active: boolean, animate = false): void {
   mobileInspectorFullscreen.replaceChildren(createIcon(active ? "chevron-down" : "maximize"))
   if (animate) {
     playEnter(mobileInspectorFullscreen.firstElementChild, "fast")
-    playReveal(inspectorPane.querySelector("#quick-inspector:not([hidden]), #resource-inspector:not([hidden]), #source-editor:not([hidden]), #ai-design-panel:not([hidden])"), "base")
+    const content = inspectorPane.hasAttribute("data-project-list") ? "#project-sidebar"
+      : ":is(#source-editor, #ai-design-panel, #asset, #quick-inspector, #resource-inspector):not([hidden])"
+    playReveal(inspectorPane.querySelector(content), "base")
   }
 }
 
@@ -78,7 +80,7 @@ export function wireMobileInspector(): void {
   }
   mobileInspectorResize.addEventListener("pointerdown", event => {
     if (!event.isPrimary || event.button !== 0 || !mobilePortraitQuery.matches) return
-    const available = inspectorPane.getBoundingClientRect().bottom - canvasWrap.getBoundingClientRect().top
+    const available = Math.min(inspectorPane.getBoundingClientRect().bottom, window.innerHeight) - canvasWrap.getBoundingClientRect().top
     if (available <= 0) return
     drag = { id: event.pointerId, startY: event.clientY, y: event.clientY, available, startHeight: panelHeight }
     mobileInspectorResize.dataset.dragging = "true"

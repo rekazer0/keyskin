@@ -75,6 +75,10 @@ export const settingsModelNav = $("#settings-model-nav") as HTMLButtonElement
 
 export const settingsModelSection = $("#settings-model-section")
 
+export const settingsMcpNav = $("#settings-mcp-nav") as HTMLButtonElement
+
+export const settingsMcpPanel = $("#settings-panel-mcp")
+
 export const copyQqGroupButton = $("#copy-qq-group") as HTMLButtonElement
 
 export const aboutUpdate = $("#about-update")
@@ -140,7 +144,6 @@ export const resetSourceDirectory = $("#reset-source-directory") as HTMLButtonEl
 
 export const sourceDirectoryStatus = $("#source-directory-status")
 
-export const mobileNavigation = $("#mobile-navigation")
 export const mobileBack = $("#mobile-back") as HTMLButtonElement
 export const mobileMore = $("#mobile-more") as HTMLButtonElement
 export const mobileRouteTitle = $("#mobile-route-title")
@@ -300,6 +303,7 @@ export const previewModeTrigger = $<HTMLElement>("#preview-mode-trigger")
 export const layoutOverviewToggle = $("#layout-overview-toggle") as HTMLButtonElement
 
 export const panelScaleButton = $("#panel-scale") as HTMLButtonElement
+export const replaceLayoutImageButton = $("#replace-layout-image") as HTMLButtonElement
 export const layoutConversionButton = $("#layout-conversion") as HTMLButtonElement
 
 export const adaptIos26Button = $("#adapt-ios26") as HTMLButtonElement

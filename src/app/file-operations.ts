@@ -119,6 +119,14 @@ function scrollOperationLog(): void {
   } else fileOperationLogLines.scrollTop = fileOperationLogLines.scrollHeight
 }
 
+function attachLogToShareDialog(): void {
+  if (fileOperationDialog.dataset.inline !== "true") return
+  if (fileOperationLog.hidden || !fileOperationLogLines.childElementCount) return
+  fileOperationLog.open = false
+  fileOperationLogStatus.before(fileOperationLogExport)
+  shareOperation.after(fileOperationLog)
+}
+
 let logWired = false
 function wireFileOperationLog(): void {
   if (logWired) return
@@ -126,6 +134,11 @@ function wireFileOperationLog(): void {
   initDisclosureReveal(fileOperationLog)
   fileOperationLog.addEventListener("toggle", () => {
     if (fileOperationLog.open) scrollOperationLog()
+  })
+  fileOperationDialog.addEventListener("close", () => {
+    if (appState.fileOperationRunning) return
+    appState.fileOperationProgressVisible = false
+    attachLogToShareDialog()
   })
   fileOperationLogExport.addEventListener("click", async () => {
     const first = fileOperationLogLines.firstElementChild
@@ -281,8 +294,8 @@ export async function runFileOperation(
     showStatus(`正在${appState.currentFileOperation}，请稍后再${action}`, "progress")
     return
   }
-  const returnToEditor = ["保存", "另存为", "分享皮肤", "系统分享", "分享到 ADB"].includes(action)
-  const keepResult = action === "导出"
+  const returnToEditor = ["分享皮肤", "系统分享", "分享到 ADB"].includes(action)
+  const keepResult = ["保存", "另存为", "导出"].includes(action)
   const logged = keepResult || returnToEditor
   const inline = shareDialog.open && logged
   fileOperationResult.before(fileOperationLog)
@@ -305,6 +318,8 @@ export async function runFileOperation(
   fileOperationTitle.textContent = `正在${action}`
   fileOperationResult.hidden = true
   fileOperationResult.textContent = ""
+  fileOperationClose.textContent = "关闭"
+  fileOperationClose.dataset.variant = "primary"
   fileOperationClose.disabled = true
   let cancelling = false
   let active = true
@@ -373,6 +388,8 @@ export async function runFileOperation(
     }
   } catch (error) {
     finish("failed", `${action}失败`)
+    delete fileOperationDialog.dataset.resultFile
+    delete fileOperationDialog.dataset.resultKind
     if (logged) {
       logShareExport(operationErrorLog(error), "ERROR")
       showFileOperationProgress()

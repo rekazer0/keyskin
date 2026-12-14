@@ -108,9 +108,9 @@
   --control-height-lg: 32px;  /* 主要操作、对话框底部按钮 */
   --animation-card-width: 104px;
   --animation-curve-height: 48px;
-  --ai-chat-input-min-height: 56px;
+  --ai-chat-input-min-height: 44px;
   --ai-chat-input-max-height: 60vh;
-  --ai-chat-input-footer: calc(var(--control-height-lg) + var(--space-md));
+  --ai-chat-input-footer: calc(var(--control-height-md) + var(--space-md));
 
   /* 图标：只用 Lucide（src/icons.ts），描边 1.5 */
   --icon-size-xs: 12px;
@@ -149,9 +149,15 @@
   --safe-area-bottom: max(env(safe-area-inset-bottom, 0px), var(--browser-occlusion-bottom), var(--android-overlap-bottom, 0px));
   --safe-area-left: max(env(safe-area-inset-left, 0px), var(--android-overlap-left, 0px));
   --safe-area-right: max(env(safe-area-inset-right, 0px), var(--android-overlap-right, 0px));
+  --mobile-safe-area-top: var(--safe-area-top);
+  --mobile-header-top-gap: var(--space-md);
+  --mobile-header-top: calc(var(--mobile-safe-area-top) + var(--mobile-header-top-gap));
+  --browser-bottom-inset: 0px;
+  --mobile-bottom-inset: var(--safe-area-bottom);
   --titlebar-height: calc(54px + var(--safe-area-top));
   /* 夸克等 Chrome 100 内核不认 dvh，整条声明会被丢弃，先给 vh 兜底 */
   --viewport-height: 100vh;
+  --visible-viewport-height: var(--viewport-height);
 
   /* 阴影系统：只用于浮层，表面用 1px 描边区分层级 */
   --shadow-sm: 0 1px 2px rgb(18 24 40 / 6%);
@@ -304,15 +310,12 @@
 @media (max-width: 760px) {
   :root, :root.macos { --titlebar-height: calc(48px + var(--safe-area-top)); }
   /* 手机：控件抬到手指尺寸（44 触控目标）。与桌面同名同档，不另起一套控件 */
-  :root { --control-height-sm: 28px; --control-height-md: 36px; --control-height-lg: 44px; --mobile-workspace-height: calc(var(--viewport-height) - var(--titlebar-height)); --mobile-inspector-split: min(calc(var(--mobile-workspace-height) / 2), 324px); --mobile-preview-height: var(--mobile-inspector-split); --style-reference-height: 104px; --style-reference-meta-width: 48px; --ai-chat-input-min-height: calc(var(--control-height-lg) + var(--space-sm)); --ai-chat-input-max-height: calc(var(--control-height-lg) * 2 + var(--space-md)); --ai-chat-input-footer: 0px; }
+  :root { --control-height-sm: 28px; --control-height-md: 36px; --control-height-lg: 44px; --mobile-workspace-height: calc(var(--visible-viewport-height) - var(--titlebar-height)); --mobile-inspector-split: min(calc(var(--mobile-workspace-height) / 2), 324px); --mobile-preview-height: var(--mobile-inspector-split); --style-reference-height: 84px; --style-reference-meta-width: 48px; --ai-chat-input-min-height: calc(var(--control-height-lg) + var(--space-sm)); --ai-chat-input-max-height: calc(var(--control-height-lg) * 2 + var(--space-md)); --ai-chat-input-footer: 0px; }
 }
 
 @media (max-width: 760px) and (orientation: portrait) {
-  :root[data-mobile-page="edit"], :root.macos[data-mobile-page="edit"] {
-    --titlebar-height: calc(var(--control-height-lg) + var(--space-xs) + var(--safe-area-top));
-  }
-  :root[data-mobile-preview="true"] {
-    --titlebar-height: calc(var(--mobile-control-height) + var(--safe-area-top));
+  :root, :root.macos {
+    --titlebar-height: calc(var(--mobile-control-height) + var(--mobile-safe-area-top));
   }
 }
 
@@ -505,13 +508,6 @@
     --mobile-sheet-radius: 22px;
     --mobile-home-preview-height: 148px;
     --mobile-header-height: 48px;
-    --mobile-nav-capsule-height: calc(var(--mobile-control-height) + var(--space-xs) * 2);
-    --mobile-navigation-edge-gap: calc(var(--space-md) + var(--safe-area-bottom));
-    --mobile-navigation-footprint: calc(var(--mobile-nav-capsule-height) + var(--mobile-navigation-edge-gap));
-    --mobile-navigation-height: calc(var(--mobile-navigation-footprint) + var(--space-md));
-    --mobile-navigation-surface: var(--panel);
-    --mobile-navigation-filter: saturate(180%) blur(20px);
-    --mobile-navigation-shadow: 0 6px 24px rgb(18 24 40 / 12%), 0 1px 3px rgb(18 24 40 / 6%);
     --mobile-toolbar-height: 44px;
     --mobile-editor-rail-width: 56px;
     --mobile-rail-item-height: 56px;
@@ -519,7 +515,7 @@
     --mobile-atlas-result-height: 72px;
     --mobile-typography-preview-height: 148px;
     --about-logo-size: 56px;
-    --mobile-page-padding: 20px;
+    --mobile-page-padding: 16px;
     --mobile-page-left: max(var(--mobile-page-padding), var(--safe-area-left));
     --mobile-page-right: max(var(--mobile-page-padding), var(--safe-area-right));
     --mobile-picker-height: 60%;
@@ -529,31 +525,33 @@
     --icon-size-sm: 16px;
     --icon-size-md: 20px;
     --style-card-width: 158px;
-    --line: #E0E3EB;
-    --line-soft: #ECEEF4;
-    --line-strong: #CDD2DC;
-    --text: #14161A;
-    --secondary: #5B6069;
-    --tertiary: #767C87;
+    --line: #E4E4E7;
+    --line-soft: #EFEFF1;
+    --line-strong: #D4D4D8;
+    --text: #111215;
+    --secondary: #52525B;
+    --tertiary: #8A8A94;
     --accent: #2E5BFF;
     --accent-fill: #2E5BFF;
     --accent-soft: #EBF0FF;
     --on-accent: #FFFFFF;
     --switch-thumb: #FFFFFF;
-    --material-window: #F3F4F7;
-    --material-toolbar: #F3F4F7;
+    --material-window: #FFFFFF;
+    --material-toolbar: #FFFFFF;
     --material-sidebar: #FFFFFF;
     --material-inspector: #FFFFFF;
     --material-panel: #FFFFFF;
     --material-menu: #FFFFFF;
-    --material-content: #EFF1F5;
-    --material-control: #E6E9F0;
-    --canvas: #E9E9EC;
-    --canvas-surface: #E9E9EC;
+    --material-content: #F4F4F5;
+    --material-control: #EAEAEF;
+    --canvas: #F5F5F7;
+    --canvas-surface: #F5F5F7;
+    --checker-light: #FAFAFB;
+    --checker-dark: #F1F1F4;
     --mobile-control-border: var(--line);
-    --mobile-sheet-shadow: 0 -4px 24px rgb(18 24 40 / 8%), 0 -1px 0 rgb(18 24 40 / 5%);
-    --mobile-card-shadow: 0 1px 2px rgb(18 24 40 / 4%), 0 4px 12px rgb(18 24 40 / 3%);
-    --mobile-sheet-backdrop: rgb(14 16 22 / 36%);
+    --mobile-sheet-shadow: 0 -8px 28px rgb(15 20 32 / 8%);
+    --mobile-card-shadow: none;
+    --mobile-sheet-backdrop: rgb(14 16 22 / 28%);
     --mobile-segment-active: #FFFFFF;
     --mobile-switch-width: 42px;
     --mobile-switch-height: 24px;
@@ -561,16 +559,16 @@
   }
   @supports (color: color-mix(in srgb, currentColor, transparent)) {
     :root {
-      --mobile-control-border: color-mix(in srgb, var(--line-strong) 55%, transparent);
+      --mobile-control-border: color-mix(in srgb, var(--line-strong) 45%, transparent);
     }
   }
   :root[data-app-theme="dark"] {
-    --line: #2C313C;
-    --line-soft: #21252E;
-    --line-strong: #3F4554;
-    --text: #F2F4F8;
-    --secondary: #9EA6B4;
-    --tertiary: #747C8C;
+    --line: #27272A;
+    --line-soft: #1E1F24;
+    --line-strong: #3F3F46;
+    --text: #F4F4F5;
+    --secondary: #A1A1AA;
+    --tertiary: #71717A;
     --accent: #7A96FF;
     --accent-fill: #4B72FF;
     --accent-soft: #1D2847;
@@ -578,20 +576,21 @@
     --switch-thumb: #F5F7FA;
     --material-window: #0E0F12;
     --material-toolbar: #0E0F12;
-    --material-sidebar: #16181D;
-    --material-inspector: #16181D;
-    --material-panel: #16181D;
-    --material-menu: #1E2128;
-    --material-content: #20232B;
-    --material-control: #2B2F39;
+    --material-sidebar: #131418;
+    --material-inspector: #131418;
+    --material-panel: #131418;
+    --material-menu: #1B1C22;
+    --material-content: #1C1D22;
+    --material-control: #272930;
     --canvas: #0A0B0D;
     --canvas-surface: #0A0B0D;
+    --checker-light: #16171B;
+    --checker-dark: #111216;
     --mobile-control-border: rgb(255 255 255 / 7%);
-    --mobile-navigation-shadow: 0 8px 28px rgb(0 0 0 / 48%), inset 0 1px 0 rgb(255 255 255 / 8%);
-    --mobile-sheet-shadow: 0 -8px 28px rgb(0 0 0 / 48%), inset 0 1px 0 rgb(255 255 255 / 6%);
-    --mobile-card-shadow: 0 2px 10px rgb(0 0 0 / 32%), inset 0 1px 0 rgb(255 255 255 / 5%);
-    --mobile-sheet-backdrop: rgb(0 0 0 / 56%);
-    --mobile-segment-active: #2E3340;
+    --mobile-sheet-shadow: 0 -10px 32px rgb(0 0 0 / 50%), inset 0 1px 0 rgb(255 255 255 / 6%);
+    --mobile-card-shadow: none;
+    --mobile-sheet-backdrop: rgb(0 0 0 / 52%);
+    --mobile-segment-active: #2B2D35;
   }
 }
 
@@ -625,19 +624,35 @@
 
 @media (max-width: 760px) and (orientation: portrait) {
   :root {
-    --mobile-editor-rail-width: 48px;
+    --mobile-editor-rail-width: 64px;
     --mobile-toolbar-height: 40px;
   }
+  @media (max-width: 359px) {
+    :root { --mobile-editor-rail-width: 60px; }
+  }
+  @supports (width: clamp(1px, 2px, 3px)) {
+    :root {
+      /* 灵动岛与刘海的 safe-area-top 已包含下方余量，收紧多出的 8px 空白；小状态栏（≤24px）保持原值。 */
+      --mobile-safe-area-top: calc(var(--safe-area-top) - clamp(0px, calc(var(--safe-area-top) - 24px), 8px));
+    }
+  }
   @supports (width: max(1px, 2px)) {
-    :root { --mobile-navigation-edge-gap: max(var(--space-md), var(--safe-area-bottom)); }
+    :root {
+      --mobile-header-top: max(var(--mobile-header-top-gap), var(--mobile-safe-area-top));
+      --mobile-bottom-inset: max(var(--safe-area-bottom), var(--browser-bottom-inset));
+    }
   }
-  @supports (color: color-mix(in srgb, currentColor, transparent)) {
-    :root { --mobile-navigation-surface: color-mix(in srgb, var(--panel) 84%, transparent); }
+  :root[data-ios-safari="true"] {
+    --mobile-header-top-gap: var(--space-xs);
   }
-  :root[data-keyboard-open="true"] { --mobile-navigation-height: 0px; --viewport-height: var(--keyboard-viewport-height, 100vh); }
-  @supports not (background: color-mix(in srgb, currentColor, transparent)) {
-    :root { --mobile-navigation-surface: var(--panel); --mobile-navigation-filter: none; }
+  @supports (height: 100lvh) and (height: 100dvh) {
+    :root[data-ios-safari="true"]:not([data-keyboard-open="true"]) {
+      --viewport-height: 100lvh;
+      --visible-viewport-height: 100dvh;
+      --browser-bottom-inset: max(0px, calc(100lvh - 100dvh));
+    }
   }
+  :root[data-keyboard-open="true"] { --viewport-height: var(--keyboard-viewport-height, 100vh); }
 }
 
 @supports (height: 100dvh) {

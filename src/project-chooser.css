@@ -60,32 +60,60 @@
     height: auto;
     max-height: 88%;
     padding: 0;
+    background: var(--panel);
   }
   #new-project-dialog > .project-chooser { height: auto; max-height: calc(var(--viewport-height) * 0.88); grid-template-rows: auto minmax(0, 1fr) auto auto; }
   #new-project-dialog .ui-dialog-header {
     min-height: var(--mobile-header-height);
-    padding: var(--space-xl) var(--mobile-page-right) var(--space-md) var(--mobile-page-left);
+    padding: var(--space-xl) var(--mobile-page-right) var(--space-sm) var(--mobile-page-left);
     border-bottom: 1px solid var(--line-soft);
     background: var(--panel);
   }
   #new-project-dialog .ui-dialog-header h2 { font-size: var(--font-size-title); font-weight: var(--font-weight-semibold); }
-  #new-project-dialog .ui-dialog-header p.mobile-project-chooser-subtitle { display: block; margin: var(--space-2xs) 0 0; color: var(--tertiary); font-size: var(--font-size-xs); }
+  #new-project-dialog .ui-dialog-header p.mobile-project-chooser-subtitle { display: none; }
   #new-project-dialog .ui-mobile-back { display: none; }
   #new-project-dialog .project-chooser-body { padding: var(--space-md) var(--mobile-page-right) var(--space-md) var(--mobile-page-left); }
   #new-project-dialog .project-template-grid { gap: var(--space-md); }
-  #new-project-dialog .project-template-card { padding: var(--space-sm); }
+  #new-project-dialog .project-template-card {
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--line-soft);
+    border-radius: var(--radius-lg);
+    background: var(--panel);
+    box-shadow: none;
+  }
+  #new-project-dialog .project-template-card[aria-selected="true"] {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  #new-project-dialog .project-template-card > .template-preview {
+    border: 0;
+    border-bottom: 1px solid var(--line-soft);
+    border-radius: 0;
+    background: var(--content);
+  }
+  #new-project-dialog .project-template-card > span:not(.template-preview) {
+    gap: var(--space-2xs);
+    padding: var(--space-sm);
+  }
+  #new-project-dialog .template-meta > em {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--tertiary);
+  }
   .mobile-new-project-meta { display: grid; padding: var(--space-xs) var(--mobile-page-right) 0 var(--mobile-page-left); border-top: 1px solid var(--line-soft); background: var(--panel); }
-  .mobile-new-project-meta .ui-field { display: flex; align-items: center; justify-content: space-between; min-height: calc(var(--control-height-lg) + var(--space-xs)); gap: var(--space-sm); }
-  .mobile-new-project-meta .ui-field > span { color: var(--secondary); font-size: var(--font-size-sm); }
-  .mobile-new-project-meta .ui-field > output { padding: var(--space-2xs) var(--space-sm); border-radius: var(--radius-full); background: var(--accent-soft); color: var(--accent); font-family: var(--font-mono); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); }
+  .mobile-new-project-meta .ui-field { display: flex; align-items: center; justify-content: space-between; min-height: var(--control-height-md); gap: var(--space-sm); }
+  .mobile-new-project-meta .ui-field > span { color: var(--tertiary); font-size: var(--font-size-xs); }
+  .mobile-new-project-meta .ui-field > output { padding: 0; border-radius: 0; background: transparent; color: var(--accent); font-family: var(--font-mono); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); }
   .mobile-new-project-footer {
     display: flex;
     align-items: center;
     gap: var(--space-sm);
-    padding: var(--space-sm) var(--mobile-page-right) calc(var(--space-lg) + var(--safe-area-bottom)) var(--mobile-page-left);
+    padding: var(--space-xs) var(--mobile-page-right) calc(var(--space-lg) + var(--safe-area-bottom)) var(--mobile-page-left);
     border: 0;
     background: var(--panel);
   }
   .mobile-new-project-footer > .ui-button { flex: 1; min-height: var(--mobile-control-height); border-radius: var(--radius-full); font-weight: var(--font-weight-semibold); }
-  .mobile-new-project-footer > .ui-button:not([data-variant="primary"]) { border: 1px solid var(--line); border-color: var(--mobile-control-border); background: var(--content); }
+  .mobile-new-project-footer > .ui-button:not([data-variant="primary"]) { border: 0; background: var(--content); color: var(--text); }
 }

@@ -40,16 +40,16 @@
   background: var(--content);
   color: var(--accent);
 }
-.animation-workspace #document-fields-group:has(> #document-fields > .ui-empty:only-child),
-.animation-workspace #document-fields:has(> .ui-empty:only-child) {
+.animation-workspace :is(.document-fields, .bda-config-fields):has(> :is(#document-fields, #bda-config-fields) > .ui-empty:only-child),
+.animation-workspace :is(#document-fields, #bda-config-fields):has(> .ui-empty:only-child) {
   display: flex;
   flex: 1;
   flex-direction: column;
   justify-content: center;
   min-height: calc(var(--control-height-lg) * 8);
 }
-.animation-workspace #document-fields > .ui-empty:only-child { gap: var(--space-sm); padding: var(--space-2xl) var(--space-lg); }
-.animation-workspace #document-fields > .ui-empty:only-child > .ui-icon {
+.animation-workspace :is(#document-fields, #bda-config-fields) > .ui-empty:only-child { gap: var(--space-sm); padding: var(--space-2xl) var(--space-lg); }
+.animation-workspace :is(#document-fields, #bda-config-fields) > .ui-empty:only-child > .ui-icon {
   box-sizing: border-box;
   width: calc(var(--control-height-lg) + var(--space-lg));
   height: calc(var(--control-height-lg) + var(--space-lg));

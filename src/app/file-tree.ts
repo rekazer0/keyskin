@@ -8,7 +8,7 @@ import { mobilePortraitQuery, sourceThumbnail } from "./canvas-interaction"
 import { requestEditMode, setMobilePane } from "./mobile-layout"
 import { asObject } from "../json-value.ts"
 import { SXI_SKIN_PATH } from "./skin-path"
-import { toolbarConfigPath, legacyAnimationConfigPath } from "./config-context"
+import { toolbarConfigPath, legacyAnimationConfigPath, skinPreviewPath } from "./config-context"
 import { firstExistingPath } from "../resources.ts"
 import { openSourceFile, selectSourceRow, visibleSourceRows, isSourceMultiselect, filterSourceFiles, updateSourceFileActions, setSourceDropTarget, sourceDropFolder, commitSourceUploads, ensureSourcePathRendered, setSidebarView, setRowSelected } from "./source-files"
 import { isSoundPath, soundMimeType } from "../sound-paths.ts"
@@ -51,9 +51,10 @@ function addNavButton(
   button.title = `${label} · ${metaNode.textContent}`
   button.addEventListener("click", () => {
     if (missingAnimation) return askToCreateAnimationConfig(navMode === "particle")
+    if (mobilePortraitQuery.matches) appState.inspectorTab = "properties"
     if (navMode === "document") selectLayoutFile(path, "overview")
     else selectFile(path, "overview", navMode === "resource" ? "image" : navMode)
-    if (mobilePortraitQuery.matches) setMobilePane(path === appState.layoutPath && navMode === "document" ? "canvas" : "inspector")
+    if (mobilePortraitQuery.matches) setMobilePane("inspector")
   })
   parent.append(button)
   if (appState.sidebarView === "overview" && path === appState.selectedPath && navMode === currentNavigationMode()) {
@@ -217,7 +218,9 @@ export function renderFiles(): void {
     disclosure.className = "nav-group"
     disclosure.dataset.overviewGroup = title
     disclosure.open = overviewGroupState.get(title) ?? ["皮肤", "皮肤信息", "资源配置", ...layoutGroups].includes(title)
-    disclosure.addEventListener("toggle", () => overviewGroupState.set(title, disclosure.open))
+    disclosure.addEventListener("toggle", () => {
+      if (!mobilePortraitQuery.matches) overviewGroupState.set(title, disclosure.open)
+    })
     const summary = document.createElement("summary")
     summary.className = "ui-list-item nav-section"
     const marker = document.createElement("span")
@@ -253,12 +256,7 @@ export function renderFiles(): void {
     icon: "info",
   })
   const { format } = appState.archive
-  const themedDemo = `${theme.value}/skin/demo.png`
-  const defaultDemo = format === "bda" ? themedDemo : format === "sxi" ? "preview.png" : format === "ssf" ? "square_preview.png" : "demo.png"
-  const demoPath = [
-    ...(format === "ssf" ? ["square_preview.png", "candidate_preview.png"] : []),
-    "preview.png", themedDemo, "demo.png",
-  ].find((path) => appState.archive?.hasFile(path)) ?? defaultDemo
+  const demoPath = skinPreviewPath(appState.archive)
   entries.push({ group: format === "bda" ? "皮肤信息" : "皮肤", label: "效果预览", path: demoPath, className: "nav-overview", icon: "image" })
 
   if (format === "ssf") {

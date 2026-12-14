@@ -46,10 +46,10 @@ function onboardingSteps(compact: boolean): TourStep[] {
       when: hasSkin,
     },
     {
-      target: compact ? ["#mobile-canvas-options"] : [".preview-toolbar"],
+      target: [".preview-toolbar"],
       title: "预览选项",
       body: compact
-        ? "在更多菜单的「画布选项」中切换辅助线、预览设备、方向和浅色 / 深色。"
+        ? "从左到右可切换辅助线、S 码、图层、方向和浅色 / 深色。「其他选项」里可以换布局和预览设备。"
         : "依次是辅助线、皮肤状态、预览设备（各款手机或纯画布）、竖屏 / 横屏、浅色 / 深色。皮肤里的每种组合都可以分别编辑。",
       when: hasSkin,
     },
@@ -74,7 +74,7 @@ function onboardingSteps(compact: boolean): TourStep[] {
       target: ["section.source"],
       title: "属性检查器",
       body: compact
-        ? "在这里修改选中按键的位置、尺寸、样式、文字和手势，改动立即显示在画布上，点顶部的撤销按钮可以撤回。分类栏切换样式、文字和动作；布局、音效、动效在功能细节中。"
+        ? "点「概览」或「源文件」里的条目进入检查器，右滑返回列表，左滑回到检查器。修改属性后，画布会立即更新。"
         : `在这里修改选中对象的位置、尺寸、样式、文字和手势，改动立即显示在画布上，可随时撤销（${shortcutLabel("Z")}）。右侧分类栏点击即可跳到对应分组，放大镜可以筛选属性。`,
       when: hasSkin,
     },

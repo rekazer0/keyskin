@@ -1,7 +1,7 @@
 import { source, keyboardFields, layoutActionButtons, preview, inspectorTabButtons, mobilePortraitQuery, activateSkinState, selectCandidateBar } from "../canvas-interaction"
 import { type SourceEditorValueClick } from "../../lazy-source-editor.ts"
 import { openSourceColorPicker, openSourceStyleDefinition, openSourceStylePicker, scheduleSourceSearch, closeSourceFind, findSourceMatch, openSourceFind, syncSourceFindBarOffset, replaceSourceMatches, updateInspectorView, toggleInspectorSource } from "../source-panel"
-import { settingsWorkspace, sourceSearch, sourceSearchPrevious, sourceSearchNext, sourceFindToggle, sourceEditor, sourceReplaceToggle, sourceReplaceRow, sourceReplacement, sourceReplace, sourceReplaceAll, keyFields, toolbarFields, skinFields, gapFields, quickInspector, mobileKeyCopy, mobileKeyDelete, aiDesignPanel, aiDesignStatus, theme, orientation, mode, eventLog, modeChoiceButtons, mobileChoiceButtons, toggleGuides, skinState, panelScaleButton, adaptIos26Button, candidateArea, fontImportInput } from "../dom"
+import { settingsWorkspace, sourceSearch, sourceSearchPrevious, sourceSearchNext, sourceFindToggle, sourceEditor, sourceReplaceToggle, sourceReplaceRow, sourceReplacement, sourceReplace, sourceReplaceAll, keyFields, toolbarFields, skinFields, gapFields, quickInspector, mobileKeyCopy, mobileKeyDelete, aiDesignPanel, aiDesignStatus, theme, orientation, mode, eventLog, modeChoiceButtons, mobileChoiceButtons, toggleGuides, skinState, panelScaleButton, replaceLayoutImageButton, adaptIos26Button, candidateArea, fontImportInput } from "../dom"
 import { appState } from "../state"
 import { resourceSourceToggle } from "../dom"
 import { updateSelectedKey, updateKeyboard, updateToolbar, updateSkinInfo, populateKeyInspector } from "../key-inspector"
@@ -63,7 +63,7 @@ export function wireEditingControls(): void {
   })
   window.addEventListener("keydown", (event) => {
     if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "f") return
-    if (!settingsWorkspace.hidden || sourceEditor.hidden) return
+    if (!settingsWorkspace.hidden || !sourceEditor.getClientRects().length) return
     event.preventDefault()
     openSourceFind()
   })
@@ -239,6 +239,12 @@ export function wireEditingControls(): void {
     void import("../panel-copy").then(module => {
       if (archive === appState.archive) module.openPanelCopyDialog()
     }).catch(error => showError(error, "加载面板复制"))
+  })
+  replaceLayoutImageButton.addEventListener("click", () => {
+    const archive = appState.archive
+    void import("../layout-image-dialog").then(({ openLayoutImageDialog }) => {
+      if (archive === appState.archive) openLayoutImageDialog()
+    }).catch(error => showError(error, "加载替换键盘样式"))
   })
   layoutConversionButton.addEventListener("click", () => {
     const archive = appState.archive

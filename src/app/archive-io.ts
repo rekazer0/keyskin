@@ -7,7 +7,7 @@ import { showSkinLoadProgress, showFileOperationProgress, showFileOperationResul
 import { flushSourceAutosave, activateSourceWorkspace } from "./source-workspace-entry"
 import { ask } from "./ask.ts"
 import { appState } from "./state"
-import { preview, toolbarPreview, candidateBackgroundPreview, releaseKeySound, keySoundBuffers, sourceDirectoryEnabledBySettings, isTauri, isAndroidTauri, exportTargets, LAST_SOURCE_WORKSPACE_KEY, isIOSWeb, isAndroidWeb, syncMobileShareLabel } from "./canvas-interaction"
+import { mobilePortraitQuery, preview, toolbarPreview, candidateBackgroundPreview, releaseKeySound, keySoundBuffers, sourceDirectoryEnabledBySettings, isTauri, isAndroidTauri, exportTargets, LAST_SOURCE_WORKSPACE_KEY, isIOSWeb, isAndroidWeb, syncMobileShareLabel } from "./canvas-interaction"
 import { SkinArchive } from "../skin.ts"
 import { parseZip } from "../skin-zip.ts"
 import { psdBundleMarker } from "../psd-file.ts"
@@ -111,6 +111,11 @@ export async function loadArchive(
   if (appState.archive && appState.archive !== nextArchive) releaseEmbeddedFonts(appState.archive)
   appState.sourceImageTarget = undefined
   appState.archive = nextArchive
+  appState.mobileStandaloneTab = undefined
+  if (mobilePortraitQuery.matches) {
+    appState.sidebarView = "overview"
+    appState.inspectorTab = "properties"
+  }
   appState.resourceStyleType = "all"
   appState.resourceUsageFilter = "all"
   appState.resourceCatalog = ""

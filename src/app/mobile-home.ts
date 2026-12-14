@@ -50,10 +50,10 @@ export function syncMobileHome(): void {
   const currentPath = appState.currentTemplatePath || (appState.unsavedNew ? "" : appState.currentPath)
   const listed = currentPath && recents?.querySelector(`[data-recent="${CSS.escape(currentPath)}"]`)
   const current = listed ? undefined : archive
-  const empty = !archive && !recents?.childElementCount
+  const hasRecents = Boolean(recents?.childElementCount)
+  const empty = !archive && !hasRecents
   $("#mobile-home-empty").hidden = !empty
-  $(".mobile-supported").hidden = !empty
-  $("#mobile-active-shortcuts").hidden = !current || Boolean(recents?.childElementCount)
+  $(".mobile-supported").hidden = hasRecents
   if (empty) {
     const host = $("#mobile-welcome-example-preview")
     if (!host.dataset.preview) {

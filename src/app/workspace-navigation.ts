@@ -10,19 +10,61 @@ import { dismissLayoutOverview, openPreferredLayoutOverview } from "./layout-ove
 import { openResources, resourceNavigationPath } from "./resource-entry"
 import { $, canvasWrap, files, inspectorTabs, mobileExportOpen, workspaceExport, workspaceNavigation, workspaceToolsDialog, workspaceToolsContext, inspectorSourceToggle, shareDialog, mode, layout, settingsWorkspace } from "./dom"
 
+let toolsDialogWired = false
+let syncToolsDialogState: (() => void) | undefined
+
+/** 工具对话框绑定：桌面导航与移动端工作台共用同一套动作与状态同步。 */
+export function wireWorkspaceToolsDialog(): () => void {
+  if (toolsDialogWired && syncToolsDialogState) return syncToolsDialogState
+  toolsDialogWired = true
+  const tools = [...workspaceToolsDialog.querySelectorAll<HTMLButtonElement>("[data-workspace-tool]")]
+  const originals = new Map(tools.map(button => [button, $<HTMLButtonElement>(`#${button.dataset.workspaceTool}`)]))
+  const originalAction = (button: HTMLButtonElement) => originals.get(button)!
+  bindDialog(workspaceToolsDialog)
+  const syncTools = () => {
+    for (const button of tools) {
+      const original = originalAction(button)
+      button.setAttribute("aria-disabled", String(original.disabled || original.hidden && original !== mobileExportOpen))
+      const note = button.querySelector("small")!
+      if (button.dataset.workspaceTool === "adb-share") note.textContent = original.hidden ? "仅限桌面客户端" : "推送至 Android 设备"
+      if (button.dataset.workspaceTool === "layout-conversion") note.textContent = original.hidden ? "当前皮肤格式不支持" : "在键盘布局之间转换"
+    }
+    if (workspaceToolsDialog.open) {
+      const context = [appState.archive?.format.toUpperCase(), layout.selectedOptions[0]?.textContent,
+        mode.value === "edit" ? "编辑模式" : "切换至编辑模式后使用工具"].filter(Boolean).join(" · ")
+      if (workspaceToolsContext.textContent !== context) workspaceToolsContext.textContent = context
+    }
+  }
+  for (const button of tools) button.addEventListener("click", async () => {
+    if (button.getAttribute("aria-disabled") === "true") return
+    if (workspaceToolsDialog.open) await closeDialog(workspaceToolsDialog)
+    if (button.dataset.workspaceTool === "adb-share") await openShareDialog()
+    originalAction(button).click()
+  })
+  bindNavigationKeys(workspaceToolsDialog, "[data-workspace-tool]")
+  syncToolsDialogState = syncTools
+  return syncTools
+}
+
+export function openWorkspaceToolsDialog(): void {
+  const syncTools = wireWorkspaceToolsDialog()
+  workspaceToolsDialog.showModal()
+  syncTools()
+  const first = [...workspaceToolsDialog.querySelectorAll<HTMLButtonElement>("[data-workspace-tool]")]
+    .find(tool => tool.getAttribute("aria-disabled") === "false")
+  first?.focus({ preventScroll: true })
+}
+
 /** 桌面导航复用原视图和操作，禁用状态随原入口同步。 */
 export function wireWorkspaceNavigation(): void {
   const pages = [...workspaceNavigation.querySelectorAll<HTMLButtonElement>("[data-workspace-page]")]
   const settingsEntry = workspaceNavigation.querySelector<HTMLButtonElement>('[data-settings-entry="settings"]')!
-  const tools = [...workspaceToolsDialog.querySelectorAll<HTMLButtonElement>("[data-workspace-tool]")]
-  const originals = new Map(tools.map(button => [button, $<HTMLButtonElement>(`#${button.dataset.workspaceTool}`)]))
-  const originalAction = (button: HTMLButtonElement) => originals.get(button)!
   const animationEntry = () => {
     const entries = [...files.querySelectorAll<HTMLButtonElement>(`.sidebar-overview [data-nav-mode="${appState.animationWorkspaceMode}"]`)]
     return entries.find(entry => entry.dataset.path === appState.selectedPath) ?? entries[0]
   }
   const inspectorTab = (tab: string) => inspectorTabs.querySelector<HTMLButtonElement>(`[data-inspector-tab="${tab}"]`)?.click()
-  bindDialog(workspaceToolsDialog)
+  const syncTools = wireWorkspaceToolsDialog()
   const sync = () => {
     const loaded = Boolean(appState.archive)
     const current = !settingsWorkspace.hidden ? "settings" : workspaceToolsDialog.open ? "tools"
@@ -43,24 +85,13 @@ export function wireWorkspaceNavigation(): void {
     }
     workspaceExport.disabled = !settingsWorkspace.hidden || !loaded || mobileExportOpen.disabled
     workspaceExport.setAttribute("aria-expanded", String(shareDialog.open))
-    for (const button of tools) {
-      const original = originalAction(button)
-      button.setAttribute("aria-disabled", String(original.disabled || original.hidden && original !== mobileExportOpen))
-      const note = button.querySelector("small")!
-      if (button.dataset.workspaceTool === "adb-share") note.textContent = original.hidden ? "仅限桌面客户端" : "推送至 Android 设备"
-      if (button.dataset.workspaceTool === "layout-conversion") note.textContent = original.hidden ? "当前皮肤格式不支持" : "在键盘布局之间转换"
-    }
-    if (workspaceToolsDialog.open) {
-      const context = [appState.archive?.format.toUpperCase(), layout.selectedOptions[0]?.textContent,
-        mode.value === "edit" ? "编辑模式" : "切换至编辑模式后使用工具"].filter(Boolean).join(" · ")
-      if (workspaceToolsContext.textContent !== context) workspaceToolsContext.textContent = context
-    }
+    syncTools()
   }
   for (const button of pages) button.addEventListener("click", () => {
     const page = button.dataset.workspacePage
     if (page === "ai" && button.hidden) return
     if (page === "files") $("#recent-files").click()
-    else if (page === "tools") workspaceToolsDialog.showModal()
+    else if (page === "tools") openWorkspaceToolsDialog()
     else if (appState.archive) {
       const usesOverviewLayout = page === "overview" || page === "ai"
       if (!usesOverviewLayout) dismissLayoutOverview()
@@ -87,15 +118,7 @@ export function wireWorkspaceNavigation(): void {
       }
     }
     sync()
-    if (page === "tools") tools.find(tool => tool.getAttribute("aria-disabled") === "false")?.focus()
   })
-  for (const button of tools) button.addEventListener("click", async () => {
-    if (button.getAttribute("aria-disabled") === "true") return
-    if (workspaceToolsDialog.open) await closeDialog(workspaceToolsDialog)
-    if (button.dataset.workspaceTool === "adb-share") await openShareDialog()
-    originalAction(button).click()
-  })
-  bindNavigationKeys(workspaceToolsDialog, "[data-workspace-tool]")
   workspaceToolsDialog.addEventListener("close", sync)
   let previousOverviewLayout: string | undefined
   settingsWorkspace.addEventListener("settings-enter", () => {
@@ -115,6 +138,8 @@ export function wireWorkspaceNavigation(): void {
   observer.observe($("#resource-inspector"), { attributes: true, attributeFilter: ["hidden"] })
   observer.observe(shareDialog, { attributes: true, attributeFilter: ["open"] })
   observer.observe(mobileExportOpen, { attributes: true, attributeFilter: ["disabled"] })
-  for (const button of tools) observer.observe(originalAction(button), { attributes: true, attributeFilter: ["disabled", "hidden"] })
+  for (const button of workspaceToolsDialog.querySelectorAll<HTMLButtonElement>("[data-workspace-tool]")) {
+    observer.observe($<HTMLButtonElement>(`#${button.dataset.workspaceTool}`), { attributes: true, attributeFilter: ["disabled", "hidden"] })
+  }
   sync()
 }

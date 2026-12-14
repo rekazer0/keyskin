@@ -87,6 +87,7 @@ export function canOpenSourceFile(path: string): boolean {
 export function openSourceFile(path: string): boolean {
   if (!canOpenSourceFile(path)) return false
   appState.animationDesignMode = "all"
+  if (mobilePortraitQuery.matches && appState.archive?.isImage(path)) appState.inspectorTab = "properties"
   selectFile(path, "source")
   if (mobilePortraitQuery.matches) {
     if (appState.archive?.isImage(path)) setMobilePane("inspector")

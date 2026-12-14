@@ -28,8 +28,7 @@
 .resource-workspace:not(.atlas-workspace) #resource-list-view > .resource-filters { grid-column: 1 / -1; grid-row: 2; align-self: start; padding: 0; min-width: 0; }
 .resource-workspace:not(.atlas-workspace) #resource-list-view > .resource-actions { grid-column: 2; grid-row: 2; align-self: start; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); width: auto; height: auto; margin: 0; padding: 0; background: transparent; }
 .resource-workspace:not(.atlas-workspace) #resource-gallery { grid-column: 1 / -1; grid-row: 3; align-self: stretch; padding: 0; gap: var(--space-md); }
-.resource-workspace:not(.atlas-workspace) #resource-list-view:has(#resource-catalog[aria-label="全部资源"]:not([hidden])) .resource-actions,
-.resource-workspace #resource-gallery[hidden] { display: none; }
+.resource-workspace:not(.atlas-workspace) #resource-list-view:has(#resource-catalog[aria-label="全部资源"]:not([hidden])) .resource-actions { display: none; }
 @media (max-width: 1100px) {
   .resource-workspace:not(.atlas-workspace) #resource-list-view { padding: var(--space-lg); }
   .resource-workspace:not(.atlas-workspace) .resource-filter-options .ui-select { padding-inline: var(--space-xs); }
@@ -121,6 +120,7 @@
 .atlas-surface.atlas-panning, .atlas-surface.atlas-panning #atlas-canvas { cursor: grabbing; }
 .resource-workspace #resource-gallery { display: grid; flex: 1; align-content: start; align-items: start; gap: var(--space-sm); min-height: 0; overflow: auto; overscroll-behavior: contain; scroll-padding-block: var(--space-sm); padding: var(--space-sm) var(--space-md) var(--space-lg); }
 .resource-workspace #resource-gallery[data-kind="sound"] { display: flex; flex-direction: column; align-items: stretch; padding: 0; overflow: hidden; }
+.resource-workspace #resource-gallery[hidden] { display: none; }
 
 /* 弱分隔线独立绘制，不改变面板外形或控件尺寸。 */
 .atlas-workspace .atlas-stretch::before {
@@ -132,13 +132,13 @@
 
 @media (max-width: 760px) and (orientation: portrait) {
   .ui-image-editor[data-mobile-atlas] { inset: 0; width: 100%; max-width: none; height: var(--viewport-height); max-height: none; margin: 0; border: 0; border-radius: 0; background: var(--window); }
-  .ui-image-editor[data-mobile-atlas] > form { height: 100%; max-height: none; gap: 0; padding: 0 0 var(--safe-area-bottom); }
+  .ui-image-editor[data-mobile-atlas] > form { height: 100%; max-height: none; gap: 0; padding: 0 0 var(--mobile-bottom-inset); }
   .ui-image-editor[data-mobile-atlas] .ui-dialog-header {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: var(--space-xs) var(--space-sm);
     min-height: var(--mobile-header-height);
-    padding: calc(var(--safe-area-top) + var(--space-xs)) var(--mobile-page-right) var(--space-xs) var(--mobile-page-left);
+    padding: calc(var(--mobile-safe-area-top) + var(--space-xs)) var(--mobile-page-right) var(--space-xs) var(--mobile-page-left);
     border-bottom: 1px solid var(--line-soft);
     background: var(--panel);
   }

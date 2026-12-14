@@ -73,6 +73,7 @@ export function wireMobileSettings(): void {
   link(more, "预览与画布", () => open("canvas"))
   link(more, "源代码", () => open("source"))
   if (!$("#settings-adb-nav").hidden) link(more, "ADB 预览", () => open("adb"))
+  if (!$("#settings-mcp-nav").hidden) link(more, "MCP 服务", () => open("mcp"))
   if (nativeSettings) link(more, "AI 模型", () => open("model"))
   const about = group("关于", "info")
   link(about, "关于键设", () => open("about"), `版本 ${$("#about-update").dataset.currentVersion} · 文件仅在本机处理`)
@@ -95,8 +96,6 @@ export function wireMobileSettings(): void {
     disclaimerTitle.scrollIntoView({ block: "start" })
   })
   $(".settings-layout").prepend(overview)
-  const subtitle = Object.assign(element("p", "ui-field-note mobile-settings-subtitle"), { textContent: "键设 KeySkin · 输入法键盘皮肤编辑器" })
-  $("#settings-title").after(subtitle)
   const density = $(".mobile-settings-density")
   const actions = $(".settings-footer-actions")
   const footerHome = actions.parentElement!
@@ -115,8 +114,6 @@ export function wireMobileSettings(): void {
   const sync = () => {
     const mobile = !settingsWorkspace.hidden && mobilePortraitQuery.matches
     const index = mobile && settingsWorkspace.dataset.mobileSettings === "index"
-    if (mobile && settingsWorkspace.dataset.mobileSettings === "detail") document.documentElement.dataset.mobileSettingsDetail = "true"
-    else delete document.documentElement.dataset.mobileSettingsDetail
     density.hidden = !index
     const actionHost = mobile ? header : footerHome
     if (actions.parentElement !== actionHost) actionHost.append(actions)

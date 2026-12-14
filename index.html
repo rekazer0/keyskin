@@ -37,6 +37,7 @@
       <div class="ui-dialog-body" data-layout="stack">
         <div class="ui-tool-grid">
           <button class="ui-list-item" type="button" data-workspace-tool="panel-scale" aria-label="面板复制"><span data-icon="arrow-left-right" aria-hidden="true"></span><span class="ui-list-item-text"><strong>面板复制</strong><small>复制并适配尺寸</small></span></button>
+          <button class="ui-list-item" type="button" data-workspace-tool="replace-layout-image" aria-label="替换键盘样式"><span data-icon="image-down" aria-hidden="true"></span><span class="ui-list-item-text"><strong>替换键盘样式</strong><small>替换背景与按键外观</small></span></button>
           <button class="ui-list-item" type="button" data-workspace-tool="layout-conversion" aria-label="布局转换"><span data-icon="layout-template" aria-hidden="true"></span><span class="ui-list-item-text"><strong>布局转换</strong><small>切换键盘布局</small></span></button>
           <button class="ui-list-item" type="button" data-workspace-tool="adapt-ios26" aria-label="适配 iOS 26"><span data-icon="smartphone" aria-hidden="true"></span><span class="ui-list-item-text"><strong>适配 iOS 26</strong><small>适配透明背景</small></span></button>
           <button class="ui-list-item" type="button" data-workspace-tool="adb-share" aria-label="分享到 ADB"><span data-icon="plug" aria-hidden="true"></span><span class="ui-list-item-text"><strong>分享到 ADB</strong><small>推送至安卓设备</small></span></button>
@@ -114,6 +115,7 @@
 <button id="new" class="ui-list-item" type="button" aria-label="新建皮肤"><span class="system-symbol" data-icon="plus" aria-hidden="true"></span><span>新建皮肤…</span></button>
 <button id="open" class="ui-list-item" type="button" aria-label="打开皮肤"><span class="system-symbol" data-icon="folder" aria-hidden="true"></span><span>打开皮肤…</span></button>
 <button id="panel-scale" class="ui-list-item" type="button" disabled><span class="system-symbol" data-icon="arrow-left-right" aria-hidden="true"></span><span>面板复制…</span></button>
+<button id="replace-layout-image" class="ui-list-item" type="button" disabled><span class="system-symbol" data-icon="image-down" aria-hidden="true"></span><span>替换键盘样式…</span></button>
 <button id="layout-conversion" class="ui-list-item" type="button" hidden disabled><span class="system-symbol" data-icon="layout-template" aria-hidden="true"></span><span>布局转换…</span></button>
 <button id="adapt-ios26" class="ui-list-item" type="button" disabled><span class="system-symbol" data-icon="smartphone" aria-hidden="true"></span><span>适配 iOS 26 透明背景</span></button>
     </div>
@@ -215,7 +217,6 @@
           <label id="preview-layout-control" class="ui-input ui-select" hidden>
             <span class="ui-input-affix" data-icon="keyboard" aria-hidden="true"></span>
             <select id="preview-layout" aria-label="皮肤布局"></select>
-            <span class="mobile-select-chevron" data-icon="chevron-down" data-icon-size="12" aria-hidden="true"></span>
           </label>
           <div class="preview-toolbar-end">
             <label id="skin-state-control" class="ui-input ui-select" hidden>
@@ -228,7 +229,7 @@
             <button id="preview-layer-press" class="ui-icon-button" data-variant="filled" type="button" aria-label="按下状态" title="按下状态" aria-pressed="false" data-icon="pointer" hidden></button>
             <button class="ui-icon-button preview-choice" data-variant="filled" type="button" data-mobile-choice="orientation" title="切换方向（当前竖屏）" aria-label="切换方向（当前竖屏）"><span class="system-symbol" data-mobile-current-icon data-icon="rectangle-vertical" aria-hidden="true"></span></button>
             <button class="ui-icon-button preview-choice" data-variant="filled" type="button" data-mobile-choice="theme" title="切换外观（当前浅色）" aria-label="切换外观（当前浅色）"><span class="system-symbol" data-mobile-current-icon data-icon="sun" aria-hidden="true"></span></button>
-            <button id="mobile-canvas-options" class="ui-icon-button" data-variant="filled" type="button" aria-label="画布选项" title="画布选项" aria-haspopup="dialog"><span data-icon="sliders-horizontal" aria-hidden="true"></span></button>
+            <button id="mobile-canvas-options" class="ui-icon-button" data-variant="filled" type="button" aria-label="其他选项" title="其他选项" aria-haspopup="dialog"><span data-icon="sliders-horizontal" aria-hidden="true"></span></button>
             <span class="ui-input ui-select"><select id="layout" aria-label="预览布局" hidden><option value="py_9.ini">9 键</option><option value="py_26.ini">26 键</option></select></span>
           </div>
         </div>
@@ -241,10 +242,7 @@
                   <img class="mobile-brand-mark" src="./src-tauri/icons/128x128.png" alt="" draggable="false">
                   <div><h1>键设</h1><p>输入法键盘皮肤编辑器</p></div>
                 </div>
-                <div class="mobile-home-actions">
-                  <button id="mobile-welcome-open" class="ui-icon-button" data-variant="filled" data-size="lg" type="button" aria-label="导入皮肤" title="导入皮肤"><span data-icon="folder-open" aria-hidden="true"></span></button>
-                  <button id="mobile-welcome-new" class="ui-icon-button" data-variant="primary" data-size="lg" type="button" aria-label="内置模板" title="内置模板"><span data-icon="plus" aria-hidden="true"></span></button>
-                </div>
+                <button id="mobile-home-settings" class="ui-icon-button" data-size="lg" type="button" data-settings-entry="settings" aria-controls="settings-workspace" aria-label="设置" title="设置"><span data-icon="settings" data-icon-size="20" aria-hidden="true"></span></button>
               </header>
               <section id="mobile-current-card" class="mobile-current-card" hidden>
                 <button id="mobile-welcome-current" class="mobile-current-button" type="button">
@@ -258,43 +256,15 @@
                   </span>
                 </button>
               </section>
-              <section id="mobile-active-shortcuts" class="mobile-active-shortcuts" aria-label="开始新皮肤" hidden>
-                <div class="mobile-active-actions-row">
-                  <button id="mobile-active-new" class="mobile-action-tile" type="button">
-                    <span class="mobile-action-tile-icon" data-icon="plus" aria-hidden="true"></span>
-                    <strong>更换模板</strong>
-                    <small>8 款内置模板起步</small>
-                  </button>
-                  <button id="mobile-active-open" class="mobile-action-tile" type="button">
-                    <span class="mobile-action-tile-icon" data-icon="folder-open" aria-hidden="true"></span>
-                    <strong>导入其他皮肤</strong>
-                    <small>皮肤包或 PSD 设计稿</small>
-                  </button>
-                </div>
-                <div class="mobile-active-formats-card">
-                  <div class="mobile-active-formats" aria-label="支持的格式">
-                    <span class="ui-badge">BDI / BDS</span>
-                    <span class="ui-badge">BDA</span>
-                    <span class="ui-badge">SSF</span>
-                    <span class="ui-badge">SXI</span>
-                    <span class="ui-badge">PSD</span>
-                  </div>
-                  <p class="ui-field-note">文件全程在本机解析与导出，不会上传到服务器。</p>
-                </div>
-              </section>
               <div id="mobile-home-empty" class="mobile-home-empty" hidden>
-                <div class="mobile-hero-card">
-                  <div class="mobile-home-intro"><h2>制作你的输入法皮肤</h2><p>可视化调整键位布局、贴图样式、字体与动效，挑选模板即刻开始。</p></div>
-                  <div id="mobile-welcome-example" class="mobile-template-card">
-                    <span class="mobile-template-badges"><span class="ui-badge" data-variant="pill">内置模板</span><span class="ui-badge" data-variant="pill">BDS</span></span>
-                    <span id="mobile-welcome-example-preview" class="mobile-template-preview ui-checker" aria-hidden="true"></span>
-                    <span class="mobile-template-info"><strong>小米统一圆角</strong><small>9 键 · 深浅两套</small><span class="mobile-template-chevron" data-icon="chevron-right" aria-hidden="true"></span></span>
-                  </div>
-                  <div class="mobile-home-actions-row">
-                    <button id="mobile-empty-new" class="ui-button" data-variant="primary" type="button"><span data-icon="plus" aria-hidden="true"></span>内置模板</button>
-                    <button id="mobile-empty-open" class="ui-button" type="button"><span data-icon="folder-open" aria-hidden="true"></span>导入皮肤</button>
-                  </div>
-                </div>
+                <button id="mobile-welcome-example" class="mobile-template-card" type="button" aria-label="浏览内置模板，小米统一圆角">
+                  <span id="mobile-welcome-example-preview" class="mobile-template-preview ui-checker" aria-hidden="true"></span>
+                  <span class="mobile-template-info"><strong>小米统一圆角</strong><small>BDS · 9 键 · 深浅两套</small><span data-icon="chevron-right" aria-hidden="true"></span></span>
+                </button>
+              </div>
+              <div class="mobile-home-actions-row">
+                <button id="mobile-welcome-new" class="ui-button" data-variant="primary" type="button"><span data-icon="plus" aria-hidden="true"></span>内置模板</button>
+                <button id="mobile-welcome-open" class="ui-button" type="button"><span data-icon="folder-open" aria-hidden="true"></span>导入皮肤</button>
               </div>
               <header class="welcome-hero">
                 <div class="welcome-hero-top">
@@ -360,14 +330,14 @@
               <section id="file-project-chooser" class="welcome-section" aria-label="新建项目"></section>
 
               <section class="mobile-supported" aria-labelledby="mobile-supported-title" hidden>
-                <header><h2 id="mobile-supported-title">支持的文件</h2><small>5 类格式 · 本地处理</small></header>
-                <div class="mobile-supported-list">
-                  <div class="mobile-supported-card"><div class="mobile-supported-card-top"><span class="mobile-supported-icon" data-icon="package" aria-hidden="true"></span><span class="ui-badge">BDI / BDS</span></div><strong>百度经典</strong><small>iOS / Android</small></div>
-                  <div class="mobile-supported-card"><div class="mobile-supported-card-top"><span class="mobile-supported-icon" data-icon="file-code" aria-hidden="true"></span><span class="ui-badge">BDA</span></div><strong>百度新版</strong><small>iOS / Android</small></div>
-                  <div class="mobile-supported-card"><div class="mobile-supported-card-top"><span class="mobile-supported-icon" data-icon="package" aria-hidden="true"></span><span class="ui-badge">SSF</span></div><strong>搜狗输入法</strong><small>手机版皮肤</small></div>
-                  <div class="mobile-supported-card"><div class="mobile-supported-card-top"><span class="mobile-supported-icon" data-icon="package" aria-hidden="true"></span><span class="ui-badge">SXI</span></div><strong>手心输入法</strong><small>手机版皮肤</small></div>
-                  <div class="mobile-supported-card mobile-supported-card-wide"><span class="mobile-supported-icon" data-icon="layers" aria-hidden="true"></span><span class="ui-list-item-text"><strong>PSD 设计稿</strong><small>键设按图层导出，支持再导入</small></span><span class="ui-badge">PSD</span></div>
-                </div>
+                <h2 id="mobile-supported-title">支持的文件</h2>
+                <dl class="mobile-supported-list">
+                  <div><dt>百度经典</dt><dd>BDI / BDS</dd></div>
+                  <div><dt>百度新版</dt><dd>BDA</dd></div>
+                  <div><dt>搜狗输入法</dt><dd>SSF</dd></div>
+                  <div><dt>手心输入法</dt><dd>SXI</dd></div>
+                  <div><dt>Photoshop 设计稿</dt><dd>PSD</dd></div>
+                </dl>
                 <p class="ui-field-note">文件始终在本机处理，不会上传到服务器。</p>
               </section>
               <div class="welcome-note">
@@ -457,11 +427,13 @@
       <section class="source">
         <button id="mobile-inspector-resize" class="ui-button" data-variant="resize-handle" type="button" role="slider" aria-label="调整画布与属性高度" aria-orientation="vertical" aria-valuemin="32" aria-valuemax="90" aria-valuenow="50"><span aria-hidden="true"></span></button>
         <div id="mobile-editor-toolbar">
+          <button id="mobile-project-back" class="ui-icon-button" data-size="lg" type="button" aria-label="返回项目列表" aria-controls="project-sidebar" data-icon="chevron-left"></button>
           <nav id="mobile-editor-tabs" class="ui-segmented" data-variant="underline" aria-label="编辑工作区">
             <button type="button" data-mobile-editor-page="edit" aria-pressed="true">属性</button>
-            <button type="button" data-mobile-editor-page="ai" aria-pressed="false">AI 设计</button>
             <button type="button" data-mobile-editor-page="source" aria-pressed="false">源代码</button>
+            <button type="button" data-mobile-editor-page="ai" aria-pressed="false">AI 设计</button>
           </nav>
+          <button id="mobile-project-next" class="ui-icon-button" data-size="lg" type="button" aria-label="进入检查器" aria-controls="mobile-editor-tabs" data-icon="chevron-right"></button>
           <button id="mobile-inspector-fullscreen" class="ui-icon-button" data-size="lg" type="button" title="全屏显示" aria-label="全屏显示" data-icon="maximize"></button>
         </div>
         <div class="pane-heading source-heading">
@@ -665,6 +637,7 @@
         <div id="resource-inspector" class="ui-form" hidden>
           <div id="resource-list-view">
             <header class="ui-pane-header mobile-resource-heading" id="resource-page-heading">
+              <button id="mobile-resource-back" class="ui-icon-button" type="button" aria-label="返回编辑" title="返回编辑"><span data-icon="arrow-left" data-icon-size="20" aria-hidden="true"></span></button>
               <h2 id="resource-list-title">图片</h2>
               <span id="resource-count" class="ui-badge" data-variant="pill"></span>
               <p id="resource-page-description" class="ui-field-note"></p>
@@ -907,6 +880,7 @@
               <button class="ui-list-item settings-nav-item" type="button" data-settings-page="files" role="tab" id="settings-tab-files" aria-controls="settings-panel-files" aria-selected="false"><span class="system-symbol" data-icon="folder-open" aria-hidden="true"></span><span>文件</span></button>
               <button class="ui-list-item settings-nav-item" type="button" data-settings-page="source" role="tab" id="settings-tab-source" aria-controls="settings-panel-source" aria-selected="false"><span class="system-symbol" data-icon="code-xml" aria-hidden="true"></span><span>源代码</span></button>
               <button id="settings-model-nav" class="ui-list-item settings-nav-item" type="button" data-settings-page="model" role="tab" aria-controls="settings-model-section" aria-selected="false" hidden><span class="system-symbol" data-icon="sparkles" aria-hidden="true"></span><span>AI 模型</span></button>
+              <button id="settings-mcp-nav" class="ui-list-item settings-nav-item" type="button" data-settings-page="mcp" role="tab" aria-controls="settings-panel-mcp" aria-selected="false" hidden><span class="system-symbol" data-icon="link" aria-hidden="true"></span><span>MCP 服务</span></button>
               <span class="settings-nav-heading" role="presentation" aria-hidden="true">设备</span>
               <button id="settings-adb-nav" class="ui-list-item settings-nav-item" type="button" data-settings-page="adb" role="tab" aria-controls="settings-panel-adb" aria-selected="false" hidden><span class="system-symbol" data-icon="plug" aria-hidden="true"></span><span>ADB 预览</span></button>
               <span class="settings-nav-heading" role="presentation" aria-hidden="true">其他</span>
@@ -994,44 +968,171 @@
             </section>
 
             <section id="settings-model-section" class="settings-page" data-settings-panel="model" role="tabpanel" aria-labelledby="settings-model-nav" hidden>
-              <section class="settings-group" aria-labelledby="model-chat-title">
-                <div class="settings-group-header"><h3 id="model-chat-title">对话模型</h3><details id="model-profile-add" class="model-add-menu"><summary class="ui-button" data-size="sm"><span class="system-symbol" data-icon="plus" aria-hidden="true"></span>添加服务商</summary><div class="ui-menu" role="menu" aria-label="添加服务商"></div></details></div>
-                <p class="settings-group-note">AI 设计通过这些模型修改皮肤。Claude 和 ChatGPT 订阅可直接登录账号使用。排在第一位的服务商为默认，AI 面板会记住上次选择的模型。密钥和登录凭据只保存在本机。</p>
-                <ul id="model-profiles" class="model-profiles" aria-label="已配置服务商"></ul>
-                <div id="model-editor" class="model-editor" hidden>
-                  <div id="model-account-row" class="settings-row" hidden><span>账号</span><span class="model-account"><small id="model-account-text"></small><button id="model-account-action" class="ui-button" type="button"></button></span></div>
-                  <label class="settings-row"><span>服务商</span><span class="ui-input ui-select"><select id="model-provider"></select></span></label>
-                  <label class="settings-row"><span>API 地址</span><input id="model-api-url" type="url" autocomplete="url" spellcheck="false" placeholder="https://api.openai.com/v1"></label>
-                  <label class="settings-row"><span>API 密钥</span><span class="ui-input settings-secret"><input id="model-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…"><button id="toggle-model-api-key" class="ui-icon-button" data-size="sm" type="button" title="显示 API 密钥" aria-label="显示 API 密钥"><span class="system-symbol" data-icon="eye" aria-hidden="true"></span></button></span></label>
-                  <div class="settings-row model-choices-row">
-                    <span>模型<small id="model-choices-count"></small></span>
-                    <div class="model-choices-panel">
-                      <div class="model-choices-tools">
-                        <span class="ui-input"><span class="ui-input-affix" data-icon="search" aria-hidden="true"></span><input id="model-name" type="text" autocomplete="off" spellcheck="false" placeholder="筛选，或输入模型 ID 后回车添加" aria-label="筛选或添加模型 ID"></span>
-                        <button id="model-name-add" class="ui-icon-button" type="button" title="添加输入的模型 ID" aria-label="添加输入的模型 ID"><span class="system-symbol" data-icon="plus" aria-hidden="true"></span></button>
-                        <button id="refresh-model-list" class="ui-button" type="button" title="从服务商获取可用模型列表"><span class="system-symbol" data-icon="rotate-cw" aria-hidden="true"></span>获取列表</button>
+              <section class="settings-group model-chat-section" aria-labelledby="model-chat-title">
+                <div class="settings-group-header">
+                  <div>
+                    <h3 id="model-chat-title">对话模型</h3>
+                    <p class="settings-group-note">支持 API 与订阅账号登录，首位服务商为默认；密钥与凭据仅保存在本机。</p>
+                  </div>
+                </div>
+                <div class="model-workbench">
+                  <aside class="model-rail" aria-label="服务商列表">
+                    <div class="model-rail-head">
+                      <span class="model-rail-title">服务商</span>
+                      <details id="model-profile-add" class="model-add-menu"><summary class="ui-button" data-size="sm"><span class="system-symbol" data-icon="plus" aria-hidden="true"></span>添加</summary><div class="ui-menu" role="menu" aria-label="添加服务商"></div></details>
+                    </div>
+                    <ul id="model-profiles" class="model-profiles" aria-label="已配置服务商"></ul>
+                  </aside>
+                  <div class="model-stage">
+                    <div id="model-editor" class="model-editor" hidden>
+                      <header class="model-editor-head">
+                        <div class="model-editor-heading">
+                          <h4 id="model-editor-title">服务商配置</h4>
+                          <span id="model-editor-badge" class="ui-badge" hidden></span>
+                        </div>
+                        <button id="test-model-connection" class="ui-button" data-size="sm" type="button">测试连接</button>
+                      </header>
+                      <p id="model-configuration-status" role="status" aria-live="polite"></p>
+                      <div class="model-fields-grid">
+                        <div id="model-account-row" class="settings-row model-field model-field-full model-account-card" hidden>
+                          <span>订阅账号</span>
+                          <span class="model-account"><small id="model-account-text"></small><button id="model-account-action" class="ui-button" data-size="sm" type="button"></button></span>
+                        </div>
+                        <label class="settings-row model-field"><span>服务商</span><span class="ui-input ui-select"><select id="model-provider"></select></span></label>
+                        <label class="settings-row model-field"><span>API 地址</span><input id="model-api-url" type="url" autocomplete="url" spellcheck="false" placeholder="https://api.openai.com/v1"></label>
+                        <label class="settings-row model-field model-field-full"><span>API 密钥</span><span class="ui-input settings-secret"><input id="model-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…"><button id="toggle-model-api-key" class="ui-icon-button" data-size="sm" type="button" title="显示 API 密钥" aria-label="显示 API 密钥"><span class="system-symbol" data-icon="eye" aria-hidden="true"></span></button></span></label>
                       </div>
-                      <ul id="model-choices" class="model-choices" aria-label="可用模型"></ul>
+                      <div class="model-choices-section">
+                        <div class="model-subsection-head">
+                          <span>启用模型</span>
+                          <small id="model-choices-count" class="ui-badge" data-variant="pill"></small>
+                        </div>
+                        <div class="model-choices-panel">
+                          <div class="model-choices-tools">
+                            <span class="ui-input"><span class="ui-input-affix" data-icon="search" aria-hidden="true"></span><input id="model-name" type="text" autocomplete="off" spellcheck="false" placeholder="筛选，或输入模型 ID 回车添加" aria-label="筛选或添加模型 ID"></span>
+                            <button id="model-name-add" class="ui-icon-button" type="button" title="添加输入的模型 ID" aria-label="添加输入的模型 ID"><span class="system-symbol" data-icon="plus" aria-hidden="true"></span></button>
+                            <button id="refresh-model-list" class="ui-button" type="button" title="从服务商获取可用模型列表"><span class="system-symbol" data-icon="rotate-cw" aria-hidden="true"></span>获取列表</button>
+                          </div>
+                          <ul id="model-choices" class="model-choices" aria-label="可用模型"></ul>
+                        </div>
+                      </div>
+                      <div class="model-thinking-section">
+                        <div class="model-subsection-head">
+                          <span>思考等级覆写</span>
+                          <small class="model-subsection-note">留空自动识别；多个等级用逗号分隔</small>
+                        </div>
+                        <div class="model-thinking-grid">
+                          <label class="model-field"><span>目标模型</span><span class="ui-input ui-select"><select id="model-thinking-target" aria-label="选择要配置思考等级的模型"></select></span></label>
+                          <label class="model-field"><span>自定义思考等级</span><input id="model-thinking-override" type="text" autocomplete="off" spellcheck="false" placeholder="off, minimal, low, medium, high, xhigh, max" maxlength="120"></label>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="model-editor-empty">
+                      <span class="system-symbol" data-icon="sparkles" aria-hidden="true"></span>
+                      <p>在左侧添加或选择一个服务商开始配置</p>
                     </div>
                   </div>
-                  <label class="settings-row"><span>思考等级配置</span><span class="ui-input ui-select"><select id="model-thinking-target" aria-label="选择要配置思考等级的模型"></select></span></label>
-                  <label class="settings-row"><span>自定义思考等级<small>留空自动识别，填写后覆盖自动识别；用逗号分隔</small></span><input id="model-thinking-override" type="text" autocomplete="off" spellcheck="false" placeholder="off, minimal, low, medium, high, xhigh, max" maxlength="120"></label>
-                  <div class="model-editor-footer"><p id="model-configuration-status" role="status" aria-live="polite"></p><button id="test-model-connection" class="ui-button" type="button">测试连接</button></div>
                 </div>
               </section>
-              <section class="settings-group" aria-labelledby="model-image-title">
-                <h3 id="model-image-title">生图模型</h3>
-                <p id="image-model-hint" class="settings-group-note">AI 设计需要为按键或底板生成新图案时调用；只改颜色不需要配置。</p>
-                <label class="settings-row"><span>服务商</span><span class="ui-input ui-select"><select id="image-model-provider" aria-describedby="image-model-hint"></select></span></label>
-                <div id="image-model-fields" hidden>
-                  <div id="image-model-account-row" class="settings-row" hidden><span>账号</span><span class="model-account"><small id="image-model-account-text"></small><button id="image-model-account-action" class="ui-button" type="button"></button></span></div>
-                  <label class="settings-row"><span>API 地址</span><input id="image-model-api-url" type="url" autocomplete="url" spellcheck="false"></label>
-                  <label class="settings-row"><span>API 密钥</span><span class="ui-input settings-secret"><input id="image-model-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…"><button id="toggle-image-model-api-key" class="ui-icon-button" data-size="sm" type="button" title="显示 API 密钥" aria-label="显示 API 密钥"><span class="system-symbol" data-icon="eye" aria-hidden="true"></span></button></span></label>
-                  <div class="settings-row"><span>模型</span><span class="model-image-name"><input id="image-model-name" type="text" list="image-model-options" autocomplete="off" spellcheck="false" aria-label="生图模型"><button id="refresh-image-model-list" class="ui-button" type="button" title="从服务商获取生图模型列表"><span class="system-symbol" data-icon="rotate-cw" aria-hidden="true"></span>获取列表</button></span><datalist id="image-model-options"></datalist></div>
-                  <p id="image-model-status" role="status" aria-live="polite" hidden></p>
+              <section class="settings-group model-image-section" aria-labelledby="model-image-title">
+                <div class="model-image-card">
+                  <div class="model-image-head">
+                    <div class="model-image-heading">
+                      <h3 id="model-image-title">生图模型</h3>
+                      <p id="image-model-hint" class="settings-group-note">需要为按键或底板生成新图案时调用；仅调配色可不配置。</p>
+                    </div>
+                    <span class="ui-input ui-select model-image-provider-select"><select id="image-model-provider" aria-label="生图服务商" aria-describedby="image-model-hint"></select></span>
+                  </div>
+                  <div id="image-model-fields" class="model-image-body" hidden>
+                    <div class="model-fields-grid">
+                      <div id="image-model-account-row" class="settings-row model-field model-field-full model-account-card" hidden>
+                        <span>订阅账号</span>
+                        <span class="model-account"><small id="image-model-account-text"></small><button id="image-model-account-action" class="ui-button" data-size="sm" type="button"></button></span>
+                      </div>
+                      <label class="settings-row model-field"><span>API 地址</span><input id="image-model-api-url" type="url" autocomplete="url" spellcheck="false"></label>
+                      <label class="settings-row model-field"><span>API 密钥</span><span class="ui-input settings-secret"><input id="image-model-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…"><button id="toggle-image-model-api-key" class="ui-icon-button" data-size="sm" type="button" title="显示 API 密钥" aria-label="显示 API 密钥"><span class="system-symbol" data-icon="eye" aria-hidden="true"></span></button></span></label>
+                      <div class="settings-row model-field model-field-full">
+                        <span>模型名称</span>
+                        <span class="model-image-name"><input id="image-model-name" type="text" list="image-model-options" autocomplete="off" spellcheck="false" aria-label="生图模型"><button id="refresh-image-model-list" class="ui-button" type="button" title="从服务商获取生图模型列表"><span class="system-symbol" data-icon="rotate-cw" aria-hidden="true"></span>获取列表</button></span>
+                        <datalist id="image-model-options"></datalist>
+                      </div>
+                    </div>
+                    <p id="image-model-status" role="status" aria-live="polite" hidden></p>
+                  </div>
                 </div>
               </section>
               <p class="settings-footnote">配置文件 <span id="model-configuration-path"></span></p>
+            </section>
+
+            <section id="settings-panel-mcp" class="settings-page" data-settings-panel="mcp" role="tabpanel" aria-labelledby="settings-mcp-nav" data-platform-hidden hidden>
+              <section class="settings-group mcp-service-section" aria-labelledby="settings-mcp-service-title">
+                <div class="mcp-hero-card">
+                  <div class="mcp-hero-top">
+                    <div class="mcp-hero-info">
+                      <div class="mcp-hero-title-row">
+                        <h3 id="settings-mcp-service-title">本地 MCP 服务</h3>
+                        <span class="ui-badge" data-variant="pill">Streamable HTTP</span>
+                      </div>
+                      <p id="mcp-status-text" role="status" aria-live="polite">未启用</p>
+                    </div>
+                    <label class="mcp-hero-toggle">
+                      <span>启用服务</span>
+                      <input id="mcp-enabled" class="ui-switch" type="checkbox" role="switch" aria-label="启用 MCP 服务">
+                    </label>
+                  </div>
+                  <div class="mcp-hero-foot">
+                    <small class="mcp-hero-hint">仅监听 127.0.0.1，供 Claude、Cursor、Codex 等外部客户端认证访问，保存后生效。</small>
+                    <span class="mcp-status-actions">
+                      <button id="mcp-copy-endpoint" class="ui-button" data-size="sm" type="button" disabled>复制地址</button>
+                      <button id="mcp-copy-config" class="ui-button" data-size="sm" type="button">复制客户端配置</button>
+                    </span>
+                  </div>
+                </div>
+                <div class="mcp-config-grid">
+                  <label class="mcp-config-cell">
+                    <span class="mcp-config-label"><span id="mcp-port-label">监听端口</span><small>范围 1024–65535，默认 23579</small></span>
+                    <span class="ui-input settings-number"><input id="mcp-port" type="number" min="1024" max="65535" step="1" value="23579" inputmode="numeric" aria-labelledby="mcp-port-label"></span>
+                  </label>
+                  <label class="mcp-config-cell">
+                    <span class="mcp-config-label"><span>默认操作范围</span><small>未指定时授权当前面板或整个皮肤</small></span>
+                    <span class="ui-input ui-select"><select id="mcp-default-scope"><option value="panel">当前面板</option><option value="project">整个皮肤</option></select></span>
+                  </label>
+                  <label class="mcp-config-cell mcp-config-cell-full mcp-config-switch">
+                    <span class="mcp-config-label"><span>允许修改皮肤</span><small>关闭后外部客户端仅可查看皮肤配置、格式技能与预览图</small></span>
+                    <input id="mcp-allow-write" class="ui-switch" type="checkbox" role="switch" checked>
+                  </label>
+                </div>
+              </section>
+              <section class="settings-group mcp-keys-section" aria-labelledby="settings-mcp-keys-title">
+                <div class="mcp-keys-card">
+                  <div class="mcp-keys-head">
+                    <div>
+                      <h3 id="settings-mcp-keys-title">访问密钥</h3>
+                      <p class="settings-group-note">请求需携带 Authorization: Bearer 密钥；完整密钥仅创建时显示一次，本机仅保存加盐哈希。</p>
+                    </div>
+                  </div>
+                  <div class="mcp-key-create">
+                    <input id="mcp-key-name" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="密钥名称，例如 Claude Desktop / Cursor" aria-label="新密钥名称">
+                    <button id="mcp-key-create-button" class="ui-button" data-variant="primary" type="button"><span class="system-symbol" data-icon="plus" aria-hidden="true"></span>创建密钥</button>
+                  </div>
+                  <div id="mcp-created-secret" class="mcp-secret-banner" hidden>
+                    <div class="mcp-secret-banner-header">
+                      <strong>新密钥已创建（仅显示这一次）</strong>
+                      <button id="mcp-created-secret-close" class="ui-icon-button" data-size="sm" type="button" aria-label="隐藏已创建的密钥"><span class="system-symbol" data-icon="x" aria-hidden="true"></span></button>
+                    </div>
+                    <p class="mcp-secret-banner-note">请立即复制保存，关闭后将无法再次查看完整密钥。</p>
+                    <code id="mcp-created-secret-value" class="mcp-secret-code"></code>
+                    <div class="mcp-secret-banner-actions">
+                      <button id="mcp-copy-secret" class="ui-button" data-variant="primary" data-size="sm" type="button">复制密钥</button>
+                      <button id="mcp-copy-secret-prompt" class="ui-button" data-size="sm" type="button">复制 AI 一键启用提示词</button>
+                      <button id="mcp-copy-secret-config" class="ui-button" data-size="sm" type="button">复制含密钥的客户端配置</button>
+                    </div>
+                  </div>
+                  <p id="mcp-keys-status" class="mcp-keys-status" role="status" aria-live="polite" hidden></p>
+                  <ul id="mcp-keys-list" class="mcp-keys-list" aria-label="已创建的访问密钥"></ul>
+                </div>
+              </section>
+              <p class="settings-footnote">配置文件 <span id="mcp-configuration-path"></span></p>
             </section>
 
             <section class="settings-page" data-settings-panel="adb" role="tabpanel" id="settings-panel-adb" aria-labelledby="settings-adb-nav" data-platform-hidden hidden>
@@ -1084,14 +1185,6 @@
       </section>
     </main>
 
-    <nav id="mobile-navigation" class="ui-mobile-navigation" aria-label="底部导航">
-      <button type="button" data-mobile-nav="home" aria-current="page"><span data-icon="house" aria-hidden="true"></span><span>首页</span></button>
-      <button type="button" data-mobile-nav="edit" disabled><span data-icon="panels-top-left" aria-hidden="true"></span><span>编辑</span></button>
-      <button type="button" data-mobile-nav="resources" disabled><span data-icon="swatch-book" aria-hidden="true"></span><span>资源</span></button>
-      <button type="button" data-mobile-nav="settings"><span data-icon="settings" aria-hidden="true"></span><span>设置</span></button>
-    </nav>
-
-
     <dialog id="new-project-dialog" class="ui-dialog ui-mobile-sheet new-project-dialog" data-size="lg" data-dismiss="close" aria-labelledby="new-project-title">
       <form id="new-project-form" method="dialog">
         <header>
@@ -1107,6 +1200,8 @@
           <label class="project-template-option"><input type="radio" name="project-template" value="huawei-swipe-symbols-1080" /><span><strong>华为滑动符号</strong><small>社区 · 互联网整理</small></span></label>
           <label class="project-template-option"><input type="radio" name="project-template" value="oppo-swipe-down" /><span><strong>OPPO 皮肤加下滑</strong><small>社区 · 互联网整理</small></span></label>
           <label class="project-template-option"><input type="radio" name="project-template" value="palm-harmony" /><span><strong>手心鸿蒙内置</strong><small>社区 · 互联网整理</small></span></label>
+          <label class="project-template-option"><input type="radio" name="project-template" value="celadon-dew" /><span><strong>青瓷玉露 · 墨玉夜岚</strong><small>物哀文本 · 双主题动效</small></span></label>
+          <label class="project-template-option"><input type="radio" name="project-template" value="strawberry-puff-dream" /><span><strong>草莓奶芙 · 梦境甜星</strong><small>物哀文本 · 少女心动效</small></span></label>
         </fieldset>
         <div class="mobile-new-project-meta">
           <div class="ui-field"><span>已选格式</span><output id="mobile-new-format">选择模板后确定</output></div>

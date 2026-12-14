@@ -9,7 +9,7 @@ import { skinPlatform } from "./document-context"
 import { appState } from "./state"
 import { disclosure, element } from "../dom-element.ts"
 import { createIcon } from "../icons.ts"
-import { closeDialog } from "../motion"
+import { closeDialog, isDialogClosing } from "../motion"
 import { bindDialog } from "../dialog.ts"
 import { openResourceInventory, resourcePreflight } from "./resource-inventory"
 import { inspectSkin } from "../skin-preflight.ts"
@@ -176,8 +176,13 @@ function wireMobileExport(): void {
   const operationOpen = () => shareDialog.contains(fileOperationDialog) && fileOperationDialog.open
   new MutationObserver(() => shareDialog.toggleAttribute("data-share-operation", operationOpen()))
     .observe(fileOperationDialog, { attributes: true, attributeFilter: ["open"] })
+  fileOperationDialog.addEventListener("close", () => {
+    if (shareDialog.open && shareDialog.contains(fileOperationDialog) && !appState.fileOperationRunning) {
+      shareTitle.focus({ preventScroll: true })
+    }
+  })
   const close = () => {
-    if (operationOpen()) {
+    if (operationOpen() && !isDialogClosing(fileOperationDialog)) {
       if (!fileOperationClose.disabled) void closeDialog(fileOperationDialog).then(() => shareTitle.focus({ preventScroll: true }))
     } else if (!appState.fileOperationRunning) void closeDialog(shareDialog)
   }

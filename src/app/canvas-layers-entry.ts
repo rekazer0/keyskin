@@ -1,7 +1,7 @@
 import { createIcon } from "../icons.ts"
 import type { PreviewLayer } from "../preview-planes.ts"
 import { mobileLayoutQuery, preview, toolbarPreview } from "./canvas-interaction"
-import { canvasWrap, deviceShell, mode, quickInspector, settingsWorkspace, workspaceNavigation } from "./dom"
+import { $, canvasWrap, deviceShell, mode, quickInspector, settingsWorkspace, workspaceNavigation } from "./dom"
 import { isEditing } from "./edit-history"
 import { isTextEditingTarget, keyEventElement } from "./key-editing"
 import { isLayerImagePath } from "./skin-path"
@@ -55,7 +55,12 @@ export function wireCanvasLayers(): void {
   chevron.classList.add("ui-canvas-layer-chevron")
   position.append(activeName, progress)
   status.append(createIcon("layers", 14), caption, position, chevron)
-  deviceShell.before(status)
+  const placeStatus = () => {
+    const anchor = mobileLayoutQuery.matches ? $('.preview-choice[data-mobile-choice="orientation"]') : deviceShell
+    anchor.before(status)
+  }
+  placeStatus()
+  mobileLayoutQuery.addEventListener("change", placeStatus)
 
   let loaded: CanvasLayersHandle | undefined
   let loading: Promise<CanvasLayersHandle> | undefined

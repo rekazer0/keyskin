@@ -517,7 +517,7 @@ export function wireCanvasAndInspector(): void {
   // Ignore capture lost by child canvases (it bubbles here when the pan takes capture over).
   canvasWrap.addEventListener("lostpointercapture", (event) => { if (event.target === canvasWrap) finishPreviewPan() })
   for (const button of styleDetailImageButtons) {
-    button.addEventListener("click", () => chooseStyleImageSlice(button.dataset.styleImageProperty as "NM_IMG" | "HL_IMG"))
+    button.addEventListener("click", event => chooseStyleImageSlice(button.dataset.styleImageProperty as "NM_IMG" | "HL_IMG", event.metaKey || event.ctrlKey))
   }
   workspaceImage.addEventListener("load", showLoadedWorkspaceImage)
   workspaceImage.addEventListener("error", showImagePreviewError)

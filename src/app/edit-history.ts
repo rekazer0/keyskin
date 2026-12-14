@@ -71,8 +71,13 @@ export async function prepareDocumentReplacement(intent: "open" | "leave" = "lea
   })
   if (decision === "cancel") return false
   if (decision === "discard") return true
-  const saved = await saveArchive(false, currentExportFormat())
-  return saved && !hasUnsavedChanges()
+  try {
+    const saved = await saveArchive(false, currentExportFormat())
+    return saved && !hasUnsavedChanges()
+  } catch (error) {
+    showError(error, "保存")
+    return false
+  }
 }
 
 export function updateDirty(): void {

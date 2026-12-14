@@ -1,8 +1,11 @@
+import { skinStateDescription, skinStateFallbackText } from "../actions.ts"
 import { closeDialog } from "../motion"
-import { element, selectControl, segmentedControl } from "../dom-element"
+import { element, searchField, selectControl, segmentedControl } from "../dom-element"
 import { bindDialog, createDialog } from "../dialog"
+import { createIcon } from "../icons.ts"
+import { stripSkinExtension } from "./skin-path"
 import { appState } from "./state"
-import { $, device, mobileWorkbench, mobileWorkbenchContext, orientation, previewModes, previewLayerPress, previewLayout, theme, mode } from "./dom"
+import { $, device, mobileWorkbench, mobileWorkbenchContext, orientation, previewModes, previewLayerPress, previewLayout, previewLayoutControl, skinState, skinStateControl, theme, mode } from "./dom"
 import { loadShareDialog as openShareDialog } from "./export-entry"
 import { selectChoice } from "./mobile-layout"
 import { resetPreviewViewport, setGuidesVisible, setPreviewPanLocked } from "./preview-render"
@@ -33,7 +36,7 @@ export function wireMobileWorkbench(openPage: (page: WorkbenchPage) => void): vo
 
 export function openWorkbench(): void {
   if (!appState.archive) return
-  const name = $("#document-name").textContent?.trim() ?? ""
+  const name = stripSkinExtension($("#document-name").textContent?.trim() ?? "")
   const format = appState.archive.format.toUpperCase()
   mobileWorkbenchContext.textContent = [name, format, layoutLabel()].filter(Boolean).join(" · ")
   syncWorkbench()
@@ -125,6 +128,13 @@ export function openCanvasOptions(): void {
     Array.from(device.options, option => [option.value, option.textContent?.trim() ?? option.value] as const),
     { label: device.getAttribute("aria-label") ?? "设备与画布背景", value: device.value, onChange: value => void selectChoice(device, value) },
   )
+  if (!previewLayoutControl.hidden) {
+    // 复用原下拉，切换方向、外观后选项与当前布局仍同步更新。
+    const layoutField = element("span", "ui-input ui-select")
+    layoutField.append(previewLayout)
+    row("布局", layoutField)
+    dialog.addEventListener("close", () => previewLayoutControl.append(previewLayout), { once: true })
+  }
   row("设备与背景", deviceField)
   segmented("方向", orientation)
   segmented("外观", theme)
@@ -165,4 +175,130 @@ export function openCanvasOptions(): void {
   document.body.append(dialog)
   dialog.showModal()
   focusDefault()
+}
+
+type SkinStateItem = {
+  value: string
+  code: string
+  label: string
+  keywords: string
+  selected: boolean
+}
+
+function skinStateItems(): SkinStateItem[] {
+  const current = skinState.value
+  const numbers = new Set<number>()
+  for (const option of skinState.options) {
+    if (!option.value) continue
+    const state = Number(option.value)
+    if (Number.isInteger(state) && state > 0) numbers.add(state)
+  }
+  const items: SkinStateItem[] = [{
+    value: "",
+    code: "S0",
+    label: skinStateDescription(0),
+    keywords: `s0 0 默认 ${skinStateDescription(0)}`.toLowerCase(),
+    selected: current === "" || current === "0",
+  }]
+  for (const state of [...numbers].sort((a, b) => a - b)) {
+    const description = skinStateDescription(state)
+    const fallback = skinStateFallbackText(state)
+    const label = description || fallback || ""
+    items.push({
+      value: String(state),
+      code: `S${state}`,
+      label,
+      keywords: [`s${state}`, String(state), description, fallback].filter(Boolean).join(" ").toLowerCase(),
+      selected: current === String(state),
+    })
+  }
+  return items
+}
+
+export function openSkinStatePicker(): void {
+  if (skinStateControl.hidden || !skinState.options.length) return
+  if (document.querySelector('dialog[open][data-variant="skin-state"]')) return
+  const items = skinStateItems()
+  const { dialog, body, focusDefault } = createDialog({
+    title: "S 码选择器",
+    variant: "skin-state",
+    mobileSheet: true,
+    className: "ui-skin-state-picker",
+    footer: false,
+  })
+  const list = element("div", "ui-skin-state-list")
+  list.setAttribute("role", "listbox")
+  list.setAttribute("aria-label", "S 码选择器")
+  const empty = element("p", "ui-empty")
+  empty.textContent = "没有匹配的 S 码"
+  empty.hidden = true
+
+  let visibleButtons: HTMLButtonElement[] = []
+  const pick = (value: string) => {
+    void selectChoice(skinState, value)
+    void closeDialog(dialog)
+  }
+  const render = (rawQuery: string) => {
+    const query = rawQuery.trim().toLowerCase()
+    const filtered = query ? items.filter(item => item.keywords.includes(query)) : items
+    visibleButtons = filtered.map(item => {
+      const button = element("button", "ui-skin-state-option")
+      button.type = "button"
+      button.setAttribute("role", "option")
+      button.dataset.skinState = item.value
+      button.setAttribute("aria-selected", String(item.selected))
+      const code = element("span", "ui-skin-state-code")
+      code.textContent = item.code
+      const label = element("span", "ui-skin-state-label")
+      label.textContent = item.label
+      const check = element("span", "ui-skin-state-check")
+      check.setAttribute("aria-hidden", "true")
+      if (item.selected) check.append(createIcon("check", 16))
+      button.append(code, label, check)
+      button.addEventListener("click", () => pick(item.value))
+      return button
+    })
+    list.replaceChildren(...visibleButtons, empty)
+    empty.hidden = visibleButtons.length > 0
+  }
+
+  const search = searchField({ label: "搜索 S 码或状态名称", onInput: render })
+  const searchInput = search.querySelector<HTMLInputElement>("input")!
+  searchInput.placeholder = "搜索 S 码或状态名称"
+  searchInput.addEventListener("keydown", event => {
+    if (event.key === "ArrowDown" && visibleButtons.length) {
+      event.preventDefault()
+      visibleButtons[0].focus()
+    } else if (event.key === "Enter" && searchInput.value.trim() && visibleButtons.length) {
+      event.preventDefault()
+      visibleButtons[0].click()
+    }
+  })
+  list.addEventListener("keydown", event => {
+    if (!visibleButtons.length) return
+    const current = visibleButtons.indexOf(document.activeElement as HTMLButtonElement)
+    const next = event.key === "ArrowDown" ? Math.min(visibleButtons.length - 1, current + 1)
+      : event.key === "ArrowUp" ? Math.max(0, current - 1)
+      : event.key === "Home" ? 0
+      : event.key === "End" ? visibleButtons.length - 1
+      : -1
+    if (next < 0) return
+    event.preventDefault()
+    visibleButtons[next]?.focus()
+  })
+
+  render("")
+  body.append(search, list)
+  dialog.addEventListener("close", () => {
+    skinStateControl.focus({ preventScroll: true })
+  }, { once: true })
+  document.body.append(dialog)
+  dialog.showModal()
+  const active = list.querySelector<HTMLButtonElement>('[aria-selected="true"]')
+  if (active) {
+    active.scrollIntoView({ block: "nearest" })
+    active.focus({ preventScroll: true })
+  } else {
+    focusDefault()
+  }
 }

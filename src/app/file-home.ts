@@ -1,6 +1,6 @@
 import { loadBuiltInProjectTemplate } from "../operations"
 import { readAppearance } from "./appearance"
-import { $, newButton, openButton, browserOpen, workspaceNavigation, mobileNavigation, settingsEntryButtons, settingsWorkspace, appViewport } from "./dom"
+import { $, newButton, openButton, browserOpen, workspaceNavigation, settingsEntryButtons, settingsWorkspace, appViewport } from "./dom"
 import { isTauri, isAndroidWeb, isIOSWeb, mobileLayoutQuery, mobilePortraitQuery, nativeSettings } from "./platform"
 import { wireNewProjectChooser } from "./project-entry"
 import { ask } from "./ask"
@@ -27,20 +27,22 @@ async function showStartupDisclaimer(): Promise<void> {
 
 export function wireFileHome(): void {
   const iosWeb = isIOSWeb()
-  // 内嵌网页由宿主决定边界，Safari 保留全屏视口供浏览器底栏取色。
+  // 内嵌网页由宿主决定边界；Safari 保留全屏视口，并标记浏览器态供页面向悬浮底栏下方延伸。
   const standalone = matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone
-  if (iosWeb && !standalone && !/\bSafari\/[\d.]+$/.test(navigator.userAgent)) {
+  const isSafari = /\bSafari\/[\d.]+$/.test(navigator.userAgent)
+  if (iosWeb && !standalone && !isSafari) {
     appViewport.content = appViewport.content.replace("viewport-fit=cover", "viewport-fit=auto")
     document.documentElement.dataset.viewportFit = "auto"
+  } else if (iosWeb && !standalone && !/\b(?:CriOS|FxiOS|EdgiOS|OPiOS)\b/.test(navigator.userAgent)) {
+    document.documentElement.dataset.iosSafari = "true"
   }
   installSafeAreaLock(!iosWeb)
   const welcome = $(".welcome-main")
   const group = workspaceNavigation.querySelector<HTMLElement>(".ui-workspace-navigation-pages")!
   bindPageReorder(group, [...group.querySelectorAll<HTMLButtonElement>("[data-workspace-page]")])
   bindNavigationKeys(workspaceNavigation, "button.ui-icon-button")
-  bindNavigationKeys(mobileNavigation, "button", true)
   group.querySelector<HTMLButtonElement>('[data-workspace-page="overview"]')!.disabled = true
-  for (const root of [welcome, workspaceNavigation, mobileNavigation]) {
+  for (const root of [welcome, workspaceNavigation]) {
     hydrateIcons(root)
     hydrateShortcuts(root)
   }
@@ -77,10 +79,10 @@ export function wireFileHome(): void {
     const [editor, bytes] = await Promise.all([loadEditor(), loadBuiltInProjectTemplate(id)])
     await editor.createProject(id, bytes)
   }))
-  for (const button of welcome.querySelectorAll<HTMLElement>("#mobile-welcome-new, #mobile-empty-new, #mobile-active-new, #mobile-welcome-example")) {
+  for (const button of welcome.querySelectorAll<HTMLElement>("#mobile-welcome-new, #mobile-welcome-example")) {
     button.addEventListener("click", () => newButton.click())
   }
-  for (const button of welcome.querySelectorAll<HTMLElement>("#mobile-welcome-open, #mobile-empty-open, #mobile-active-open, #welcome-recent-open")) {
+  for (const button of welcome.querySelectorAll<HTMLElement>("#mobile-welcome-open, #welcome-recent-open")) {
     button.addEventListener("click", () => openButton.click())
   }
   openButton.addEventListener("click", () => {
@@ -117,17 +119,6 @@ export function wireFileHome(): void {
   for (const event of ["settings-enter", "settings-exit"]) settingsWorkspace.addEventListener(event, () => {
     if (!editorReady) syncHome()
   })
-  mobileNavigation.addEventListener("click", (event) => {
-    if (editorReady) return
-    const button = (event.target as Element).closest<HTMLButtonElement>("[data-mobile-nav]")
-    if (!button || button.disabled) return
-    const page = button.dataset.mobileNav
-    if (page === "settings" && settingsWorkspace.hidden) {
-      workspaceNavigation.querySelector<HTMLButtonElement>('[data-settings-entry="settings"]')?.click()
-    } else if (page === "home" && !settingsWorkspace.hidden) {
-      settingsWorkspace.dispatchEvent(new Event("settings-request-exit"))
-    }
-  })
   function dragOver(event: DragEvent) {
     if (event.dataTransfer?.types.includes("Files")) event.preventDefault()
   }
@@ -143,22 +134,12 @@ export function wireFileHome(): void {
     const root = document.documentElement
     if (mobileLayoutQuery.matches) {
       root.dataset.mobilePage = settingsWorkspace.hidden ? "home" : "settings"
-      root.toggleAttribute("data-mobile-settings-open", !settingsWorkspace.hidden)
-      root.dataset.mobileWelcome = "true"
     } else {
-      root.removeAttribute("data-mobile-settings-open")
       delete root.dataset.mobilePage
-      delete root.dataset.mobileWelcome
     }
     const current = settingsWorkspace.hidden ? "files" : "settings"
     for (const button of workspaceNavigation.querySelectorAll<HTMLButtonElement>("[data-workspace-page], [data-settings-entry]")) {
       button.ariaCurrent = (button.dataset.workspacePage ?? button.dataset.settingsEntry) === current ? "page" : null
-    }
-    const mobileCurrent = settingsWorkspace.hidden ? "home" : "settings"
-    for (const button of mobileNavigation.querySelectorAll<HTMLButtonElement>("[data-mobile-nav]")) {
-      const target = button.dataset.mobileNav
-      button.disabled = target === "edit" || target === "resources"
-      button.ariaCurrent = target === mobileCurrent ? "page" : null
     }
     if (settingsWorkspace.hidden && mobilePortraitQuery.matches) syncMobileHome()
     else if (settingsWorkspace.hidden) syncDesktopCurrentCard()

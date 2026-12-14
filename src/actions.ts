@@ -119,6 +119,10 @@ export function skinStateForcesComposition(state: number | undefined): boolean {
   return state === 4
 }
 
+export function skinStateDescription(state: number): string {
+  return skinStateDescriptions[state] ?? ""
+}
+
 export function skinStateLabel(state: number): string {
   const description = skinStateDescriptions[state]
   return description ? `S${state}（${description}）` : `S${state}`

@@ -99,6 +99,10 @@ export function playRotation(element: Element, fromDegrees: number): void {
  */
 const closing = new WeakMap<HTMLDialogElement, Promise<void>>()
 
+export function isDialogClosing(dialog: HTMLDialogElement): boolean {
+  return closing.has(dialog)
+}
+
 export function closeDialog(dialog: HTMLDialogElement, value?: string): Promise<void> {
   const pending = closing.get(dialog)
   if (pending) return pending
@@ -119,10 +123,16 @@ export function closeDialog(dialog: HTMLDialogElement, value?: string): Promise<
     dialog.close(value)
     return Promise.resolve()
   }
-  const finished = new Promise<void>(resolve => {
+  let settled = false
+  let finished!: Promise<void>
+  finished = new Promise<void>(resolve => {
     // 窗口隐藏、节点被移除或外部取消动画，也必须结束关闭流程。
     const finish = () => {
-      if (!closing.delete(dialog)) return
+      if (settled) return
+      settled = true
+      animations[0]!.removeEventListener("finish", finish)
+      animations[0]!.removeEventListener("cancel", finish)
+      if (closing.get(dialog) === finished) closing.delete(dialog)
       if (dialog.open) dialog.close(value)
       for (const animation of animations) animation.cancel()
       resolve()

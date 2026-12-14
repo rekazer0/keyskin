@@ -1,12 +1,10 @@
-import { bdaEditor } from "./format-modules"
-import { canvasWrap, modeChoiceButtons, mode, theme, orientation, mobileChoiceButtons, quickInspector, resourceInspector, mobileInspectorGroups, keyTypographyFieldsGroup, bdaConfigFieldsGroup, bdaConfigFields, documentFieldsGroup, documentFields, textStyleGroup, panelScaleButton, adaptIos26Button, editorCrosshair, previewCoordinates, deviceShell, replaceAssetButton, keyFields, toolbarFields, skinFields, gapFields, layout, selectedKeyName, selectedKeyContext } from "./dom"
+import { canvasWrap, modeChoiceButtons, mode, theme, orientation, mobileChoiceButtons, quickInspector, resourceInspector, mobileInspectorGroups, keyTypographyFieldsGroup, bdaConfigFieldsGroup, bdaConfigFields, documentFieldsGroup, documentFields, textStyleGroup, panelScaleButton, replaceLayoutImageButton, adaptIos26Button, editorCrosshair, previewCoordinates, deviceShell, replaceAssetButton, keyFields, toolbarFields, skinFields, gapFields, layout, selectedKeyName, selectedKeyContext } from "./dom"
 import { ask } from "./ask.ts"
 import { availableSkinThemes, usesSkinThemeDirectories } from "./config-context"
 import { createSkinTheme } from "./document-context"
 import { element } from "../dom-element.ts"
 import { appState } from "./state"
 import { createIcon, groupIcon } from "../icons"
-import { selectFile } from "./navigation"
 import { inspectorPreviewLayer, mobileLayoutQuery, mobilePortraitQuery, preview, toolbarPreview, source, keyboardFields, layoutActionButtons } from "./canvas-interaction"
 import { selectParentObject } from "./key-editing"
 import { isEditing } from "./edit-history"
@@ -57,7 +55,7 @@ export function syncSegmentedControls(): void {
 }
 
 function mobileInspectorGroupLabel(group: HTMLElement): string {
-  // 导航标签不带计数之类的括注（「已选按键（3）」→「已选按键」）。
+  // 导航标签不带计数之类的括注。
   const explicitLabel = group.dataset.inspectorGroupLabel?.trim().replace(/\s*[（(][^）)]*[）)]\s*$/, "")
   if (explicitLabel) return explicitLabel
   if (group.classList.contains("document-property-section")) {
@@ -123,9 +121,9 @@ export function revealInspectorGroup(key: string): void {
 }
 
 /** 分类栏放不下时自己滚动：只滚分类栏让当前项露出来，不带动属性列表。 */
-function revealActiveRailButton(): void {
-  const rail = mobileInspectorGroups.parentElement
-  const button = mobileInspectorGroups.querySelector<HTMLElement>('button[aria-pressed="true"]')
+export function revealActiveRailButton(group = mobileInspectorGroups): void {
+  const rail = group.parentElement
+  const button = group.querySelector<HTMLElement>('button[aria-pressed="true"]')
   if (!rail || !button) return
   const view = rail.getBoundingClientRect()
   const box = button.getBoundingClientRect()
@@ -188,13 +186,15 @@ export function syncMobileInspectorGroups(): void {
     railResizeObserved = true
     // 面板展开或屏幕变宽变窄后，当前分类标签可能滑出可视区：尺寸一变就把它露出来。
     const rail = mobileInspectorGroups.parentElement
-    if (rail) new ResizeObserver(revealActiveRailButton).observe(rail)
+    if (rail) new ResizeObserver(() => revealActiveRailButton()).observe(rail)
   }
   const layout = quickInspector.querySelector<HTMLElement>(".key-layout-fields")
   const appearance = quickInspector.querySelector(".key-appearance-fields")
   if (layout && appearance && appearance.nextElementSibling === layout) appearance.before(layout)
-  const candidateFields = appState.selectedCandidate === true ? appState.archive?.format === "bda" ? bdaConfigFields : documentFields : undefined
-  const candidateStyles = !textStyleGroup.hidden && candidateFields?.querySelector('.ui-section[data-inspector-group-label="样式"]')
+  const bdaInput = appState.archive?.format === "bda" && appState.selectedCandidate === "input"
+  const candidateFields = appState.archive?.format === "bda" ? bdaConfigFields : documentFields
+  const candidateStyles = !textStyleGroup.hidden && (appState.selectedCandidate === true || bdaInput)
+    && candidateFields.querySelector(`.ui-section[data-inspector-group-label="${bdaInput ? "输入区" : "样式"}"]`)
   if (candidateStyles) candidateStyles.after(textStyleGroup)
   else if (textStyleGroup.parentElement !== quickInspector) quickInspector.insertBefore(textStyleGroup, documentFieldsGroup)
   const combinedBda = appState.archive?.format === "bda" && appState.selectedKeySections.length > 0 && !appState.selectedCandidate
@@ -226,11 +226,6 @@ export function syncMobileInspectorGroups(): void {
   }
   const archive = appState.archive
   const selectedBdaKey = archive?.format === "bda" && appState.selectedKeySections.length > 0 && !appState.selectedCandidate && !inspectorPreviewLayer()
-  if (selectedBdaKey) {
-    bdaConfigFieldsGroup.dataset.inspectorGroupLabel = "样式"
-  } else {
-    delete bdaConfigFieldsGroup.dataset.inspectorGroupLabel
-  }
   for (const [index, group] of groups.entries()) {
     group.dataset.mobileInspectorGroup = `${index}`
     group.classList.add("mobile-inspector-managed")
@@ -261,13 +256,9 @@ export function syncMobileInspectorGroups(): void {
   // 此前也会被当成「没有可切换的分组」而整条收起，属性检查器于是少了一侧导航。
   mobileInspectorGroups.hidden = groups.length === 0
   mobileInspectorGroups.replaceChildren(...groups.map((group) => {
-    const button = railButton()
     const label = railLabels.get(group) ?? mobileInspectorGroupLabel(group)
-    const text = document.createElement("span")
-    text.className = "inspector-group-label"
-    text.textContent = label
-    button.append(groupIcon(label), text)
-    button.title = railCodes.has(group) ? `${label}（${railCodes.get(group)}）` : label
+    const button = railButton(label)
+    if (railCodes.has(group)) button.title = `${label}（${railCodes.get(group)}）`
     button.dataset.mobileInspectorGroup = group.dataset.mobileInspectorGroup
     button.addEventListener("click", () => setMobileInspectorGroup(group.dataset.mobileInspectorGroup ?? "0"))
     return button
@@ -276,26 +267,21 @@ export function syncMobileInspectorGroups(): void {
   // 落到第一个分区只是默认值：保留用户选过的分区，换到有这个分区的对象时再回到它。
   if (!remembered) appState.inspectorGroupKey = chosen
   if (archive && selectedBdaKey) {
-    const addDestination = (label: string, action: () => void) => {
-      const button = railButton()
-      button.title = label
-      button.append(groupIcon(label), Object.assign(document.createElement("span"), { className: "inspector-group-label", textContent: label }))
-      button.addEventListener("click", action)
-      mobileInspectorGroups.append(button)
-    }
-    addDestination("面板", selectParentObject)
-    for (const [kind, label] of [["animation", "动画"], ["sound", "音效"]] as const) {
-      const path = bdaEditor!.bdaConfigPath(archive, theme.value, orientation.value, kind)
-      if (path) addDestination(label, () => selectFile(path, "overview"))
-    }
+    const button = railButton("面板")
+    button.addEventListener("click", selectParentObject)
+    mobileInspectorGroups.append(button)
     mobileInspectorGroups.hidden = false
   }
 }
 
-function railButton(): HTMLButtonElement {
+export function railButton(label: string): HTMLButtonElement {
   const button = element("button", "ui-list-item")
   button.type = "button"
   button.dataset.layout = "tile"
+  button.title = label
+  const text = element("span", "inspector-group-label")
+  text.textContent = label
+  button.append(groupIcon(label), text)
   return button
 }
 
@@ -308,7 +294,7 @@ export function syncMobileKeyPreview(): void {
     selectedKeyContext.textContent = "点击画布中的按键，开始编辑"
   }
   if (appState.animationDesignMode !== "all") {
-    const title = document.querySelector<HTMLElement>("#document-fields")?.dataset.mobileAnimationLabel
+    const title = (appState.archive?.format === "bda" ? bdaConfigFields : documentFields).dataset.mobileAnimationLabel
     if (title) selectedKeyName.textContent = title
   }
   if (!mobileLayoutQuery.matches || !mobilePortraitQuery.matches || document.documentElement.dataset.mobilePane !== "inspector"
@@ -321,7 +307,7 @@ export function setMobilePane(pane: "canvas" | "layout" | "inspector"): void {
   if (!mobilePortraitQuery.matches) return
   const root = document.documentElement
   if (pane === "layout" || !appState.archive || canvasWrap.classList.contains("empty")) return
-  root.dataset.mobilePage = appState.animationDesignMode !== "all" ? "animation" : appState.resourceConfigActive ? "resources" : appState.inspectorTab === "ai" && appState.mobileStandaloneAi ? "ai" : "edit"
+  root.dataset.mobilePage = appState.animationDesignMode !== "all" ? "animation" : appState.resourceConfigActive ? "resources" : appState.mobileStandaloneTab === appState.inspectorTab ? appState.inspectorTab : "edit"
   root.dataset.mobilePane = pane
   if (pane === "inspector") syncMobileKeyPreview()
 }
@@ -330,6 +316,7 @@ export function updatePanelToolButtons(): void {
   // The tools restyle and copy files, so they work on Sogou skins too, whose key geometry is fixed.
   const editing = isEditing()
   panelScaleButton.disabled = !editing || appState.fileOperationRunning || !appState.archive
+  replaceLayoutImageButton.disabled = !editing || appState.fileOperationRunning || !appState.archive
   adaptIos26Button.disabled = !editing || appState.fileOperationRunning || !appState.archive
   layoutConversionButton.hidden = !appState.archive || !["bds", "bdi", "sxi"].includes(appState.archive.format)
   layoutConversionButton.disabled = layoutConversionButton.hidden || !editing || appState.fileOperationRunning || !appState.layoutPath
