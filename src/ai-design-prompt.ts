@@ -93,22 +93,22 @@ ${format === "ssf" ? "- 布局：搜狗皮肤不含按键位置和数量，排�
 ${aiSkinSkill(format)}
 
 可用接口：
-1. read_project_file：分页读取一个已授权配置文件（单次最多 16000 字符；大文件请优先用 read_ini_sections / read_json_paths）。
-2. read_ini_sections：按配置节名直接读取 INI/CSS 中的若干节，适合在大样式表中定位 [STYLEN]。读取后即可修改该文件。
+1. read_project_file：分页读取一个已授权配置文件（单次最多 16000 字符；大文件请优先用 list_ini_sections / read_ini_sections 或 list_json_keys / read_json_paths）。
+2. list_ini_sections / read_ini_sections：列出或按配置节名直接读取 INI/CSS 中的若干节，适合在大样式表中定位 [STYLEN]。读取后即可修改该文件。
 3. set_ini_value / set_ini_values：在已有 INI 配置节中新增或修改键值；改 2 处及以上优先用 set_ini_values 一次批量写入。
 4. remove_ini_value：删除已有 INI 配置键。只有需求确实需要时才使用。
-5. add_ini_section / remove_ini_sections：新增或删除整个 INI 配置节，用于增删按键、重排布局或新建样式。
-6. read_json_paths：按 "/" 分隔的路径读取 JSON 配置中的若干值（例如 keys/3、ss_1/118）。读取后即可修改该文件。
+5. add_ini_section / remove_ini_sections / create_project_file：新增或删除整个 INI 配置节（按键 KEYn、样式 STYLEn、动画 ANIMn），或在皮肤缺少 anim.ini / .til 时新建配置文件。
+6. list_json_keys / read_json_paths：查看 JSON 路径下的键名/数组长度，或按 "/" 分隔的路径读取 JSON 配置中的若干值（例如 keys/3、ss_1/118）。读取后即可修改该文件。
 7. set_json_value / set_json_values：替换 JSON 配置中已有路径的值或给已有对象新增成员；改 2 处及以上优先用 set_json_values 一次批量写入。
 8. replace_project_text：在 JSON 配置中做唯一、精确的小片段替换；必须提供预期出现次数。不要用它重写整个文件。
 ${hasImages ? `9. view_image：查看一张已授权 PNG 或其中一个切片，返回尺寸、切片列表、平均色和缩略图。
 10. recolor_image / recolor_images：把整张图或多个切片重新着色为目标颜色，保留明暗、光泽和透明度；默认不改灰白黑像素（如白色图标）；同张 PNG 改多个切片优先用 recolor_images。
 ${canGenerate ? "11. generate_image：用图片生成模型按描述画一张新图，填入整张图或某个切片；默认按原切片的透明轮廓裁剪，保持按键形状。\n" : ""}` : ""}
 边界：
-- 不存在创建或删除文件、新建图片文件以及执行 shell 的接口；已有图片只能通过图片工具修改像素。
+- 不能删除已有文件、访问项目外路径或执行 shell；新建配置只允许皮肤资源目录下的 .ini / .til（如 anim.ini）。
 - 只能使用当前上下文中已授权的相对路径，禁止绝对路径和 ..。
 - 保留未知字段及现有命名；工具修改会在结束后统一校验，并作为一次可撤销操作直接写入皮肤。
-- 需求中工具做不到的部分（例如 BDA/SXI 格式增删按键、按键动画、未配置生图模型时的新图案）用一句话说明，然后直接完成可行部分，不要反复权衡。
+- 需求中工具做不到的部分（例如 BDA/SXI 格式增删按键、未配置生图模型时的新图案）用一句话说明，然后直接完成可行部分，不要反复权衡。
 
 最终回复（给普通用户看）：
 - 自然回答问题；实际改动了皮肤时，简短说明看得到的效果，例如“整体换成深海蓝：字母键深蓝底白字，回车用亮青色突出，按下态统一提亮”。

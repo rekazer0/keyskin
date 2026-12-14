@@ -8,7 +8,7 @@ export type AiSkinImageFile = {
   slices?: readonly TileSlice[]
 }
 
-export type AiSkinImageDraft = { path: string; syntax: "png"; before: Uint8Array; after: Uint8Array }
+export type AiSkinImageDraft = { path: string; syntax: "png"; before?: Uint8Array; after: Uint8Array; created?: boolean }
 
 type Rgb = [number, number, number]
 
@@ -66,10 +66,17 @@ export function tintPixels(data: Uint8ClampedArray, color: Rgb, preserveNeutral 
     total += hsl[2]
   }
   if (!picked.length) return 0
-  const average = total / picked.length || 1
+  const average = total / picked.length
   for (const index of picked) {
     const l = toHsl([data[index], data[index + 1], data[index + 2]])[2]
-    const rgb = fromHsl([hue, saturation, Math.min(1, Math.max(0, l * lightness / average))])
+    const nextL = average < 0.02
+      ? lightness
+      : l <= average
+        ? (l / average) * lightness
+        : average >= 0.999
+          ? lightness
+          : lightness + ((l - average) / (1 - average)) * (1 - lightness)
+    const rgb = fromHsl([hue, saturation, Math.min(1, Math.max(0, nextL))])
     data[index] = rgb[0]
     data[index + 1] = rgb[1]
     data[index + 2] = rgb[2]
@@ -79,6 +86,12 @@ export function tintPixels(data: Uint8ClampedArray, color: Rgb, preserveNeutral 
 
 export function base64(bytes: Uint8Array): string {
   return bytesToBase64(bytes)
+}
+
+function isPngBytes(bytes: Uint8Array): boolean {
+  return bytes.length >= 8
+    && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+    && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a
 }
 
 async function decode(bytes: Uint8Array): Promise<ImageBitmap> {
@@ -112,6 +125,7 @@ function canvas2d(width: number, height: number): [OffscreenCanvas, OffscreenCan
 export class AiSkinImages {
   private readonly files = new Map<string, AiSkinImageFile>()
   private readonly current = new Map<string, Uint8Array>()
+  private readonly createdPaths = new Set<string>()
 
   constructor(files: readonly AiSkinImageFile[]) {
     for (const file of files) this.files.set(file.path, file)
@@ -258,7 +272,37 @@ export class AiSkinImages {
     }
   }
 
+  /** Creates a new PNG asset in memory (e.g. a particle sprite inside res/). */
+  async createImage(path: string, bytes: Uint8Array): Promise<{ width: number; height: number }> {
+    const clean = path.trim()
+    const segments = clean.split(/[\\/]/)
+    if (!clean || clean.startsWith("/") || clean.includes("\\") || segments.includes("..") || segments.includes(".") || !/\.png$/i.test(clean)) {
+      throw new Error(`新建图片路径无效：${path}`)
+    }
+    if (this.files.has(clean)) throw new Error(`图片已存在：${clean}`)
+    const image = await createImageBitmap(new Blob([bytes as BlobPart]))
+    try {
+      const size = { width: image.width, height: image.height }
+      let png: Uint8Array
+      if (isPngBytes(bytes)) {
+        png = bytes.slice()
+      } else {
+        const [canvas, context] = canvas2d(image.width, image.height)
+        context.drawImage(image, 0, 0)
+        png = await encode(canvas)
+      }
+      this.files.set(clean, { path: clean, bytes: png })
+      this.current.set(clean, png)
+      this.createdPaths.add(clean)
+      return size
+    } finally {
+      image.close()
+    }
+  }
+
   changes(): AiSkinImageDraft[] {
-    return [...this.current].map(([path, after]) => ({ path, syntax: "png" as const, before: this.files.get(path)!.bytes, after }))
+    return [...this.current].map(([path, after]) => this.createdPaths.has(path)
+      ? { path, syntax: "png" as const, after, created: true }
+      : { path, syntax: "png" as const, before: this.files.get(path)!.bytes, after })
   }
 }

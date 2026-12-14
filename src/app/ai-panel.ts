@@ -8,7 +8,8 @@ import { aiDesignOptions, aiDesignOptionsOpen, aiDesignOptionsSheet } from "./do
 import { appState } from "./state"
 import { refreshBdaLayout } from "./bda-documents"
 import { preferredPath } from "./document-context"
-import { genConfigPath, styleConfigPath, effectiveKeyValue } from "./config-context"
+import { genConfigPath, styleConfigPath, legacyAnimationConfigPath, effectiveKeyValue } from "./config-context"
+import { strToU8 } from "fflate"
 import { type AiSkinImageFile } from "../ai-skin-images.ts"
 import { type Change } from "../history.ts"
 import { type AiChatRunHooks, type AiChatRunResult, type AiChatController } from "../ai-chat.ts"
@@ -45,8 +46,8 @@ function aiPanelFiles(target: SkinArchive): Set<string | undefined> {
   const panelConfig = target.format === "bda"
     ? bdaConfigPath(target, theme.value, orientation.value, "appearance")
     : appState.layoutPath || appState.selectedPath || preferredPath()
-  // 面板范围同时授权它引用的全局配置与样式表：按键文字、字体、颜色都定义在样式表里。
-  return new Set([panelConfig, ...target.format === "bda" ? [] : [genConfigPath(), styleConfigPath()]])
+  // 面板范围同时授权它引用的全局配置、样式表与动画配置：按键文字、字体、颜色和动效都定义在这些文件里。
+  return new Set([panelConfig, ...target.format === "bda" ? [] : [genConfigPath(), styleConfigPath(), legacyAnimationConfigPath()]])
 }
 
 type AiValidationScope = {
@@ -77,7 +78,7 @@ export function aiEditableProjectFiles(
         return []
       }
     }
-    if (!target.isText(path) || !/\.(?:ini|css|json)$/i.test(path)) return []
+    if (!target.isText(path) || !/(?:\.(?:ini|css|til|cnd|pop|json)$|(?:^|\/)Info\.txt$)/i.test(path)) return []
     return [{ path, syntax: /\.json$/i.test(path) ? "json" as const : "ini" as const, text: target.getText(path) }]
   })
 }
@@ -114,7 +115,7 @@ function skinOf(target: SkinArchive) {
 }
 
 /** PNGs beside the panel's style sheet (or every PNG for project scope), with their slices. */
-function aiEditableProjectImages(
+export function aiEditableProjectImages(
   target: SkinArchive,
   scope: "panel" | "project" = "project",
   context?: Pick<AiValidationScope, "theme" | "orientation">,
@@ -171,7 +172,7 @@ function joinSummary(...parts: Array<string | undefined>): string | undefined {
   return text || undefined
 }
 
-function aiPreviewImage(): { type: "image"; data: string; mimeType: string } | undefined {
+export function aiPreviewImage(): { type: "image"; data: string; mimeType: string } | undefined {
   try {
     const snapshot = keyboardSnapshot(theme.value === "dark" ? "#17191f" : "#f6f7f9")
     if (!snapshot) return
@@ -200,7 +201,7 @@ function aiPreviewImage(): { type: "image"; data: string; mimeType: string } | u
   }
 }
 
-function aiSelectedKeyContext(): { label: string; sections: string[]; values: Record<string, string> } {
+export function aiSelectedKeyContext(): { label: string; sections: string[]; values: Record<string, string> } {
   if (appState.archive?.format === "ssf") {
     // A Sogou key is styled by its classes; the canvas key sections belong to the skeleton board.
     const sections = sogouDocuments!.ssfSelectedBindings().flatMap(({ binding }) => binding.sections)
@@ -235,10 +236,29 @@ export function validatedAiChanges(target: SkinArchive, drafts: readonly AiSkinD
   const changes = drafts.flatMap<Change>((draft): Change[] => {
     if (seen.has(draft.path)) throw new Error(`AI 返回了重复修改：${draft.path}`)
     seen.add(draft.path)
+    if (draft.created) {
+      const safePreview = /^(?:demo\.png|preview\.png|square_preview\.png|(?:light|dark)\/skin\/demo\.png)$/i.test(draft.path)
+      const safeNewPath = safePreview || (target.format === "ssf"
+        ? /^(?:[^/]+\/){1,2}(?:anim\.ini|[^/]+\.(?:png|wav|ogg|mp3|aiff?))$/i.test(draft.path)
+        : (target.format === "bdi" || target.format === "bds")
+          && (
+            /^(?:light|dark)\/skin\/(?:(?:port|land)\/)?res\/(?:logo\/)?[^/]+\.(?:ini|til|png|wav|ogg|mp3|aiff?)$/i.test(draft.path)
+            || /^(?:light|dark)\/skin\/(?:port|land)\/(?:logo|anim)\.ini$/i.test(draft.path)
+          ))
+      if (!safeNewPath || draft.path.includes("..")) throw new Error(`不允许新建该路径的文件：${draft.path}`)
+      if (target.getBytes(draft.path)) throw new Error(`新建文件已存在：${draft.path}`)
+      const after = draft.syntax === "png" || draft.syntax === "sound" ? draft.after.slice() : strToU8(draft.after)
+      return [{ kind: "bytes" as const, path: draft.path, before: undefined, after }]
+    }
+    if (draft.syntax === "sound") {
+      if (target.format !== "bdi" && target.format !== "bds" && target.format !== "ssf") throw new Error(`当前格式不支持修改音效：${draft.path}`)
+      const before = target.getBytes(draft.path)
+      return [{ kind: "bytes" as const, path: draft.path, before: before?.slice(), after: draft.after.slice() }]
+    }
     if (draft.syntax === "png") {
       if (!images.has(draft.path) || (scope?.images && !scope.images.has(draft.path))) throw new Error(`AI 修改了未授权图片：${draft.path}`)
       const before = target.getBytes(draft.path)!
-      if (!sameBytes(before, draft.before)) throw new Error(`AI 运行期间图片已变化：${draft.path}`)
+      if (!draft.before || !sameBytes(before, draft.before)) throw new Error(`AI 运行期间图片已变化：${draft.path}`)
       return [{ kind: "bytes" as const, path: draft.path, before: before.slice(), after: draft.after.slice() }]
     }
     const editable = allowed.get(draft.path)
@@ -441,18 +461,18 @@ function createAiVariantReview(variant: AiDraftVariant, index: number): HTMLLIEl
   button.type = "button"
   button.className = "ai-variant-select"
   button.dataset.variantId = variant.id
-  button.innerHTML = `<span class="ai-variant-index">${index + 1}</span><span class="ai-variant-copy"><strong></strong><small></small></span>`
+  button.innerHTML = `<span class="ai-variant-index">${index + 1}</span><span class="ai-variant-copy"><span class="ai-variant-head"><strong></strong><small></small></span></span>`
   button.append(symbolSpan("chevron-right"))
   button.querySelector("strong")!.textContent = variant.title
   button.querySelector("small")!.textContent = `${variant.changes.length} 个文件`
-  button.addEventListener("click", () => chooseAiVariant(variant.id))
-  item.append(button)
   if (variant.response.trim()) {
     const note = document.createElement("p")
     note.className = "ai-variant-note"
     note.textContent = variant.response.trim().slice(0, 180)
-    item.append(note)
+    button.querySelector(".ai-variant-copy")!.append(note)
   }
+  button.addEventListener("click", () => chooseAiVariant(variant.id))
+  item.append(button)
   return item
 }
 
@@ -522,7 +542,7 @@ function applyAiChanges(
   refreshAfterAiChanges(target)
 }
 
-function refreshAfterAiChanges(target: SkinArchive): void {
+export function refreshAfterAiChanges(target: SkinArchive): void {
   if (target.format === "bda") refreshBdaLayout(appState.layoutPath)
   else if (target.isText(appState.layoutPath)) appState.layoutDocument = IniDocument.parse(target.getText(appState.layoutPath))
   renderFiles()

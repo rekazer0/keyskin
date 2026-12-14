@@ -296,6 +296,16 @@ async function nativeModelFetch(input: RequestInfo | URL, init: RequestInit = {}
   })
 }
 
+export async function generateAiImageBytes(
+  config: AiDesignConfiguration,
+  prompt: string,
+  reference?: string,
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
+  signal?.throwIfAborted()
+  return requestImage(config, prompt, config.protocol === "google" || config.protocol === "openai-codex" ? reference : undefined, signal)
+}
+
 export async function generateAiImagePreview(config: AiDesignConfiguration, prompt: string, signal: AbortSignal): Promise<string> {
   signal.throwIfAborted()
   const bytes = await requestImage(config, prompt, undefined, signal)

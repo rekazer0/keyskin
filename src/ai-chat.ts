@@ -97,8 +97,8 @@ function configureAppearance(chat: DeepChat): void {
   // deep-chat's styles are inline or live in its shadow root; custom properties
   // inherit through it, so referencing the design tokens keeps the conversation
   // on the panel's palette and follows theme switches without reconnecting.
-  const text = "var(--text)", muted = "var(--tertiary)", secondary = "var(--secondary)"
-  const sunken = "var(--material-content)", radiusLg = "var(--radius-lg)", sm = "var(--font-size-sm)"
+  const text = "var(--text)", muted = "var(--tertiary)"
+  const sunken = "var(--material-content)", radiusXl = "var(--radius-xl)", sm = "var(--font-size-sm)"
 
   chat.chatStyle = {
     width: "100%",
@@ -130,23 +130,23 @@ function configureAppearance(chat: DeepChat): void {
       container: {
         width: "100%", boxSizing: "border-box", margin: "0", paddingBottom: "var(--ai-chat-input-footer)",
         height: "auto", maxHeight: "none", overflow: "hidden",
-        border: "1px solid var(--_chat-input-border, var(--line-strong))", borderRadius: "var(--_chat-input-radius, var(--radius-lg))",
+        border: "1px solid var(--_chat-input-border, var(--line))", borderRadius: "var(--_chat-input-radius, var(--radius-xl))",
         backgroundColor: "var(--_composer-surface, var(--control))", boxShadow: "var(--_chat-input-shadow, var(--shadow-sm))",
       },
-      focus: { borderColor: `var(--_chat-input-focus, ${secondary})` },
+      focus: { borderColor: `var(--_chat-input-focus, var(--line-strong))` },
     },
   }
 
   chat.auxiliaryStyle = aiChatAuxiliaryStyle()
   chat.messageStyles = {
     default: {
-      shared: { bubble: { fontSize: sm, lineHeight: "1.7" } },
+      shared: { bubble: { fontSize: sm, lineHeight: "1.65" } },
       user: {
         bubble: {
           color: text,
           backgroundColor: sunken,
           border: "0",
-          borderRadius: radiusLg,
+          borderRadius: radiusXl,
           boxShadow: "none",
           padding: "8px 12px",
           maxWidth: "86%",

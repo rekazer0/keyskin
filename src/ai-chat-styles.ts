@@ -10,6 +10,7 @@ export function aiChatAuxiliaryStyle(): string {
   const control = "var(--control)"
   const sunken = "var(--material-content)"
   const line = "var(--line)"
+  const lineSoft = "var(--line-soft)"
   const lineStrong = "var(--line-strong)"
   const accent = "var(--accent)"
   const accentSoft = "var(--accent-soft)"
@@ -29,8 +30,11 @@ export function aiChatAuxiliaryStyle(): string {
     :where(:focus, :focus-visible) { outline: none; }
     #chat-view { grid-template-rows: minmax(0, 1fr) auto; }
     #messages { min-height: 0; }
-    .outer-message-container { padding: 0 16px; }
-    .outer-message-container + .outer-message-container { margin-top: 8px; }
+    .outer-message-container { padding: 0 var(--_chat-right) 0 var(--_chat-left); }
+    .outer-message-container:first-child { padding-top: var(--space-md); }
+    .outer-message-container:last-child { padding-bottom: var(--space-md); }
+    .outer-message-container + .outer-message-container { margin-top: var(--space-sm); }
+    .outer-message-container + .outer-message-container:has(.user-message-text) { margin-top: var(--space-lg); }
     /* The run timeline is injected, so it does not inherit messageStyles — it has
        to shed deep-chat's default grey bubble on its own. */
     .ai-run-holder .message-bubble { max-width: 100%; padding: 0; border: 0;
@@ -38,44 +42,44 @@ export function aiChatAuxiliaryStyle(): string {
 
     .intro-panel { position: static; display: flex; flex-direction: column; justify-content: center;
       box-sizing: border-box; width: 100%; height: auto; min-height: 100%; margin: 0; }
-    .ai-welcome { display: grid; gap: var(--space-xl); box-sizing: border-box; width: 100%; max-width: 400px;
-      margin: auto; padding: var(--space-xl) var(--space-lg); text-align: left; color: ${text}; }
-    .ai-welcome-head { display: grid; gap: var(--space-md); }
-    .ai-welcome-mark { display: grid; place-items: center; width: 40px; height: 40px;
+    .ai-welcome { display: grid; gap: var(--space-lg); box-sizing: border-box; width: 100%; max-width: 360px;
+      margin: auto; padding: var(--space-lg) var(--_chat-right) var(--space-lg) var(--_chat-left); text-align: left; color: ${text}; }
+    .ai-welcome-head { display: grid; gap: var(--space-sm); }
+    .ai-welcome-mark { display: grid; place-items: center; width: 36px; height: 36px;
       border-radius: ${radiusLg}; background: ${accentSoft}; color: ${accent}; }
-    .ai-welcome-mark svg { display: block; width: var(--icon-size-lg); height: var(--icon-size-lg); }
+    .ai-welcome-mark svg { display: block; width: var(--icon-size-md); height: var(--icon-size-md); }
     .ai-welcome-copy { display: grid; gap: var(--space-xs); }
-    .ai-welcome h2 { margin: 0; font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); line-height: 1.3; }
-    .ai-welcome p { margin: 0; color: ${secondary}; font-size: ${sm}; line-height: 1.6; }
+    .ai-welcome h2 { margin: 0; font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); line-height: 1.3; letter-spacing: -0.01em; }
+    .ai-welcome p { margin: 0; color: ${secondary}; font-size: ${sm}; line-height: 1.55; text-wrap: balance; }
     .ai-welcome-group { display: grid; gap: var(--space-sm); }
     .ai-welcome h3 { margin: 0; color: ${muted}; font-size: ${xs}; font-weight: var(--font-weight-medium); }
-    .ai-suggestions { display: grid; gap: var(--space-sm); }
+    .ai-suggestions { display: grid; gap: var(--space-xs); }
     .ai-suggestions button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
-      gap: var(--space-md); min-width: 0; padding: var(--space-sm) var(--space-md);
-      font: inherit; text-align: left; color: ${text}; background: ${control};
-      border: 1px solid ${line}; border-radius: ${radiusLg}; cursor: default;
+      gap: var(--space-sm); min-width: 0; padding: var(--space-sm) var(--space-md);
+      font: inherit; text-align: left; color: ${text}; background: ${sunken};
+      border: 1px solid ${lineSoft}; border-radius: ${radiusLg}; cursor: default;
       transition: background-color ${fast}, border-color ${fast}, transform ${fast}; }
-    .ai-suggestion-icon { display: grid; place-items: center; width: var(--control-height-lg); height: var(--control-height-lg);
-      border-radius: ${radiusMd}; background: ${sunken}; color: ${secondary};
-      transition: background-color ${fast}, color ${fast}; }
+    .ai-suggestion-icon { display: grid; place-items: center; width: 20px; height: 20px;
+      border-radius: 0; background: transparent; color: ${secondary};
+      transition: color ${fast}; }
     .ai-suggestion-icon svg { display: block; width: var(--icon-size-md); height: var(--icon-size-md); }
     .ai-suggestion-copy { display: grid; gap: var(--space-2xs); min-width: 0; }
     .ai-suggestion-copy strong { font-size: ${sm}; font-weight: var(--font-weight-medium); color: ${text};
       transition: color ${fast}; }
-    .ai-suggestion-copy span { color: ${muted}; font-size: ${xs}; line-height: 1.4; }
-    .ai-suggestion-arrow { display: grid; place-items: center; color: ${muted}; opacity: 0.5;
+    .ai-suggestion-copy span { color: ${muted}; font-size: ${xs}; line-height: 1.45; }
+    .ai-suggestion-arrow { display: grid; place-items: center; color: ${muted}; opacity: 0.45;
       transition: color ${fast}, opacity ${fast}, transform ${fast}; }
     .ai-suggestion-arrow svg { display: block; width: var(--icon-size-sm); height: var(--icon-size-sm); }
     @media (hover: hover) {
       .ai-suggestions button:hover {
-        border-color: color-mix(in srgb, ${accent} 24%, ${line});
-        background: color-mix(in srgb, ${accentSoft} 55%, ${control});
+        border-color: color-mix(in srgb, ${accent} 26%, ${lineSoft});
+        background: color-mix(in srgb, ${accentSoft} 55%, ${sunken});
       }
-      .ai-suggestions button:hover .ai-suggestion-icon { background: ${accentSoft}; color: ${accent}; }
+      .ai-suggestions button:hover .ai-suggestion-icon { color: ${accent}; }
       .ai-suggestions button:hover .ai-suggestion-copy strong { color: ${accent}; }
       .ai-suggestions button:hover .ai-suggestion-arrow { color: ${accent}; opacity: 1; transform: translate(1px, -1px); }
     }
-    .ai-suggestions button:active { background: color-mix(in srgb, ${text} 8%, ${control}); transform: scale(0.99); }
+    .ai-suggestions button:active { background: color-mix(in srgb, ${text} 7%, ${sunken}); transform: scale(0.99); }
 
     /* A pending draft replaces the composer until it is applied or discarded. */
     :host([data-draft]) #input { display: none; }
@@ -94,9 +98,9 @@ export function aiChatAuxiliaryStyle(): string {
     .ai-run-caret svg { width: 14px; height: 14px; }
     .ai-run-head[aria-expanded="false"] .ai-run-caret { transform: rotate(-90deg); }
     .ai-run-head[aria-expanded="false"] + .ai-run-body { display: none; }
-    .ai-run-steps { display: grid; gap: 0; margin: 2px 0 0; padding: 0; list-style: none; }
+    .ai-run-steps { display: grid; gap: var(--space-2xs); margin: var(--space-xs) 0 0 7px; padding: 0 0 0 var(--space-sm); border-left: 1px solid ${lineSoft}; list-style: none; }
     .ai-run-step { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: start;
-      gap: 8px; padding: 2px 0; color: ${secondary}; font-size: ${xs}; line-height: 1.6; }
+      gap: 8px; padding: 2px 0; color: ${secondary}; font-size: ${xs}; line-height: 1.55; }
     .ai-run-step-icon { display: grid; place-items: center; width: 16px; height: 16px;
       margin-top: 1px; color: ${muted}; }
     .ai-run-step-icon svg { display: block; width: 14px; height: 14px; }
@@ -106,15 +110,15 @@ export function aiChatAuxiliaryStyle(): string {
     .ai-run[data-state="running"] .ai-run-spark { animation: ai-run-pulse 1.4s ease-in-out infinite; }
     @keyframes ai-run-pulse { 50% { opacity: .35; } }
     .ai-run-step-text { min-width: 0; overflow-wrap: anywhere; }
-    .ai-run-think { margin: 4px 0 0; }
+    .ai-run-think { margin: var(--space-xs) 0 0 7px; padding-left: var(--space-sm); border-left: 1px solid ${lineSoft}; }
     .ai-run-think > summary { padding: 2px 0; color: ${muted}; font-size: ${xs};
       list-style: none; cursor: default; }
     .ai-run-think > summary::-webkit-details-marker { display: none; }
     .ai-run-think > summary::before { content: "▸ "; }
     .ai-run-think[open] > summary::before { content: "▾ "; }
-    .ai-run-think-text { max-height: 240px; margin: 4px 0 0; overflow: auto;
-      padding: 0 0 0 12px; border-left: 1px solid ${line};
-      color: ${muted}; font-family: ${mono}; font-size: ${xs}; line-height: 1.7;
+    .ai-run-think-text { max-height: 220px; margin: var(--space-xs) 0 0; overflow: auto;
+      padding: var(--space-sm) var(--space-md); border: 1px solid ${lineSoft}; border-radius: ${radiusMd};
+      background: ${sunken}; color: ${muted}; font-family: ${mono}; font-size: ${xs}; line-height: 1.65;
       white-space: pre-wrap; overflow-wrap: anywhere; }
 
     /* --- prose: no bubbles, the panel already frames the conversation ------ */

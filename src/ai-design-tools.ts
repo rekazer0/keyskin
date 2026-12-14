@@ -131,6 +131,19 @@ export function toolsFor(
     execute: async (_id, { path, offset, limit }) => jsonResult(workspace.readFile(path, offset, limit)),
   }
 
+  const listIniSectionsSchema = Type.Object({
+    path: Type.String({ description: "已授权的 INI/CSS 配置路径" }),
+    prefix: Type.Optional(Type.String({ description: "可选前缀筛选，例如 STYLE 或 KEY" })),
+  })
+  const listIniSections: AgentTool<typeof listIniSectionsSchema> = {
+    name: "list_ini_sections",
+    label: "列出配置节",
+    description: "列出 INI/CSS 文件中的所有配置节名称（可按前缀筛选），适合快速定位样式表与按键节。",
+    parameters: listIniSectionsSchema,
+    executionMode: "sequential",
+    execute: async (_id, { path, prefix }) => jsonResult({ path, ...workspace.listIniSections(path, prefix) }),
+  }
+
   const readIniSectionsSchema = Type.Object({
     path: Type.String({ description: "已授权的 INI/CSS 配置路径" }),
     sections: Type.Array(Type.String(), { minItems: 1, maxItems: 40, description: "配置节名称，例如 STYLE72" }),
@@ -165,12 +178,12 @@ export function toolsFor(
       section: Type.String({ description: "已有配置节名称；全局配置用空字符串" }),
       key: Type.String({ description: "配置键名称" }),
       value: Type.String({ description: "新的单行配置值" }),
-    }), { minItems: 1, maxItems: 120, description: "同一文件内要批量写入的键值列表" }),
+    }), { minItems: 1, maxItems: 500, description: "同一文件内要批量写入的键值列表" }),
   })
   const setIniValues: AgentTool<typeof setIniValuesSchema> = {
     name: "set_ini_values",
     label: "批量设置 INI 配置",
-    description: "在同一个 INI/CSS 文件内一次批量新增或修改多个已有配置节的键值（最多 120 项），大幅减少调用轮次。",
+    description: "在同一个 INI/CSS 文件内一次批量新增或修改多个已有配置节的键值（最多 500 项），大幅减少调用轮次。",
     parameters: setIniValuesSchema,
     executionMode: "sequential",
     execute: async (_id, { path, changes }) => jsonResult({ path, ...workspace.setIniValues(path, changes) }),
@@ -198,10 +211,26 @@ export function toolsFor(
   const addIniSection: AgentTool<typeof addIniSectionSchema> = {
     name: "add_ini_section",
     label: "新增配置节",
-    description: "在 INI/CSS 末尾新增一个配置节（新按键 KEYn、新样式 STYLEn 等）。KEY 节会自动连续编号并同步 [PANEL] KEY_NUM，STYLE 节会同步 STYLE_NUM；返回实际节名。",
+    description: "在 INI/CSS 末尾新增一个配置节（新按键 KEYn、新样式 STYLEn、新动画 ANIMn 等）。会自动同步 KEY_NUM / STYLE_NUM / ANIM_NUM；返回实际节名。",
     parameters: addIniSectionSchema,
     executionMode: "sequential",
     execute: async (_id, { path, section, entries }) => jsonResult({ section: workspace.addIniSection(path, section, entries), path }),
+  }
+
+  const createProjectFileSchema = Type.Object({
+    path: Type.String({ description: "新建文件相对路径，例如 light/skin/res/anim.ini 或 light/skin/res/sparkle.til" }),
+    text: Type.String({ maxLength: 60_000, description: "新建 INI/TIL 文件的完整初始文本" }),
+  })
+  const createProjectFile: AgentTool<typeof createProjectFileSchema> = {
+    name: "create_project_file",
+    label: "新建配置文件",
+    description: "在皮肤资源目录中新建 .ini 或 .til 配置文件（例如为没有动画的 BDI/BDS 皮肤创建 light/skin/res/anim.ini）。",
+    parameters: createProjectFileSchema,
+    executionMode: "sequential",
+    execute: async (_id, { path, text }) => {
+      workspace.createFile(path, "ini", text)
+      return jsonResult({ created: true, path })
+    },
   }
 
   const removeIniSectionsSchema = Type.Object({
@@ -215,6 +244,19 @@ export function toolsFor(
     parameters: removeIniSectionsSchema,
     executionMode: "sequential",
     execute: async (_id, { path, sections }) => jsonResult({ renamed: workspace.removeIniSections(path, sections), path }),
+  }
+
+  const listJsonKeysSchema = Type.Object({
+    path: Type.String({ description: "已授权的 JSON 配置路径" }),
+    pointer: Type.Optional(Type.String({ description: "可选 / 分隔路径；空字符串或省略表示根节点" })),
+  })
+  const listJsonKeys: AgentTool<typeof listJsonKeysSchema> = {
+    name: "list_json_keys",
+    label: "列出 JSON 键名",
+    description: "列出 JSON 文件根对象或指定路径下的键名或数组长度，避免分页通读大 JSON 文件。",
+    parameters: listJsonKeysSchema,
+    executionMode: "sequential",
+    execute: async (_id, { path, pointer }) => jsonResult({ path, pointer: pointer ?? "", ...workspace.listJsonKeys(path, pointer ?? "") }),
   }
 
   const readJsonPathsSchema = Type.Object({
@@ -249,12 +291,12 @@ export function toolsFor(
     changes: Type.Array(Type.Object({
       pointer: Type.String({ minLength: 1, description: "用 / 分隔的键路径" }),
       valueJson: Type.String({ maxLength: 50_000, description: "新值的 JSON 文本" }),
-    }), { minItems: 1, maxItems: 120, description: "同一 JSON 文件内要批量写入的路径与值" }),
+    }), { minItems: 1, maxItems: 500, description: "同一 JSON 文件内要批量写入的路径与值" }),
   })
   const setJsonValues: AgentTool<typeof setJsonValuesSchema> = {
     name: "set_json_values",
     label: "批量设置 JSON 值",
-    description: "在同一个 JSON 文件内一次批量修改多个路径的值（最多 120 项），大幅减少调用轮次。",
+    description: "在同一个 JSON 文件内一次批量修改多个路径的值（最多 500 项），大幅减少调用轮次。",
     parameters: setJsonValuesSchema,
     executionMode: "sequential",
     execute: async (_id, { path, changes }) => jsonResult({ path, ...workspace.setJsonValues(path, changes) }),
@@ -280,8 +322,8 @@ export function toolsFor(
   }
 
   const tools: AgentTool[] = [
-    readFile, readIniSections, setIniValue, setIniValues, removeIniValue, addIniSection, removeIniSections,
-    readJsonPaths, setJsonValue, setJsonValues, replaceProjectText,
+    readFile, listIniSections, readIniSections, setIniValue, setIniValues, removeIniValue, addIniSection, removeIniSections, createProjectFile,
+    listJsonKeys, readJsonPaths, setJsonValue, setJsonValues, replaceProjectText,
   ]
   if (!images.paths().length) return tools
 
@@ -366,12 +408,15 @@ export function toolsFor(
 
 const TOOL_LABELS: Record<string, string> = {
   read_project_file: "读取当前面板配置",
+  list_ini_sections: "列出配置节",
   read_ini_sections: "读取样式配置节",
   set_ini_value: "修改 INI 样式",
   set_ini_values: "批量修改 INI 样式",
   remove_ini_value: "删除 INI 属性",
   add_ini_section: "新增配置节",
   remove_ini_sections: "删除配置节",
+  create_project_file: "新建配置文件",
+  list_json_keys: "列出 JSON 键名",
   read_json_paths: "读取 JSON 配置",
   set_json_value: "修改 JSON 配置",
   set_json_values: "批量修改 JSON 配置",
@@ -384,7 +429,7 @@ const TOOL_LABELS: Record<string, string> = {
 }
 
 const EDIT_TOOLS = new Set([
-  "set_ini_value", "set_ini_values", "remove_ini_value", "add_ini_section", "remove_ini_sections",
+  "set_ini_value", "set_ini_values", "remove_ini_value", "add_ini_section", "remove_ini_sections", "create_project_file",
   "set_json_value", "set_json_values", "replace_project_text", "recolor_image", "recolor_images", "generate_image",
 ])
 
