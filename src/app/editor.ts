@@ -1,5 +1,7 @@
 import "../inspector.css"
 import "../device-preview.css"
+import { wirePinnedToolbar } from "./pinned-toolbar"
+import { wireWorkspaceNavigation, wireWorkspaceToolsDialog } from "./workspace-navigation"
 import { wireCanvasAndInspector } from "./wiring/canvas-and-inspector"
 import { wireFilesAndSettings } from "./wiring/files-and-settings"
 import { wireEditingControls } from "./wiring/editing-controls"
@@ -20,8 +22,8 @@ export function startEditor(): void {
   wireResourcesAndStartup()
   let mobileWired = false
   let desktopWired = false
-  let pinnedToolbarWired = false
-  let workspaceNavWired = false
+  wireWorkspaceToolsDialog()
+  wirePinnedToolbar()
   const syncViewportFeatures = () => {
     if (mobileLayoutQuery.matches) {
       if (mobileWired) return
@@ -33,19 +35,7 @@ export function startEditor(): void {
     } else {
       if (desktopWired) return
       desktopWired = true
-      void Promise.all([import("./workspace-navigation"), import("./pinned-toolbar")]).then(([{ wireWorkspaceNavigation }, { wirePinnedToolbar }]) => {
-        if (!pinnedToolbarWired) {
-          wirePinnedToolbar()
-          pinnedToolbarWired = true
-        }
-        if (!workspaceNavWired) {
-          wireWorkspaceNavigation()
-          workspaceNavWired = true
-        }
-      }).catch((error) => {
-        desktopWired = false
-        console.error("Failed to initialize desktop workspace", error)
-      })
+      wireWorkspaceNavigation()
     }
   }
   syncViewportFeatures()

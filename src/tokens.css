@@ -258,6 +258,7 @@
   --checker-background: repeating-conic-gradient(var(--checker-dark) 0 25%, transparent 0 50%) 0 0 / var(--checker-size) var(--checker-size) var(--checker-light);
   --preview-canvas-background: var(--canvas-surface);
   --preview-panel-background: var(--preview-canvas-background);
+  --preview-canvas-glass: #f4f5f8;
   --preview-canvas-light-gray: #e6e7ea;
   --preview-canvas-white: #fff;
   --preview-canvas-gray: #808080;
@@ -265,7 +266,7 @@
   --preview-canvas-checkerboard-panel: #f4f5f8;
 }
 
-:root:has(.canvas-wrap[data-background="glass"]) { --preview-canvas-background: var(--content); }
+:root:has(.canvas-wrap[data-background="glass"]) { --preview-canvas-background: var(--preview-canvas-glass); }
 :root:has(.canvas-wrap:is([data-background="checkerboard"], [data-background="checkerboard-soft"])) {
   --preview-canvas-background: var(--checker-background);
 }
@@ -281,7 +282,7 @@
 :root:has(.canvas-wrap[data-background="white"]) { --preview-canvas-background: var(--preview-canvas-white); }
 :root:has(.canvas-wrap[data-background="gray"]) { --preview-canvas-background: var(--preview-canvas-gray); }
 :root:has(.canvas-wrap[data-background="dark"]) { --preview-canvas-background: var(--preview-canvas-dark); }
-:root[data-app-theme="dark"][data-dark-canvas-soften="true"] {
+:root[data-dark-canvas-soften="true"] {
   --preview-canvas-dark: #303238;
 }
 
@@ -584,8 +585,6 @@
     --material-control: #272930;
     --canvas: #0A0B0D;
     --canvas-surface: #0A0B0D;
-    --checker-light: #16171B;
-    --checker-dark: #111216;
     --mobile-control-border: rgb(255 255 255 / 7%);
     --mobile-sheet-shadow: 0 -10px 32px rgb(0 0 0 / 50%), inset 0 1px 0 rgb(255 255 255 / 6%);
     --mobile-card-shadow: none;

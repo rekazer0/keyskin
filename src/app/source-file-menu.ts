@@ -3,7 +3,7 @@ import { zipSync } from "fflate"
 import { bindListActionKeys, bindLongPress, iconButton } from "../dom-element"
 import { ask, confirmDeletion, openRenameDialog } from "./ask"
 import { writeToChosenFile } from "./archive-io"
-import { runFileOperation, showStatus } from "./file-operations"
+import { runFileOperation, showError, showStatus } from "./file-operations"
 import { mobilePortraitQuery, source } from "./canvas-interaction"
 import { files, sourceFileToolbar, sourceFileSearchToggle, sourceFileMore, sourceRenameButton, sourceCopyButton, sourceDownloadButton, sourceDeleteButton, sourceUploadButton, sourceUploadInput, sourceUploadReplace, sourceReplaceInput } from "./dom"
 import { commitBatch, isEditing } from "./edit-history"
@@ -54,10 +54,11 @@ async function downloadSourceFiles(): Promise<void> {
   })
 }
 
-async function deleteSourceFiles(): Promise<void> {
+async function deleteSourceFiles(selectedOnly: boolean): Promise<void> {
   if (!isEditing()) { requestEditMode(); return }
   const archive = appState.archive
-  const { paths, allResults } = sourceActionScope()
+  source.commit()
+  const { paths, allResults } = sourceActionScope(selectedOnly)
   if (!archive || !paths.length) return
   const revision = archive.revision
   const title = allResults ? `删除 ${paths.length} 个搜索结果？` : `删除 ${paths.length} 项源文件？`
@@ -100,7 +101,8 @@ function replaceSourceFile(): void {
 /** 右键菜单直接调用工具栏按钮，操作顺序与禁用状态只有一个来源。 */
 export function wireSourceFileMenu(): void {
   sourceRenameButton.addEventListener("click", renameSourceFile)
-  sourceDeleteButton.addEventListener("click", deleteSourceFiles)
+  const remove = (selectedOnly: boolean) => void deleteSourceFiles(selectedOnly).catch(error => showError(error, "删除源文件"))
+  sourceDeleteButton.addEventListener("click", () => remove(false))
   sourceDownloadButton.addEventListener("click", downloadSourceFiles)
   sourceUploadReplace.addEventListener("click", replaceSourceFile)
   sourceCopyButton.addEventListener("click", () => setSourceTransfer("copy"))
@@ -135,6 +137,13 @@ export function wireSourceFileMenu(): void {
     const selected = sourceSelection()
     if (mobilePortraitQuery.matches && selected && !selected.folder && canOpenSourceFile(selected.path)) {
       actions.unshift(iconButton("folder-open", "打开文件", () => openSourceFile(selected.path)))
+    }
+    // 工具栏可以批量删除搜索结果，长按菜单只删除当前选中项。
+    if (mobilePortraitQuery.matches) {
+      const action = iconButton("trash-2", "删除", () => remove(true))
+      action.disabled = sourceDeleteButton.disabled || !sourceActionScope(true).paths.length
+      actions.splice(actions.indexOf(sourceDeleteButton), 1)
+      actions.splice(1, 0, action)
     }
     openActionMenu(row, x, y, "源文件操作", actions)
   }

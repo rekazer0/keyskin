@@ -42,6 +42,9 @@ export function openActionMenu(row: HTMLElement, x: number, y: number, label: st
   host.append(menu)
   if (native) menu.showPopover()
   menu.style.left = `${Math.max(0, Math.min(x, window.innerWidth - menu.offsetWidth))}px`
-  menu.style.top = `${Math.max(0, Math.min(y - (above ? menu.offsetHeight : 0), window.innerHeight - menu.offsetHeight))}px`
+  const viewport = window.visualViewport
+  const top = viewport?.offsetTop ?? 0
+  const bottom = top + (viewport?.height ?? window.innerHeight)
+  menu.style.top = `${Math.max(top, Math.min(y - (above ? menu.offsetHeight : 0), bottom - menu.offsetHeight))}px`
   items.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus()
 }

@@ -191,6 +191,20 @@ function refreshSnapshotViews(): void {
   updateDirty()
 }
 
+/** 删除当前百度布局或整个外观目录后，避免继续编辑已删除的文档。 */
+export function syncSourceLayout(): void {
+  const { archive, layoutPath } = appState
+  if (!archive || (archive.format !== "bds" && archive.format !== "bdi") || archive.hasFile(layoutPath)) return
+  appState.layoutPath = ""
+  appState.layoutDocument = undefined
+  appState.selectedKeySections = []
+  const themes = availableSkinThemes()
+  if (!themes.length) return
+  if (!themes.includes(theme.value)) theme.value = themes[0]
+  // 复用外观切换的布局选择逻辑，优先尝试原布局和方向。
+  theme.dispatchEvent(new Event("change"))
+}
+
 function refreshHistorySelection(): void {
   const path = appState.selectedResourcePath
   const index = appState.selectedTileIndex
@@ -289,6 +303,7 @@ export function applyBytesSnapshot(path: string, bytes?: Uint8Array, refresh = t
 
 /** Views decoded from binary files: the BDA layout, the selected decoded source and the open BDA resources. */
 function refreshBinaryViews(path?: string, bytes?: Uint8Array): void {
+  syncSourceLayout()
   bdaEditor?.refreshBdaLayout(appState.layoutPath || undefined)
   if (path && appState.selectedPath === path && bytes && appState.archive?.isBdaConfig(path)) setSourceValue(bdaEditor!.decodedBdaEditorSource(path, bytes))
   // A BDA panel or style table is a view of appearanceConfig: re-read it, or a later source edit re-applies the undone value.

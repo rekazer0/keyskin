@@ -1,4 +1,5 @@
 import { openAnimationWorkspace } from "./animation-entry"
+import { openWorkspaceToolsDialog } from "./workspace-navigation"
 import { wireMobileOverview } from "./mobile-overview"
 import { syncDesktopCurrentCard, syncMobileHome } from "./mobile-home"
 import { mobileLayoutQuery, mobilePortraitQuery } from "./canvas-interaction"
@@ -146,7 +147,7 @@ function openPage(page: WorkbenchPage): void {
     if (appState.resourceConfigActive || appState.animationDesignMode !== "all") goEdit()
     openAi()
   } else if (page === "tools") {
-    void import("./workspace-navigation").then(({ openWorkspaceToolsDialog }) => openWorkspaceToolsDialog())
+    openWorkspaceToolsDialog()
   } else if (page === "canvas-options") {
     void ensureWorkbench(openPage).then(({ openCanvasOptions }) => openCanvasOptions())
   } else if (page === "settings") {
@@ -323,7 +324,7 @@ export function wireMobileStudio(): void {
     swipe = undefined
     if (!mobilePortraitQuery.matches || event.touches.length !== 1) return
     const target = event.target as Element
-    if (target.closest("input, textarea, select, [contenteditable], [role=slider], [data-scrub], .ui-direction-pad, .cm-editor, deep-chat, #resource-inspector, .inspector-rail")) return
+    if (target.closest("input, textarea, select, [contenteditable], [role=slider], [data-scrub], .ui-direction-pad, .source-tree-scrollbar, .cm-editor, deep-chat, #resource-inspector, .inspector-rail")) return
     const touch = event.touches[0]
     swipe = { x: touch.clientX, y: touch.clientY, list: !projectTabs.hidden, header: toolbar.contains(target) }
   }, { passive: true })

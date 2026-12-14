@@ -1,7 +1,8 @@
 import { emptyState, searchField } from "../dom-element"
+import { releaseOnRemove } from "../dom-lifecycle"
 import { appState } from "./state"
 import { sidebarViewButtons, files, sourceFileToolbar, sourceFileSearchToggle, sourceFileSearch, sourceMultiselect, sourceUploadReplace, sourceUploadButton, sourceDownloadButton, sourceCopyButton, sourcePasteButton, sourceMoveButton, sourceRenameButton, sourceDeleteButton } from "./dom"
-import { isEditing, updateDirty, commitBatch } from "./edit-history"
+import { isEditing, updateDirty, commitBatch, syncSourceLayout } from "./edit-history"
 import { type SourceTransfer, type SourceUpload } from "./types"
 import { renderFiles, renderSourceTree } from "./file-tree"
 import { selectFile } from "./navigation"
@@ -100,9 +101,9 @@ export function isSourceMultiselect(): boolean {
   return mobilePortraitQuery.matches && appState.sourceMultiselect
 }
 
-export function sourceActionScope(): { paths: string[]; searching: boolean; allResults: boolean } {
+export function sourceActionScope(selectedOnly = false): { paths: string[]; searching: boolean; allResults: boolean } {
   const results = mobilePortraitQuery.matches ? appState.sourceSearchResults : undefined
-  if (results && !isSourceMultiselect()) return { paths: results, searching: true, allResults: true }
+  if (results && !selectedOnly && !isSourceMultiselect()) return { paths: results, searching: true, allResults: true }
   const paths = new Set(sourceSelections().flatMap(sourcePaths))
   return { paths: results ? results.filter(path => paths.has(path)) : [...paths], searching: results !== undefined, allResults: false }
 }
@@ -183,6 +184,7 @@ export function setSourceTransfer(mode: SourceTransfer["mode"]): void {
 export function refreshAfterSourceMutation(preferredPath?: string): void {
   if (!appState.archive) return
   const scrollTop = files.scrollTop
+  syncSourceLayout()
   const selectedStillExists = appState.archive.getBytes(appState.selectedPath)
   renderFiles()
   setSidebarView("source")
@@ -287,6 +289,45 @@ export function filterSourceFiles(): void {
   updateSourceFileActions()
 }
 
+/** iOS 会自动隐藏系统滚动条，文件树展开时保留可拖动的滑块。 */
+export function bindSourceScrollbar(tree: HTMLElement): void {
+  const thumb = document.createElement("div")
+  thumb.className = "source-tree-scrollbar"
+  thumb.ariaHidden = "true"
+  thumb.hidden = true
+  files.before(thumb)
+  let scale = 0
+  const position = () => {
+    if (!thumb.hidden) thumb.style.transform = `translateY(${files.scrollTop * scale}px)`
+  }
+  const resize = new ResizeObserver(() => {
+    const height = files.clientHeight, range = files.scrollHeight - height
+    thumb.hidden = !mobilePortraitQuery.matches || !tree.clientHeight || range <= 0
+    if (thumb.hidden) return
+    thumb.style.top = `${files.offsetTop}px`
+    thumb.style.height = `${height * height / files.scrollHeight}px`
+    scale = (height - thumb.offsetHeight) / range
+    position()
+  })
+  resize.observe(files)
+  resize.observe(tree)
+  files.addEventListener("scroll", position, { passive: true })
+  let origin = 0
+  thumb.addEventListener("pointerdown", event => {
+    if (!event.isPrimary || event.button !== 0 || scale <= 0) return
+    thumb.setPointerCapture(event.pointerId)
+    origin = event.clientY - files.scrollTop * scale
+  })
+  thumb.addEventListener("pointermove", event => {
+    if (thumb.hasPointerCapture(event.pointerId) && scale > 0) files.scrollTop = (event.clientY - origin) / scale
+  })
+  releaseOnRemove(tree, () => {
+    resize.disconnect()
+    files.removeEventListener("scroll", position)
+    thumb.remove()
+  })
+}
+
 export function wireSourceFileSearch(): void {
   const field = searchField({ input: sourceFileSearch, label: "搜索文件", onInput: filterSourceFiles })
   const positionToolbar = () => {
@@ -320,6 +361,7 @@ export function wireSourceFileSearch(): void {
     updateSourceFileActions()
   })
   mobilePortraitQuery.addEventListener("change", () => {
+    for (const file of files.querySelectorAll<HTMLElement>(".source-file-row")) file.draggable = !mobilePortraitQuery.matches
     positionToolbar()
     updateSourceFileActions()
   })

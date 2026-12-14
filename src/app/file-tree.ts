@@ -10,7 +10,7 @@ import { asObject } from "../json-value.ts"
 import { SXI_SKIN_PATH } from "./skin-path"
 import { toolbarConfigPath, legacyAnimationConfigPath, skinPreviewPath } from "./config-context"
 import { firstExistingPath } from "../resources.ts"
-import { openSourceFile, selectSourceRow, visibleSourceRows, isSourceMultiselect, filterSourceFiles, updateSourceFileActions, setSourceDropTarget, sourceDropFolder, commitSourceUploads, ensureSourcePathRendered, setSidebarView, setRowSelected } from "./source-files"
+import { bindSourceScrollbar, openSourceFile, selectSourceRow, visibleSourceRows, isSourceMultiselect, filterSourceFiles, updateSourceFileActions, setSourceDropTarget, sourceDropFolder, commitSourceUploads, ensureSourcePathRendered, setSidebarView, setRowSelected } from "./source-files"
 import { isSoundPath, soundMimeType } from "../sound-paths.ts"
 import { commitBytes, isEditing, updateDirty } from "./edit-history"
 import { runFileOperation } from "./file-operations"
@@ -493,6 +493,26 @@ export function renderFiles(): void {
   setSidebarView(appState.sidebarView)
 }
 
+function bindSourceFolder(folder: HTMLDetailsElement, row: HTMLElement, disclosure: HTMLElement): void {
+  row.addEventListener("click", event => {
+    event.preventDefault()
+    if (disclosure.contains(event.target as Node)) {
+      folder.open = !folder.open
+      return
+    }
+    selectSourceRow(row, event)
+    if (mobilePortraitQuery.matches && !isSourceMultiselect() && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      folder.open = !folder.open
+    }
+  })
+  row.addEventListener("dblclick", event => {
+    event.preventDefault()
+    if (isSourceMultiselect() || disclosure.contains(event.target as Node)) return
+    // 键盘 Enter 也会发送 detail 为 0 的双击事件。
+    if (!mobilePortraitQuery.matches || !event.detail) folder.open = !folder.open
+  })
+}
+
 export function renderSourceTree(openFolders: string[] = []): void {
   if (!appState.archive || files.querySelector(".raw-files")) return
   const sourceFiles = document.createElement("div")
@@ -577,20 +597,7 @@ export function renderSourceTree(openFolders: string[] = []): void {
         populated = true
         appendNode(children, compactNode, path, depth + 1)
       }
-      disclosure.addEventListener("click", (event) => {
-        event.preventDefault()
-        event.stopPropagation()
-        folder.open = !folder.open
-      })
-      folderSummary.addEventListener("click", (event) => {
-        event.preventDefault()
-        selectSourceRow(folderSummary, event)
-      })
-      folderSummary.addEventListener("dblclick", (event) => {
-        if (isSourceMultiselect() || disclosure.contains(event.target as Node)) return
-        event.preventDefault()
-        folder.open = !folder.open
-      })
+      bindSourceFolder(folder, folderSummary, disclosure)
       folder.addEventListener("toggle", () => {
         if (folder.open) populate()
         folderSummary.setAttribute("aria-expanded", String(folder.open))
@@ -629,7 +636,7 @@ export function renderSourceTree(openFolders: string[] = []): void {
       button.append(text)
       button.title = path
       button.dataset.path = path
-      button.draggable = true
+      button.draggable = !mobilePortraitQuery.matches
       const open = () => {
         if (!openSourceFile(path)) selectSourceRow(button)
       }
@@ -682,20 +689,7 @@ export function renderSourceTree(openFolders: string[] = []): void {
   rootChildren.setAttribute("role", "group")
   rootSummary.append(rootDisclosure, symbolSpan("file-text"), rootTitle, rootCount)
   rootFolder.append(rootSummary, rootChildren)
-  rootDisclosure.addEventListener("click", (event) => {
-    event.preventDefault()
-    event.stopPropagation()
-    rootFolder.open = !rootFolder.open
-  })
-  rootSummary.addEventListener("click", (event) => {
-    event.preventDefault()
-    selectSourceRow(rootSummary, event)
-  })
-  rootSummary.addEventListener("dblclick", (event) => {
-    if (isSourceMultiselect() || rootDisclosure.contains(event.target as Node)) return
-    event.preventDefault()
-    rootFolder.open = !rootFolder.open
-  })
+  bindSourceFolder(rootFolder, rootSummary, rootDisclosure)
   rootFolder.addEventListener("toggle", () => {
     rootSummary.setAttribute("aria-expanded", String(rootFolder.open))
     updateSourceFileActions()
@@ -776,6 +770,7 @@ export function renderSourceTree(openFolders: string[] = []): void {
     if (next) selectSourceRow(next, event)
   })
   files.append(sourceFiles)
+  bindSourceScrollbar(rootFolder)
   for (const folder of openFolders) ensureSourcePathRendered(`${folder}/`)
   filterSourceFiles()
 }

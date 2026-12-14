@@ -1,3 +1,4 @@
+import { hydrateIcons } from "../icons"
 import { invoke } from "@tauri-apps/api/core"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import { $ } from "./dom"
@@ -5,6 +6,7 @@ import { $ } from "./dom"
 /** Windows 自绘按钮接管最小化、最大化和关闭。 */
 export function wireWindowControls(): void {
   if (!document.documentElement.classList.contains("windows")) return
+  hydrateIcons($(".window-controls"))
   const appWindow = getCurrentWindow()
   const maximize = $<HTMLButtonElement>("#window-maximize")
   const syncMaximized = async () => {

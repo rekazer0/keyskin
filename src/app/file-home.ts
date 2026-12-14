@@ -1,4 +1,5 @@
 import { loadBuiltInProjectTemplate } from "../operations"
+import { loadModelPreferences } from "./ai-workspace"
 import { readAppearance } from "./appearance"
 import { $, newButton, openButton, browserOpen, workspaceNavigation, settingsEntryButtons, settingsWorkspace, appViewport } from "./dom"
 import { isTauri, isAndroidWeb, isIOSWeb, mobileLayoutQuery, mobilePortraitQuery, nativeSettings } from "./platform"
@@ -45,10 +46,6 @@ export function wireFileHome(): void {
   for (const root of [welcome, workspaceNavigation]) {
     hydrateIcons(root)
     hydrateShortcuts(root)
-  }
-  // 网页端没有模型设置，隐藏全部 AI 设计入口（检查器标签、桌面侧栏、移动编辑页签与工作台）。
-  for (const entry of document.querySelectorAll<HTMLElement>('[data-inspector-tab="ai"], [data-workspace-page="ai"], [data-workbench-page="ai"], [data-mobile-editor-page="ai"]')) {
-    entry.hidden = !nativeSettings
   }
   readAppearance()
   wireAppTheme()
@@ -147,7 +144,10 @@ export function wireFileHome(): void {
   $(".welcome-recent").toggleAttribute("data-platform-hidden", !nativeSettings)
   wireMobileHome()
   wireRecentPage()
-  if (nativeSettings) renderRecentFiles()
+  if (nativeSettings) {
+    renderRecentFiles()
+    void loadModelPreferences().catch(error => console.warn("加载模型设置失败", error))
+  }
   syncHome()
   mobileLayoutQuery.addEventListener("change", syncHome)
   mobilePortraitQuery.addEventListener("change", syncHome)

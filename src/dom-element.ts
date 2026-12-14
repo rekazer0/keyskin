@@ -404,6 +404,10 @@ export function bindLongPress<T extends HTMLElement>(container: HTMLElement, opt
     if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) stop()
   }, capture)
   for (const name of ["pointerup", "pointercancel", "pointerleave"] as const) container.addEventListener(name, stop, capture)
+  // 长按菜单可能覆盖原触点，松手时浏览器合成的点击会误触菜单项。
+  container.addEventListener("touchend", event => {
+    if (held?.contains(event.target as Node) && event.cancelable) event.preventDefault()
+  }, { capture, passive: false })
   if (onCancelOnDrag) container.addEventListener("dragstart", event => { event.preventDefault(); stop() })
   return {
     stop,

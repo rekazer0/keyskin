@@ -24,7 +24,7 @@
         <button class="ui-icon-button" type="button" id="workspace-tools-open" data-workspace-page="tools" aria-label="工具" aria-haspopup="dialog" aria-controls="workspace-tools-dialog" aria-expanded="false" disabled><span data-icon="wrench" aria-hidden="true"></span><span>工具</span></button>
         <button class="ui-icon-button" type="button" data-workspace-page="animation" aria-label="动画" disabled><span data-icon="clapperboard" aria-hidden="true"></span><span>动画</span></button>
         <button class="ui-icon-button" type="button" data-workspace-page="source" aria-label="源代码" disabled><span data-icon="code-xml" aria-hidden="true"></span><span>源代码</span></button>
-        <button class="ui-icon-button" type="button" data-workspace-page="ai" aria-label="AI 设计" disabled><span data-icon="sparkles" aria-hidden="true"></span><span>AI 设计</span></button>
+        <button class="ui-icon-button" type="button" data-workspace-page="ai" hidden aria-label="AI 设计" disabled><span data-icon="sparkles" aria-hidden="true"></span><span>AI 设计</span></button>
       </div>
       <div class="ui-workspace-navigation-actions">
         <button id="workspace-export" class="ui-icon-button" type="button" aria-label="导出" title="导出" data-shortcut="S" aria-haspopup="dialog" aria-controls="share-dialog" disabled><span data-icon="share" aria-hidden="true"></span><span>导出</span></button>
@@ -100,7 +100,7 @@
           <button class="ui-workbench-tile" type="button" data-workbench-page="resources"><span class="ui-workbench-icon" data-icon="swatch-book" aria-hidden="true"></span><strong>资源库</strong><small id="workbench-resources-meta">样式 · 图片 · 音效</small></button>
           <button class="ui-workbench-tile" type="button" data-workbench-page="animation"><span class="ui-workbench-icon" data-icon="clapperboard" aria-hidden="true"></span><strong>动画设计</strong><small id="workbench-animation-meta">动效与粒子</small></button>
           <button class="ui-workbench-tile" type="button" data-workbench-page="source"><span class="ui-workbench-icon" data-icon="code-xml" aria-hidden="true"></span><strong>源代码</strong><small id="workbench-source-meta">查看与编辑</small></button>
-          <button class="ui-workbench-tile" type="button" data-workbench-page="ai"><span class="ui-workbench-icon" data-icon="sparkles" aria-hidden="true"></span><strong>AI 设计</strong><small id="workbench-ai-meta">对话辅助设计</small></button>
+          <button class="ui-workbench-tile" type="button" data-workbench-page="ai" hidden><span class="ui-workbench-icon" data-icon="sparkles" aria-hidden="true"></span><strong>AI 设计</strong><small id="workbench-ai-meta">对话辅助设计</small></button>
           <button class="ui-workbench-tile" type="button" data-workbench-page="tools"><span class="ui-workbench-icon" data-icon="wrench" aria-hidden="true"></span><strong>工具</strong><small>复制 · 转换 · 适配</small></button>
           <button class="ui-workbench-tile" type="button" data-workbench-page="canvas-options"><span class="ui-workbench-icon" data-icon="sliders-horizontal" aria-hidden="true"></span><strong>画布选项</strong><small>设备 · 辅助线</small></button>
         </div>
@@ -431,7 +431,7 @@
           <nav id="mobile-editor-tabs" class="ui-segmented" data-variant="underline" aria-label="编辑工作区">
             <button type="button" data-mobile-editor-page="edit" aria-pressed="true">属性</button>
             <button type="button" data-mobile-editor-page="source" aria-pressed="false">源代码</button>
-            <button type="button" data-mobile-editor-page="ai" aria-pressed="false">AI 设计</button>
+            <button type="button" data-mobile-editor-page="ai" hidden aria-pressed="false">AI 设计</button>
           </nav>
           <button id="mobile-project-next" class="ui-icon-button" data-size="lg" type="button" aria-label="进入检查器" aria-controls="mobile-editor-tabs" data-icon="chevron-right"></button>
           <button id="mobile-inspector-fullscreen" class="ui-icon-button" data-size="lg" type="button" title="全屏显示" aria-label="全屏显示" data-icon="maximize"></button>
@@ -442,7 +442,7 @@
             <div class="inspector-tabs ui-segmented" data-fill role="tablist" aria-label="检查器视图">
               <button type="button" role="tab" data-inspector-tab="properties" aria-label="属性" aria-selected="true"><span data-icon="sliders-horizontal" aria-hidden="true"></span><span>属性</span></button>
               <button id="mobile-source-view" type="button" role="tab" data-inspector-tab="source" aria-label="源代码" aria-selected="false"><span data-icon="code-xml" aria-hidden="true"></span><span>源代码</span></button>
-              <button id="mobile-ai-view" type="button" role="tab" data-inspector-tab="ai" aria-label="AI 设计" aria-selected="false"><span data-icon="sparkles" aria-hidden="true"></span><span>AI 设计</span></button>
+              <button id="mobile-ai-view" type="button" role="tab" data-inspector-tab="ai" hidden aria-label="AI 设计" aria-selected="false"><span data-icon="sparkles" aria-hidden="true"></span><span>AI 设计</span></button>
             </div>
             <div class="ui-inspector-object key-inspector-title">
               <span id="selected-key-preview" class="ui-inspector-object-icon" aria-hidden="true" hidden></span>
@@ -968,6 +968,9 @@
             </section>
 
             <section id="settings-model-section" class="settings-page" data-settings-panel="model" role="tabpanel" aria-labelledby="settings-model-nav" hidden>
+              <section class="settings-group">
+                <label class="settings-row"><span>显示 AI 设计<small>配置并保存对话模型后显示入口</small></span><input id="ai-design-enabled" class="ui-switch" type="checkbox" role="switch" checked></label>
+              </section>
               <section class="settings-group model-chat-section" aria-labelledby="model-chat-title">
                 <div class="settings-group-header">
                   <div>

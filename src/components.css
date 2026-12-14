@@ -263,6 +263,11 @@ body:has(.ui-dialog[open][data-toolbar-spotlight="true"]) .ui-pinned-toolbar,
 .ui-menu[data-variant="context"][data-popover-fallback] { right: auto; bottom: auto; z-index: 31; }
 .ui-menu[data-variant="context"] > [role="menu"] { display: grid; gap: var(--space-2xs); }
 @media (max-width: 760px) and (orientation: portrait), (pointer: coarse) {
+  .ui-menu[data-variant="context"] {
+    max-height: calc(var(--visible-viewport-height) - var(--mobile-safe-area-top) - var(--safe-area-bottom) - var(--space-lg));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
   .ui-menu[data-variant="context"] [role="menuitem"] { min-height: var(--mobile-control-height); }
 }
 .ui-menu-separator { height: 1px; margin: var(--space-sm) 0; border: 0; border-radius: var(--radius-full); background: var(--line-soft); }

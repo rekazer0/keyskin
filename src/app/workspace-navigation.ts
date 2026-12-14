@@ -42,6 +42,9 @@ export function wireWorkspaceToolsDialog(): () => void {
     originalAction(button).click()
   })
   bindNavigationKeys(workspaceToolsDialog, "[data-workspace-tool]")
+  const observer = new MutationObserver(syncTools)
+  for (const original of originals.values()) observer.observe(original, { attributes: true, attributeFilter: ["disabled", "hidden"] })
+  syncTools()
   syncToolsDialogState = syncTools
   return syncTools
 }
@@ -138,8 +141,5 @@ export function wireWorkspaceNavigation(): void {
   observer.observe($("#resource-inspector"), { attributes: true, attributeFilter: ["hidden"] })
   observer.observe(shareDialog, { attributes: true, attributeFilter: ["open"] })
   observer.observe(mobileExportOpen, { attributes: true, attributeFilter: ["disabled"] })
-  for (const button of workspaceToolsDialog.querySelectorAll<HTMLButtonElement>("[data-workspace-tool]")) {
-    observer.observe($<HTMLButtonElement>(`#${button.dataset.workspaceTool}`), { attributes: true, attributeFilter: ["disabled", "hidden"] })
-  }
   sync()
 }

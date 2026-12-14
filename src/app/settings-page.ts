@@ -4,7 +4,7 @@ import { wireMobileSettings } from "./mobile-settings"
 import { isTauri, mobilePortraitQuery, nativeSettings, supportsMcp } from "./platform"
 import { initializeSettings } from "../settings"
 import { saveFileRetentionLimit } from "./recent-files"
-import { loadModelPreferences, modelSettingsDraft } from "./ai-workspace"
+import { loadModelPreferences, modelSettingsDraft, syncAiDesignVisibility } from "./ai-workspace"
 import { loadMcpPreferences, mcpSettingsDraft } from "./mcp-preferences"
 import { wireCanvasPreferences } from "./canvas-preferences"
 import { wireWindowMaterial } from "./window-material"
@@ -84,6 +84,8 @@ function showSettingsPage(page: string): void {
 }
 
 export function wireSettingsPage() {
+  const aiEnabled = $<HTMLInputElement>("#ai-design-enabled")
+  aiEnabled.checked = localStorage.getItem(aiEnabled.id) !== "false"
   const fileRetentionLimitInput = settingsWorkspace.querySelector<HTMLInputElement>("#recent-history-limit")!
   const externalSettingsDraft = {
     begin() { modelSettingsDraft.begin(); mcpSettingsDraft.begin() },
@@ -96,6 +98,8 @@ export function wireSettingsPage() {
   }
   const settingsController = initializeSettings(settingsWorkspace, () => document.dispatchEvent(new Event("settings-guides-change")), externalSettingsDraft, () => {
     saveFileRetentionLimit(fileRetentionLimitInput.valueAsNumber)
+    localStorage.setItem(aiEnabled.id, String(aiEnabled.checked))
+    syncAiDesignVisibility()
   })
   fileRetentionLimitInput.addEventListener("invalid", () => showSettingsPage("files"))
   wireCanvasPreferences()

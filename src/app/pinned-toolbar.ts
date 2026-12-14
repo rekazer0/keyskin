@@ -70,6 +70,9 @@ export function wirePinnedToolbar(): void {
     if (next.every((action, index) => action === state.actions[index])) return
     state.actions = next
     save()
+    if (pinnedToolbar.scrollWidth > pinnedToolbar.clientWidth) {
+      pinnedToolbar.children[next.indexOf(key)]?.scrollIntoView({ block: "nearest", inline: "nearest" })
+    }
   }
   const removeAction = (key: string, dropped = false) => {
     const index = state.actions.indexOf(key)
@@ -166,6 +169,7 @@ export function wirePinnedToolbar(): void {
   document.addEventListener("pointerdown", event => {
     if (event.button !== 0 || !event.isPrimary) return
     cancelGesture()
+    state.suppressClick = false
     const target = event.target as Element
     if (state.editing && !pinnedToolbar.contains(target)) edit(false)
     const pinned = target.closest<HTMLElement>(".ui-pinned-tool")

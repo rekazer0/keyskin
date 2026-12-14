@@ -1,9 +1,10 @@
+import { wireSourceFileMenu } from "../source-file-menu"
 import { loadShareDialog as openShareDialog } from "../export-entry"
 import { bindDialog } from "../../dialog.ts"
 import { closeDialog } from "../../motion.ts"
 import { bdaEditor, palmInspector, sourceEditPath } from "../format-modules"
 import { requestEditMode, setMobilePane } from "../mobile-layout"
-import { $, files, sourceFileToolbar, mobileExportOpen, sourcePasteButton, sourceMoveButton, toolbarMenus, saveButton, mobileShareButton, settingsWorkspace, sidebarViewButtons, undoButton, redoButton, fileOperationDialog, canvasWrap, replaceAssetButton, imageOpen, assetBackButton, sourceColorPicker } from "../dom"
+import { $, mobileExportOpen, sourcePasteButton, sourceMoveButton, toolbarMenus, saveButton, mobileShareButton, settingsWorkspace, sidebarViewButtons, undoButton, redoButton, fileOperationDialog, canvasWrap, replaceAssetButton, imageOpen, assetBackButton, sourceColorPicker } from "../dom"
 import { isLayerImagePath } from "../skin-path"
 import { appState } from "../state"
 import { isEditing, commitBatch, undo, redo, commitBytes, updateDirty, commitText } from "../edit-history"
@@ -36,43 +37,7 @@ export function wireFilesAndSettings(): void {
   setGuidesVisible(localStorage.getItem("settings-layout-guides") === "true")
   applyEditorCrosshairSetting()
   applySourceEditorFeatures()
-  let sourceMenuPromise: Promise<void> | undefined
-  const menuAbort = new AbortController()
-  const ensureSourceFileMenu = () => {
-    sourceMenuPromise ??= import("../source-file-menu").then(({ wireSourceFileMenu }) => {
-      menuAbort.abort()
-      wireSourceFileMenu()
-    }).catch((error) => { sourceMenuPromise = undefined; throw error })
-    return sourceMenuPromise
-  }
-  const replay = (target: Element | null, replayEvent: () => void) => {
-    void ensureSourceFileMenu().then(() => { if (!target || target.isConnected) replayEvent() })
-  }
-  files.addEventListener("contextmenu", (event) => {
-    const row = (event.target as Element | null)?.closest<HTMLElement>(".raw-files .source-tree-row")
-    if (!row) return
-    event.preventDefault()
-    event.stopPropagation()
-    replay(row, () => row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: event.clientX, clientY: event.clientY })))
-  }, { capture: true, signal: menuAbort.signal })
-  files.addEventListener("pointerdown", (event) => {
-    if (event.pointerType === "touch" && (event.target as Element | null)?.closest(".raw-files .source-tree-row")) void ensureSourceFileMenu()
-  }, { capture: true, signal: menuAbort.signal })
-  files.addEventListener("keydown", (event) => {
-    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
-      const target = event.target as HTMLElement | null
-      event.preventDefault()
-      event.stopPropagation()
-      replay(target, () => target?.dispatchEvent(new KeyboardEvent("keydown", { key: event.key, shiftKey: event.shiftKey, bubbles: true, cancelable: true })))
-    } else void ensureSourceFileMenu()
-  }, { capture: true, signal: menuAbort.signal })
-  sourceFileToolbar.addEventListener("click", (event) => {
-    const button = (event.target as Element | null)?.closest<HTMLButtonElement>("button")
-    if (!button) return
-    event.preventDefault()
-    event.stopPropagation()
-    replay(button, () => button.click())
-  }, { capture: true, signal: menuAbort.signal })
+  wireSourceFileMenu()
   wireSourceFileSearch()
   for (const button of [sourcePasteButton, sourceMoveButton]) {
     button.addEventListener("click", (event) => {

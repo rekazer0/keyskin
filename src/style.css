@@ -254,8 +254,7 @@ h2 {
 :is(.nav-item, .source-tree-row) > .system-symbol { color: var(--tertiary); }
 .source-folder-row > .system-symbol { color: var(--accent); }
 :is(.nav-label, .nav-meta) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.source-tree-row { position: relative; }
-.source-tree-row::after { content: ""; position: absolute; inset-inline: var(--space-sm); bottom: 0; height: 1px; background: var(--line-soft); border-radius: var(--radius-full); pointer-events: none; }
+.source-tree-scrollbar { display: none; }
 .source-tree-row > .nav-label { flex: 1; }
 .source-thumbnail { box-sizing: border-box; flex: none; width: var(--icon-size-md); height: var(--icon-size-md); padding: var(--space-2xs); border: 1px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--content); object-fit: contain; }
 .source-tree-group { margin: var(--space-xs) 0 var(--space-xs) var(--space-xl); padding-left: var(--space-sm); position: relative; border-left: 1px solid transparent; }
@@ -2026,7 +2025,6 @@ main {
   #source-file-search-box > #source-file-search-toggle { color: var(--secondary); }
   #source-file-search-box { min-height: var(--mobile-control-height); }
   .raw-files .source-tree-row { min-height: var(--mobile-control-height); touch-action: manipulation; }
-  .raw-files .source-tree-row::after { display: none; }
   .raw-files .source-folder-row > .system-symbol { color: var(--secondary); }
   .raw-files .source-file-label > small { font-family: var(--font-mono); }
   #files[data-source-filtered] .source-file-label > small { display: block; }
@@ -2588,6 +2586,20 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   .preview-toolbar :is(#toggle-guides, .preview-choice, #mobile-canvas-options) .ui-icon { width: var(--icon-size-sm); height: var(--icon-size-sm); }
 }
 
+@media (max-width: 760px) and (orientation: portrait), (max-width: 950px) and (max-height: 600px) and (orientation: landscape) {
+  .titlebar-left .ui-pinned-toolbar-slot { display: none; }
+  :root[data-mobile-page="edit"] body:has(#workspace-tools-dialog[open], #pinned-toolbar > .ui-pinned-tool:not([hidden])) {
+    .titlebar-left { display: contents; }
+    .titlebar-center { flex: 0 1 auto; max-width: 40%; }
+    .titlebar-right { order: 2; }
+    .titlebar-left > .ui-pinned-toolbar-slot { order: 1; display: flex; flex: 1 1 0; min-width: var(--mobile-control-height); min-height: var(--mobile-control-height); }
+  }
+  :root[data-mobile-page="edit"] #pinned-toolbar { gap: var(--space-xs); padding: 0; min-height: var(--mobile-control-height); scrollbar-width: none; }
+  #pinned-toolbar .ui-pinned-tool > button:first-child { --_height: var(--control-height-md); }
+  #pinned-toolbar[data-editing="false"] .ui-pinned-tool { touch-action: pan-x; }
+  #workspace-tools-dialog[data-toolbar-spotlight]::backdrop { backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+
 @media (max-width: 760px) and (orientation: portrait) {
   html {
     --_toolbar-edge: calc((var(--mobile-control-height) - var(--space-2xl)) / 2);
@@ -2597,12 +2609,11 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   }
   html, body.app-window { width: 100%; height: var(--viewport-height); overflow: hidden; background: var(--window); }
   body.app-window main { position: relative; display: block; width: 100%; height: var(--viewport-height); overflow: hidden; }
-  #workspace-navigation, main > aside, #project-sidebar, .workspace-status, .preview-zoom-control, .inspector-resize-handle, #pinned-toolbar { display: none; }
+  #workspace-navigation, main > aside, #project-sidebar, .workspace-status, .preview-zoom-control, .inspector-resize-handle { display: none; }
   #hint-preview { display: none; }
   .titlebar { position: fixed; z-index: 20; inset: 0 0 auto; display: flex; height: var(--titlebar-height); padding: var(--mobile-safe-area-top) var(--mobile-page-right) 0 var(--mobile-page-left); gap: var(--space-xs); background: var(--window); border: 0; }
   .titlebar::after { display: none; }
   .titlebar-left { display: flex; flex: none; align-items: center; }
-  .titlebar-left .ui-pinned-toolbar-slot { display: none; }
   .titlebar-right { display: flex; flex: none; align-items: center; gap: var(--space-xs); }
   .titlebar-right > :not(.mobile-quick-actions, #mobile-more) { display: none; }
   .titlebar-center { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
@@ -2620,7 +2631,7 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   .mobile-quick-actions { display: flex; flex: none; gap: 0; margin-left: auto; }
   .mobile-quick-actions .ui-icon-button { --_height: var(--mobile-control-height); width: var(--mobile-control-height); color: var(--secondary); }
   .mobile-quick-actions .ui-icon-button .ui-icon { width: var(--icon-size-sm); height: var(--icon-size-sm); }
-  .titlebar .document-title, .titlebar .desktop-quick-actions, .titlebar .mode-control, .titlebar .pinned-toolbar-slot { display: none; }
+  .titlebar .document-title, .titlebar .desktop-quick-actions, .titlebar .mode-control { display: none; }
   /* 编辑与二级页顶栏统一使用面板底色，与下方工具行或页签栏连成同一表面。 */
   :root:is([data-mobile-page="edit"], [data-mobile-page="resources"], [data-mobile-page="animation"], [data-mobile-page="source"], [data-mobile-page="ai"]) .titlebar { background: var(--panel); }
 
@@ -2666,6 +2677,25 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   #mobile-project-back { margin-left: calc((var(--mobile-control-height) - var(--icon-size-md)) / -2); }
   .source[data-project-list] > #project-sidebar { display: flex; flex: 1; flex-direction: column; min-height: 0; border: 0; background: var(--panel); }
   .source[data-project-list] > :is(#quick-inspector, #source-editor, #ai-design-panel, #asset) { display: none; }
+  .source[data-project-list] > #project-sidebar:has(.raw-files:not([hidden])) { position: relative; }
+  .source-tree-scrollbar:not([hidden]) {
+    display: block;
+    position: absolute;
+    z-index: 1;
+    right: var(--safe-area-right);
+    width: var(--space-lg);
+    min-height: var(--mobile-control-height);
+    touch-action: none;
+  }
+  .source-tree-scrollbar::after {
+    content: "";
+    position: absolute;
+    inset: var(--space-2xs) var(--space-xs) var(--space-2xs) auto;
+    width: var(--space-xs);
+    background: var(--scrollbar-thumb);
+    border-radius: var(--radius-full);
+  }
+  .source-tree-scrollbar:active::after { background: var(--scrollbar-thumb-hover); }
   #project-sidebar #files { height: auto; padding: var(--space-sm) var(--mobile-page-right) var(--_mobile-page-bottom) var(--mobile-page-left); }
   #project-sidebar > .inspector-rail { display: none; }
   #project-sidebar:has(.sidebar-overview:not([hidden])) { flex-direction: row; padding-right: var(--safe-area-right); }
@@ -3158,14 +3188,14 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   #share-dialog .ui-share-export-footer > .ui-button:not([data-variant="primary"]) { border: 0; background: var(--content); }
   #share-dialog .ui-dialog-header h2 { font-size: var(--font-size-title); }
   #workspace-tools-dialog {
-    --_dialog-travel: translateY(var(--space-2xl));
+    --_dialog-travel: none;
     inset: auto 0 0;
     height: auto;
     max-height: calc(var(--visible-viewport-height) * .86);
     padding: 0;
-    overflow: hidden;
+    overflow: visible;
   }
-  #workspace-tools-dialog[open] { animation-name: ui-mobile-sheet; }
+  #workspace-tools-dialog[open] { animation-name: ui-fade-in; }
   #workspace-tools-dialog > form {
     display: flex;
     flex-direction: column;
@@ -3194,7 +3224,7 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
     font-size: var(--font-size-xs);
   }
   #workspace-tools-dialog #workspace-tools-context:empty { display: none; }
-  #workspace-tools-dialog .ui-dialog-header > div > p:last-child { display: none; }
+  #workspace-tools-dialog .ui-dialog-header > div > p:last-child { margin: var(--space-xs) 0 0; color: var(--secondary); font-size: var(--font-size-xs); }
   #workspace-tools-dialog .ui-dialog-header > .ui-icon-button {
     --_height: var(--mobile-control-height);
     margin: calc((var(--mobile-control-height) - var(--icon-size-md)) / -4) calc((var(--mobile-control-height) - var(--icon-size-md)) / -2) 0 0;
@@ -3216,6 +3246,9 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
     border-radius: 0;
     background: transparent;
     transition: background-color var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
+  }
+  @media (max-height: 640px) {
+    #workspace-tools-dialog .ui-list-item { min-height: var(--mobile-control-height); padding-block: var(--space-xs); }
   }
   #workspace-tools-dialog .ui-list-item:last-child { border-bottom: 0; }
   #workspace-tools-dialog .ui-list-item > [data-icon] {
@@ -3240,12 +3273,11 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
 /* 横屏：画布与右侧检查器并排。 */
 @media (max-width: 950px) and (max-height: 600px) and (orientation: landscape) {
   html { --_mobile-canvas-ratio: 1; --_mobile-page-bottom: calc(var(--space-lg) + var(--safe-area-bottom)); }
-  #workspace-navigation, main > aside, #project-sidebar, #pinned-toolbar, .workspace-status { display: none; }
+  #workspace-navigation, main > aside, #project-sidebar, .workspace-status { display: none; }
   body.app-window main { position: absolute; inset: var(--titlebar-height) 0 0; display: block; width: 100%; height: auto; overflow: hidden; }
   :root[data-keyboard-target="inspector"] body.app-window main { max-height: calc(var(--keyboard-viewport-height) - var(--titlebar-height)); }
   .titlebar { position: fixed; z-index: 20; inset: 0 0 auto; display: flex; height: var(--titlebar-height); padding: var(--safe-area-top) max(var(--space-md), var(--safe-area-right)) 0 max(var(--space-md), var(--safe-area-left)); background: var(--window); }
   .titlebar-left { display: flex; flex: none; }
-  .titlebar-left .ui-pinned-toolbar-slot { display: none; }
   .titlebar .document-title, .titlebar .desktop-quick-actions, .titlebar .mode-control { display: none; }
   .titlebar-center { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-sm); }
   .titlebar-right { display: flex; flex: none; align-items: center; gap: var(--space-xs); }

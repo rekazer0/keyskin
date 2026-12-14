@@ -25,10 +25,10 @@ function wireAndroidInsets(root: HTMLElement): void {
 
 export async function wireNativeHome(disclaimer: Promise<void>): Promise<void> {
   document.documentElement.classList.toggle("macos", navigator.userAgent.includes("Macintosh"))
-  document.documentElement.classList.toggle("windows", navigator.userAgent.includes("Windows"))
+  document.documentElement.classList.toggle("windows", /Windows/i.test(navigator.userAgent) || /^Win/i.test(navigator.platform))
+  wireWindowControls()
   if (supportsAdb()) (await import("./adb-share")).wireAdbShare()
   if (supportsMcp()) (await import("./mcp-host")).wireMcpHost()
-  wireWindowControls()
   wireWindowMaterial()
   wireAndroidInsets(document.documentElement)
   document.addEventListener("click", event => {
