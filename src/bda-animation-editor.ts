@@ -27,7 +27,7 @@ import {
 import { field, section } from "./app/property-rows.ts"
 import { BDA_EVENT_LABELS } from "./bda-motion.ts"
 import { styleCard } from "./style-card.ts"
-import { animationPlayer } from "./animation-player.ts"
+import { animationPlayer, type AnimationPlayerOptions } from "./animation-player.ts"
 import { ANIMATION_PRESETS, bdaPresetFields } from "./animation-presets.ts"
 
 /** Which effects the inspector lists, and the remembered selection (kept by the caller). */
@@ -62,7 +62,7 @@ type EffectUpdate = (property: string, value: EffectValue) => void
 /** `range` puts a slider beside the number for values with a natural range (property-rows.ts). */
 type NumberOptions = { step?: number; min?: number; unit?: string; range?: "duration" | "count" | "rate" }
 
-const SECTION = "bda-inspector-section"
+const SECTION = "document-property-section"
 
 const KIND_LABELS: Record<BdaAnimationKind, string> = {
   group: "组合",
@@ -382,6 +382,26 @@ function animationTargets(animation: BdaAnimation): Array<{ id: string; events: 
 }
 
 /* —— 入口 —— */
+
+/** 属性检查器动画卡片复用同一套真实采样缩略图播放器。 */
+export function bdaAnimationThumbnail(
+  animation: BdaAnimation,
+  path: string,
+  effectID: string,
+  resolver?: VisualResolver,
+  sample?: AnimationPlayerOptions["sample"],
+): HTMLElement {
+  const media = resolver instanceof BdaResolver ? resolver.media.bind(resolver) : undefined
+  return animationPlayer({
+    clip: bdaPreviewClip(animation, effectID),
+    key: `${path}|${effectID}`,
+    resolver,
+    resourceParticles: true,
+    media,
+    sample,
+    thumbnail: true,
+  })
+}
 
 export function renderBdaAnimationEditor(container: HTMLElement, options: BdaAnimationEditorOptions): void {
   const { animation, view } = options

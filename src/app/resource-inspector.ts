@@ -90,8 +90,14 @@ function editBdaStyleImageSlice(ref: BdaStyleRef, highlighted: boolean): void {
   }).catch((error) => showError(error, "加载切片编辑器"))
 }
 
-export function chooseStyleImageSlice(property: "NM_IMG" | "HL_IMG"): void {
+export function chooseStyleImageSlice(property: "NM_IMG" | "HL_IMG", editSlice: boolean): void {
   if (!isEditing() || styleDetailPreviews.hidden) return
+  if (appState.archive?.format === "bda") {
+    const ref = { type: "image", key: Number(appState.selectedStyleID) } as const
+    if (editSlice) editBdaStyleImageSlice(ref, property === "HL_IMG")
+    else replaceBdaStyleImage(ref, property === "HL_IMG")
+    return
+  }
   const target = styleSectionTarget(appState.selectedStyleID, property)
   const image = appState.archive?.format === "sxi"
     ? palmInspector!.palmStyleImage(appState.selectedStyleID, property === "HL_IMG")
@@ -118,6 +124,18 @@ function styleSectionTarget(styleID: string, property: "NM_IMG" | "HL_IMG"): Sty
   }
 }
 
+async function renderStyleImagePreviews(resolver: VisualResolver | undefined, id: string | undefined): Promise<void> {
+  styleDetailPreviews.hidden = id === undefined
+  if (id === undefined) return
+  for (const button of styleDetailPreviews.querySelectorAll("button")) button.disabled = !isEditing()
+  if (!resolver) return
+  const { archive, selectedStyleID, selectedPath } = appState
+  const visuals = await Promise.all([false, true].map(highlighted => resolver.resolve(id, highlighted).catch(() => undefined)))
+  if (appState.archive !== archive || appState.selectedStyleID !== selectedStyleID || appState.selectedPath !== selectedPath) return
+  drawVisualPreview(retinaThumbnail(styleDetailNormal, 128, 88), [visuals[0]], false)
+  drawVisualPreview(retinaThumbnail(styleDetailHighlighted, 128, 88), [visuals[1]], false)
+}
+
 /** The library, the animation workspace and the reference editor share these fields. */
 export async function renderStyleResourceDetail(embedded?: {
   container: HTMLElement; id: string; refresh(): void
@@ -137,19 +155,16 @@ export async function renderStyleResourceDetail(embedded?: {
     imageResourceDetail.hidden = true
     styleResourceDetail.hidden = appState.inspectorTab === "source"
     soundResourceDetail.hidden = true
-    styleDetailPreviews.hidden = true
+    const resolver = visualResolver()
     bdaEditor?.renderBdaStyleEditor(fieldsHost, {
       appearance: appearanceInfo.appearance,
       ref,
-      resolver: visualResolver(),
+      resolver,
       editable: isEditing(),
-      onStyleChange: (styleRef, property, value) => { updateBdaRefs([styleRef], property, value) },
-      onImageAction: (ref, highlighted, action) => {
-        if (action === "slice") editBdaStyleImageSlice(ref, highlighted)
-        else replaceBdaStyleImage(ref, highlighted)
-      },
+      onStyleChange: (styleRef, property, value) => { if (updateBdaRefs([styleRef], property, value) && appState.resourceConfigActive) void renderStyleResourceDetail() },
+      onEditSlice: editBdaStyleImageSlice,
     })
-    return
+    return renderStyleImagePreviews(resolver, type === "image" ? bdaEditor!.bdaStyleID(ref) : undefined)
   }
   const path = styleConfigPath()
   const palm = appState.archive?.format === "sxi" ? palmInspector!.palmStylePointer(styleID) : undefined
@@ -169,16 +184,12 @@ export async function renderStyleResourceDetail(embedded?: {
     imageResourceDetail.hidden = true
     styleResourceDetail.hidden = appState.inspectorTab === "source"
     soundResourceDetail.hidden = true
-    styleDetailPreviews.hidden = kind !== "image" && !empty
     fieldsHost.replaceChildren()
-    for (const button of styleDetailPreviews.querySelectorAll("button")) button.disabled = !isEditing()
-    if (resolver && !styleDetailPreviews.hidden) {
+    if (kind === "image" || empty) {
       const archive = appState.archive
-      const visuals = await Promise.all([false, true].map(highlighted => resolver.resolve(styleID, highlighted).catch(() => undefined)))
+      await renderStyleImagePreviews(resolver, styleID)
       if (appState.archive !== archive || appState.selectedStyleID !== styleID || styleConfigPath() !== path) return
-      drawVisualPreview(retinaThumbnail(styleDetailNormal, 128, 88), [visuals[0]], false)
-      drawVisualPreview(retinaThumbnail(styleDetailHighlighted, 128, 88), [visuals[1]], false)
-    }
+    } else styleDetailPreviews.hidden = true
   }
   if (palm) {
     const target = animated ? [...palm, "s_5"] : palm
@@ -509,10 +520,12 @@ async function renderBdaStyleResourceGallery(galleryCanvas: ReturnType<typeof th
   prepareStyleGalleryShell(entries.length)
   const resolver = visualResolver()
   const choose = (ref: BdaStyleRef) => {
-    const group = ref.type === "image" ? "imageStyles" : ref.type === "text" ? "textStyles" : "colorStyles"
-    if (group !== part.group) {
-      appState.selectedBdaStyleGroup = group
-      selectFile(bdaEditor!.bdaAppearanceStylePath(group), "overview", "style")
+    const nextGroup = ref.type === "image" ? "imageStyles" : ref.type === "text" ? "textStyles" : "colorStyles"
+    const current = bdaEditor?.bdaAppearancePart(appState.selectedPath)
+    if (current?.kind !== "styles" || nextGroup !== current.group) {
+      appState.selectedBdaStyleGroup = nextGroup
+      appState.selectedPath = bdaEditor!.bdaAppearanceStylePath(nextGroup)
+      sourceName.textContent = `${info.path} · ${nextGroup} · 解码源码`
     }
     selectStyleResource(String(ref.key))
   }

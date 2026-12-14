@@ -193,6 +193,25 @@ export function isSkinInfoPath(path: string): boolean {
   return /(^|\/)Info\.txt$/i.test(path)
 }
 
+/** 皮肤包的效果预览图路径：优先已有预览图，缺省按格式落到对应默认路径。 */
+export function skinPreviewPath(archive = appState.archive): string {
+  if (!archive) return "demo.png"
+  const { format } = archive
+  const themedDemo = `${theme.value}/skin/demo.png`
+  const ssfSquare = format === "ssf" && archive.isText("phoneTheme.ini")
+    ? IniDocument.parse(archive.getText("phoneTheme.ini")).get("General", "preview_square")?.trim()
+    : undefined
+  const defaultDemo = format === "bda" ? themedDemo
+    : format === "sxi" ? "preview.png"
+    : format === "ssf" ? (ssfSquare || "square_preview.png")
+    : "demo.png"
+  return [
+    ...(ssfSquare ? [ssfSquare] : []),
+    ...(format === "ssf" ? ["square_preview.png", "candidate_preview.png"] : []),
+    "preview.png", themedDemo, "demo.png",
+  ].find((path) => archive.hasFile(path)) ?? defaultDemo
+}
+
 export function isToolbarPath(path: string): boolean {
   return /\.cnd$/i.test(path)
 }

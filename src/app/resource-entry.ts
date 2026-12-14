@@ -143,8 +143,8 @@ export function replaceBdaStyleImage(ref: BdaStyleRef, highlighted: boolean): vo
     .catch((error) => showError(error, "加载图片替换"))
 }
 
-export function chooseStyleImageSlice(property: "NM_IMG" | "HL_IMG"): void {
-  void ensureResourceWorkspace().then(({ inspector }) => inspector.chooseStyleImageSlice(property))
+export function chooseStyleImageSlice(property: "NM_IMG" | "HL_IMG", editSlice: boolean): void {
+  void ensureResourceWorkspace().then(({ inspector }) => inspector.chooseStyleImageSlice(property, editSlice))
     .catch((error) => showError(error, "加载切片选择"))
 }
 

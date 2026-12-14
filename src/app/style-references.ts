@@ -509,7 +509,7 @@ export function openBdaStyleReferencePicker(paths: string[][], ref: BdaStyleRef,
   if (field !== bdaEditor!.NEW_FORE_LAYER) input.dataset.bdaStyleType = ref.type
   input.addEventListener("change", () => {
     const next = bdaEditor?.bdaStyleRef(input.value)
-    if (next) updateBdaAppearanceStyleRef(paths, next, owner)
+    if (next) updateBdaAppearanceStyleRef(paths, next)
   })
   if (edit) void import("./style-reference-editor").then(({ editReferencedStyle }) => {
     if (owner.isConnected) return editReferencedStyle(input, () => openStylePicker(input, highlighted, false, true), highlighted)

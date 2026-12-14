@@ -259,7 +259,7 @@ function bindFilter(root: HTMLElement): void {
 
 /* —— 改动标记与恢复：侧栏底部显示重置按钮与改动数量 —— */
 function resetButton(): HTMLButtonElement | null {
-  const rail = document.querySelector<HTMLElement>(".inspector-rail")
+  const rail = document.querySelector<HTMLElement>("#quick-inspector .inspector-rail")
   if (!rail) return null
   let reset = rail.querySelector<HTMLButtonElement>(".inspector-reset")
   if (!reset) {
@@ -382,7 +382,7 @@ function onInspectorInput(event: Event): void {
 
 /** 标签被截断时悬停显示全文。 */
 function revealTruncatedLabel(event: Event): void {
-  const label = (event.target as Element | null)?.closest?.<HTMLElement>(".ui-field > span:first-child, .document-field-caption, .bda-style-reference-label")
+  const label = (event.target as Element | null)?.closest?.<HTMLElement>(".ui-field > span:first-child, .document-field-caption")
   if (!label || label.title || label.scrollWidth <= label.clientWidth) return
   label.title = label.textContent?.trim() ?? ""
 }

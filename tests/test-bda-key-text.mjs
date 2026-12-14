@@ -84,7 +84,14 @@ try {
 
   // The layout style editor adds a foreground layer after the existing ones.
   await selectKey('F36')
-  await group('已选按键').click()
+  await group('样式').click()
+  const styles = page.locator('#bda-config-fields > .ui-section[data-inspector-group-label="样式"]')
+  assert.equal(await styles.locator(':scope > h3').innerText(), '样式')
+  const foreground = styles.locator('.style-reference-field[data-document-key="foreStyles"]')
+  assert.equal(await foreground.locator('.document-field-name').innerText(), '前景')
+  const cards = foreground.locator('.ui-style-ref-list > .ui-style-ref')
+  assert.equal(await cards.count(), 1)
+  assert.equal(await cards.locator('.ui-style-ref-number:not(.ui-style-ref-name)').count(), 1)
   const slot = page.locator('#bda-config-fields [data-bda-style-path="keys.KEY_F36.foreStyles.1"]')
   await slot.scrollIntoViewIfNeeded()
   const image = (await appearanceKey('KEY_F36')).layers[0]
@@ -97,6 +104,8 @@ try {
   await picker.locator('#style-library-apply').click()
   await page.locator('#picker-dialog').waitFor({ state: 'hidden' })
   assert.deepEqual((await appearanceKey('KEY_F36')).layers, [image, image])
+  assert.equal(await cards.count(), 2, '两张前景卡共用同一个前景字段')
+  assert.equal(await foreground.locator('.ui-style-ref-append').count(), 1)
   // 前景层卡片右侧的移除条把这一层移出列表。
   const removeLayer = page.locator('#bda-config-fields [data-bda-style-path="keys.KEY_F36.foreStyles.1"] .ui-style-remove')
   await removeLayer.hover()

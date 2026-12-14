@@ -581,12 +581,26 @@ export function populateBdaConfigInspector(): void {
       editable: isEditing(),
       onStyleChange: (ref, property, value) => { updateBdaRefs([ref], property, value) },
       onPanelPropertyChange: (property, value) => { updateSelectedBdaPanelProperty(property, value) },
-      onStyleRefChange: (paths, ref, owner) => { updateBdaAppearanceStyleRef(paths, ref, owner) },
+      onStyleRefChange: updateBdaAppearanceStyleRef,
       onStyleRefAction: (paths, ref, field, action, owner, highlighted) => {
         if (action === "image") replaceBdaStyleImage(ref, Boolean(highlighted))
         else openBdaStyleReferencePicker(paths, ref, field, owner, highlighted, action === "edit")
       },
     })
+    const animationScope = appState.selectedKeySections.length ? "key"
+      : appState.selectedCandidate === true ? "candidate"
+      : !appState.selectedCandidate ? "panel"
+      : undefined
+    const animation = !layer && animationScope && !appState.selectedKeySections.some(isListCell)
+      ? bdaEditor!.bdaAnimationSection({
+          scope: animationScope,
+          keySections: appState.selectedKeySections,
+          keyNames: selectedBdaKeyNames(),
+          resolver: visualResolver(),
+          onReady: () => { populateBdaConfigInspector(); syncMobileInspectorGroups() },
+        })
+      : undefined
+    if (animation) bdaConfigFields.append(animation)
     const sound = !layer && !appState.selectedCandidate && !appState.selectedKeySections.some(isListCell) ? bdaEditor!.bdaKeySoundSection(selectedBdaKeyNames()) : undefined
     if (sound) bdaConfigFields.append(sound)
     return
@@ -599,7 +613,10 @@ export function populateBdaConfigInspector(): void {
       const archive = appState.archive, path = appState.selectedPath
       animationResourcePromise = import("./animation-resource").then((module) => {
         animationResource = module
-        if (appState.archive === archive && appState.selectedPath === path) populateBdaConfigInspector()
+        if (appState.archive === archive && appState.selectedPath === path) {
+          populateBdaConfigInspector()
+          syncMobileInspectorGroups()
+        }
       }).catch(() => { animationResourcePromise = undefined })
     }
     return

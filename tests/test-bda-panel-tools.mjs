@@ -49,10 +49,10 @@ async function open(buffer) {
   await page.waitForFunction(() => !document.querySelector('#open').disabled)
   const close = page.locator('#file-operation-dialog[open] #file-operation-close')
   if (await close.isVisible()) await close.click()
-  assert.equal(await page.locator('#replace-layout-image').count(), 0)
-  assert.equal(await page.locator('#adapt-ios26').isDisabled(), true)
+  await page.getByRole('button', { name: '交互预览', exact: true }).click()
+  for (const id of ['#replace-layout-image', '#adapt-ios26']) assert.equal(await page.locator(id).isDisabled(), true)
   await page.getByRole('button', { name: '编辑模式', exact: true }).click()
-  assert.equal(await page.locator('#adapt-ios26').isDisabled(), false)
+  for (const id of ['#replace-layout-image', '#adapt-ios26']) assert.equal(await page.locator(id).isDisabled(), false)
   await page.evaluate(async () => {
     const { selectFile } = await import('/src/app/navigation.ts')
     selectFile('light/skin/port/py_26.ini')

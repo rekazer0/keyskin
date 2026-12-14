@@ -246,7 +246,7 @@ export async function editReferencedStyle(input: HTMLInputElement, allStyles: ()
   let bytes = bda?.bytes
   const render = () => {
     if (ref && bytes) bdaEditor?.renderBdaStyleEditor(fields, {
-      appearance: bdaEditor!.decodeBdaAppearance(bytes), ref, editable: true, resolver: visualResolver(),
+      appearance: bdaEditor!.decodeBdaAppearance(bytes), ref, editable: true, textIndex,
       onStyleChange: (_, key, value) => {
         try { bytes = bdaEditor!.updateBdaStyle(bytes!, ref, key, value); status.textContent = ""; render() }
         catch (error) { status.textContent = error instanceof Error ? error.message : String(error) }

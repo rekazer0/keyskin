@@ -89,7 +89,7 @@ export function bindFieldServices(next: typeof services): void {
 }
 
 /** 标签列；`key` 是原始字段名，供筛选与悬停提示。 */
-export function fieldCaption(row: HTMLElement, key: string, label: string, hint?: string): void {
+export function fieldCaption(row: HTMLElement, key: string, label: string, hint?: string): HTMLElement {
   row.dataset.documentKey = key
   const span = element("span", "document-field-caption")
   span.title = hint ?? (label === key ? key : `${label}（${key}）`)
@@ -97,6 +97,7 @@ export function fieldCaption(row: HTMLElement, key: string, label: string, hint?
   name.textContent = label
   span.append(name)
   row.append(span)
+  return span
 }
 
 /** 行重建后，检查器会把首次渲染的基线随重置事件传回来。 */

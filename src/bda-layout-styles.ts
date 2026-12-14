@@ -37,10 +37,10 @@ export const NEW_FORE_LAYER = "foreStyles[+]"
 
 function keyStyleItems(name: string | undefined, key: BdaKey | undefined, path: string[]): BdaLayoutStyleItem[] {
   return [
-    { ...slot(key?.backStyle, "背景样式", "backStyle", [...path, "backStyle"]), owner: name },
+    { ...slot(key?.backStyle, "背景", "backStyle", [...path, "backStyle"]), owner: name },
     ...(key?.foreStyles ?? []).map((ref, index) => ({ ...slot(ref, `前景样式 ${index + 1}`, `foreStyles[${index}]`, [...path, "foreStyles", String(index)]), owner: name })),
     { ...slot(undefined, "添加前景层", NEW_FORE_LAYER, [...path, "foreStyles", String(key?.foreStyles.length ?? 0)]), owner: name },
-    { ...slot(key?.backStyleState, "状态背景样式", "backStyleState", [...path, "backStyleState"]), owner: name },
+    { ...slot(key?.backStyleState, "状态背景", "backStyleState", [...path, "backStyleState"]), owner: name },
   ]
 }
 
@@ -65,7 +65,7 @@ export function bdaLayoutStyleGroups(
       } else result.set(item.field, { ...item, owner: undefined, paths: [item.path] })
       return result
     }, new Map<string, BdaLayoutStyleItem>()).values()]
-    const selection = group("selection", `已选按键（${keys.length}）`, merged)
+    const selection = group("selection", "样式", merged)
     return selection ? [selection] : []
   }
 

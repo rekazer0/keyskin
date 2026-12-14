@@ -6,13 +6,12 @@ import { cachedIniDocument } from "./style-document"
 import { effectiveKeyValue, isSkinInfoPath, isToolbarPath, effectiveToolbarSections, currentSkinState, genConfigPath, keyboardContext, listGeometryDocument, effectiveKeySection, setSourceValue } from "./config-context"
 import { isListCell, listCellValue, setListCellValue } from "../layout.ts"
 import { type BdaStyleRef, type BdaAppearance } from "../bda.ts"
-import { visualResolver } from "./document-context"
 import { commitBytes, updateDirty, isEditing, commitText } from "./edit-history"
 import { refreshPreview } from "./preview-render"
 import { showError, showStatus } from "./file-operations"
 import { actionFieldNames, inspectorPreviewLayer, preview, keyboardFields, layoutActionButtons, actionMeaningNodes } from "./canvas-interaction"
 import { actionDescription } from "../actions.ts"
-import { keyFields, documentFieldsGroup, skinFieldsGroup, toolbarFieldsGroup, bdaConfigFieldsGroup, keyboardFieldsGroup, keyOnlyGroups, textStyleGroup, keyGestureFieldsGroup, keyTypographyFieldsGroup, selectedKeyName, selectedKeyPreview, selectedKeyContext, animationObjectHeading, quickInspector, skinFields, toolbarFields, keyTextLayerSwitch, $, keyLayoutFieldsGroup, gapFields, mode, theme, mobileKeyCopy, mobileKeyDelete } from "./dom"
+import { keyFields, documentFieldsGroup, skinFieldsGroup, toolbarFieldsGroup, keyboardFieldsGroup, keyOnlyGroups, textStyleGroup, keyGestureFieldsGroup, keyTypographyFieldsGroup, selectedKeyName, selectedKeyPreview, selectedKeyContext, animationObjectHeading, quickInspector, skinFields, toolbarFields, keyTextLayerSwitch, $, keyLayoutFieldsGroup, gapFields, mode, theme, mobileKeyCopy, mobileKeyDelete } from "./dom"
 import { deferNumberInputRefresh } from "../number-input-wheel.ts"
 import { effectivePanelSection } from "../panel-tools.ts"
 import { createIcon } from "../icons"
@@ -50,7 +49,7 @@ function refreshPanelLayerStyles(available: boolean, layer: ReturnType<typeof in
     if (appState.archive !== archive || appState.selectedPath !== path) return
     const nowAvailable = Boolean(appState.archive && appState.layoutPath && appState.selectedPath === appState.layoutPath &&
       !appState.selectedKeySections.length && !appState.selectedCandidate &&
-      skinFieldsGroup.hidden && toolbarFieldsGroup.hidden && bdaConfigFieldsGroup.hidden)
+      skinFieldsGroup.hidden && toolbarFieldsGroup.hidden && !appState.archive.isBdaConfig(appState.selectedPath))
     module.syncPanelLayerStyles(nowAvailable, inspectorPreviewLayer())
     syncMobileInspectorGroups()
   })
@@ -176,7 +175,7 @@ export function createBdaPanelTextStyle(refPath: string[], copyFrom: BdaStyleRef
 }
 
 // 将样式引用写回 appearanceConfig 的面板片段，path 指向解码 JSON 中的字段位置。
-export function updateBdaAppearanceStyleRef(paths: string[][], ref: BdaStyleRef | undefined, owner?: HTMLElement): boolean {
+export function updateBdaAppearanceStyleRef(paths: string[][], ref: BdaStyleRef | undefined): boolean {
   const info = bdaEditor?.currentBdaAppearance()
   const part = bdaEditor?.bdaAppearancePart(appState.selectedPath)
   if (!info || part?.kind !== "panel" || !paths.length) return false
@@ -188,7 +187,6 @@ export function updateBdaAppearanceStyleRef(paths: string[][], ref: BdaStyleRef 
     return false
   }
   commitBdaAppearance(info, after)
-  if (ref && owner?.isConnected) void bdaEditor?.refreshBdaStyleReferenceField(owner, ref, visualResolver())
   return true
 }
 
@@ -279,7 +277,7 @@ export function populateKeyInspector(): void {
       ? appState.selectedPath.split("/").pop() ?? "文档配置"
       : "整体布局"
   const animationView = !hasSelection && appState.animationDesignMode !== "all"
-  selectedKeyPreview.replaceChildren(createIcon(layer ? previewLayerInfo(layer).icon : hasSelection ? bdaSelected ? "component" : sections.length > 1 ? "layers" : "key-round"
+  selectedKeyPreview.replaceChildren(createIcon(layer ? previewLayerInfo(layer).icon : hasSelection ? sections.length > 1 ? "layers" : "key-round"
     : animationView ? appState.animationDesignMode === "particle" ? "wand-sparkles" : "film" : "layout-panel-top", 16))
   selectedKeyPreview.hidden = false
   selectedKeyContext.textContent = styles && layer ? `${appState.selectedPath.split("/").pop()} · ${appearanceLabel}` : hasSelection

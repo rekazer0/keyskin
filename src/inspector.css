@@ -74,7 +74,7 @@
 .source .inspector-rail::before { content: ""; position: absolute; inset-block: var(--space-xs); left: 0; width: 1px; background: var(--line-soft); border-radius: var(--radius-full); pointer-events: none; }
 .source .inspector-rail::-webkit-scrollbar { display: none; }
 .source .inspector-rail > .inspector-filter-open { flex: none; width: 100%; }
-.source #mobile-inspector-groups {
+.source :is(#mobile-inspector-groups, #mobile-overview-groups) {
   flex: none;
   display: grid;
   gap: var(--space-sm);
@@ -83,8 +83,8 @@
   position: relative;
   border-top: 1px solid transparent;
 }
-.source #mobile-inspector-groups[hidden] { display: none; }
-.source #mobile-inspector-groups > button {
+.source :is(#mobile-inspector-groups, #mobile-overview-groups)[hidden] { display: none; }
+.source :is(#mobile-inspector-groups, #mobile-overview-groups) > button {
   display: grid;
   grid-auto-flow: row;
   justify-items: center;
@@ -101,13 +101,13 @@
   font-size: var(--font-size-xs);
   transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
-.source #mobile-inspector-groups .inspector-group-label { min-width: 0; max-width: 100%; text-align: center; white-space: normal; overflow-wrap: anywhere; }
-@media (hover: hover) { .source #mobile-inspector-groups > button:hover { background: var(--hover); color: var(--text); } }
-.source #mobile-inspector-groups > button:active { background: color-mix(in srgb, var(--text) 10%, transparent); }
-.source #mobile-inspector-groups > button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: var(--font-weight-medium); }
-.source #mobile-inspector-groups > button > .ui-icon { transition: transform var(--duration-fast) var(--ease-standard); }
-.source #mobile-inspector-groups > button:active > .ui-icon { transform: scale(0.9); }
-.source #mobile-inspector-groups > button[hidden] { display: none; }
+.source :is(#mobile-inspector-groups, #mobile-overview-groups) .inspector-group-label { min-width: 0; max-width: 100%; text-align: center; white-space: normal; overflow-wrap: anywhere; }
+@media (hover: hover) { .source :is(#mobile-inspector-groups, #mobile-overview-groups) > button:hover { background: var(--hover); color: var(--text); } }
+.source :is(#mobile-inspector-groups, #mobile-overview-groups) > button:active { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.source :is(#mobile-inspector-groups, #mobile-overview-groups) > button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: var(--font-weight-medium); }
+.source :is(#mobile-inspector-groups, #mobile-overview-groups) > button > .ui-icon { transition: transform var(--duration-fast) var(--ease-standard); }
+.source :is(#mobile-inspector-groups, #mobile-overview-groups) > button:active > .ui-icon { transform: scale(0.9); }
+.source :is(#mobile-inspector-groups, #mobile-overview-groups) > button[hidden] { display: none; }
 .source .inspector-reset {
   display: grid;
   grid-template-columns: auto auto;
@@ -145,7 +145,7 @@
 
 .source #quick-inspector[data-filtering] [data-filter-miss] { display: none; }
 /* 筛选时折叠的分组也展开（见分组折叠规则），说明文字收起，只留命中的属性行 */
-.source #quick-inspector[data-filtering] :is(.inspector-group-subtitle, .bda-advanced-note) { display: none; }
+.source #quick-inspector[data-filtering] .inspector-group-subtitle { display: none; }
 
 :root[data-inspector-grouped-display] .source #quick-inspector:not([data-filtering]) .mobile-inspector-managed:not([data-inspector-group-active]) { display: none; }
 
@@ -214,7 +214,7 @@
 .source .document-field-caption { min-width: 0; color: var(--secondary); line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
 .source .document-field-caption { display: grid; }
 .source .document-field-caption:has(> .ui-field-actions) { display: flex; align-items: center; gap: var(--space-sm); }
-.source :is(.ui-field-note, .inspector-group-subtitle, .bda-advanced-note, .bda-editor-summary) { margin: 0; color: var(--tertiary); font-size: var(--font-size-xs); }
+.source :is(.ui-field-note, .inspector-group-subtitle) { margin: 0; color: var(--tertiary); font-size: var(--font-size-xs); }
 .source .ui-field-pair > .ui-input > input { height: 100%; }
 .source .ui-field[data-stack],
 .source .ui-field.style-reference-field { grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); }
@@ -317,30 +317,6 @@
 .source .inspector-gesture[data-gesture="HOLD"] { min-height: var(--mobile-control-height); margin-top: var(--space-xs); }
 .source .inspector-gesture[data-gesture="HOLD"] > input { width: calc(var(--control-height-lg) * 2); text-align: right; }
 
-/* —— BDA：卡片压平为分区 —— */
-.source :is(.bda-style-card, .bda-key-style-block) {
-  display: grid;
-  gap: var(--_field-gap);
-  margin: 0;
-  padding: var(--space-sm) 0 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-}
-.source .bda-style-card + .bda-style-card { position: relative; border-top: 1px solid transparent; padding-top: var(--space-md); }
-.source .bda-card-heading { display: flex; align-items: center; gap: var(--space-sm); color: var(--text); font-weight: var(--font-weight-medium); }
-.source :is(.bda-style-controls, .bda-fore-styles-grid, .bda-sound-list, .bda-panel-list) { display: grid; gap: var(--_field-gap); min-width: 0; }
-
-.source .bda-style-preview {
-  min-height: 48px;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-}
-.source .bda-style-resource-name { overflow: hidden; color: var(--tertiary); font-family: var(--font-mono); font-size: var(--font-size-xs); text-overflow: ellipsis; white-space: nowrap; }
-
 /* ================================ 资源视图 ================================ */
 .source :is(#resource-inspector, #resource-list-view, #resource-detail) { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .source :is(#resource-inspector, #resource-list-view, #resource-detail)[hidden] { display: none; }
@@ -351,6 +327,7 @@
 .source #resource-list-view > .resource-actions:not(:has(> :not([hidden]))) { display: none; }
 .source .resource-gallery { display: grid; flex: 1; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--style-card-width)), 1fr)); align-content: start; gap: var(--space-sm); min-height: 0; overflow: auto; padding: var(--space-md) var(--_gutter); }
 .source .resource-gallery[data-kind="sound"] { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.source .resource-gallery[hidden] { display: none; }
 
 .source .resource-detail-heading { display: flex; flex: none; top: 0; margin: 0; align-items: center; gap: var(--space-sm); padding: var(--space-lg) var(--_gutter); position: relative; border-bottom: 1px solid transparent; background: var(--panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
 .source .resource-detail-heading > .resource-detail-copy { display: grid; flex: 1; min-width: 0; gap: var(--space-xs); }
@@ -406,15 +383,9 @@
 .source .inspector-empty dt { text-align: right; }
 .source .inspector-empty dd { margin: 0; color: var(--secondary); font-family: var(--font-mono); text-align: left; }
 
-/* —— BDA 按键：按键子块、主 / 辅前景样式 —— */
-.source .bda-key-style-block > h4 { margin: 0; color: var(--tertiary); font-family: var(--font-mono); font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); }
-.source .bda-fore-styles-grid { width: 100%; }
-.source .fore-style-reference-field { display: grid; grid-template-columns: var(--_label) minmax(0, 1fr); align-items: center; gap: var(--space-sm); }
-.source .bda-style-reference-label { overflow: hidden; color: var(--secondary); text-overflow: ellipsis; white-space: nowrap; }
 .source #primary-css-fields:empty { display: none; }
 
 @media (max-width: 760px), (max-width: 950px) and (max-height: 600px) {
-  .source .bda-edit-style-desktop,
   .source .ui-style-ref-meta[data-variant="inline"] { display: none; }
 }
 
@@ -429,8 +400,7 @@
 }
 
 /* 弱分隔线独立绘制，不改变面板外形或控件尺寸。 */
-.source #mobile-inspector-groups::before,
-.source .bda-style-card + .bda-style-card::before,
+.source :is(#mobile-inspector-groups, #mobile-overview-groups)::before,
 .source .animation-floater::before {
   content: ""; position: absolute; top: -1px; inset-inline: var(--space-xs); height: 1px; background: var(--line-soft); border-radius: var(--radius-full); pointer-events: none;
 }
@@ -449,7 +419,7 @@
     align-items: center;
     gap: 0 var(--space-xs);
     min-height: var(--mobile-header-height);
-    padding: calc(var(--safe-area-top) + var(--space-xs)) var(--mobile-page-right) var(--space-sm) var(--mobile-page-left);
+    padding: calc(var(--mobile-safe-area-top) + var(--space-xs)) var(--mobile-page-right) var(--space-sm) var(--mobile-page-left);
     background: var(--panel);
     border-bottom: 1px solid var(--line-soft);
   }
@@ -471,17 +441,15 @@
   :root[data-mobile-page="resources"] .source #style-detail-fields { display: grid; gap: var(--space-md); align-content: start; min-width: 0; }
   :root[data-mobile-page="resources"] .source #style-detail-fields > .ui-style-preview[data-variant="joined"] {
     margin: 0;
-    border: 1px solid var(--line);
-    border-color: var(--mobile-control-border);
-    border-radius: var(--radius-xl);
+    border: 0;
+    border-radius: var(--radius-lg);
     box-shadow: none;
     overflow: hidden;
   }
   :root[data-mobile-page="resources"] .source #style-detail-fields > .ui-section {
     padding: var(--space-lg);
-    border: 1px solid var(--line);
-    border-color: var(--mobile-control-border);
-    border-radius: var(--radius-xl);
+    border: 0;
+    border-radius: var(--radius-lg);
     background: var(--panel);
     box-shadow: none;
   }
@@ -496,8 +464,7 @@
     min-height: var(--control-height-md);
     height: var(--control-height-md);
     padding-inline: var(--space-sm);
-    border: 1px solid var(--line);
-    border-color: var(--mobile-control-border);
+    border: 1px solid transparent;
     border-radius: var(--radius-md);
     background: var(--content);
     transition: border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
@@ -506,22 +473,20 @@
   :root[data-mobile-page="resources"] .source #style-detail-fields :is(.ui-input:focus-within, input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"], .ui-style-ref-number):focus, select:focus) {
     border-color: var(--accent);
     border-color: color-mix(in srgb, var(--accent) 65%, transparent);
-    background: var(--accent-soft);
-    background: color-mix(in srgb, var(--accent) 6%, var(--content));
+    background: var(--panel);
   }
   :root[data-mobile-page="resources"] .source #style-detail-fields .ui-input:focus-within > :is(input, select) { background: transparent; }
   :root[data-mobile-page="resources"] .source #style-detail-fields .ui-swatch {
     width: var(--control-height-md);
     height: var(--control-height-md);
     overflow: hidden;
-    border-color: var(--mobile-control-border);
+    border-color: var(--line-soft);
     background-clip: padding-box;
   }
   :root[data-mobile-page="resources"] .source #style-detail-fields .ui-number-stepper { min-width: 0; --_step-height: var(--control-height-md); }
   :root[data-mobile-page="resources"] .source #style-detail-fields .ui-number-stepper > .ui-icon-button {
     --_height: var(--control-height-md);
-    border: 1px solid var(--line);
-    border-color: var(--mobile-control-border);
+    border: 0;
     border-radius: var(--radius-md);
     background: var(--content);
   }
@@ -538,16 +503,14 @@
   :root[data-mobile-page="resources"] .source #style-detail-fields .ui-segmented[data-layout="wrap"] > button {
     min-height: var(--control-height-md);
     height: var(--control-height-md);
-    border: 1px solid var(--line);
-    border-color: var(--mobile-control-border);
+    border: 0;
     border-radius: var(--radius-md);
     background: var(--content);
     color: var(--secondary);
     font-weight: var(--font-weight-medium);
   }
   :root[data-mobile-page="resources"] .source #style-detail-fields .ui-segmented[data-layout="wrap"] > button[aria-pressed="true"] {
-    border-color: var(--accent);
-    border-color: color-mix(in srgb, var(--accent) 36%, transparent);
+    border: 0;
     background: var(--accent-soft);
     color: var(--accent);
     font-weight: var(--font-weight-semibold);
@@ -561,8 +524,7 @@
   :root[data-mobile-page="resources"] .source #style-detail-fields .ui-color-field[data-variant="labeled"] > .ui-input:has(> input[type="number"]) { width: calc(var(--control-height-md) * 2 - var(--space-xs)); }
   :root[data-mobile-page="resources"] .source .mobile-style-detail-hint {
     padding: var(--space-md);
-    border: 1px solid var(--line);
-    border-color: var(--mobile-control-border);
+    border: 0;
     border-radius: var(--radius-lg);
     background: var(--panel);
     color: var(--secondary);
@@ -572,9 +534,8 @@
     grid-template-rows: auto var(--control-height-md);
     gap: 0;
     overflow: hidden;
-    border: 1px solid var(--line);
-    border-color: var(--mobile-control-border);
-    border-radius: var(--radius-xl);
+    border: 0;
+    border-radius: var(--radius-lg);
     background: var(--panel);
     box-shadow: none;
     font-size: var(--font-size-sm);
@@ -582,8 +543,8 @@
   }
   .source #style-detail-previews canvas { height: var(--style-reference-height); padding: var(--space-md); border: 0; border-radius: 0; object-fit: contain; }
   .source #style-detail-previews > button > span { display: grid; height: 100%; place-items: center; border-top: 1px solid var(--line-soft); background: var(--panel); color: var(--secondary); }
-  .source .inspector-gesture { background: var(--content); border-color: var(--mobile-control-border); transition: transform var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard); }
-  .source .inspector-gesture[data-configured="false"] { background: transparent; border-color: var(--line); }
+  .source .inspector-gesture { background: var(--content); border-color: transparent; transition: transform var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard); }
+  .source .inspector-gesture[data-configured="false"] { background: transparent; border-color: var(--line-soft); }
   .source .inspector-gesture:has(input:enabled):where(:not(:focus-within)):active { transform: scale(0.97); }
 }
 @media (max-width: 359px) and (orientation: portrait) {

@@ -211,6 +211,9 @@ function renderCatalog(): void {
   const styleFilters = resourceListView.querySelector<HTMLElement>(".ui-style-filter-bar")
   if (styleFilters) styleFilters.hidden = true
   releaseKeySound()
+  resourceGallery.replaceChildren()
+  delete resourceGallery.dataset.kind
+  resourceGallery.removeAttribute("role")
   resourceGallery.hidden = true
   resourceDetail.hidden = true
   const host = $("#resource-catalog")

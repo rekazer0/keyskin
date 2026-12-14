@@ -57,8 +57,17 @@ try {
   assert.deepEqual(await bytes(), baseline, 'opening empty panel controls does not write source')
   assert.equal((await snapshot()).undo, original.undo)
 
+  const openGroup = async label => {
+    const button = page.locator('#mobile-inspector-groups').getByRole('button', { name: label, exact: true })
+    await button.click()
+    assert.equal(await button.getAttribute('aria-pressed'), 'true')
+    assert.equal(await page.locator('#bda-config-fields > .ui-section:visible > h3').innerText(), label)
+  }
   async function firstEdit(path, style, check) {
-    if (path.startsWith('cand.')) await candidate(true)
+    if (path.startsWith('cand.')) {
+      await candidate(true)
+      await openGroup(({ switch: '候选切换', candKeys: '候选键', menuKeys: '候选菜单' })[path.split('.')[1]] ?? '样式')
+    }
     const undo = (await snapshot()).undo
     await pickStyleReference(page, row(path), bdaStyleID({ type: path.includes('cellFore') ? 'text' : 'image', key: style }))
     const next = await snapshot()
@@ -77,6 +86,7 @@ try {
   await candidate('input')
   assert.equal(await row('cand.candBarStyle').count(), 0, 'input selection hides candidate properties')
   assert.equal(await row('inputRegionBackStyle').count(), 1)
+  assert.equal(await row('input.backStyle').isVisible(), true, '输入区属性应排在文字之前')
   assert.equal(await row('input.textStyle').count(), 1)
   await firstEdit('input.backStyle', image.key, (panel) => assert.deepEqual(panel.input.backStyle, image))
   await candidate(true)
@@ -88,6 +98,7 @@ try {
   await firstEdit('cand.menuKeys.MENU_PASTE.backStyle', image.key, (panel) => assert.deepEqual(panel.cand.menuKeys.MENU_PASTE.backStyle, image))
 
   await candidate(true)
+  await openGroup('样式')
   await pickStyleReference(page, row('cand.candBarStyle'), bdaStyleID(image))
   await row('cand.candBarStyle').getByRole('button', { name: '移除', exact: true }).click()
   assert.equal((await snapshot()).panel.cand.candBarStyle, undefined, 'a newly created single reference can be removed')
