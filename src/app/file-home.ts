@@ -99,9 +99,6 @@ export function wireFileHome(): void {
     if (file) void run(async () => (await loadEditor()).openBrowserFile(file))
   })
 
-  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-start-tour]")) {
-    button.addEventListener("click", () => void import("./onboarding").then(tour => tour.startOnboarding()).catch(reportError))
-  }
   let settingsPage: Promise<(button: HTMLButtonElement) => void> | undefined
   let openSettings: ((button: HTMLButtonElement) => void) | undefined
   for (const button of settingsEntryButtons) {

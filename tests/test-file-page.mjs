@@ -36,6 +36,14 @@ try {
     await page.locator('#workspace-navigation [data-settings-entry="settings"]').click()
     await page.locator('#settings-workspace:not([hidden])').waitFor()
     assert.equal(await page.locator(".welcome-hero h1").textContent(), "键盘皮肤工作台")
+    const tutorialLink = page.locator(".welcome-hero-actions a", { hasText: "使用教程" })
+    assert.equal(await tutorialLink.getAttribute("href"), "https://keyskin.work/docs/")
+    assert.equal(await tutorialLink.getAttribute("target"), "_blank")
+    assert.equal(await tutorialLink.getAttribute("rel"), "noopener noreferrer")
+    assert.deepEqual(
+      await tutorialLink.evaluate(node => ({ decoration: getComputedStyle(node).textDecorationLine, cursor: getComputedStyle(node).cursor })),
+      { decoration: "none", cursor: "pointer" },
+    )
     await page.keyboard.press('Escape')
     await page.locator('#settings-workspace').waitFor({ state: 'hidden' })
     assert.equal(await fileEntry.getAttribute("aria-current"), "page")

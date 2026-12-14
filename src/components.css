@@ -38,6 +38,7 @@
   cursor: default;
   transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
 }
+a.ui-button { text-decoration: none; cursor: pointer; }
 .ui-icon-button { padding: 0; width: var(--_height); background: transparent; color: var(--secondary); }
 .ui-button[data-size="sm"], .ui-icon-button[data-size="sm"] { --_height: var(--control-height-sm); font-size: var(--font-size-xs); }
 .ui-button[data-size="lg"], .ui-icon-button[data-size="lg"] { --_height: var(--control-height-lg); }

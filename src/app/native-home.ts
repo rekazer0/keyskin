@@ -30,6 +30,15 @@ export async function wireNativeHome(disclaimer: Promise<void>): Promise<void> {
   wireWindowControls()
   wireWindowMaterial()
   wireAndroidInsets(document.documentElement)
+  document.addEventListener("click", event => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    const link = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[target="_blank"][href]')
+    if (!link || !/^https?:\/\//i.test(link.href)) return
+    event.preventDefault()
+    void invoke("open_external_url", { url: link.href }).catch(error =>
+      ask({ title: "无法打开链接", detail: String(error), actions: [{ value: "close", label: "关闭" }] }),
+    )
+  })
   let pending = Promise.resolve()
   const openPath = (path: string, directory = false) => {
     pending = pending.then(async () => {

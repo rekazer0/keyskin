@@ -104,7 +104,7 @@ function onboardingSteps(compact: boolean): TourStep[] {
     },
     {
       title: "准备就绪",
-      body: "以上就是基本流程。想再看一遍时，点击文件页的「使用教程」。祝你做出满意的皮肤！",
+      body: "以上就是基本流程。更多使用说明可在文件页点击「使用教程」查看。祝你做出满意的皮肤！",
     },
   )
   return steps
@@ -114,7 +114,7 @@ function markOnboardingSeen(): void {
   try { localStorage.setItem(ONBOARDING_KEY, "done") } catch {}
 }
 
-export function startOnboarding(): void {
+function startOnboarding(): void {
   appState.stopOnboarding?.()
   closeMenus()
   appState.stopOnboarding = runTour(onboardingSteps(mobilePortraitQuery.matches), {

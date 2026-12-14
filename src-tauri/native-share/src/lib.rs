@@ -79,6 +79,14 @@ pub fn share_file<R: Runtime>(
 }
 
 #[cfg(target_os = "android")]
+pub fn open_url<R: Runtime>(app: &AppHandle<R>, url: String) -> Result<(), String> {
+    app.state::<NativeShare<R>>()
+        .0
+        .run_mobile_plugin::<()>("openUrl", serde_json::json!({ "url": url }))
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "android")]
 pub fn observe_window_insets<R: Runtime>(
     app: &AppHandle<R>,
     handler: Channel<serde_json::Value>,

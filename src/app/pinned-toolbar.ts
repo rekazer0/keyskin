@@ -9,9 +9,9 @@ export function wirePinnedToolbar(): void {
   const state = appState.pinnedToolbar
   const slot = pinnedToolbar.parentElement!
   const grid = workspaceToolsDialog.querySelector<HTMLElement>(".ui-tool-grid")!
-  const buttons = [...document.querySelectorAll<HTMLButtonElement>("#project-actions > button, #share-dialog #save, #share-dialog #mobile-share, #share-dialog #adb-share, #share-export, #recent-files, #welcome-recent-open, [data-file-action], #workspace-navigation [data-settings-entry='settings'], .welcome-note [data-start-tour]"), ...workspaceToolsDialog.querySelectorAll<HTMLButtonElement>("[data-workspace-tool]")]
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>("#project-actions > button, #share-dialog #save, #share-dialog #mobile-share, #share-dialog #adb-share, #share-export, #recent-files, #welcome-recent-open, [data-file-action], #workspace-navigation [data-settings-entry='settings']"), ...workspaceToolsDialog.querySelectorAll<HTMLButtonElement>("[data-workspace-tool]")]
   const sources = new Map(buttons.map(source => {
-    const key = source.dataset.workspaceTool || source.dataset.fileAction || (source.id === "welcome-recent-open" ? "open" : source.id) || (source.dataset.settingsEntry ? `dialog:${source.dataset.settingsEntry}` : "tour")
+    const key = source.dataset.workspaceTool || source.dataset.fileAction || (source.id === "welcome-recent-open" ? "open" : source.id) || `dialog:${source.dataset.settingsEntry}`
     source.dataset.toolbarAction = key
     source.setAttribute("aria-keyshortcuts", "Alt+Enter")
     return [key, source] as const

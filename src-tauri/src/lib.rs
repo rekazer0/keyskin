@@ -1842,6 +1842,33 @@ fn take_opened_files(
     ))
 }
 
+fn validate_external_url(raw: &str) -> Result<String, String> {
+    let parsed = reqwest::Url::parse(raw.trim()).map_err(|_| "无效的链接地址".to_string())?;
+    if !matches!(parsed.scheme(), "https" | "http") || parsed.host_str().is_none() {
+        return Err("仅支持打开 http 或 https 链接".into());
+    }
+    Ok(parsed.into())
+}
+
+#[tauri::command]
+fn open_external_url(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    url: String,
+) -> Result<(), String> {
+    ensure_main_window(&window)?;
+    let validated = validate_external_url(&url)?;
+    #[cfg(target_os = "android")]
+    {
+        return tauri_plugin_native_share::open_url(&app, validated);
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        model_oauth::open_browser(&validated).map_err(|error| format!("无法打开浏览器：{error}"))
+    }
+}
+
 #[tauri::command]
 fn quit_app(window: tauri::WebviewWindow, app: tauri::AppHandle) {
     if window.label() != "main" {
@@ -3193,6 +3220,29 @@ mod tests {
     }
 
     #[test]
+    fn external_url_validation_accepts_http_and_rejects_other_schemes() {
+        assert_eq!(
+            super::validate_external_url("https://keyskin.work/docs/").unwrap(),
+            "https://keyskin.work/docs/"
+        );
+        assert_eq!(
+            super::validate_external_url("http://example.com/guide").unwrap(),
+            "http://example.com/guide"
+        );
+        for bad in [
+            "",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "data:text/html,hi",
+            "mailto:test@example.com",
+            "-a Calculator",
+            "https://",
+        ] {
+            assert!(super::validate_external_url(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn source_changes_reject_marker_and_manifest_writes() {
         let root =
             std::env::temp_dir().join(format!("keyskin-source-reserved-{}", std::process::id()));
@@ -3483,6 +3533,7 @@ pub fn run() {
         test_adb_connection,
         pair_adb_device,
         take_opened_files,
+        open_external_url,
         quit_app,
         window_material_kind,
         set_window_material,
@@ -3530,6 +3581,7 @@ pub fn run() {
         test_adb_connection,
         pair_adb_device,
         take_opened_files,
+        open_external_url,
         quit_app,
         window_material_kind,
         set_window_material,

@@ -43,6 +43,11 @@ class ShareFileArgs {
 }
 
 @InvokeArg
+class OpenUrlArgs {
+  lateinit var url: String
+}
+
+@InvokeArg
 class ObserveInsetsArgs {
   lateinit var handler: Channel
 }
@@ -267,6 +272,22 @@ class SharePlugin(private val activity: Activity) : Plugin(activity) {
       invoke.reject(unsupported, error)
     } catch (error: Exception) {
       invoke.reject(error.message ?: "Unable to share skin", error)
+    }
+  }
+
+  @Command
+  fun openUrl(invoke: Invoke) {
+    try {
+      val args = invoke.parseArgs(OpenUrlArgs::class.java)
+      val intent = Intent(Intent.ACTION_VIEW, Uri.parse(args.url)).apply {
+        addCategory(Intent.CATEGORY_BROWSABLE)
+      }
+      activity.startActivity(intent)
+      invoke.resolve()
+    } catch (error: ActivityNotFoundException) {
+      invoke.reject("未找到可打开此链接的浏览器", error)
+    } catch (error: Exception) {
+      invoke.reject(error.message ?: "Unable to open URL", error)
     }
   }
 
