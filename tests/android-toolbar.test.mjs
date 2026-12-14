@@ -73,6 +73,21 @@ test('a hand-made Android atlas is left alone when a BDI is exported to BDS', as
   assert.deepEqual(bds['light/res/logo/pop_menu_icons.png'], handMade)
 })
 
+test('BDI → BDS rebuilds pop_menu_icons from the iOS plist (even with leading slashes) when the bundled .til is unreadable', async () => {
+  const icon = image(4, 4, [0, 0, 0, 0])
+  const bds = unzipSync(await iosSkin({
+    'skin/light/skin/res/logo/pop_menu_icons.png': image(2, 2, [9, 9, 9, 255]),
+    'skin/light/skin/res/logo/pop_menu_icons.til': strToU8('[GLOBAL]\nTILE_NUM=2[IMG26]SOURCE_RECT=0,0,2,2'),
+    'skin/light/skin/res/logo/dq/dq1_iphone@3x.png': icon,
+    'skin/light/skin/res/logo/com.baidu.inputmethod.toolbarMenuItems.plist': strToU8(
+      `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><array>${itemXml(['menu', '19', '表情', '/dq/dq1'])}</array></plist>\n`,
+    ),
+  }).toBytesAsync('bds'))
+  const til = IniDocument.parse(new TextDecoder().decode(bds['light/res/logo/pop_menu_icons.til']))
+  assert.equal(til.get('IMG26', 'SOURCE_RECT'), '0,0,4,4')
+  assert.deepEqual(decodePng(bds['light/res/logo/pop_menu_icons.png']), decodePng(icon))
+})
+
 test('the toolbar preview follows the format: BDS reads the Android atlas, BDI the iOS plist', async () => {
   const original = globalThis.createImageBitmap
   globalThis.createImageBitmap = async (source, x, y, width, height) => {

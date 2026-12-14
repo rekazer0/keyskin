@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { deflateSync, strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { SkinArchive } from "../src/skin.ts"
+import { IniDocument } from "../src/ini.ts"
 import { isZipEntryEncrypted, parseZip, readArchiveEntry } from "../src/skin-zip.ts"
 import { AtlasResolver } from "../src/atlas.ts"
 import { encodePng } from "../src/ssf/ssf-png.ts"
@@ -523,6 +524,10 @@ test('BDI → BDS drops a stray UTF-16LE BOM and a trailing NUL from text files'
       assert.ok(text.startsWith('['))
     }
   }
+  assert.equal(source.getText('light/skin/port/py_26.ini'), panel)
+  assert.equal(IniDocument.parse(source.getText('light/skin/port/py_26.ini')).get('PANEL', 'SIZE'), '2,1')
+  assert.equal(source.getText('light/skin/res/default.css'), css)
+  assert.equal(source.getText('light/skin/res/atlas.til'), til)
   assert.deepEqual(source.getBytes('light/skin/res/atlas.til'), noisy(til))
 })
 

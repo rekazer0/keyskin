@@ -49,8 +49,10 @@ export function adaptAndroidToolbar(files: Map<string, Uint8Array>, warnings?: s
     const match = path.match(/^(.*?)res\/logo\/com\.baidu\.inputmethod\.toolbarMenuItems\.plist$/)
     if (!match) continue
     const root = match[1]
-    // A hand-made Android atlas wins over anything re-cut from the iOS artwork.
-    if (files.has(`${root}res/logo/pop_menu_icons.png`)) continue
+    // A hand-made Android atlas wins over anything re-cut from the iOS artwork, unless its .til is unreadable.
+    const menuTil = files.get(`${root}res/logo/pop_menu_icons.til`)
+    if (files.has(`${root}res/logo/pop_menu_icons.png`) && menuTil
+      && IniDocument.parse(strFromU8(menuTil)).sections().some((section) => /^IMG\d+$/i.test(section))) continue
     const entries = parseXmlPlist(files.get(path)!)
     if (!Array.isArray(entries)) continue
     const tiles: Array<{ index: number; image: RgbaImage }> = []
@@ -81,9 +83,10 @@ function toolbarImageName(images: XmlPlistValue | undefined): string | undefined
 
 /** The client appends "_iphone@3x.png" to a plist image name; files written by this editor inline the suffix. */
 function logoImage(files: Map<string, Uint8Array>, dir: string, name: string): RgbaImage | undefined {
-  const candidates = name.endsWith(".png")
-    ? [`${dir}${name}`, `${dir}${name.slice(0, -4)}_iphone@3x.png`]
-    : [`${dir}${name}_iphone@3x.png`, `${dir}${name}@3x.png`, `${dir}${name}.png`]
+  const cleaned = name.trim().replace(/^\/+/, "")
+  const candidates = cleaned.endsWith(".png")
+    ? [`${dir}${cleaned}`, `${dir}${cleaned.slice(0, -4)}_iphone@3x.png`]
+    : [`${dir}${cleaned}_iphone@3x.png`, `${dir}${cleaned}@3x.png`, `${dir}${cleaned}.png`]
   const bytes = candidates.map((path) => files.get(path)).find((value) => value !== undefined)
   return bytes ? decodePng(bytes) : undefined
 }

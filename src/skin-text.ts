@@ -14,8 +14,9 @@ export function withoutTextNoise(bytes: Uint8Array): Uint8Array | undefined {
 }
 
 export function decodeSkinText(bytes: Uint8Array): string | undefined {
+  const clean = withoutTextNoise(bytes) ?? bytes
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(BOM, "")
+    return new TextDecoder("utf-8", { fatal: true }).decode(clean).replace(BOM, "")
   } catch {
     // Legacy Baidu skins store INI text as GBK.
   }

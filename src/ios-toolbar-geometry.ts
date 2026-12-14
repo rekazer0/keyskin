@@ -8,7 +8,7 @@ import { resolvePanelConfig } from "./keyboard.ts"
 import { parseXmlPlist } from "./xml-plist.ts"
 import { previewItems, type Rect } from "./preview-items.ts"
 import { pngSize } from "./png-size.ts"
-import { cropImage, decodePng, encodePng, MAX_PIXELS, nineSliceImage, resizeImage, type RgbaImage } from "./png-codec.ts"
+import { compositeImage, cropImage, decodePng, encodePng, MAX_PIXELS, nineSliceImage, resizeImage, type RgbaImage } from "./png-codec.ts"
 
 /** iOS toolbar sizes are @3x pixels, independent of the keyboard's layout width. */
 export function iosToolbarScale(width: number, devicePointWidth: number | undefined): number {
@@ -110,23 +110,63 @@ export function adaptIosToolbarGeometry(files: Map<string, Uint8Array>, source: 
         files.set(`${root}res/${name}.til`, strToU8(`[GLOBAL]\nUSE_ALPHA=1\nTILE_NUM=1\n\n[IMG1]\nSOURCE_RECT=0,0,${width},${height}\n`))
         return `${name},1`
       }
+      const hasTransparency = (img: RgbaImage) => {
+        for (let i = 3; i < img.data.length; i += 4) if (img.data[i] < 255) return true
+        return false
+      }
+      const hasVisiblePixel = (img: RgbaImage) => {
+        for (let i = 3; i < img.data.length; i += 4) if (img.data[i] > 0) return true
+        return false
+      }
+      const hasColor = entries.some(({ key, value }) => value && /^(?:NM|HL|BORDER)_COLOR$/.test(key))
+      let underlay: RgbaImage | null | undefined
+      const panelUnderlay = () => {
+        if (underlay !== undefined) return underlay ?? undefined
+        // iOS paints the panel underneath the idle candidate bar. Android needs that top strip as its own image.
+        const panel = resolvePanelConfig(gen, gen, css)
+        const fullHeight = Math.round(panel.height) + height
+        const background = width * fullHeight <= MAX_PIXELS ? image(panel.normalImage, [width, fullHeight]) : undefined
+        const strip = background ? cropImage(background, 0, 0, width, height) : undefined
+        underlay = strip && hasVisiblePixel(strip) ? strip : null
+        return underlay ?? undefined
+      }
       let hasImage = false
+      let updatedBack = false
       // Only materialise existing artwork when adapting a whole-panel background, not authored separate bars.
       const bake = joined.size > 0
+      const composited = new Map<string, string>()
       for (const entry of entries.filter(({ key }) => key === "NM_IMG" || key === "HL_IMG")) {
         const output = image(entry.value, bake ? [width, height] : undefined)
         if (!output) continue
         hasImage = true
-        if (bake) entry.value = saveImage(output, entry.key)
+        if (bake) {
+          entry.value = saveImage(output, entry.key)
+          updatedBack = true
+        } else if (source === "bdi" && !hasColor && hasTransparency(output)) {
+          // A transparent iOS CAND image (e.g. a top divider line) lets the panel show through on iOS,
+          // whereas Android paints CAND without the panel underneath.
+          const strip = panelUnderlay()
+          const sized = strip && image(entry.value, [width, height])
+          if (strip && sized) {
+            const cached = composited.get(entry.value)
+            const value = cached ?? saveImage(compositeImage(strip, sized), entry.key)
+            composited.set(entry.value, value)
+            entry.value = value
+            updatedBack = true
+          }
+        }
       }
-      if (bake && hasImage) cand.set("CAND", "BACK_STYLE", appendStyle(css, entries))
-      if (source === "bdi" && !hasImage && !entries.some(({ key, value }) => value && /^(?:NM|HL|BORDER)_COLOR$/.test(key))) {
-        // iOS paints the panel underneath the idle candidate bar. Android needs that top strip as its own image.
-        const panel = resolvePanelConfig(gen, gen, css)
-        const fullHeight = Math.round(panel.height) + height
-        const background = width * fullHeight <= MAX_PIXELS && image(panel.normalImage, [width, fullHeight])
-        if (background) {
-          const value = saveImage(cropImage(background, 0, 0, width, height), "NM_IMG")
+      if (updatedBack && hasImage) {
+        cand.set("CAND", "BACK_STYLE", appendStyle(css, entries))
+        if (!nativeGeometry) {
+          files.set(candPath, strToU8(cand.toString()))
+          files.set(cssPath, strToU8(css.toString()))
+        }
+      }
+      if (source === "bdi" && !hasImage && !hasColor) {
+        const strip = panelUnderlay()
+        if (strip) {
+          const value = saveImage(strip, "NM_IMG")
           const retained = entries.filter(({ key }) => key !== "NM_IMG" && key !== "HL_IMG")
           cand.set("CAND", "BACK_STYLE", appendStyle(css, [...retained, { key: "NM_IMG", value }]))
           if (!nativeGeometry) {
@@ -141,7 +181,8 @@ export function adaptIosToolbarGeometry(files: Map<string, Uint8Array>, source: 
     const menu = source === "bdi" && plist && parseXmlPlist(plist)
     const functionHeights = Array.isArray(menu) ? menu.flatMap((value) => {
       if (!value || typeof value !== "object" || Array.isArray(value) || (value.Position !== "toolbar" && value.Position !== "left" && value.Position !== "right")) return []
-      const name = (value.Images as { Normal?: { Normal?: string } } | undefined)?.Normal?.Normal
+      const rawName = (value.Images as { Normal?: { Normal?: string } } | undefined)?.Normal?.Normal
+      const name = rawName?.trim().replace(/^\/+/, "")
       if (!name) return []
       const path = [name, `${name}_iphone@3x.png`, `${name}.png`].map((name) => `${root}res/logo/${name}`).find((path) => files.has(path))
       const bytes = path && files.get(path)

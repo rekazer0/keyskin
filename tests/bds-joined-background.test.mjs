@@ -99,3 +99,47 @@ for (const native of [false, true]) test(`BDI → BDS restores the shared panel 
   }
   assert.deepEqual(source.toBytes(), before)
 })
+
+test('BDI → BDS composites a transparent candidate overlay onto the shared panel top strip', async () => {
+  const source = nativeToolbarFixture()
+  for (const [theme, gray, line] of [['light', 209, 184], ['dark', 50, 26]]) {
+    const root = `${theme}/skin/`
+    const panelData = Uint8Array.from({ length: 4 * 8 * 4 }, (_, i) => i % 4 === 3 ? 255 : gray)
+    // A 1px divider line at row 0 over an otherwise transparent candidate bar, as iOS skins often author.
+    const candData = new Uint8Array(4 * 4 * 4)
+    for (let x = 0; x < 4; x++) candData.set([line, line, line, 255], x * 4)
+    source.setBytes(`${root}res/panel.png`, encodePng({ width: 4, height: 8, data: panelData }))
+    source.setText(`${root}res/panel.til`, '[GLOBAL]\nTILE_NUM=1\n[IMG1]\nSOURCE_RECT=0,0,4,8\n')
+    source.setBytes(`${root}res/divider.png`, encodePng({ width: 4, height: 4, data: candData }))
+    source.setText(`${root}res/divider.til`, '[GLOBAL]\nTILE_NUM=1\n[IMG1]\nSOURCE_RECT=0,0,4,4\n')
+    source.setText(`${root}res/default.css`, source.getText(`${root}res/default.css`) + '[STYLE5]\nNM_IMG=panel,1\n[STYLE6]\nNM_IMG=divider,1\nHL_IMG=divider,1\n')
+    for (const orientation of ['port', 'land']) {
+      const dir = `${root}${orientation}/`
+      source.setText(`${dir}gen.ini`, `[PANEL]\nSIZE=1080,570\nBACK_STYLE=5\n[CAND]\nLAYOUT_NAME=cand1\nVIEW_RECT=0,0,1080,120\n[LOGO]\nLAYOUT_NAME=logo\n`)
+      source.setText(`${dir}cand1.cnd`, '[CAND]\nBACK_STYLE=6\n')
+    }
+  }
+  const before = source.toBytes()
+  const bytes = await completeBdsBytes(await source.toBytesAsync('bds'), () => assert.fail('no atlas consolidation needed'))
+  const target = SkinArchive.open(bytes, 'bds')
+  for (const [theme, gray, line] of [['light', 209, 184], ['dark', 50, 26]]) {
+    const root = `${theme}/skin/`
+    const styles = IniDocument.parse(target.getText(`${root}res/default.css`))
+    for (const orientation of ['port', 'land']) {
+      const dir = `${root}${orientation}/`
+      const cand = IniDocument.parse(target.getText(`${dir}cand1.cnd`))
+      const style = `STYLE${cand.get('CAND', 'BACK_STYLE')}`
+      const nm = styles.get(style, 'NM_IMG')
+      assert.equal(styles.get(style, 'HL_IMG'), nm, 'identical NM_IMG/HL_IMG reuse one baked PNG')
+      const [name] = nm.split(',')
+      const bar = decodePng(target.getBytes(`${root}res/${name}.png`))
+      assert.equal(bar.width, 1080)
+      for (let i = 3; i < bar.data.length; i += 4) assert.equal(bar.data[i], 255, 'no transparent pixels remain')
+      const topPixel = [...bar.data.slice(0, 4)]
+      const bodyPixel = [...bar.data.slice(((bar.height - 1) * bar.width) * 4, ((bar.height - 1) * bar.width + 1) * 4)]
+      assert.deepEqual(topPixel, [line, line, line, 255], 'top divider line is preserved')
+      assert.deepEqual(bodyPixel, [gray, gray, gray, 255], 'transparent body is filled from the panel underlay')
+    }
+  }
+  assert.deepEqual(source.toBytes(), before)
+})

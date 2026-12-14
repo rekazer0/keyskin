@@ -100,7 +100,7 @@ function packageInfo(files: Map<string, SkinFile>, formatHint?: ExportFormat): P
   const rootInfo = infoPath && fileBytes(files.get(infoPath))
   // Some BDS packages retain a second tree under skin/. Android uses the root layout.
   if (bdsLayout && (formatHint === "bds" || !formatHint && rootInfo &&
-    /^SupportPlatform[ \t]*=[ \t]*A[ \t]*\r?$/mi.test(strFromU8(rootInfo)))) return { layout: bdsLayout }
+    /^SupportPlatform[ \t]*=[ \t]*A[ \t]*\r?$/mi.test(strFromU8(withoutTextNoise(rootInfo) ?? rootInfo)))) return { layout: bdsLayout }
   if (names.some((name) => /^skin\/(?:dark|light)\/skin\//.test(name))) return { layout: "bdi-dual" }
   if (names.some((name) => /^skin\/(?:land|port|res)\//.test(name))) return { layout: "bdi-single" }
   if (bdsLayout) return { layout: bdsLayout }
@@ -420,7 +420,7 @@ export class SkinArchive {
       : [["Info.txt", "light/skin/Info.txt", "dark/skin/Info.txt"], "", field]
     for (const path of paths) {
       const bytes = this.getBytes(path)
-      const name = bytes && IniDocument.parse(strFromU8(bytes)).get(section, key)?.trim()
+      const name = bytes && IniDocument.parse(strFromU8(withoutTextNoise(bytes) ?? bytes)).get(section, key)?.trim()
       if (name) return name
     }
   }
@@ -428,7 +428,7 @@ export class SkinArchive {
   getText(path: string): string {
     const bytes = this.getBytes(path)
     if (!bytes) throw new Error(`文件不存在：${path}`)
-    return strFromU8(bytes)
+    return strFromU8(withoutTextNoise(bytes) ?? bytes)
   }
 
   readIni(path: string, text = this.getText(path)): IniDocument {
