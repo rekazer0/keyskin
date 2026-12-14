@@ -69,7 +69,11 @@ try {
         const file = await pending
         const exported = SkinArchive.open(readFileSync(await file.path()), 'bds')
         assert.match(exported.getText('Info.txt'), /ExportBeforeOpen=kept/, 'the export contains the current edits')
-      } else await share.getByRole('button', { name: '关闭', exact: true }).click()
+        await page.waitForFunction(() => document.querySelector('#file-operation-dialog').dataset.outcome === 'success')
+        await share.locator('#file-operation-close').click()
+        await page.locator('#file-operation-dialog').waitFor({ state: 'hidden' })
+      }
+      await share.getByRole('button', { name: '关闭', exact: true }).click()
       await share.waitFor({ state: 'hidden' })
     }
 

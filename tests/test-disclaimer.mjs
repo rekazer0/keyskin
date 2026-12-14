@@ -32,10 +32,10 @@ try {
       await page.waitForSelector('.template-card', { state: 'attached' })
       assert.equal(await dialog.count(), 0, 'the disclaimer is not shown again')
 
-      const navigation = mobile ? '#mobile-navigation' : '#workspace-navigation'
+      const navigation = mobile ? '.mobile-home-header' : '#workspace-navigation'
       await page.locator(`${navigation} [data-settings-entry="settings"]`).click()
       const section = page.getByRole('region', { name: '免责声明' })
-      if (mobile) await page.getByRole('button', { name: /^版本/ }).click()
+      if (mobile) await page.getByRole('button', { name: /^关于键设/ }).click()
       else await page.getByRole('tab', { name: '关于', exact: true }).click()
       await section.waitFor()
       assert.equal((await section.locator('p').allTextContents()).join('\n\n'), copy, 'About shows the same text')

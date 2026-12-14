@@ -28,8 +28,8 @@ try {
     await dismissStartupDisclaimer(page)
     await page.locator("#browser-open").setInputFiles({ name: "资源.bds", mimeType: "application/octet-stream", buffer: bytes })
     if (mobile) {
-      await page.locator("#mobile-back").tap()
-      await page.locator('#mobile-navigation [data-mobile-nav="resources"]').tap()
+      await page.locator("#mobile-more").tap()
+      await page.locator('#mobile-workbench [data-workbench-page="resources"]').tap()
     } else await page.locator('[data-workspace-page="resources"]').click()
     const paths = () => page.locator("#resource-gallery .ui-image-card").evaluateAll(cards => cards.map(card => card.dataset.path))
     const category = page.locator("#mobile-resource-category")

@@ -26,7 +26,8 @@ async function checkMobileGrid(browser) {
       await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
       await dismissStartupDisclaimer(page)
       await page.locator("#browser-open").setInputFiles({ name: "large.bds", mimeType: "application/octet-stream", buffer: fixture })
-      await page.locator('#mobile-navigation [data-mobile-page="resources"]').tap()
+      await page.locator('#mobile-more').tap()
+      await page.locator('[data-workbench-page="resources"]').tap()
       const gallery = page.locator("#resource-gallery")
       const at = position => gallery.locator(`[aria-posinset="${position}"]`)
       async function checkPair(position) {
@@ -86,7 +87,7 @@ try {
         window.reads = 0
         const getText = appState.archive.getText.bind(appState.archive)
         appState.archive.getText = path => { if (path.endsWith("default.css")) window.reads++; return getText(path) }
-        const { visualResolver } = await import("/src/app/bda-documents.ts")
+        const { visualResolver } = await import("/src/app/document-context.ts")
         const resolver = visualResolver()
         const imagePath = resolver.imagePath.bind(resolver)
         window.imageChecks = 0

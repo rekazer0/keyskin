@@ -162,7 +162,12 @@ try {
   await button.click()
   await page.waitForFunction(() => window.savedBytes > 0 && !document.querySelector('#open').disabled)
   assert.equal(await page.locator('#event-log').textContent(), '保存完成')
-  assert.equal(await share.isVisible(), false, 'single click saves and returns to editing')
+  assert.equal(await share.isVisible(), true, 'save feedback stays inside the export dialog')
+  assert.equal(await page.locator('#file-operation-dialog').getAttribute('data-outcome'), 'success')
+  await page.locator('#file-operation-close').click()
+  await page.locator('#file-operation-dialog').waitFor({ state: 'hidden' })
+  await page.keyboard.press('Escape')
+  await share.waitFor({ state: 'hidden' })
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)

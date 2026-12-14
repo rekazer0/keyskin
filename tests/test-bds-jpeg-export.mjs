@@ -56,7 +56,12 @@ try {
   if (await Promise.race([settled.then(() => false), prompt.waitFor().then(() => true)])) await prompt.click()
   await settled
   assert.equal(await page.locator('#event-log').textContent(), '另存为完成')
-  assert.equal(await share.isVisible(), false)
+  assert.equal(await share.isVisible(), true)
+  assert.equal(await operation.getAttribute('data-outcome'), 'success')
+  await operation.locator('#file-operation-close').click()
+  await operation.waitFor({ state: 'hidden' })
+  await share.getByRole('button', { name: '关闭', exact: true }).click()
+  await share.waitFor({ state: 'hidden' })
 
   const archive = SkinArchive.open(Uint8Array.from(await page.evaluate(() => window.exported)), 'bdi')
   const read = path => IniDocument.parse(archive.getText(`light/skin/${path}`))

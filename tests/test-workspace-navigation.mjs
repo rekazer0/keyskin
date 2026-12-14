@@ -169,12 +169,36 @@ try {
     assert.equal(geometry.width, 80)
     assert.equal(geometry.left, geometry.width)
     assert.ok(geometry.bottom <= geometry.height && !geometry.overflow, JSON.stringify(geometry))
+    for (const height of [900, 860, 840, 720, 620, 560]) {
+      await page.setViewportSize({ width: 1440, height })
+      const alignment = await nav.evaluate(node => {
+        const brand = node.querySelector(".ui-workspace-navigation-brand > img").getBoundingClientRect()
+        const pages = node.querySelector(".ui-workspace-navigation-pages")
+        const pageButton = pages.querySelector("button:not([hidden])").getBoundingClientRect()
+        const actionButton = node.querySelector(".ui-workspace-navigation-actions > button").getBoundingClientRect()
+        const center = rect => rect.left + rect.width / 2
+        return {
+          scrollbarWidth: getComputedStyle(pages).scrollbarWidth,
+          gutter: pages.offsetWidth - pages.clientWidth,
+          horizontalOverflow: pages.scrollWidth > pages.clientWidth,
+          verticalOverflow: pages.scrollHeight > pages.clientHeight,
+          brandShift: Math.abs(center(pageButton) - center(brand)),
+          actionShift: Math.abs(center(pageButton) - center(actionButton)),
+        }
+      })
+      assert.equal(alignment.scrollbarWidth, "none", `height ${height}: ${JSON.stringify(alignment)}`)
+      assert.equal(alignment.gutter, 0, `height ${height}: ${JSON.stringify(alignment)}`)
+      assert.equal(alignment.horizontalOverflow, false, `height ${height}: ${JSON.stringify(alignment)}`)
+      assert.ok(alignment.brandShift <= 0.5 && alignment.actionShift <= 0.5, `height ${height}: ${JSON.stringify(alignment)}`)
+      if (height >= 720) assert.equal(alignment.verticalOverflow, false, `height ${height}: gap should compress before scrolling`)
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
     await page.screenshot({ path: `.ui-current/workspace-navigation-${colorScheme}.png` })
     assert.deepEqual(await page.evaluate(async () => [...(await import("/src/app/state.ts")).appState.archive.changed]), initialChanges, "navigation does not change skin files")
     for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
       await page.setViewportSize(viewport)
       assert.equal(await nav.isVisible(), false)
-      if (viewport.width === 390) await page.locator("#mobile-navigation").waitFor({ state: "visible" })
+      assert.equal(await page.locator("#mobile-navigation").count(), 0)
       assert.equal(await page.locator(".titlebar").evaluate(node => node.getBoundingClientRect().left), 0)
 
     }

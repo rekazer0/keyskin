@@ -47,7 +47,7 @@ try {
     await page.keyboard.press('Escape')
     await page.locator('#settings-workspace').waitFor({ state: 'hidden' })
     assert.equal(await fileEntry.getAttribute("aria-current"), "page")
-    assert.equal(await form.locator(".project-template-card").count(), 8)
+    assert.equal(await form.locator(".project-template-card").count(), 10)
     assert.equal(await page.locator("#new-project-dialog").isVisible(), false)
 
     // 方向键只浏览，单击模板直接新建；名称与保存位置留到首次保存。

@@ -33,7 +33,8 @@ try {
         await page.locator("#browser-open").setInputFiles({ name: "replacement.bds", mimeType: "application/octet-stream", buffer: skin })
         if (mobile) {
           await page.getByRole("button", { name: "开始编辑", exact: true }).tap()
-          await page.locator('#mobile-navigation [data-mobile-page="resources"]').tap()
+          await page.locator("#mobile-more").tap()
+          await page.locator('#mobile-workbench [data-workbench-page="resources"]').tap()
         } else {
           await page.getByRole("button", { name: "编辑模式", exact: true }).click()
           await page.locator('[data-workspace-page="resources"]').click()

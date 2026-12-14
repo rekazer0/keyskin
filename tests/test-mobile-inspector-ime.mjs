@@ -16,7 +16,10 @@ try {
     await openEditorTemplate(page, "official-android-bds")
     const inspector = page.locator("main > .source")
     const handle = page.locator("#mobile-inspector-resize")
-    if (portrait) await handle.press("Home")
+    if (portrait) {
+      await page.locator("#mobile-project-next").click()
+      await handle.press("Home")
+    }
     const resting = await inspector.boundingBox()
     const check = async () => {
       const field = page.locator('#quick-inspector .ui-field input:is([type="text"], [type="number"]):enabled:visible').last()

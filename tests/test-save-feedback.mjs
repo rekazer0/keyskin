@@ -59,17 +59,66 @@ try {
   assert.equal(await page.locator("#file-operation-detail").textContent(), "正在写入文件…")
   assert.ok(await page.evaluate(() => window.writtenSize > 0))
   await page.evaluate(() => window.finishWrite())
-  await share.waitFor({ state: "hidden" })
-  assert.equal(await dialog.isVisible(), false)
+  await page.waitForFunction(() => document.querySelector("#file-operation-dialog").dataset.outcome === "success")
+  assert.equal(await share.isVisible(), true, "save completion stays inside the share/export dialog")
+  assert.equal(await dialog.isVisible(), true, "save completion shows inline feedback")
+  assert.equal(await page.locator("#file-operation-title").textContent(), "保存完成")
+  assert.match(await page.locator("#file-operation-result").textContent(), /保存反馈\.bds/)
+  assert.equal(await close.textContent(), "完成")
+  await page.waitForFunction(() => document.querySelector("#file-operation-progress").value === 100)
   assert.equal(await page.locator("#event-log").textContent(), "保存完成")
   assert.equal(await page.locator("#document-name").textContent(), "保存反馈.bds", "use the name actually chosen in the save picker")
-  await page.locator("#workspace-export").click()
+  await close.click()
+  await dialog.waitFor({ state: "hidden" })
+  assert.equal(await share.isVisible(), true, "dismissing save result returns to the share/export dialog")
   await log.locator("summary").click()
   const savedLog = (await log.locator("[role=log] > div").allTextContents()).join("\n")
   assert.match(savedLog, /T\d{2}:\d{2}:\d{2}\.\d{3}Z \[INFO\] 开始保存/)
   assert.match(savedLog, /格式：BDS → BDS/)
   assert.match(savedLog, /最终皮肤包：\d+ bytes/)
   assert.match(savedLog, /正在提交（close）[\s\S]*浏览器已确认写入[\s\S]*保存完成 · \d+ ms/)
+
+  // Verify Save As success and failure feedback inside the same export dialog.
+  await page.evaluate(() => {
+    window.showSaveFilePicker = async () => ({
+      name: "另存反馈.bds",
+      createWritable: async () => ({
+        write: async () => {},
+        close: async () => {},
+      }),
+    })
+  })
+  await share.locator("#share-export").click()
+  await page.waitForFunction(() => document.querySelector("#file-operation-dialog").dataset.outcome === "success")
+  assert.equal(await share.isVisible(), true)
+  assert.equal(await dialog.isVisible(), true)
+  assert.equal(await page.locator("#file-operation-title").textContent(), "另存为完成")
+  assert.match(await page.locator("#file-operation-result").textContent(), /另存反馈\.bds/)
+  assert.equal(await close.textContent(), "完成")
+  await close.click()
+  await dialog.waitFor({ state: "hidden" })
+
+  for (const [buttonSelector, actionLabel] of [["#save", "保存"], ["#share-export", "另存为"]]) {
+    await page.evaluate(() => {
+      window.showSaveFilePicker = async () => ({
+        name: "失败.bds",
+        createWritable: async () => ({
+          write: async () => {},
+          close: async () => { throw new Error("写入权限不足") },
+        }),
+      })
+    })
+    await share.locator(buttonSelector).click()
+    await page.waitForFunction(() => document.querySelector("#file-operation-dialog").dataset.outcome === "error")
+    assert.equal(await share.isVisible(), true, `${actionLabel} failure stays inside the export dialog`)
+    assert.equal(await dialog.isVisible(), true, `${actionLabel} failure shows inline feedback`)
+    assert.equal(await page.locator("#file-operation-title").textContent(), `${actionLabel}未完成`)
+    assert.match(await page.locator("#file-operation-result").textContent(), /写入权限不足/)
+    assert.equal(await close.textContent(), "关闭", "error button resets from 完成 back to 关闭")
+    assert.equal(await log.evaluate(el => el.open), true, `${actionLabel} failure expands the log`)
+    await close.click()
+    await dialog.waitFor({ state: "hidden" })
+  }
   await page.keyboard.press("Escape")
   await share.waitFor({ state: "hidden" })
 
@@ -108,13 +157,13 @@ try {
     assert.match(await page.locator("#event-log").textContent(), outcome === "cancel" ? /已取消/ : /磁盘已满/)
   }
 
-  for (const action of ["保存", "导出", "导出日志", "下载文件", "下载图片", "下载按键音效"]) {
+  for (const action of ["保存", "另存为", "导出", "导出日志", "下载文件", "下载图片", "下载按键音效"]) {
     for (const progress of [false, true]) {
       await page.evaluate(async ({ action, progress }) => {
         const { runFileOperation, showFileOperationProgress } = await import("/src/app/file-operations.ts")
         await runFileOperation(action, () => { if (progress) showFileOperationProgress(); return true })
       }, { action, progress })
-      if (action === "导出") {
+      if (["保存", "另存为", "导出"].includes(action)) {
         assert.equal(await dialog.isVisible(), true, `${action} keeps its completion dialog`)
         assert.equal(await page.locator("#file-operation-title").textContent(), `${action}完成`)
         await page.waitForFunction(() => document.querySelector("#file-operation-progress").value === 100)
@@ -125,7 +174,7 @@ try {
       assert.equal(await page.locator("#event-log").textContent(), `${action}完成`, `${action} with progress=${progress}`)
     }
   }
-  console.log("PASS: save closes after confirmed writes and keeps its log; export, cancellation and failure retain their feedback")
+  console.log("PASS: save, Save As and export retain inline success/failure feedback and logs")
 } finally {
   await browser?.close()
   await server.close()

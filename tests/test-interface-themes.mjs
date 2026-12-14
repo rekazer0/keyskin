@@ -136,7 +136,8 @@ try {
     assert.deepEqual(await layout(editorSelectors), defaultEditor)
   }
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.locator('#mobile-navigation [data-settings-entry="settings"]').click()
+  await page.locator('#mobile-more').click()
+  await page.locator('[data-workbench-page="settings"]').click()
   await page.locator('#settings-workspace:not([hidden])').waitFor()
   await page.getByRole('button', { name: '更多外观设置', exact: true }).click()
   assert.equal(await themeList.evaluate(list => list.scrollWidth > list.clientWidth && list.getBoundingClientRect().right <= document.documentElement.clientWidth), true, 'only the carousel scrolls horizontally on mobile')

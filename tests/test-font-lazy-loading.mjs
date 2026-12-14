@@ -57,7 +57,8 @@ try {
         assert.ok(before.loads <= 1, `opening the keyboard loaded ${before.loads} faces for ${rows} fonts`)
         if (mobile) {
           await page.locator(".mobile-preview-return").click()
-          await page.locator('#mobile-navigation [data-mobile-page="resources"]').click()
+          await page.locator("#mobile-more").click()
+          await page.locator('#mobile-workbench [data-workbench-page="resources"]').click()
           await page.locator('[data-mobile-resource-choice="catalog:font"]').click()
         } else {
           await page.getByRole("button", { name: "编辑模式", exact: true }).click()

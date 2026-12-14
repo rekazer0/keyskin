@@ -20,8 +20,9 @@ try {
     const button = page.locator('#resource-rename')
     const cardPath = '.ui-image-card[data-path="light/skin/res/btn.png"]'
     if (width < 760) {
-      await page.locator('#mobile-navigation [data-mobile-page="resources"]').click()
-      await page.locator('#mobile-resource-category').selectOption('image')
+      await page.locator("#mobile-more").click()
+      await page.locator('#mobile-workbench [data-workbench-page="resources"]').click()
+      await page.locator('[data-mobile-resource-choice="image"]').click()
       await page.locator(cardPath).dblclick()
     } else {
       const selectMode = value => page.evaluate(async value => {

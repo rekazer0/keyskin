@@ -215,7 +215,7 @@ check = async (name, run) => (!only || only.test(name) ? runCheck(name, run) : u
 
 await check("welcome: one recent section, templates, no document controls", () => withPage(async (page) => {
   assert.equal(await page.locator(".welcome-aside").count(), 0, "duplicate recent column removed")
-  assert.equal(await page.locator(".project-chooser-body .template-card").count(), 8)
+  assert.equal(await page.locator(".project-chooser-body .template-card").count(), 10)
   await page.waitForFunction(() => document.querySelectorAll(".project-chooser-body .template-preview img, .project-chooser-body .template-preview canvas").length >= 3, null, { timeout: 30000 })
   for (const selector of ["#desktop-undo", ".mode-control", "#recent-clear"]) {
     assert.equal(await page.locator(selector).isVisible(), false, `${selector} hidden without a skin`)
@@ -231,7 +231,7 @@ await check("welcome: one recent section, templates, no document controls", () =
 /* ------------------------------------------------------------------------------------------------
  * 2 · Every built-in template opens and renders in both modes
  * ---------------------------------------------------------------------------------------------- */
-for (const template of ["default-android", "official-android-bds", "xiaomi-unified-rounded-blur", "oppo-dual-color", "iqoo-rounded-black", "huawei-swipe-symbols-1080", "oppo-swipe-down", "palm-harmony"]) {
+for (const template of ["default-android", "official-android-bds", "xiaomi-unified-rounded-blur", "oppo-dual-color", "iqoo-rounded-black", "huawei-swipe-symbols-1080", "oppo-swipe-down", "palm-harmony", "celadon-dew", "strawberry-puff-dream"]) {
   await check(`template ${template}: opens, previews and edits`, () => withPage(async (page) => {
     await openTemplate(page, template)
     assert.match(await page.locator("#document-name").textContent(), /\.(bds|bda|sxi)$/)
@@ -631,7 +631,21 @@ await check("tools: panel copy and iOS 26 adaptation", () => withPage(async (pag
   assert.match(await page.locator("#event-log").textContent(), /复制面板完成/)
   assert.ok(await page.evaluate((path) => [...document.querySelectorAll("[data-path]")].some((row) => row.dataset.path === path), target), "copied layout listed")
   await page.locator('[data-workspace-page="overview"]').click()
-  assert.equal(await page.locator("#replace-layout-image").count(), 0)
+  // Replace keyboard style with an uploaded PNG, then undo it.
+  await openFileMenu(page)
+  await page.locator("#replace-layout-image").click()
+  const replace = page.locator("#layout-image-dialog")
+  await replace.waitFor({ state: "visible" })
+  assert.equal(await replace.locator("header button").count(), 1, "the header has only the shared close button")
+  await page.locator("#layout-image-open").setInputFiles({ name: "style.png", mimeType: "image/png", buffer: pngBytes(120, 60) })
+  await page.waitForFunction(() => !document.querySelector("#layout-image-apply").disabled)
+  for (const target of ["key-normal", "candidate", "panel"]) {
+    await replace.locator(`label:has(input[value="${target}"])`).click()
+    assert.equal(await replace.locator(`input[value="${target}"]`).isChecked(), true)
+  }
+  await page.locator("#layout-image-apply").click()
+  await replace.waitFor({ state: "hidden" })
+  await page.locator("#desktop-undo").click()
   // iOS 26 adaptation.
   await openFileMenu(page)
   // 可撤销，不再确认：点了就适配。

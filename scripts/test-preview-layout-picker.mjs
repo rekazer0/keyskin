@@ -145,7 +145,7 @@ try {
   }
   await page.setViewportSize({ width: 390, height: 844 })
   assert.equal(await layouts.isVisible(), false, "mobile still uses the project drawer")
-  await page.locator('#mobile-navigation [data-mobile-page="edit"]').tap()
+  assert.equal(await page.locator("#mobile-navigation").count(), 0)
   await toolbar.waitFor()
   const previewModeTrigger = toolbar.locator("#preview-mode-trigger")
   const previewModeMenu = toolbar.getByRole("menu", { name: "预览模式", exact: true })

@@ -57,8 +57,13 @@ try {
   const download = await pending
   assert.equal(download.suggestedFilename(), 'backgrounds.bdi')
   const exported = SkinArchive.open(readFileSync(await download.path()), 'bdi')
+  await page.waitForFunction(() => document.querySelector('#file-operation-dialog').dataset.outcome === 'success')
+  assert.equal(await page.locator('#share-dialog').isVisible(), true)
+  assert.equal(await page.locator('#file-operation-dialog').isVisible(), true)
+  await page.locator('#file-operation-close').click()
+  await page.locator('#file-operation-dialog').waitFor({ state: 'hidden' })
+  await page.locator('#share-dialog').getByRole('button', { name: '关闭', exact: true }).click()
   await page.locator('#share-dialog').waitFor({ state: 'hidden' })
-  assert.equal(await page.locator('#file-operation-dialog').isVisible(), false)
   assert.deepEqual(await page.evaluate(() => window.exportDialogTitles), [], 'export completes without an adjustment dialog, including text-logo warnings')
   for (const theme of ['light', 'dark']) for (const orientation of ['port', 'land']) {
     const path = `${theme}/skin/${orientation}/`

@@ -73,7 +73,7 @@ try {
       "app/sxi-animation-inspector", "app/ssf-animation-picker", "bda-animation-editor",
       "app/animation-drop", "app/legacy-animation-files", "app/canvas-layer-picker", "app/layout-overview",
       "app/style-reference-editor", "app/gesture-recording", "app/atlas-draft", "app/sound-library",
-      "app/resource-image-preview", "app/layout-image-replace", "psd-design", "psd-skin-import", "psd-skin-metadata", "slice-picker-canvas",
+      "app/resource-image-preview", "app/layout-image-replace", "app/layout-image-dialog", "psd-design", "psd-skin-import", "psd-skin-metadata", "slice-picker-canvas",
       "app/exploded-preview", "app/opening-animation", "app/canvas-layers", "app/tile-editing",
       "app/tile-editing-wiring", "app/resource-inspector", "app/resource-wiring", "app/resource-page",
       "app/resource-gallery", "app/style-picker", "app/image-pickers", "app/font-picker", "app/skin-fonts",

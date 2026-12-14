@@ -54,6 +54,14 @@ try {
       await files.getByRole("option", { name: /click.wav/ }).press("ArrowDown")
       assert.equal(await files.getByRole("option", { name: /soft.wav/ }).getAttribute("aria-selected"), "true")
       if (format === "bdi") await page.screenshot({ path: `.ui-current/resource-audio-${colorScheme}.png` })
+      await page.locator('[data-resource-catalog="font"]').click()
+      assert.equal(await page.locator("#resource-gallery").isVisible(), false, "音效切换到字体后隐藏音效列表")
+      assert.equal(await page.locator("#resource-gallery").getAttribute("data-kind"), null)
+      assert.equal(await page.locator("#resource-catalog").isVisible(), true)
+      await page.locator('[data-resource-page="sound"]').click()
+      await files.getByRole("option", { name: /click.wav/ }).waitFor()
+      await page.locator('[data-resource-catalog="all"]').click()
+      assert.equal(await page.locator("#resource-gallery").isVisible(), false, "音效切换到全部资源后隐藏音效列表")
 
       await page.getByRole("button", { name: /^音效样式/ }).click()
       const cards = page.locator('#resource-gallery [role="option"]')
@@ -142,8 +150,8 @@ try {
     await page.locator(".workspace #resource-list-view").waitFor()
     await page.locator('[data-workspace-page="overview"]').click()
     await page.setViewportSize({ width: format === "bds" ? 320 : 390, height: 844 })
-    await page.locator("#mobile-back").click()
-    await page.locator('#mobile-navigation [data-mobile-nav="resources"]').click()
+    await page.locator("#mobile-more").click()
+    await page.locator('#mobile-workbench [data-workbench-page="resources"]').click()
     const mobileCategory = page.getByRole("combobox", { name: "资源分类" })
     const toggle = page.getByRole("button", { name: "筛选和排序" })
     const filters = page.locator('.resource-filter-options select:visible')
@@ -178,6 +186,13 @@ try {
       if (format === "bds") await page.screenshot({ path: `.ui-current/resource-page-mobile-${colorScheme}.png` })
     }
     if (!await mobileCategory.isVisible()) await toggle.click()
+    if (!await mobileCategory.locator('option[value="sound"]').isDisabled()) {
+      await mobileCategory.selectOption("sound")
+      await page.locator('#resource-gallery[data-kind="sound"]').waitFor()
+      await mobileCategory.selectOption("catalog:font")
+      await page.locator('#resource-catalog[aria-label="字体"]').waitFor()
+      assert.equal(await page.locator("#resource-gallery").isVisible(), false, "移动端音效切换到字体后隐藏音效列表")
+    }
     await mobileCategory.selectOption("catalog:all")
     await page.locator('#resource-catalog[aria-label="全部资源"]').waitFor()
     await mobileCategory.selectOption("catalog:font")
@@ -239,7 +254,7 @@ try {
 
       await page.locator('[data-workspace-page="files"]').click()
       await page.setViewportSize({ width: 390, height: 844 })
-      await page.locator('#mobile-navigation [data-mobile-nav="edit"]').click()
+      await page.locator('#mobile-welcome-current').click()
       await page.locator("#mobile-canvas-options").click()
       const options = page.getByRole("group", { name: "外观", exact: true })
       await options.getByRole("button", { name: "深色" }).click()
