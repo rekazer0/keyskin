@@ -107,6 +107,9 @@ function packageInfo(files: Map<string, SkinFile>, formatHint?: ExportFormat): P
   return { layout: "legacy-ios" }
 }
 
+// 单主题的根元数据和显式主题副本各自保留路径，其余 light/skin/ 内容属于嵌套目录。
+const lightMetadata = /^light\/skin\/(?:Info\.txt|demo\.png)$/
+
 function canonicalPath(path: string, layout: PackageLayout, bdaRoots?: Map<BdaTheme, string>): string {
   if (layout === "ssf" || layout === "it" || layout === "itx") return path
   // Hand-made packages ship info.txt / INFO.TXT; the IME only reads Info.txt, so conversions must rename it.
@@ -131,6 +134,7 @@ function canonicalPath(path: string, layout: PackageLayout, bdaRoots?: Map<BdaTh
     for (const [theme, root] of bdaRoots ?? []) {
       if (root && path === `${root}/`) return `${theme}/skin/`
       if (root && path.startsWith(`${root}/`)) return `${theme}/skin/${path.slice(root.length + 1)}`
+      if (!root && lightMetadata.test(path)) return path
       if (!root && path !== "Info.txt" && path !== "demo.png") return `${theme}/skin/${path}`
     }
     return path
@@ -146,7 +150,7 @@ function canonicalPath(path: string, layout: PackageLayout, bdaRoots?: Map<BdaTh
   }
   if (layout === "bds-single") {
     // A source workspace keeps the original flat light paths and writes newly created dark files under dark/skin/.
-    if (path === "Info.txt" || path === "demo.png" || /^(?:(?:dark|light)\/)?skin\//.test(path)) return path
+    if (path === "Info.txt" || path === "demo.png" || lightMetadata.test(path) || /^(?:dark\/)?skin\//.test(path)) return path
     return `light/skin/${path}`
   }
   return path
@@ -245,7 +249,8 @@ export class SkinArchive {
     try {
       this.sourceZip = indexedZip ?? parseZip(this.sourceBytes)
     } catch {
-      this.sourceZip = undefined
+      // 只能通过本地头恢复时，另存必须重建目录。
+      this.sourceBytes = new Uint8Array()
     }
   }
 
@@ -377,14 +382,17 @@ export class SkinArchive {
   }
 
   canonicalSourcePath(path: string): string {
-    if (this.canonicalToRaw.get(path) === path) return path
-    const addedTheme = path.replace(/^(light|dark)\//, "$1/skin/")
-    if (this.canonicalToRaw.get(addedTheme) === path) return addedTheme
-    return canonicalPath(path, this.layout, this.bdaRoots)
+    return this.rawToCanonical.get(path) ?? canonicalPath(path, this.layout, this.bdaRoots)
+  }
+
+  private resolvePath(path: string): string {
+    // 删除根布局后，不允许相同拼写的原始路径接管规范路径。原始文件仍可用 getSourceBytes 读取。
+    if (path.startsWith("light/skin/") && (this.layout === "bds-single" || this.bdaRoots?.get("light") === "")) return path
+    return this.canonicalToRaw.has(path) ? path : this.rawToCanonical.get(path) ?? path
   }
 
   hasFile(path: string): boolean {
-    return this.files.has(this.canonicalToRaw.get(path) ?? path)
+    return this.canonicalToRaw.has(this.resolvePath(path))
   }
 
   isText(path: string): boolean {
@@ -401,7 +409,8 @@ export class SkinArchive {
   }
 
   getBytes(path: string): Uint8Array | undefined {
-    return fileBytes(this.files.get(this.canonicalToRaw.get(path) ?? path))
+    const raw = this.canonicalToRaw.get(this.resolvePath(path))
+    return raw === undefined ? undefined : fileBytes(this.files.get(raw))
   }
 
   /** A field the skin declares about itself: Info.txt `Name` / `Author`, or phoneTheme.ini `skin_name` / `skin_author` for Sogou. */
@@ -435,21 +444,12 @@ export class SkinArchive {
   }
 
   setBytes(path: string, bytes: Uint8Array): void {
-    let target = path
-    let raw = this.canonicalToRaw.get(path)
-    if (raw === undefined) {
-      const existingCanonical = this.rawToCanonical.get(path)
-      if (existingCanonical !== undefined) {
-        target = existingCanonical
-        raw = path
-      } else {
-        raw = rawPath(path, this.layout, this.bdaRoots, this.sxiNested)
-        const owner = this.rawToCanonical.get(raw)
-        if (owner !== undefined && owner !== target) {
-          if (!this.rawToCanonical.has(target)) raw = target
-          else throw new Error(`路径映射冲突：${path}`)
-        }
-      }
+    const target = this.resolvePath(path)
+    let raw = this.sourcePath(target)
+    const owner = this.rawToCanonical.get(raw)
+    if (owner !== undefined && owner !== target) {
+      if (this.files.has(target)) throw new Error(`路径映射冲突：${path}`)
+      raw = target
     }
     const current = fileBytes(this.files.get(raw))
     if (current && sameBytes(current, bytes)) {
@@ -484,14 +484,9 @@ export class SkinArchive {
   }
 
   delete(path: string): void {
-    let target = path
-    let raw = this.canonicalToRaw.get(path)
-    if (!raw) {
-      const existingCanonical = this.rawToCanonical.get(path)
-      if (!existingCanonical) return
-      target = existingCanonical
-      raw = path
-    }
+    const target = this.resolvePath(path)
+    const raw = this.canonicalToRaw.get(target)
+    if (raw === undefined) return
     this.files.delete(raw)
     this.revision++
     this.canonicalToRaw.delete(target)
@@ -603,6 +598,8 @@ export class SkinArchive {
 
     for (const path of this.names()) {
       if (path.endsWith("/")) continue
+      // 单主题 BDI 只有一份元数据，根文件优先，缺失时再采用主题副本。
+      if (single && format === "bdi" && lightMetadata.test(path) && this.hasFile(path.slice("light/skin/".length))) continue
       const destination = targetPath(path, format, single)
       const source = format === this.format ? this.getBytes(path) : this.conversionBytes(path)
       if (!destination || !source) continue
@@ -700,12 +697,12 @@ export class SkinArchive {
     return SkinArchive.fromFiles(files, format)
   }
 
-  /**
-   * 源 ZIP 条目带加密标记时，不能复用原始字节（会把假标记写进新包）；
-   * 但皮肤既然已经打开，导出就按解包后的内容重新压缩，不再拒绝导出。
-   */
-  private sourceHasEncryptionMarkers(): boolean {
-    return this.zipEncryptedPaths().length > 0 || hasEncryptedCentralEntries(this.sourceBytes)
+  // 本地头回退恢复的文件不能连同损坏的中央目录或假加密标记一起写回。
+  private canReuseSource(): boolean {
+    const entries = this.sourceZip?.entries
+    if (!this.sourceBytes.length || (entries && !entries.length && this.originals.size)) return false
+    return !entries?.some(entry => isZipEntryEncrypted(entry) || (entry.method !== 0 && entry.method !== 8))
+      && !hasEncryptedCentralEntries(this.sourceBytes)
   }
 
   /** `warnings` collects key sounds the target cannot play; `notes` (by default the same list) what packaging for iOS adjusted. */
@@ -714,7 +711,7 @@ export class SkinArchive {
 
     const sameFormat = !format || format === this.format
     // 源包的加密标记只是打包器伪装时，按解包后的内容重新压缩；原始字节不能复用。
-    const reuseSource = !this.sourceHasEncryptionMarkers() && this.sourceBytes.length > 0
+    const reuseSource = this.canReuseSource()
     if (reuseSource && this.changed.size === 0 && sameFormat && this.layout !== "legacy-ios") {
       return this.sourceBytes.slice()
     }
@@ -765,7 +762,7 @@ export class SkinArchive {
       return this.packagedBytes(format)
     }
     // 带加密标记的源包不能复用原始字节，按解包后的内容重新压缩成干净 ZIP。
-    const reuseSource = !this.sourceHasEncryptionMarkers() && this.sourceBytes.length > 0
+    const reuseSource = this.canReuseSource()
     if (reuseSource && this.changed.size === 0) return this.sourceBytes.slice()
     if (this.needsThemeRepack()) return zipSync(this.promotedBdaFiles() ?? this.packagedFiles(this.format), { level: 6 })
     const sourceZip = this.sourceZip

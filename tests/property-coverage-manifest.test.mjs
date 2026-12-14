@@ -1,13 +1,11 @@
-/**
- * Coverage manifest verifying 100% of git-history property-testable bug families
- * (23/23 families, 165/165 unique bugfix commits from 319 cataloged bugfix commits
- * across all 801 HEAD commits + 70 non-HEAD refs) have explicit, mapped property tests.
- */
+// This inventory checks which historical commits are linked to property registrations.
+// Reproducing a particular historical defect requires its own behavioral regression case.
+import ts from 'typescript'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-export const BUG_FAMILY_MANIFEST = [
+const BUG_FAMILY_MANIFEST = [
   {
     "id": "ZIP-REPAIR-01",
     "title": "Anti-Extraction & Corrupted ZIP / ZIP64 Archive Recovery",
@@ -381,39 +379,52 @@ export const BUG_FAMILY_MANIFEST = [
 
 const TESTS_DIR = new URL('.', import.meta.url)
 
-test('manifest covers all 23 property-testable bug families and all 165 unique bugfix commits', () => {
-  assert.equal(BUG_FAMILY_MANIFEST.length, 23)
-  const uniqueCommits = new Set(BUG_FAMILY_MANIFEST.flatMap((entry) => entry.commits))
-  assert.equal(uniqueCommits.size, 165)
-
-  const propertyFiles = readdirSync(TESTS_DIR)
-    .filter((name) => /^property-.*\.test\.mjs$/.test(name) && name !== 'property-coverage-manifest.test.mjs')
-    .sort()
-
-  const fileContents = new Map(
-    propertyFiles.map((name) => [name, readFileSync(new URL(name, TESTS_DIR), 'utf8')]),
-  )
-
-  for (const entry of BUG_FAMILY_MANIFEST) {
-    const source = fileContents.get(entry.suite)
-    assert.ok(source, `missing test suite ${entry.suite} for family ${entry.id}`)
-
-    // Family must be bound to at least one executable propertyTest(...)
-    const familyAnnotation = new RegExp(`family:\\s*['"]${entry.id}['"]`)
-    assert.match(source, familyAnnotation, `family ${entry.id} has no annotated propertyTest in ${entry.suite}`)
-
-    // Every single commit SHA in the family must be explicitly referenced in that suite
-    for (const sha of entry.commits) {
-      assert.match(sha, /^[0-9a-f]{40}$/, `invalid commit SHA format: ${sha}`)
-      assert.ok(source.includes(sha), `commit ${sha.slice(0, 8)} (${entry.id}) missing from ${entry.suite}`)
+// Only top-level propertyTest calls with a predicate and a referenced commit list count.
+// A comment, an unused SHA array, or a family attached to the wrong suite cannot satisfy the check.
+function registeredFamilies(file) {
+  const source = readFileSync(new URL(file, TESTS_DIR), 'utf8')
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS)
+  const arrays = new Map()
+  const families = new Map()
+  for (const statement of tree.statements) {
+    if (ts.isVariableStatement(statement)) {
+      for (const { name, initializer } of statement.declarationList.declarations) {
+        if (ts.isIdentifier(name) && initializer && ts.isArrayLiteralExpression(initializer)) {
+          arrays.set(name.text, initializer.elements)
+        }
+      }
     }
-  }
-
-  // Every family annotation in any property test suite must correspond to a valid manifest family ID
-  const validIds = new Set(BUG_FAMILY_MANIFEST.map((entry) => entry.id))
-  for (const [file, source] of fileContents) {
-    for (const match of source.matchAll(/family:\s*['"]([A-Z0-9-]+)['"]/g)) {
-      assert.ok(validIds.has(match[1]), `unknown family ID ${match[1]} in ${file}`)
+    if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) continue
+    const call = statement.expression
+    if (!ts.isIdentifier(call.expression) || call.expression.text !== 'propertyTest') continue
+    const [, , predicate, options] = call.arguments
+    if (!options || !ts.isObjectLiteralExpression(options)) continue
+    const option = key => options.properties.find(p => ts.isPropertyAssignment(p) && p.name.text === key)?.initializer
+    const family = option('family')
+    if (!family) continue
+    assert.ok(ts.isStringLiteral(family) && (ts.isArrowFunction(predicate) || ts.isFunctionExpression(predicate)), file)
+    const commits = option('commits')
+    const list = commits && ts.isIdentifier(commits) && arrays.get(commits.text)
+    assert.ok(list?.length, `missing commit list for ${family.text} in ${file}`)
+    const registered = families.get(family.text) ?? new Set()
+    for (const element of list) {
+      assert.ok(ts.isStringLiteral(element), file)
+      assert.match(element.text, /^[0-9a-f]{40}$/)
+      registered.add(element.text)
     }
+    families.set(family.text, registered)
   }
+  return families
+}
+
+test('property registrations match the catalog of 23 families and 165 distinct commit references', () => {
+  const expected = new Map(BUG_FAMILY_MANIFEST.map(({ id, suite, commits }) => [`${suite}/${id}`, new Set(commits)]))
+  assert.equal(expected.size, 23)
+  assert.equal(new Set(BUG_FAMILY_MANIFEST.flatMap(entry => entry.commits)).size, 165)
+  const actual = new Map()
+  for (const file of readdirSync(TESTS_DIR)) {
+    if (!/^property-.*\.test\.mjs$/.test(file)) continue
+    for (const [id, commits] of registeredFamilies(file)) actual.set(`${file}/${id}`, commits)
+  }
+  assert.deepEqual(actual, expected)
 })

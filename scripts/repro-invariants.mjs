@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Executable counterexample reproducer for all 27 refuted implicit invariants in KeySkin.
+ * Regression fixtures for 27 historical counterexamples. Each result covers the supplied inputs.
  *
  * Usage:
  *   node scripts/repro-invariants.mjs           # Prints every live violation; exits 0
@@ -8,6 +8,7 @@
  */
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
+import { isDeepStrictEqual } from 'node:util'
 import ts from 'typescript'
 import { strFromU8, strToU8, zipSync } from 'fflate'
 import { IniDocument } from '../src/ini.ts'
@@ -80,21 +81,21 @@ const cases = [
     const actual = doc.get('A\0B', 'C')
     return { violated: actual !== '2', expected: '2', actual }
   }],
-  ['INV-P08', 'High', 'IniDocument.parse(doc.set(s,k,v).toString()).get(s,k) === v', () => {
-    const doc = IniDocument.parse('[S]\nA=1\n')
-    try {
-      doc.set('S', 'A', '1\nB=2')
-    } catch (e) {
-      if (e instanceof RangeError) {
-        return { violated: false, expected: 'RangeError or lossless round-trip', actual: `${e.name}: ${e.message}` }
-      }
-      throw e
+  ['INV-P08', 'High', 'INI rejects newlines atomically and preserves parsed value semantics', () => {
+    const orig = '[S]\nA=1\n'
+    const doc = IniDocument.parse(orig)
+    let rejected = false
+    try { doc.set('S', 'A', '1\nB=2') } catch (e) {
+      if (!(e instanceof RangeError)) throw e
+      rejected = doc.toString() === orig && doc.get('S', 'A') === '1' && doc.get('S', 'B') === undefined
     }
-    const reparsed = IniDocument.parse(doc.toString())
+    doc.set('S', 'A', ' \thello ')
+    const memory = doc.get('S', 'A')
+    const parsed = IniDocument.parse(doc.toString()).get('S', 'A')
     return {
-      violated: reparsed.get('S', 'A') !== '1\nB=2' || reparsed.get('S', 'B') !== undefined,
-      expected: { A: '1\nB=2', B: undefined },
-      actual: { A: reparsed.get('S', 'A'), B: reparsed.get('S', 'B') },
+      violated: !rejected || memory !== 'hello ' || parsed !== memory,
+      expected: { rejected: true, memory: 'hello ', parsed: 'hello ' },
+      actual: { rejected, memory, parsed },
     }
   }],
   ['INV-P09', 'High', 'parseXmlPlist never throws and decodes XML hex entities', () => {
@@ -135,7 +136,7 @@ const cases = [
   ['INV-P12', 'High', 'ZIP unpack verifies CRC-32 checksum of payloads', () => {
     const z = zipSync({ 'Info.txt': strToU8('Name=Ok\n'), 'res/a.txt': strToU8('hello') }, { level: 0 })
     const bad = z.slice()
-    bad[strFromU8(bad).indexOf('hello')] = 0x58
+    bad[Buffer.from(bad).indexOf('hello')] = 0x58
     let syncErr = null
     let syncRead = null
     try { syncRead = SkinArchive.open(bad).getText('res/a.txt') } catch (e) { syncErr = `${e.name}: ${e.message}` }
@@ -143,20 +144,21 @@ const cases = [
     let idxRead = null
     try { idxRead = strFromU8(indexSkinFiles(bad).files.get('res/a.txt').read()) } catch (e) { idxErr = `${e.name}: ${e.message}` }
     return {
-      violated: syncErr === null || idxErr === null,
+      violated: !/CRC-32/.test(syncErr) || !/CRC-32/.test(idxErr),
       expected: 'CRC error thrown',
       actual: { syncErr, syncRead, idxErr, idxRead },
     }
   }],
   ['INV-P13', 'Medium', 'SkinArchive.open and SkinArchive.openAsync agree on ZIP contents', async () => {
     const z = zipSync({ 'Info.txt': strToU8('Name=Test\nSupportPlatform=A\n'), 'port/gen.ini': strToU8('[PANEL]\n') }, { level: 0 })
-    const forged = z.slice()
-    const dv = new DataView(forged.buffer)
-    dv.setUint16(forged.length - 14, 0, true)
-    dv.setUint16(forged.length - 12, 0, true)
-    const syncNames = SkinArchive.open(forged).names()
-    const asyncNames = (await SkinArchive.openAsync(forged)).names()
-    return { violated: syncNames.length !== asyncNames.length, expected: asyncNames, actual: syncNames }
+    const expected = ['Info.txt', 'light/skin/port/gen.ini']
+    const actual = []
+    for (const clearLength of [false, true]) {
+      const forged = z.slice()
+      forged.fill(0, forged.length - 14, forged.length - (clearLength ? 6 : 10))
+      actual.push(SkinArchive.open(forged).names().sort(), (await SkinArchive.openAsync(forged)).names().sort())
+    }
+    return { violated: actual.some(names => !isDeepStrictEqual(names, expected)), expected, actual }
   }],
   ['INV-P14', 'High', 'SkinArchive canonicalToRaw injectivity and names()<=>hasFile() coherence', () => {
     const z = zipSync({ 'Info.txt': strToU8('Name=Orig\nSupportPlatform=A\n'), 'port/gen.ini': strToU8('[PANEL]\n') }, { level: 0 })
@@ -166,7 +168,7 @@ const cases = [
     arch.delete('light/skin/Info.txt')
     const inNames = arch.names().includes('Info.txt')
     const hasFile = arch.hasFile('Info.txt')
-    return { violated: inNames !== hasFile || clobbered !== 'Name=Orig\nSupportPlatform=A\n', expected: { inNames: true, hasFile: true }, actual: { clobbered, inNames, hasFile } }
+    return { violated: !inNames || !hasFile || clobbered !== 'Name=Orig\nSupportPlatform=A\n', expected: { inNames: true, hasFile: true }, actual: { clobbered, inNames, hasFile } }
   }],
   ['INV-C07', 'High', 'resizeImage terminates without stack overflow on degenerate target dims', () => {
     let threw = null
@@ -194,12 +196,18 @@ const cases = [
       actual: { decoded, refBack },
     }
   }],
-  ['INV-C10', 'Medium', 'GIF quantizePalette captures sparse opaque pixels on large canvases', () => {
+  ['INV-C10', 'Medium', 'GIF palette includes sparse red with and without a sampled blue neighbor', () => {
     const data = new Uint8Array(256 * 256 * 4)
-    data[4] = 255; data[5] = 0; data[6] = 0; data[7] = 255
-    const gif = encodeAnimatedGif([{ image: { width: 256, height: 256, data }, delayMs: 50 }])
-    const px = [...decodeGifRgbaFrames(gif)[0].image.data.subarray(4, 8)]
-    return { violated: px[0] === 0, expected: [255, 0, 0, 255], actual: px }
+    data.set([255, 0, 0, 255], 4)
+    const expected = []
+    const actual = []
+    for (const blue of [0, 255]) {
+      data.set([0, 0, blue, blue])
+      const gif = encodeAnimatedGif([{ image: { width: 256, height: 256, data }, delayMs: 50 }])
+      actual.push([...decodeGifRgbaFrames(gif)[0].image.data.subarray(0, 8)])
+      expected.push([...data.subarray(0, 8)])
+    }
+    return { violated: !isDeepStrictEqual(actual, expected), expected, actual }
   }],
   ['INV-C11', 'Medium', 'decodeAiffPcm rejects negative sampleRate and soundAsWav avoids -1 LSB bias', async () => {
     let negRate = 'threw'
@@ -232,7 +240,10 @@ const cases = [
     const b = makeImg(20, 20, (x, y) => (x + y) % 2 ? [0, 0, 0, 255] : [255, 255, 255, 255])
     const invSsim = compareScreenshots(a, b).ssim
     const small = compareScreenshots(makeImg(11, 11, () => [0, 0, 0, 255]), makeImg(11, 11, () => [255, 255, 255, 255]))
-    return { violated: invSsim < 0 || small.ssim === 1, expected: { invSsim: '>= 0', smallSsim: '< 1' }, actual: { invSsim, smallSsim: small.ssim, smallSimilarity: small.similarity } }
+    const edge = compareScreenshots(makeImg(15, 15, () => [0, 0, 0, 255]),
+      makeImg(15, 15, (x, y) => x >= 11 || y >= 11 ? [255, 255, 255, 255] : [0, 0, 0, 255]))
+    const actual = { invSsim, smallSsim: small.ssim, edgeSsim: edge.ssim }
+    return { violated: !Object.values(actual).every(v => v >= 0 && v < 1), expected: 'all in [0, 1)', actual }
   }],
   ['INV-G05', 'Medium', 'tileRect rejects empty fields and negative width/height', () => {
     const empty = tileRect('0,0,,10', false)
@@ -272,18 +283,20 @@ const cases = [
     const dotSpace = safePath('a/.. /b.png')
     return { violated: nul || dotSpace, expected: { nul: false, dotSpace: false }, actual: { nul, dotSpace } }
   }],
-  ['INV-S07', 'High', 'operationLogText redacts private paths after any delimiter', () => {
-    const out = operationLogText('ENOENT:/Users/alice/secret.bds')
-    return { violated: out.includes('/Users/alice/secret.bds'), expected: 'ENOENT:[private path]', actual: out }
+  ['INV-S07', 'High', 'operationLogText redacts private paths after a colon or Chinese text', () => {
+    const actual = ['ENOENT:/Users/alice/secret.bds', '无法打开C:\\Users\\alice\\secret.bds', '无法打开/home/alice/secret.bds'].map(operationLogText)
+    const expected = ['ENOENT:[private path]', '无法打开[private path]', '无法打开[private path]']
+    return { violated: !isDeepStrictEqual(actual, expected), expected, actual }
   }],
   ['INV-S08', 'Medium', 'inspectSkin flags non-numeric TILE_NUM even when IMG sections are non-contiguous', () => {
     const z = zipSync({
       'Info.txt': strToU8('Name=T\nSupportPlatform=A\n'),
-      'port/gen.ini': strToU8('[PANEL]\n'),
+      'port/gen.ini': strToU8('[PANEL]\nKEY_NUM=abc\n[KEY0]\n[KEY2]\n'),
       'res/a.til': strToU8('[GLOBAL]\nTILE_NUM=abc\n[IMG1]\nSOURCE_RECT=0,0,10,10\n[IMG3]\nSOURCE_RECT=0,0,10,10\n'),
     }, { level: 0 })
     const issues = inspectSkin(SkinArchive.open(z, 'bds')).issues
-    return { violated: issues.length === 0, expected: '>= 1 issue', actual: issues }
+    const expected = ['TILE_NUM', 'KEY_NUM']
+    return { violated: expected.some(key => !issues.some(issue => issue.message.includes(key) && !issue.fixable)), expected, actual: issues }
   }],
   ['INV-S09', 'High', 'imageRenameChanges updates active BDS duplicate key without leaving dangling ref', () => {
     const z = zipSync({

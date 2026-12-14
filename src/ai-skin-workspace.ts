@@ -268,8 +268,7 @@ export class AiSkinWorkspace {
       else if (isNew) created += 1
       else updated += 1
     }
-    const next = JSON.stringify(root, null, 2)
-    if (next !== file.text) this.applyMutation(file, next)
+    if (created || updated) this.applyMutation(file, JSON.stringify(root, null, 2))
     return { created, updated, unchanged }
   }
 

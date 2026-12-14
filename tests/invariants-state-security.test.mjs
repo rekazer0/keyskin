@@ -22,10 +22,10 @@ function loadGestureHistory() {
 const createGestureHistory = loadGestureHistory()
 
 // ============================================================================
-// PROVEN INVARIANTS (INV-S01 .. INV-S04)
+// INVARIANT CHECKS (INV-S01 .. INV-S04)
 // ============================================================================
 
-test('INV-S01 [PROVEN]: pushChange/trimHistory strictly enforce stack.length <= 200 and coalescing telescopes', () => {
+test('INV-S01: pushChange/trimHistory strictly enforce stack.length <= 200 and coalescing telescopes', () => {
   const stack = []
   for (let i = 0; i < 350; i++) {
     historyMod.pushChange(stack, { kind: 'text', path: `p${i}.ini`, before: String(i), after: String(i + 1) }, false)
@@ -44,7 +44,7 @@ test('INV-S01 [PROVEN]: pushChange/trimHistory strictly enforce stack.length <= 
   assert.equal(coalesced[0].after, '20')
 })
 
-test('INV-S02 [PROVEN]: inspectSkin is strictly read-only and never mutates SkinArchive', () => {
+test('INV-S02: inspectSkin is strictly read-only and never mutates SkinArchive', () => {
   const zip = zipSync({
     'Info.txt': strToU8('Name=Test\nSupportPlatform=A\n'),
     'port/gen.ini': strToU8('[PANEL]\nKEY_NUM=99\n[KEY1]\nVIEW_RECT=0,0,10,10\n'),
@@ -65,7 +65,7 @@ test('INV-S02 [PROVEN]: inspectSkin is strictly read-only and never mutates Skin
   }
 })
 
-test('INV-S03 [PROVEN]: Rust safe_source_path, source_target, and drag_file enforce traversal/symlink/reserved-name guards', () => {
+test('INV-S03: Rust safe_source_path, source_target, and drag_file enforce traversal/symlink/reserved-name guards', () => {
   const libRs = readFileSync(new URL('../src-tauri/src/lib.rs', import.meta.url), 'utf8')
   const dragRs = readFileSync(new URL('../src-tauri/src/resource_drag.rs', import.meta.url), 'utf8')
   assert.match(libRs, /fn safe_source_path[\s\S]*Component::Normal\(name\) => !is_reserved_source_name\(name\)/)
@@ -73,7 +73,7 @@ test('INV-S03 [PROVEN]: Rust safe_source_path, source_target, and drag_file enfo
   assert.match(dragRs, /fn drag_file[\s\S]*Component::Normal\(_\)[\s\S]*components\.next\(\)\.is_some\(\)[\s\S]*name\.contains\(\['\/', '\\\\', '\\0'\]\)/)
 })
 
-test('INV-S04 [PROVEN]: compactGestureChanges is exact under homogeneous kind per path', () => {
+test('INV-S04: compactGestureChanges is exact under homogeneous kind per path', () => {
   const record = createGestureHistory()
   const stack = []
   const token = {}
@@ -258,4 +258,22 @@ test('INV-S10 [FIXED]: TS MAX_FILES matches Rust MAX_SOURCE_FILES', () => {
   const rustMax = Number(match[1])
   assert.equal(MAX_FILES, 5000)
   assert.equal(MAX_FILES, rustMax)
+})
+
+test('INV-S07 中文描述紧接本地路径时仍脱敏，保留网址中的同名路径', () => {
+  for (const path of ['/Users/alice/secret.bds', 'C:\\Users\\alice\\secret.bds']) {
+    assert.equal(operationLogText(`读取失败，路径为${path}`), '读取失败，路径为[private path]')
+  }
+  assert.equal(operationLogText('https://example.test/data/images'), '[origin]/data/images')
+})
+
+test('INV-S08 从零开始编号也应报告非数字声明且不自动改写', () => {
+  const archive = SkinArchive.open(zipSync({
+    'Info.txt': strToU8('Name=Example'),
+    'port/gen.ini': strToU8('[PANEL]\nKEY_NUM=3e0\n[KEY0]\n[KEY2]\n'),
+    'res/a.til': strToU8('[GLOBAL]\nTILE_NUM=abc\n[IMG0]\nSOURCE_RECT=0,0,10,10\n[IMG2]\nSOURCE_RECT=0,0,10,10\n'),
+  }), 'bds')
+  const { issues, changes } = inspectSkin(archive)
+  for (const key of ['TILE_NUM', 'KEY_NUM']) assert.ok(issues.some(issue => issue.message.includes(key) && !issue.fixable))
+  assert.deepEqual(changes, [])
 })

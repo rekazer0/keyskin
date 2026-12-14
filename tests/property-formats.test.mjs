@@ -13,6 +13,7 @@ import { SkinArchive } from '../src/skin.ts'
 import { encodePng } from '../src/png-codec.ts'
 import { pngSize } from '../src/png-size.ts'
 import { parseXmlPlist } from '../src/xml-plist.ts'
+import { SsfArtwork } from '../src/ssf/ssf-artwork.ts'
 import { SsfPackage, decodeSsfText, parseSsfImage, ssfColor } from '../src/ssf/ssf-package.ts'
 import { mirrorSsfEdit, scaleSsfLook, ssfResolutionOf, ssfResolutionTwins } from '../src/ssf/ssf-resolutions.ts'
 import { isSkinContainer, unpackSkinContainer } from '../src/ssf/ssf-container.ts'
@@ -486,4 +487,20 @@ propertyTest(
     assert.ok(ab.diffPixelCount > 0, 'G/B-only change exceeding tolerance must increase diffPixelCount > 0')
   },
   { runs: 40, sync: true, family: 'XUNFEI-DIFF-22', commits: XUNFEI_DIFF_COMMITS },
+)
+
+propertyTest(
+  'SSF interns identical PNG bytes for all array view alignments',
+  fc.bytes({ minLength: 4, maxLength: 4 }),
+  (data) => {
+    const bytes = encodePng({ width: 1, height: 1, data })
+    const images = new SsfArtwork()
+    const original = images.artwork({ id: 'original', bytes })
+    for (let offset = 1; offset <= 4; offset++) {
+      const view = new Uint8Array(bytes.length + offset).subarray(offset)
+      view.set(bytes)
+      assert.equal(images.artwork({ id: String(offset), bytes: view }), original)
+    }
+  },
+  { runs: 30, sync: true, family: 'SSF-CONVERT-14', commits: SSF_CONVERT_COMMITS },
 )

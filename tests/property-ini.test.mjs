@@ -105,7 +105,7 @@ propertyTest(
           op: fc.constant('set'),
           section: fc.constantFrom('PANEL', 'STYLE1', 'STYLE2', 'KEY1', 'KEY2', 'NEWSEC'),
           key: fc.constantFrom('A', 'B', 'SHOW', 'NM_IMG'),
-          value: fc.ascii({ minLength: 0, maxLength: 12, charset: 'abcdefghijklmnopqrstuvwxyz0123456789,_-' }),
+          value: fc.ascii({ minLength: 0, maxLength: 12, charset: 'abcdefghijklmnopqrstuvwxyz0123456789,_- \t' }),
         }),
         fc.record({
           op: fc.constant('remove'),
@@ -118,7 +118,7 @@ propertyTest(
           entries: fc.array(
             fc.record({
               key: fc.constantFrom('A', 'B', 'SHOW', 'NM_IMG'),
-              value: fc.ascii({ minLength: 0, maxLength: 10, charset: 'abcdefghijklmnopqrstuvwxyz0123456789,_' }),
+              value: fc.ascii({ minLength: 0, maxLength: 10, charset: 'abcdefghijklmnopqrstuvwxyz0123456789,_ \t' }),
             }),
             { minLength: 0, maxLength: 3 },
           ),

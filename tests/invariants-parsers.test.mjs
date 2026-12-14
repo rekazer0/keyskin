@@ -22,10 +22,10 @@ function rng(seed) {
 }
 
 // ============================================================================
-// PROVEN INVARIANTS (INV-P01 .. INV-P05)
+// INVARIANT CHECKS (INV-P01 .. INV-P05)
 // ============================================================================
 
-test('INV-P01 [PROVEN]: IniDocument.parse(s).toString() === s for arbitrary strings', () => {
+test('INV-P01: IniDocument.parse(s).toString() === s for arbitrary strings', () => {
   const edgeCases = [
     '',
     '\n',
@@ -50,7 +50,7 @@ test('INV-P01 [PROVEN]: IniDocument.parse(s).toString() === s for arbitrary stri
   }
 })
 
-test('INV-P02 [PROVEN]: IniDocument.renumberSections produces contiguous indices without swap collision', () => {
+test('INV-P02: IniDocument.renumberSections produces contiguous indices without swap collision', () => {
   const swapped = IniDocument.parse('[KEY2]\nA=2\n[KEY1]\nA=1\n')
   const fileOrder = swapped.renumberSections('KEY', 'file')
   assert.deepEqual([...fileOrder.entries()], [['KEY2', 'KEY1'], ['KEY1', 'KEY2']])
@@ -80,7 +80,7 @@ test('INV-P02 [PROVEN]: IniDocument.renumberSections produces contiguous indices
   }
 })
 
-test('INV-P03 [PROVEN]: crc32 IEEE 802.3 vector and zipArchiveAsync determinism + header consistency', async () => {
+test('INV-P03: crc32 IEEE 802.3 vector and zipArchiveAsync determinism + header consistency', async () => {
   assert.equal(crc32(strToU8('123456789')), 0xcbf43926)
   assert.equal(crc32(new Uint8Array(0)), 0x00000000)
 
@@ -108,7 +108,7 @@ test('INV-P03 [PROVEN]: crc32 IEEE 802.3 vector and zipArchiveAsync determinism 
   }
 })
 
-test('INV-P04 [PROVEN]: SkinArchive.setText preserves UTF-8 BOM iff original had BOM', () => {
+test('INV-P04: SkinArchive.setText preserves UTF-8 BOM iff original had BOM', () => {
   const withBom = new Uint8Array([0xef, 0xbb, 0xbf, ...strToU8('Name=Orig\nSupportPlatform=A\n')])
   const withoutBom = strToU8('[PANEL]\nKEY_NUM=0\n')
   const archive = SkinArchive.open(zipSync({ 'Info.txt': withBom, 'port/gen.ini': withoutBom }, { level: 0 }), 'bds')
@@ -123,7 +123,7 @@ test('INV-P04 [PROVEN]: SkinArchive.setText preserves UTF-8 BOM iff original had
   assert.notDeepEqual([...editedGen.subarray(0, 3)], [0xef, 0xbb, 0xbf])
 })
 
-test('INV-P05 [PROVEN]: withoutTextNoise is idempotent and always returns valid UTF-8 without trailing NULs', () => {
+test('INV-P05: withoutTextNoise is idempotent and always returns valid UTF-8 without trailing NULs', () => {
   const samples = [
     new Uint8Array([0xff, 0xfe, ...strToU8('[PANEL]\n'), 0, 0]),
     new Uint8Array([...strToU8('hello'), 0]),
@@ -311,4 +311,14 @@ test('INV-P14 [FIXED]: bds-single preserves canonicalToRaw injectivity and names
   assert.equal(archive.names().includes('Info.txt'), true)
   assert.equal(archive.hasFile('Info.txt'), true)
   assert.equal(archive.getText('Info.txt'), 'Name=Orig\nSupportPlatform=A\n')
+})
+
+test('INV-P08 等号后的空白归入前缀，更新、插入和追加的内存值均与重读一致', () => {
+  const doc = IniDocument.parse('[S]\nA =  x\n')
+  doc.set('S', 'A', '  hello ')
+  doc.set('S', 'B', '\tvalue')
+  doc.appendSection('T', [{ key: 'C', value: '\u3000value' }])
+  assert.equal(doc.toString(), '[S]\nA =  hello \nB=value\n[T]\nC=value\n')
+  assert.deepEqual(doc.entries(), IniDocument.parse(doc.toString()).entries())
+  assert.equal(doc.set('S', 'A', '  hello '), false)
 })

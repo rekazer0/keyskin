@@ -164,28 +164,31 @@ export function normalizeArchive(bytes: Uint8Array): Uint8Array {
   } catch {
     return bytes
   }
-  const data = view(bytes)
-  const total = data.getUint16(endOffset + 10, true)
+  let data = view(bytes)
   const centralOffset = data.getUint32(endOffset + 16, true)
   if (centralOffset > endOffset) return bytes
-
-  // 检测是否所有本地头偏移都是 0xFFFFFFFF（防解包工具情况）
+  let total = data.getUint16(endOffset + 10, true)
+  // 计数与目录长度可能同时写错。只在完整记录恰好覆盖到 EOCD 时修复，
+  // 并在同一次扫描中识别偏移全部缺失的包。
+  let cursor = centralOffset
+  let count = 0
   let allOffsetsInvalid = true
-  let checkOffset = centralOffset
-  for (let i = 0; i < Math.min(total, 10); i++) {
-    if (checkOffset + 46 > endOffset || data.getUint32(checkOffset, true) !== CENTRAL_SIGNATURE) break
-    const localOffset = data.getUint32(checkOffset + 42, true)
-    if (localOffset !== 0xFFFFFFFF) {
-      allOffsetsInvalid = false
-      break
-    }
-    const nameLen = data.getUint16(checkOffset + 28, true)
-    const extraLen = data.getUint16(checkOffset + 30, true)
-    const commentLen = data.getUint16(checkOffset + 32, true)
-    checkOffset += 46 + nameLen + extraLen + commentLen
+  while (cursor + 46 <= endOffset && data.getUint32(cursor, true) === CENTRAL_SIGNATURE) {
+    if (data.getUint32(cursor + 42, true) !== 0xffffffff) allOffsetsInvalid = false
+    cursor += 46 + data.getUint16(cursor + 28, true) + data.getUint16(cursor + 30, true) + data.getUint16(cursor + 32, true)
+    if (++count > MAX_FILES) throw new Error("皮肤包含过多文件")
+  }
+  const size = cursor - centralOffset
+  if (count && cursor === endOffset && (count !== total || size !== data.getUint32(endOffset + 12, true))) {
+    bytes = new Uint8Array(bytes)
+    data = view(bytes)
+    data.setUint16(endOffset + 8, count, true)
+    data.setUint16(endOffset + 10, count, true)
+    data.setUint32(endOffset + 12, size, true)
+    total = count
   }
 
-  if (allOffsetsInvalid) {
+  if (count && allOffsetsInvalid) {
     const rebuilt = rebuildCentralDirectory(bytes, data, endOffset, centralOffset, total, utf8Decoder)
     if (rebuilt) return clearDecoyCentralEncryption(rebuilt.bytes)
   }

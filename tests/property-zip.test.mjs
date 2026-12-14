@@ -204,7 +204,8 @@ propertyTest(
   ),
   async (entries) => {
     const poisoned = buildCustomZip(entries, { falseDataDescriptor: true })
-    // Force streaming unzip fallback via unpackArchive with progress callback
+    // Force the local-header fallback while leaving local method and CRC intact.
+    for (const entry of parseZip(poisoned).entries) writeUint16(entry.central, 10, 0xffff)
     const unpacked = await unpackArchive(poisoned, () => {})
     for (const [name, data] of entries) {
       assert.deepEqual(unpacked[name], data, `entry ${name} tail must not be truncated by 12B`)

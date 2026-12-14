@@ -342,6 +342,8 @@ export class IniDocument {
   set(section: string, key: string, value: string): boolean {
     assertValidIniKey(key)
     assertValidIniValue(value)
+    // 等号后的前导空白是排版前缀，和 parseTemplate 的读取规则一致。
+    value = value.trimStart()
     let line = this.lookup(section, key)
     if (line) {
       if (line.value === value) return false
@@ -510,13 +512,14 @@ export class IniDocument {
     const keys = this.index && sectionIndex(this.index, section)
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i]
+      const value = entry.value.trimStart()
       const line: Line = {
-        raw: `${entry.key}=${entry.value}${ending}`,
+        raw: `${entry.key}=${value}${ending}`,
         ending,
         section,
         key: entry.key,
         prefix: `${entry.key}=`,
-        value: entry.value,
+        value,
       }
       blockLines.push(line)
       if (keys && (this.duplicateKeys === "last" || !keys.has(entry.key))) keys.set(entry.key, line)

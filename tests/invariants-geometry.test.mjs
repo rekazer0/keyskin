@@ -26,10 +26,10 @@ function rng(seed) {
 }
 
 // ============================================================================
-// PROVEN INVARIANTS (INV-G01 .. INV-G04)
+// INVARIANT CHECKS (INV-G01 .. INV-G04)
 // ============================================================================
 
-test('INV-G01 [PROVEN]: offsetTileStretchGuide and resizeTileSlice preserve positive dims & inner containment', () => {
+test('INV-G01: offsetTileStretchGuide and resizeTileSlice preserve positive dims & inner containment', () => {
   const next = rng(0x9e03779b)
   for (let trial = 0; trial < 300; trial++) {
     const x = Math.floor(next() * 100)
@@ -63,7 +63,7 @@ test('INV-G01 [PROVEN]: offsetTileStretchGuide and resizeTileSlice preserve posi
   }
 })
 
-test('INV-G02 [PROVEN]: nextTileIndex MEX, TILE_NUM sync, tileRectFromPoints symmetry, and moveTileRect containment', () => {
+test('INV-G02: nextTileIndex MEX, TILE_NUM sync, tileRectFromPoints symmetry, and moveTileRect containment', () => {
   const doc = IniDocument.parse('[GLOBAL]\nTILE_NUM=0\n')
   assert.equal(nextTileIndex(doc), 1)
   updateTileSlice(doc, { index: 3, source: [0, 0, 10, 10] })
@@ -92,7 +92,7 @@ test('INV-G02 [PROVEN]: nextTileIndex MEX, TILE_NUM sync, tileRectFromPoints sym
   }
 })
 
-test('INV-G03 [PROVEN]: foregroundSlot(foregroundLayer(slot)) === slot for all non-negative integers', () => {
+test('INV-G03: foregroundSlot(foregroundLayer(slot)) === slot for all non-negative integers', () => {
   for (let slot = 0; slot < 50; slot++) {
     assert.equal(foregroundSlot(foregroundLayer(slot)), slot)
   }
@@ -101,7 +101,7 @@ test('INV-G03 [PROVEN]: foregroundSlot(foregroundLayer(slot)) === slot for all n
   assert.equal(foregroundLayer(0), 'foreground')
 })
 
-test('INV-G04 [PROVEN]: slice-picker zoomAt anchor fixed-point algebra', () => {
+test('INV-G04: slice-picker zoomAt anchor fixed-point algebra', () => {
   // Exact algebraic model of bindSlicePickerZoom's zoomAt (src/slice-picker-canvas.ts:75-83)
   const next = rng(0x200a200a)
   for (let i = 0; i < 100; i++) {

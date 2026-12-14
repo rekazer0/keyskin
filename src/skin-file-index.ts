@@ -16,6 +16,7 @@ export function indexSkinFiles(input: Uint8Array) {
   const bytes = input.slice()
   let zip: ReturnType<typeof parseZip>
   try { zip = parseZip(bytes) } catch { return }
+  if (!zip.entries.length && bytes.length > zip.end.length) return
   const end = view(zip.end)
   if (end.getUint16(8, true) !== end.getUint16(10, true) ||
       zip.entries.reduce((size, entry) => size + entry.central.length, 0) !== end.getUint32(12, true)) return

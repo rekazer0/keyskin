@@ -145,14 +145,19 @@ function calculateSSIM(
   const win = Math.min(SSIM_WINDOW, width, height)
   let ssimSum = 0
   let count = 0
-  const step = Math.max(1, Math.floor(SSIM_WINDOW / 2))
+  const step = Math.max(1, Math.floor(win / 2))
   const invN = 1 / (win * win)
   const stride = width * 4
   const maxY = height - win
   const maxX = width - win
 
-  for (let y = 0; y <= maxY; y += step) {
-    for (let x = 0; x <= maxX; x += step) {
+  // 末个窗口贴紧右侧和底部，避免未整除步长时漏掉边缘。
+  const rows = Math.ceil(maxY / step) + 1
+  const columns = Math.ceil(maxX / step) + 1
+  for (let row = 0; row < rows; row++) {
+    const y = Math.min(row * step, maxY)
+    for (let col = 0; col < columns; col++) {
+      const x = Math.min(col * step, maxX)
       let s1r = 0, s2r = 0, sq1r = 0, sq2r = 0, covr = 0
       let s1g = 0, s2g = 0, sq1g = 0, sq2g = 0, covg = 0
       let s1b = 0, s2b = 0, sq1b = 0, sq2b = 0, covb = 0

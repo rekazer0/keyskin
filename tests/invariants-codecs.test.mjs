@@ -49,10 +49,10 @@ function makeAiff({ signBit = false, sample = 100 } = {}) {
 }
 
 // ============================================================================
-// PROVEN INVARIANTS (INV-C01 .. INV-C06)
+// INVARIANT CHECKS (INV-C01 .. INV-C06)
 // ============================================================================
 
-test('INV-C01 [PROVEN]: decodePng(encodePng(img)) is bit-exact across indexed and truecolor paths', () => {
+test('INV-C01: decodePng(encodePng(img)) is bit-exact across indexed and truecolor paths', () => {
   const next = rng(0xc0dec01)
   for (let trial = 0; trial < 25; trial++) {
     const w = 1 + Math.floor(next() * 24)
@@ -80,7 +80,7 @@ test('INV-C01 [PROVEN]: decodePng(encodePng(img)) is bit-exact across indexed an
   assert.deepEqual(decoded.data, data)
 })
 
-test('INV-C02 [PROVEN]: GIF transparency separation and bounded <= 5ms cumulative timing error', () => {
+test('INV-C02: GIF transparency separation and bounded <= 5ms cumulative timing error', () => {
   const frames = Array.from({ length: 60 }, (_, idx) => {
     const data = new Uint8Array(4 * 4 * 4)
     data[4] = (idx * 17) & 0xff; data[5] = 128; data[6] = 200; data[7] = 255
@@ -100,7 +100,7 @@ test('INV-C02 [PROVEN]: GIF transparency separation and bounded <= 5ms cumulativ
   }
 })
 
-test('INV-C03 [PROVEN]: decodeWav enforces finite samples in [-1, 1] and valid header bounds', () => {
+test('INV-C03: decodeWav enforces finite samples in [-1, 1] and valid header bounds', () => {
   const makeFloatWav = (samples) => {
     const dataLen = samples.length * 4
     const buf = new Uint8Array(44 + dataLen)
@@ -122,7 +122,7 @@ test('INV-C03 [PROVEN]: decodeWav enforces finite samples in [-1, 1] and valid h
   assert.throws(() => decodeWav(makeFloatWav([Number.POSITIVE_INFINITY])), /无效采样值/)
 })
 
-test('INV-C04 [PROVEN]: unpackSkinContainer rejects overlapping offsets and case-insensitive duplicates', async () => {
+test('INV-C04: unpackSkinContainer rejects overlapping offsets and case-insensitive duplicates', async () => {
   const keyBytes = Uint8Array.from('5236461AD38503669045162879033623DDBE6F03FF04E3CAD57FFCA350E49ED9'.match(/../g), (h) => parseInt(h, 16))
   const ivBytes = Uint8Array.from('E07AAD35E090AA038A51FD05DF8C5D0F'.match(/../g), (h) => parseInt(h, 16))
   const wrapContainer = async (rawPayload) => {
@@ -155,7 +155,7 @@ test('INV-C04 [PROVEN]: unpackSkinContainer rejects overlapping offsets and case
   await assert.rejects(() => unpackSkinContainer(wrapped), /文件偏移无效/)
 })
 
-test('INV-C05 [PROVEN]: bdaStyleID / bdaStyleRef form a bijection on key in [0, 999_999]', () => {
+test('INV-C05: bdaStyleID / bdaStyleRef form a bijection on key in [0, 999_999]', () => {
   for (const type of ['image', 'color', 'text']) {
     for (const key of [0, 1, 42, 500_000, 999_999]) {
       const id = bdaStyleID({ type, key })
@@ -165,7 +165,7 @@ test('INV-C05 [PROVEN]: bdaStyleID / bdaStyleRef form a bijection on key in [0, 
   }
 })
 
-test('INV-C06 [PROVEN]: compareScreenshots satisfies identity and symmetry for width,height >= 12', () => {
+test('INV-C06: compareScreenshots satisfies identity and symmetry for width,height >= 12', () => {
   const next = rng(0xbeef1234)
   const a = makeImg(16, 16, () => [Math.floor(next() * 256), Math.floor(next() * 256), Math.floor(next() * 256), 255])
   const b = makeImg(16, 16, () => [Math.floor(next() * 256), Math.floor(next() * 256), Math.floor(next() * 256), 255])
@@ -330,4 +330,28 @@ test('INV-C14 [FIXED]: compareScreenshots keeps SSIM in [0, 1] and scores small 
 
   const tiny = compareScreenshots(makeImg(8, 8, () => [0, 0, 0, 255]), makeImg(8, 8, () => [255, 255, 255, 255]))
   assert.ok(tiny.ssim >= 0 && tiny.ssim < 1, `8x8 SSIM ${tiny.ssim}`)
+})
+
+test('INV-C10 多个稀疏颜色在同帧及跨帧时都进入调色板', () => {
+  const frames = [0, 1].map(i => {
+    const data = new Uint8Array(256 * 256 * 4)
+    data.set([0, 0, 255, 255, 255, 0, 0, 255])
+    if (i) data.set([0, 255, 0, 255], 8)
+    return { image: { width: 256, height: 256, data }, delayMs: 50 }
+  })
+  const decoded = decodeGifRgbaFrames(encodeAnimatedGif(frames))
+  for (const [i, frame] of frames.entries()) {
+    assert.deepEqual([...decoded[i].image.data.slice(0, 12)], [...frame.image.data.slice(0, 12)])
+  }
+})
+
+test('INV-C14 SSIM 覆盖步长不能整除的右边、底边和窄图', () => {
+  for (const [w, h] of [[15, 15], [1, 5], [5, 1], [12, 12], [17, 13]]) {
+    const a = makeImg(w, h, () => [0, 0, 0, 255])
+    const b = makeImg(w, h, (x, y) => x >= Math.min(11, w, h) || y >= Math.min(11, w, h)
+      ? [255, 255, 255, 255] : [0, 0, 0, 255])
+    const diff = compareScreenshots(a, b)
+    assert.equal(diff.diffPixelCount, w * h - Math.min(11, w, h) ** 2)
+    assert.ok(diff.ssim < 1, `${w} × ${h}`)
+  }
 })
