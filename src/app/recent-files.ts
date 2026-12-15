@@ -4,15 +4,28 @@ import { appState } from "./state"
 import { builtInProjectTemplateExtension } from "../operations"
 import { symbolSpan } from "../icons"
 import { isTauri, mobilePortraitQuery, LAST_SOURCE_WORKSPACE_KEY } from "./platform"
-import { $, canvasWrap, welcomeScroller } from "./dom"
+import { $, canvasWrap, settingsWorkspace, welcomeScroller } from "./dom"
 import { bindListActionKeys, bindListboxKeys, bindLongPress, iconButton } from "../dom-element"
 import { ask, confirmDeletion } from "./ask"
 import { openActionMenu } from "./context-menu"
 import { playPageSlide } from "../motion"
 import { renderBlobPreview, archiveDemoImage, MissingPreviewImageError, renderBuiltInTemplatePreview, releaseArchivePreview, showMissingPreview } from "../template-preview"
 import { syncDesktopCurrentCard, syncMobileHome } from "./mobile-home"
+import {
+  clearProjectIndexEntries,
+  currentProjectIndexPath,
+  projectIndexRetentionLimit,
+  readProjectIndexEntries,
+  refreshProjectIndex,
+  removeProjectIndexEntries,
+  saveProjectIndexRetentionLimit,
+  setProjectIndexObserver,
+  trimLocalProjectIndexIfNeeded,
+  upsertProjectIndexEntry,
+  waitForProjectIndex,
+} from "./project-index"
 
-const recentFilesKey = "recent-files"
+export { waitForProjectIndex }
 
 const templatePrefix = "template:"
 
@@ -21,36 +34,37 @@ export function recentTemplateId(path: string): string | undefined {
 }
 
 const desktopRecentRows = 3
-const defaultFileRetentionLimit = 27
 const fileRetentionLimitKey = "recent-history-limit"
 
 export function fileRetentionLimit(): number {
-  const value = Number(localStorage.getItem(fileRetentionLimitKey) ?? defaultFileRetentionLimit)
-  return Number.isInteger(value) && value >= 0 && value <= 0x7fffffff ? value : defaultFileRetentionLimit
+  return projectIndexRetentionLimit()
 }
 
 export function saveFileRetentionLimit(limit: number): void {
-  if (limit === fileRetentionLimit()) return
-  localStorage.setItem(fileRetentionLimitKey, String(limit))
-  if (limit && readRecentFiles().length > limit) renderRecentFiles()
+  if (saveProjectIndexRetentionLimit(limit)) renderRecentFiles()
 }
 
 function readRecentFiles(): RecentFile[] {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(recentFilesKey) || "[]")
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter(
-      (item): item is RecentFile =>
-        Boolean(item)
-        && typeof item.path === "string"
-        && typeof item.name === "string"
-        && typeof item.at === "number"
-        && (item.projectName === undefined || typeof item.projectName === "string")
-        && (item.source === undefined || typeof item.source === "string"),
-    )
-  } catch {
-    return []
+  return readProjectIndexEntries()
+}
+
+function syncProjectIndexUi(): void {
+  const path = currentProjectIndexPath()
+  const footnote = document.querySelector<HTMLElement>("#project-index-footnote")
+  const pathEl = document.querySelector<HTMLElement>("#project-index-path")
+  if (footnote && pathEl) {
+    pathEl.textContent = path
+    footnote.hidden = !path
   }
+  if (settingsWorkspace.hidden) {
+    const input = document.querySelector<HTMLInputElement>("#recent-history-limit")
+    const limit = String(fileRetentionLimit())
+    if (input && input.value !== limit) input.value = limit
+  }
+}
+
+export function refreshRecentFiles(): Promise<void> {
+  return refreshProjectIndex()
 }
 
 export function recentSourceForPath(path: string): string | undefined {
@@ -70,15 +84,7 @@ export function recordRecentTemplate(id: string, name: string, withSource: boole
 
 export function recordRecentFile(path: string, name: string, source = "", replacedPath = "", projectName?: string): void {
   if (!path) return
-  const records = readRecentFiles()
-  if (!replacedPath && recentTemplateId(path)) projectName ??= records.find(item => item.path === path)?.projectName
-  const current = {
-    path, name: projectName || name, projectName: projectName || undefined,
-    at: Date.now(), source: source || recentSourceForPath(path),
-  }
-  const next = [current, ...records.filter(item => item.path !== path && item.path !== replacedPath)]
-  const limit = fileRetentionLimit()
-  localStorage.setItem(recentFilesKey, JSON.stringify(limit ? next.slice(0, limit) : next))
+  upsertProjectIndexEntry(path, name, source, replacedPath, projectName)
   appState.recentPage = 0
   renderRecentFiles()
 }
@@ -469,7 +475,7 @@ async function deleteRecentFiles(paths: ReadonlySet<string>, trigger: HTMLElemen
     }
     deleted = removed.size
     if (deleted) {
-      localStorage.setItem(recentFilesKey, JSON.stringify(readRecentFiles().filter(item => !removed.has(item.path))))
+      removeProjectIndexEntries(removed)
       if (!appState.recentSelection?.size) appState.recentSelection = undefined
       renderRecentFiles()
     }
@@ -508,7 +514,7 @@ function wireRecentSelection(grid: HTMLElement): void {
   remove.addEventListener("click", () => void deleteRecentFiles(appState.recentSelection ?? new Set(), remove))
   bindListActionKeys(grid, toolbar)
   $("#recent-clear").addEventListener("click", () => {
-    localStorage.removeItem(recentFilesKey)
+    clearProjectIndexEntries()
     renderRecentFiles()
   })
 
@@ -566,6 +572,17 @@ export function wireRecentPage(): void {
   if (localStorage.getItem("source-auto-delete") === "false") localStorage.setItem(fileRetentionLimitKey, "0")
   localStorage.removeItem("source-auto-delete")
   $<HTMLInputElement>("#recent-history-limit").value = String(fileRetentionLimit())
+  setProjectIndexObserver(() => {
+    syncProjectIndexUi()
+    renderRecentFiles()
+  })
+  const refreshIfWelcomeActive = () => {
+    if (document.visibilityState === "hidden" || !welcomeVisible() || appState.recentDeleting || appState.recentSelection) return
+    void refreshRecentFiles()
+  }
+  window.addEventListener("focus", refreshIfWelcomeActive)
+  document.addEventListener("visibilitychange", refreshIfWelcomeActive)
+  void refreshRecentFiles()
   const grid = $("#welcome-recent-grid")
   wireRecentSelection(grid)
   bindListboxKeys(grid, (option) => {
@@ -632,8 +649,7 @@ export function wireRecentPage(): void {
 export function renderRecentFiles(): void {
   const limit = fileRetentionLimit()
   const saved = readRecentFiles()
-  const items = limit && saved.length > limit ? saved.slice(0, limit) : saved
-  if (items !== saved) localStorage.setItem(recentFilesKey, JSON.stringify(items))
+  const items = trimLocalProjectIndexIfNeeded(saved, limit)
   if (appState.recentSelection) {
     const listed = new Set(items.map(item => item.path))
     for (const path of appState.recentSelection) if (!listed.has(path)) appState.recentSelection.delete(path)

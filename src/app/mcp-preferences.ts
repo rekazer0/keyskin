@@ -27,7 +27,7 @@ export async function loadMcpPreferences() {
   if (!supportsMcp()) return undefined
   const instance = ensureController()
   const state = await instance.load()
-  if (editing) instance.begin()
+  if (editing && !instance.dirty()) instance.begin()
   return state
 }
 

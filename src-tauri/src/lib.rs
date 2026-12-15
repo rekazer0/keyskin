@@ -13,10 +13,15 @@ use tauri_plugin_fs::FsExt;
 mod adb;
 mod binary_ipc;
 mod mcp;
+mod project_index;
 use adb::{pair_adb_device, share_skin_adb, test_adb_connection};
 use mcp::{
     create_mcp_api_key, delete_mcp_api_key, load_mcp_state, mcp_respond, save_mcp_settings,
     toggle_mcp_api_key, McpServerState,
+};
+use project_index::{
+    clear_project_index, load_project_index, remove_project_index_entries, trim_project_index,
+    upsert_project_index_entry,
 };
 mod model_oauth;
 #[cfg(target_os = "macos")]
@@ -3561,6 +3566,11 @@ pub fn run() {
         toggle_mcp_api_key,
         delete_mcp_api_key,
         mcp_respond,
+        load_project_index,
+        upsert_project_index_entry,
+        remove_project_index_entries,
+        clear_project_index,
+        trim_project_index,
         prepare_source_directory,
         create_source_workspace,
         open_source_workspace,
@@ -3615,6 +3625,11 @@ pub fn run() {
         toggle_mcp_api_key,
         delete_mcp_api_key,
         mcp_respond,
+        load_project_index,
+        upsert_project_index_entry,
+        remove_project_index_entries,
+        clear_project_index,
+        trim_project_index,
         prepare_source_directory,
         create_source_workspace,
         open_source_workspace,

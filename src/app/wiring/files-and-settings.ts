@@ -13,7 +13,7 @@ import { type Change } from "../../history.ts"
 import { preview, source, scheduleSelectionInspectorSync } from "../canvas-interaction"
 import { pngImage, runFileOperation, showImage, showError } from "../file-operations"
 import { saveArchive, currentExportFormat, isSupportedSkinPath, loadDroppedFile } from "../archive-io"
-import { renderRecentFiles } from "../recent-files"
+import { refreshRecentFiles, renderRecentFiles } from "../recent-files"
 import { dismissLayoutOverview } from "../layout-overview-entry"
 import { applyEditorCrosshairSetting, applySourceEditorFeatures } from "../preferences"
 import { wireCanvasPreferences } from "../canvas-preferences"
@@ -124,6 +124,7 @@ export function wireFilesAndSettings(): void {
     canvasWrap.classList.add("empty")
     setMobilePane("canvas")
     renderRecentFiles()
+    void refreshRecentFiles()
   })
   saveButton.addEventListener("click", async () => {
     await openShareDialog()

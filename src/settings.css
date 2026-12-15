@@ -432,7 +432,8 @@
 
 #settings-workspace .settings-footnote { margin: 0; padding-top: var(--space-xs); color: var(--tertiary); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
 #settings-workspace #model-configuration-path,
-#settings-workspace #mcp-configuration-path { font-family: var(--font-mono); }
+#settings-workspace #mcp-configuration-path,
+#settings-workspace #project-index-path { font-family: var(--font-mono); }
 
 /* —— AI 设计 MCP 服务：状态控制卡 + 2 列参数网格 + 密钥工作台 —— */
 #settings-workspace .mcp-hero-card {
@@ -481,6 +482,14 @@
 #settings-workspace #mcp-status-text[data-state="running"]::before { background: var(--state-ok); }
 #settings-workspace #mcp-status-text[data-state="error"] { color: var(--state-danger); }
 #settings-workspace #mcp-status-text[data-state="error"]::before { background: var(--state-danger); }
+#settings-workspace .mcp-instance-text {
+  margin: 0;
+  color: var(--secondary);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+#settings-workspace .mcp-instance-text[data-state="warning"] { color: var(--state-danger); }
 #settings-workspace .mcp-hero-toggle {
   display: inline-flex;
   flex: none;

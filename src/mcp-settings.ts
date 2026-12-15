@@ -1,5 +1,8 @@
 import { invoke } from "@tauri-apps/api/core"
 import { element } from "./dom-element.ts"
+import { formatMcpInstance, type McpInstanceInfo } from "./mcp-instance.ts"
+
+export type { McpInstanceInfo }
 
 export type McpScope = "panel" | "project"
 
@@ -31,6 +34,8 @@ export interface McpState {
   keys: McpApiKeyInfo[]
   status: McpStatus
   configPath: string
+  instance?: McpInstanceInfo
+  activeInstance?: McpInstanceInfo | null
 }
 
 export interface CreatedMcpApiKey {
@@ -80,6 +85,7 @@ export function formatMcpAiPrompt(endpoint: string, token: string): string {
     `- 地址：${endpoint}`,
     `- 请求头：Authorization: Bearer ${token}`,
     "请按当前客户端的 MCP 配置格式新增或更新该服务（保留其他配置），启用后若可直接调用请先运行 get_skin_context 验证连接，需要重启请提示我。",
+    "若未打开皮肤，请用 list_project_templates 列出内置皮肤，让我选择一个或自行上传，等我选择后再继续。",
   ].join("\n")
 }
 
@@ -127,6 +133,7 @@ export function initializeMcpSettings(section: HTMLElement, options: McpSettings
   const allowWriteInput = section.querySelector<HTMLInputElement>("#mcp-allow-write")!
   const scopeSelect = section.querySelector<HTMLSelectElement>("#mcp-default-scope")!
   const statusText = section.querySelector<HTMLElement>("#mcp-status-text")!
+  const instanceText = section.querySelector<HTMLElement>("#mcp-instance-text")
   const copyEndpointButton = section.querySelector<HTMLButtonElement>("#mcp-copy-endpoint")!
   const copyConfigButton = section.querySelector<HTMLButtonElement>("#mcp-copy-config")!
   const keyNameInput = section.querySelector<HTMLInputElement>("#mcp-key-name")!
@@ -197,6 +204,33 @@ export function initializeMcpSettings(section: HTMLElement, options: McpSettings
       copyEndpointButton.disabled = true
     }
     configPathEl.textContent = latestState?.configPath ?? ""
+    if (instanceText) {
+      const current = latestState?.instance
+      const active = latestState?.activeInstance ?? undefined
+      if (status?.running && (active || current)) {
+        const target = active ?? current!
+        instanceText.textContent = `当前连接实例：${formatMcpInstance(target)}`
+        instanceText.title = target.executablePath || target.bundlePath || ""
+        delete instanceText.dataset.state
+        instanceText.hidden = false
+      } else if (active && (!current || active.instanceId !== current.instanceId)) {
+        const selfSummary = current ? `当前窗口：${formatMcpInstance(current)} · ` : ""
+        instanceText.textContent = `${selfSummary}当前 MCP 连接实例：${formatMcpInstance(active)}`
+        instanceText.title = active.executablePath || active.bundlePath || ""
+        instanceText.dataset.state = "warning"
+        instanceText.hidden = false
+      } else if (current) {
+        instanceText.textContent = `当前应用实例：${formatMcpInstance(current)}`
+        instanceText.title = current.executablePath || current.bundlePath || ""
+        delete instanceText.dataset.state
+        instanceText.hidden = false
+      } else {
+        instanceText.textContent = ""
+        instanceText.title = ""
+        delete instanceText.dataset.state
+        instanceText.hidden = true
+      }
+    }
   }
 
   const renderKeys = () => {

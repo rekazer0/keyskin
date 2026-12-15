@@ -5,6 +5,8 @@ export interface McpToolDef {
 }
 
 export const WRITE_TOOLS = new Set([
+  "create_project",
+  "import_skin",
   "set_ini_value",
   "set_ini_values",
   "remove_ini_value",
@@ -38,8 +40,13 @@ const SLICE_PROP = {
 export function mcpTools(allowWrite: boolean, hasImageModel = false): McpToolDef[] {
   const readTools: McpToolDef[] = [
     {
+      name: "list_project_templates",
+      description: "列出键设首页可用的内置模板、templateId、名称、格式和默认选项，同时返回当前连接的键设应用实例信息。无需打开皮肤。",
+      inputSchema: { type: "object", properties: {} },
+    },
+    {
       name: "get_skin_context",
-      description: "获取当前打开皮肤的基本信息、格式、当前外观/方向/布局、选中按键以及授权文件与图片摘要。",
+      description: "获取当前连接的键设应用实例信息，以及当前打开皮肤的基本信息、格式、当前外观/方向/布局、选中按键与授权文件/图片摘要。",
       inputSchema: { type: "object", properties: { scope: SCOPE_PROP } },
     },
     {
@@ -186,6 +193,34 @@ export function mcpTools(allowWrite: boolean, hasImageModel = false): McpToolDef
   if (!allowWrite) return readTools
 
   const writeTools: McpToolDef[] = [
+    {
+      name: "create_project",
+      description: "按用户选择的内置模板新建皮肤并在桌面编辑器中打开。已有项目时需在键设中确认切换。返回新项目的上下文。",
+      inputSchema: {
+        type: "object",
+        required: ["templateId"],
+        additionalProperties: false,
+        properties: {
+          templateId: { type: "string", minLength: 1, description: "list_project_templates 返回的模板 ID" },
+          name: { type: "string", minLength: 1, description: "可选项目文件名，不含路径和扩展名，不改动包内作者和名称" },
+          scope: SCOPE_PROP,
+        },
+      },
+    },
+    {
+      name: "import_skin",
+      description: "将已有皮肤作为独立的新项目导入桌面编辑器，保留原文件。传 path，或同时传 fileName 和 skinBase64，不传则打开系统文件选择器。已有项目时需在键设中确认切换。返回新项目的上下文。",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          path: { type: "string", minLength: 1, description: "键设所在电脑上的皮肤文件绝对路径" },
+          fileName: { type: "string", minLength: 1, description: "上传文件名，含 .bdi/.bds/.bda/.ssf/.mssf/.sxi/.it/.itx 扩展名" },
+          skinBase64: { type: "string", minLength: 1, description: "完整皮肤包 Base64，可含 data: 前缀。HTTP 请求上限 16 MiB，大文件请使用 path。" },
+          scope: SCOPE_PROP,
+        },
+      },
+    },
     {
       name: "set_ini_value",
       description: "在已有 INI/CSS 配置节中新增或修改单个键值；修改多处请优先使用 set_ini_values。",

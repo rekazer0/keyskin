@@ -2,7 +2,10 @@ import { invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import type { McpBridgeRequest, McpBridgeResponse, McpDesignHost, McpScope, McpSkinSnapshot } from "../mcp-bridge.ts"
 import type { ModelConfiguration } from "../model-settings.ts"
-import { settingsMcpNav, settingsMcpPanel } from "./dom"
+import { builtInProjectTemplateExtension } from "../operations.ts"
+import { newProjectForm, settingsMcpNav, settingsMcpPanel } from "./dom"
+import { loadEditor } from "./editor-loader"
+import { isSupportedSkinPath } from "./skin-path"
 import { loadMcpPreferences } from "./mcp-preferences"
 import { supportsMcp } from "./platform"
 
@@ -14,11 +17,11 @@ async function createHost(): Promise<McpDesignHost> {
     { bdaConfigPath },
     { sxiFragmentPath },
     { aiEditableProjectFiles, aiEditableProjectImages, aiPreviewImage, aiSelectedKeyContext, refreshAfterAiChanges, validatedAiChanges },
-    { source },
+    { source, previewRegions },
     { preferredPath },
     { documentName, layout, orientation, theme },
-    { commitBatch, isEditing },
-    { bdaEditor, sogouDocuments },
+    { commitBatch, isEditing, prepareDocumentReplacement },
+    formats,
     { loadModelPreferences },
     { previewStyleAnimation },
     { keyboardSnapshot },
@@ -45,7 +48,7 @@ async function createHost(): Promise<McpDesignHost> {
   const availableLayoutPaths = (): string[] => {
     const target = appState.archive
     if (!target) return []
-    if (target.format === "bda") return bdaEditor?.bdaAvailableLayoutPaths() ?? []
+    if (target.format === "bda") return formats.bdaEditor?.bdaAvailableLayoutPaths() ?? []
     if (target.format === "bdi" || target.format === "bds") {
       const prefix = `${theme.value}/skin/${orientation.value}/`
       return target.names().filter((name) => name.startsWith(prefix) && /^(?!gen\.ini$)[^/]+\.ini$/i.test(name.slice(prefix.length))).sort()
@@ -71,6 +74,56 @@ async function createHost(): Promise<McpDesignHost> {
   }
 
   return {
+    projectTemplates() {
+      return [...newProjectForm.querySelectorAll<HTMLInputElement>('input[name="project-template"]')].map(input => ({
+        templateId: input.value,
+        name: input.closest("label")?.querySelector("strong")?.textContent?.trim() || input.value,
+        format: builtInProjectTemplateExtension(input.value).slice(1),
+        isDefault: input.defaultChecked,
+      }))
+    },
+    async openProject(project) {
+      // The MCP listener is available on the welcome screen, before editor wiring.
+      await loadEditor()
+      const { runFileOperation, readNativeSkinFile } = await import("./file-operations")
+      if (appState.fileOperationRunning || appState.aiDesignBusy) throw new Error("键设正在处理其他操作，请稍后重试")
+      const action = "templateId" in project ? "新建皮肤" : "导入皮肤"
+      const open = async () => {
+        if ("templateId" in project) {
+          const { newDocument } = await import("./new-document")
+          return newDocument(project.templateId, undefined, undefined, project.name)
+        }
+        const path = "picker" in project ? await (await import("./native-picker")).chooseSkinPath()
+          : "path" in project ? project.path : project.fileName
+        if (!path) return false
+        if (!isSupportedSkinPath(path)) throw new Error("不支持的皮肤文件格式")
+        if (!await prepareDocumentReplacement("open")) return false
+        const { openSkinBytes } = await import("./archive-io")
+        const bytes = "bytes" in project ? project.bytes : await readNativeSkinFile(path)
+        return openSkinBytes(bytes, path, true)
+      }
+      // runFileOperation handles UI errors internally. Preserve the actual outcome for MCP.
+      let completed = false
+      let failure: unknown
+      await runFileOperation(action, async () => {
+        try {
+          completed = await open()
+          return completed
+        } catch (error) {
+          failure = error
+          throw error
+        }
+      })
+      if (failure !== undefined) throw failure
+      if (completed) await Promise.all(previewRegions.map(([region]) => region.rendered()))
+      return completed
+    },
+    appInstance() {
+      return {
+        webviewOrigin: window.location.origin,
+        windowTitle: document.title,
+      }
+    },
     async hasImageModel() {
       return Boolean(await resolveImageModel())
     },
@@ -81,7 +134,7 @@ async function createHost(): Promise<McpDesignHost> {
       const panelPath = target.format === "bda"
         ? bdaConfigPath(target, theme.value, orientation.value, "appearance") ?? appState.layoutPath
         : target.format === "ssf"
-          ? sogouDocuments?.ssfSkinPath() ?? appState.selectedPath
+          ? formats.sogouDocuments?.ssfSkinPath() ?? appState.selectedPath
           : sxiPanel
             ? sxiFragmentPath(sxiPanel)
             : appState.layoutPath || appState.selectedPath || preferredPath()

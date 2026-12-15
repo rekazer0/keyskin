@@ -27,6 +27,14 @@ function createMockHost(overrides = {}) {
     state,
     files,
     images,
+    projectTemplates() {
+      return [{ templateId: "celadon-dew", name: "青瓷玉露", format: "bds", isDefault: true }]
+    },
+    async openProject(project) {
+      host.opened = project
+      state.open = true
+      return true
+    },
     snapshot() {
       if (!state.open) return undefined
       return {
@@ -110,6 +118,9 @@ test("tools/list respects allowWrite and host generateImage capability even with
   assert.equal(ro.ok, true)
   const roNames = ro.result.tools.map((t) => t.name)
   assert.ok(roNames.includes("get_skin_context"))
+  assert.ok(roNames.includes("list_project_templates"))
+  assert.ok(!roNames.includes("create_project"))
+  assert.ok(!roNames.includes("import_skin"))
   assert.ok(roNames.includes("list_ini_sections"))
   assert.ok(!roNames.includes("set_ini_value"))
   assert.ok(!roNames.includes("paint_image"))
@@ -117,6 +128,8 @@ test("tools/list respects allowWrite and host generateImage capability even with
 
   const rw = await handleMcpRequest({ requestId: "2", method: "tools/list", params: {}, allowWrite: true, defaultScope: "panel" }, host)
   const rwNames = rw.result.tools.map((t) => t.name)
+  assert.ok(rwNames.includes("create_project"))
+  assert.ok(rwNames.includes("import_skin"))
   assert.ok(rwNames.includes("set_ini_values"))
   assert.ok(rwNames.includes("paint_image"))
   assert.ok(rwNames.includes("generate_image"))
@@ -126,6 +139,84 @@ test("tools/list respects allowWrite and host generateImage capability even with
   assert.ok(!rwNoGen.result.tools.some((t) => t.name === "generate_image"))
   assert.ok(!mcpTools(true, false).some((t) => t.name === "generate_image"))
   assert.ok(mcpTools(true, true).some((t) => t.name === "generate_image"))
+})
+
+function callProjectTool(host, name, args = {}, allowWrite = true) {
+  return handleMcpRequest({
+    requestId: "project", method: "tools/call", params: { name, arguments: args }, allowWrite, defaultScope: "panel",
+  }, host).then(response => {
+    assert.equal(response.ok, true)
+    return response.result
+  })
+}
+
+test("empty editor asks the user to choose a template or upload, without selecting for them", async () => {
+  const host = createMockHost({ open: false })
+  for (const name of ["get_skin_context", "get_skin_skill", "get_skin_preview", "create_project"]) {
+    const result = await callProjectTool(host, name)
+    assert.equal(result.isError, true)
+    assert.match(result.content[0].text, /选择一个内置皮肤.*自行上传/)
+    assert.match(result.content[0].text, /青瓷玉露/)
+  }
+  const prompt = await handleMcpRequest({
+    requestId: "prompt", method: "prompts/get", params: { name: "design-skin" }, allowWrite: true, defaultScope: "panel",
+  }, host)
+  assert.match(prompt.result.messages[0].content.text, /等待用户选择/)
+  const readOnly = await callProjectTool(host, "get_skin_context", {}, false)
+  assert.doesNotMatch(readOnly.content[0].text, /create_project|import_skin/)
+  const list = await callProjectTool(host, "list_project_templates", {}, false)
+  assert.deepEqual(JSON.parse(list.content[0].text).templates, host.projectTemplates())
+  assert.equal(host.opened, undefined)
+})
+
+test("project tools support named templates, native paths, uploads and picker from a cold start", async () => {
+  for (const [name, args, expected] of [
+    ["create_project", { templateId: "celadon-dew", name: "春雨" }, { templateId: "celadon-dew", name: "春雨" }],
+    ["import_skin", { path: "/Users/test/春雨.bds" }, { path: "/Users/test/春雨.bds" }],
+    ["import_skin", { path: "D:\\test\\demo.MSSF" }, { path: "D:\\test\\demo.MSSF" }],
+    ["import_skin", { fileName: "春雨.bds", skinBase64: "data:application/octet-stream;base64,UEs=" }, { fileName: "春雨.bds", bytes: new Uint8Array([80, 75]) }],
+    ["import_skin", {}, { picker: true }],
+  ]) {
+    const host = createMockHost({ open: false })
+    const result = await callProjectTool(host, name, { ...args, scope: "project" })
+    assert.deepEqual(host.opened, expected)
+    assert.equal(result.isError, undefined)
+    const context = JSON.parse(result.content[0].text)
+    assert.equal(context.scope, "project")
+    assert.equal(context.skinName, "测试皮肤")
+  }
+})
+
+test("project tools reject invalid requests and preserve cancellation and file errors", async () => {
+  const host = createMockHost()
+  for (const args of [{ templateId: "official-sogou" }, { templateId: "celadon-dew", name: "../test" }]) {
+    assert.equal((await callProjectTool(host, "create_project", args)).isError, true)
+  }
+  for (const args of [
+    { path: "../test.bds" }, { path: "/a/../b.bds" }, { path: "https://example.org/demo.bds" }, { path: "/a/config.json" },
+    { path: "/a/test.bds", skinBase64: "UEs=" }, { fileName: "../a.bda", skinBase64: "UEs=" },
+    { fileName: "a.bds", skinBase64: "!" }, { fileName: "a.bds" }, { skinBase64: "UEs=" }, { typo: 1 }, null,
+  ]) assert.equal((await callProjectTool(host, "import_skin", args)).isError, true)
+  for (const name of ["create_project", "import_skin"]) {
+    const args = name === "create_project" ? { templateId: "celadon-dew" } : {}
+    assert.match((await callProjectTool(host, name, args, false)).content[0].text, /只读/)
+    host.state.busy = true
+    assert.match((await callProjectTool(host, name, args)).content[0].text, /正在运行中/)
+    host.state.busy = false
+    host.state.editing = false
+    assert.match((await callProjectTool(host, name, args)).content[0].text, /预览模式/)
+    host.state.editing = true
+  }
+  assert.equal(host.opened, undefined)
+  host.openProject = async () => false
+  const cancelled = await callProjectTool(host, "import_skin")
+  assert.equal(cancelled.isError, true)
+  assert.match(cancelled.content[0].text, /已取消/)
+  host.openProject = async () => { throw new Error("解析失败 /Users/test/example.bds") }
+  const failed = await callProjectTool(host, "import_skin")
+  assert.equal(failed.isError, true)
+  assert.match(failed.content[0].text, /解析失败/)
+  assert.doesNotMatch(failed.content[0].text, /Users/)
 })
 
 test("read tools, resources, prompts, and switch_view work end-to-end", async () => {
@@ -438,4 +529,82 @@ test("validate_skin reports Info.txt overflow, .til INNER_RECT errors, and Andro
   const cleanReport = JSON.parse(clean.result.content[0].text)
   assert.equal(cleanReport.ok, true)
   assert.deepEqual(cleanReport.errors, [])
+})
+
+test("MCP responses explicitly identify the connected KeySkin application instance", async () => {
+  const instance = {
+    instanceId: "ks-4242-abc123",
+    appName: "键设 KeySkin",
+    version: "2.10.162",
+    mode: "dev",
+    pid: 4242,
+    executablePath: "/Users/dev/bdi-edit/src-tauri/target/debug/keyskin",
+    endpoint: "http://127.0.0.1:23579/mcp",
+    port: 23579,
+    label: "键设 KeySkin v2.10.162（开发版 · PID 4242）",
+  }
+  const host = createMockHost({ open: false })
+  host.appInstance = () => ({ webviewOrigin: "http://localhost:1420", windowTitle: "键设 KeySkin v2.10.162" })
+
+  const emptyCtx = await handleMcpRequest({
+    requestId: "inst-1",
+    method: "tools/call",
+    params: { name: "get_skin_context", arguments: {} },
+    allowWrite: true,
+    defaultScope: "project",
+    instance,
+  }, host)
+  assert.equal(emptyCtx.ok, true)
+  assert.equal(emptyCtx.result.isError, true)
+  assert.match(emptyCtx.result.content[0].text, /当前连接实例：键设 KeySkin v2\.10\.162（开发版 · PID 4242）/)
+  assert.match(emptyCtx.result.content[0].text, /http:\/\/127\.0\.0\.1:23579\/mcp/)
+  assert.match(emptyCtx.result.content[0].text, /http:\/\/localhost:1420/)
+
+  const templates = await handleMcpRequest({
+    requestId: "inst-2",
+    method: "tools/call",
+    params: { name: "list_project_templates", arguments: {} },
+    allowWrite: false,
+    defaultScope: "project",
+    instance,
+  }, host)
+  const templatesPayload = JSON.parse(templates.result.content[0].text)
+  assert.equal(templatesPayload.appInstance.instanceId, instance.instanceId)
+  assert.equal(templatesPayload.appInstance.webviewOrigin, "http://localhost:1420")
+  assert.equal(templatesPayload.appInstance.windowTitle, "键设 KeySkin v2.10.162")
+
+  host.state.open = true
+  const openCtx = await handleMcpRequest({
+    requestId: "inst-3",
+    method: "tools/call",
+    params: { name: "get_skin_context", arguments: {} },
+    allowWrite: true,
+    defaultScope: "project",
+    instance,
+  }, host)
+  const openPayload = JSON.parse(openCtx.result.content[0].text)
+  assert.equal(openPayload.appInstance.instanceId, instance.instanceId)
+  assert.equal(openPayload.appInstance.pid, 4242)
+
+  const preview = await handleMcpRequest({
+    requestId: "inst-4",
+    method: "tools/call",
+    params: { name: "get_skin_preview", arguments: {} },
+    allowWrite: true,
+    defaultScope: "project",
+    instance,
+  }, host)
+  const previewMeta = JSON.parse(preview.result.content[0].text)
+  assert.equal(previewMeta.appInstance.instanceId, instance.instanceId)
+
+  const resourceCtx = await handleMcpRequest({
+    requestId: "inst-5",
+    method: "resources/read",
+    params: { uri: "keyskin://skin/context" },
+    allowWrite: true,
+    defaultScope: "project",
+    instance,
+  }, host)
+  const resourcePayload = JSON.parse(resourceCtx.result.contents[0].text)
+  assert.equal(resourcePayload.appInstance.instanceId, instance.instanceId)
 })

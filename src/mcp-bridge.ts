@@ -3,12 +3,14 @@ import { aiSkinSkill } from "./ai-skin-skill.ts"
 import { AiSkinWorkspace, type AiSkinDraftChange, type AiSkinEditableFile } from "./ai-skin-workspace.ts"
 import { iniPreviewClip } from "./animation-preview-model.ts"
 import { base64ToBytes, bytesToBase64 } from "./bytes.ts"
-import type { ExportFormat } from "./export.ts"
+import { exportFormatFromPath, type ExportFormat } from "./export.ts"
 import { IniDocument } from "./ini.ts"
 import { WRITE_TOOLS, mcpTools } from "./mcp-tools.ts"
+import { formatMcpInstance, type McpInstanceInfo } from "./mcp-instance.ts"
 import { validateMcpSkin } from "./mcp-validate.ts"
+import { operationErrorDetail } from "./operations.ts"
 
-export { mcpTools }
+export { formatMcpInstance, mcpTools, type McpInstanceInfo }
 
 export type McpScope = "panel" | "project"
 
@@ -18,6 +20,7 @@ export interface McpBridgeRequest {
   params: Record<string, unknown>
   allowWrite: boolean
   defaultScope: McpScope
+  instance?: McpInstanceInfo
 }
 
 export type McpBridgeResponse =
@@ -46,8 +49,17 @@ export interface McpViewSwitch {
   layout?: string
 }
 
+type ProjectSource =
+  | { templateId: string; name?: string }
+  | { path: string }
+  | { fileName: string; bytes: Uint8Array }
+  | { picker: true }
+
 export interface McpDesignHost {
+  projectTemplates(): { templateId: string; name: string; format: string; isDefault: boolean }[]
+  openProject(source: ProjectSource): Promise<boolean>
   snapshot(scope: McpScope): McpSkinSnapshot | undefined
+  appInstance?(): Partial<McpInstanceInfo> | undefined
   hasImageModel?(): Promise<boolean> | boolean
   previewImage(): { data: string; mimeType: string } | undefined
   capturePreviewPng?(): Uint8Array | undefined
@@ -99,8 +111,25 @@ function asStringArray(value: unknown, label: string): string[] {
   return value
 }
 
-function contextSummary(snapshot: McpSkinSnapshot, scope: McpScope, hasImageModel = snapshot.hasImageModel) {
+function resolveAppInstance(request: McpBridgeRequest, host: McpDesignHost): McpInstanceInfo | undefined {
+  const fromHost = host.appInstance?.()
+  const base = request.instance ?? (fromHost?.instanceId ? fromHost as McpInstanceInfo : undefined)
+  if (!base) return undefined
   return {
+    ...base,
+    webviewOrigin: base.webviewOrigin || fromHost?.webviewOrigin || undefined,
+    windowTitle: fromHost?.windowTitle || base.windowTitle || undefined,
+  }
+}
+
+function contextSummary(
+  snapshot: McpSkinSnapshot,
+  scope: McpScope,
+  hasImageModel = snapshot.hasImageModel,
+  appInstance?: McpInstanceInfo,
+) {
+  return {
+    ...(appInstance ? { appInstance } : {}),
     format: snapshot.format,
     skinName: snapshot.skinName,
     skinPath: snapshot.skinPath,
@@ -124,6 +153,44 @@ function stripDataUrlPrefix(raw: string): string {
   return trimmed.startsWith("data:") && comma >= 0 ? trimmed.slice(comma + 1) : trimmed
 }
 
+function projectSource(tool: string, args: Record<string, unknown>, host: McpDesignHost): ProjectSource {
+  const create = tool === "create_project"
+  const allowed = create ? ["templateId", "name", "scope"] : ["path", "fileName", "skinBase64", "scope"]
+  if (Object.keys(args).some(key => !allowed.includes(key))) throw new Error("项目参数无效，请检查工具的参数列表")
+  if (create) {
+    const templates = host.projectTemplates()
+    const id = asString(args.templateId, "templateId").trim()
+    const template = templates.find(item => item.templateId === id)
+    if (!template) throw new Error("找不到内置模板，请先调用 list_project_templates 选择 templateId")
+    const name = args.name === undefined ? undefined : asString(args.name, "name").trim()
+    if (name !== undefined && (!name || /^\.+$/.test(name) || /[\\/:*?"<>|\x00-\x1f]/.test(name))) {
+      throw new Error("项目名称无效，请填写不含路径的文件名")
+    }
+    return { templateId: template.templateId, name }
+  }
+  if (args.path !== undefined) {
+    if (args.fileName !== undefined || args.skinBase64 !== undefined) throw new Error("path 和上传内容不能同时传入")
+    const path = asString(args.path, "path").trim()
+    if (!/^(?:\/(?![\\/])|[a-z]:[\\/])/i.test(path) || /[\x00-\x1f]/.test(path) ||
+        path.split(/[\\/]/).includes("..") || !exportFormatFromPath(path)) {
+      throw new Error("path 必须是受支持的本地皮肤文件绝对路径")
+    }
+    return { path }
+  }
+  if (args.fileName === undefined && args.skinBase64 === undefined) return { picker: true }
+  const fileName = asString(args.fileName, "fileName").trim()
+  if (/[\\/:*?"<>|\x00-\x1f]/.test(fileName) || !exportFormatFromPath(fileName)) {
+    throw new Error("fileName 必须是带皮肤扩展名的文件名，不能包含路径")
+  }
+  const data = stripDataUrlPrefix(asString(args.skinBase64, "skinBase64"))
+  if (!data.trim()) throw new Error("skinBase64 不能为空")
+  try {
+    return { fileName, bytes: base64ToBytes(data) }
+  } catch {
+    throw new Error("skinBase64 不是有效的 Base64 数据")
+  }
+}
+
 function detectImageMimeType(bytes: Uint8Array): string {
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg"
   if (bytes.length >= 12
@@ -134,6 +201,18 @@ function detectImageMimeType(bytes: Uint8Array): string {
 
 export async function handleMcpRequest(request: McpBridgeRequest, host: McpDesignHost): Promise<McpBridgeResponse> {
   const params = request.params && typeof request.params === "object" ? request.params : {}
+  const appInstance = resolveAppInstance(request, host)
+  const noProject = () => {
+    const names = host.projectTemplates().map(item => item.name).join("、")
+    return [
+      appInstance && `当前连接实例：${formatMcpInstance(appInstance)}`,
+      "当前未打开任何皮肤项目。请选择一个内置皮肤，或自行上传皮肤文件。",
+      names && "可选内置皮肤：" + names + "。",
+      request.allowWrite
+        ? "请等待用户选择。用 list_project_templates 查询对应的 templateId，再调用 create_project。用户选择上传时调用 import_skin，不传参数可在键设中选文件。"
+        : "当前为只读模式，请用户在键设首页选择模板或打开文件。",
+    ].filter(Boolean).join("\n")
+  }
 
   if (request.method === "tools/list") {
     return { ok: true, result: { tools: mcpTools(request.allowWrite, Boolean(host.generateImage)) } }
@@ -156,15 +235,16 @@ export async function handleMcpRequest(request: McpBridgeRequest, host: McpDesig
     const uri = typeof params.uri === "string" ? params.uri : ""
     const snap = host.snapshot(request.defaultScope)
     if (uri === "keyskin://skin/context") {
-      if (!snap) return { ok: false, code: -32602, message: "当前未打开任何皮肤项目" }
+      if (!snap) return { ok: false, code: -32602, message: noProject() }
       const hasImageModel = host.hasImageModel ? await host.hasImageModel() : snap.hasImageModel
-      return { ok: true, result: { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(contextSummary(snap, request.defaultScope, hasImageModel), null, 2) }] } }
+      return { ok: true, result: { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(contextSummary(snap, request.defaultScope, hasImageModel, appInstance), null, 2) }] } }
     }
     if (uri === "keyskin://skin/skill") {
-      if (!snap) return { ok: false, code: -32602, message: "当前未打开任何皮肤项目" }
+      if (!snap) return { ok: false, code: -32602, message: noProject() }
       return { ok: true, result: { contents: [{ uri, mimeType: "text/markdown", text: aiSkinSkill(snap.format) }] } }
     }
     if (uri === "keyskin://skin/preview") {
+      if (!snap) return { ok: false, code: -32602, message: noProject() }
       const preview = host.previewImage()
       if (!preview) return { ok: false, code: -32602, message: "当前没有可用的画布预览图" }
       return { ok: true, result: { contents: [{ uri, mimeType: preview.mimeType, blob: preview.data }] } }
@@ -191,13 +271,13 @@ export async function handleMcpRequest(request: McpBridgeRequest, host: McpDesig
     const args = (params.arguments && typeof params.arguments === "object" ? params.arguments : {}) as Record<string, unknown>
     const goal = typeof args.goal === "string" ? args.goal.trim() : ""
     const snap = host.snapshot(request.defaultScope)
-    const parts = [
+    const parts = snap ? [
       "请通过 KeySkin MCP 工具为当前打开的输入法皮肤进行设计，并遵循以下格式规范：",
-      snap ? aiSkinSkill(snap.format) : "（尚未打开皮肤，请先在键设中打开皮肤后调用 get_skin_context 与 get_skin_skill。）",
-      snap ? `当前皮肤上下文：\n${JSON.stringify(contextSummary(snap, request.defaultScope), null, 2)}` : "",
+      aiSkinSkill(snap.format),
+      `当前皮肤上下文：\n${JSON.stringify(contextSummary(snap, request.defaultScope, snap.hasImageModel, appInstance), null, 2)}`,
       goal ? `设计目标：${goal}` : "请先查看当前皮肤预览图与样式配置，并给出设计方案。",
       "交付前请依次完成：1) 调用 validate_skin(scope=\"project\") 确认 0 项错误；2) 切换浅/深色调用 get_skin_preview 核验视觉与工具栏图标；3) 如做了整体视觉重设计，调用 update_skin_preview 更新预览图。",
-    ].filter(Boolean)
+    ] : [noProject(), "打开后调用 get_skin_context 与 get_skin_skill。", goal && `设计目标：${goal}`].filter(Boolean)
     return {
       ok: true,
       result: {
@@ -221,6 +301,16 @@ export async function handleMcpRequest(request: McpBridgeRequest, host: McpDesig
     return { ok: false, code: -32602, message: `未知工具：${name}` }
   }
 
+  if (name === "list_project_templates") {
+    return toolOk({
+      ...(appInstance ? { appInstance } : {}),
+      templates: host.projectTemplates(),
+    })
+  }
+  if (WRITE_TOOLS.has(name) && !request.allowWrite) {
+    return toolError("当前 MCP 服务处于只读模式，请在设置 > MCP 服务中开启「允许修改皮肤」。")
+  }
+
   if (name === "get_skin_skill") {
     const requested = typeof args.format === "string" ? args.format.toLowerCase() : ""
     if (requested) {
@@ -228,20 +318,20 @@ export async function handleMcpRequest(request: McpBridgeRequest, host: McpDesig
       return toolOk(aiSkinSkill(requested as ExportFormat))
     }
     const snap = host.snapshot(scope)
-    if (!snap) return toolError("当前未打开任何皮肤项目，请先在键设中打开皮肤或显式传入 format 参数。")
+    if (!snap) return toolError(noProject() + "\n仅查阅格式规范时可显式传入 format 参数。")
     return toolOk(aiSkinSkill(snap.format))
   }
 
   if (name === "get_skin_preview") {
     const snap = host.snapshot(scope)
-    if (!snap) return toolError("当前未打开任何皮肤项目，请先在键设中打开或新建一个皮肤。")
+    if (!snap) return toolError(noProject())
     const preview = host.previewImage()
     if (!preview) return toolError("当前画布预览尚未就绪，请先切换到概览或编辑画布。")
     return {
       ok: true,
       result: {
         content: [
-          { type: "text", text: JSON.stringify({ format: snap.format, theme: snap.theme, orientation: snap.orientation, layout: snap.layout, panelPath: snap.panelPath }) },
+          { type: "text", text: JSON.stringify({ ...(appInstance ? { appInstance } : {}), format: snap.format, theme: snap.theme, orientation: snap.orientation, layout: snap.layout, panelPath: snap.panelPath }) },
           { type: "image", data: preview.data, mimeType: preview.mimeType },
         ],
       },
@@ -250,7 +340,7 @@ export async function handleMcpRequest(request: McpBridgeRequest, host: McpDesig
 
   if (name === "switch_view") {
     const snap = host.snapshot(scope)
-    if (!snap) return toolError("当前未打开任何皮肤项目，请先在键设中打开或新建一个皮肤。")
+    if (!snap) return toolError(noProject())
     if (!host.switchView) return toolError("当前环境不支持切换预览视图。")
     const view: McpViewSwitch = {}
     if (args.theme === "light" || args.theme === "dark") view.theme = args.theme
@@ -259,14 +349,13 @@ export async function handleMcpRequest(request: McpBridgeRequest, host: McpDesig
     try {
       await host.switchView(view)
       const updated = host.snapshot(scope)
-      return toolOk(updated ? contextSummary(updated, scope) : { switched: true })
+      return toolOk(updated ? contextSummary(updated, scope, updated.hasImageModel, appInstance) : { switched: true, ...(appInstance ? { appInstance } : {}) })
     } catch (error) {
       return toolError(error instanceof Error ? error.message : String(error))
     }
   }
 
   if (name === "generate_image" && !(typeof args.path === "string" && args.path.trim())) {
-    if (!request.allowWrite) return toolError("当前 MCP 服务处于只读模式，请在设置 > MCP 服务中开启「允许修改皮肤」。")
     if (!host.generateImage) return toolError("未配置生图模型，请在设置 > AI 模型 > 生图模型中配置。")
     try {
       const prompt = asString(args.prompt, "prompt").trim()
@@ -291,17 +380,30 @@ export async function handleMcpRequest(request: McpBridgeRequest, host: McpDesig
   }
 
   const snapshot = host.snapshot(scope)
-  if (!snapshot) return toolError("当前未打开任何皮肤项目，请先在键设中打开或新建一个皮肤。")
+  if (WRITE_TOOLS.has(name)) {
+    if (snapshot && !snapshot.editing) return toolError("当前处于交互预览模式，无法修改皮肤，请先在键设中切换到编辑模式。")
+    if (host.isBusy()) return toolError("内置 AI 设计正在运行中，请稍后再试。")
+  }
+  if (!snapshot && name === "create_project" && !args.templateId) return toolError(noProject())
+  if (name === "create_project" || name === "import_skin") {
+    try {
+      if (params.arguments !== undefined && (!params.arguments || typeof params.arguments !== "object" || Array.isArray(params.arguments))) {
+        throw new Error("arguments 必须是对象")
+      }
+      const source = projectSource(name, args, host)
+      if (!await host.openProject(source)) return toolError("已取消新建或导入，当前项目未切换。")
+      const opened = host.snapshot(scope)
+      if (!opened) return toolError("无法读取新项目，请检查键设中的打开结果。")
+      return toolOk(contextSummary(opened, scope, await host.hasImageModel?.(), appInstance))
+    } catch (error) {
+      return toolError(operationErrorDetail(error))
+    }
+  }
+  if (!snapshot) return toolError(noProject())
 
   if (name === "get_skin_context") {
     const hasImageModel = host.hasImageModel ? await host.hasImageModel() : snapshot.hasImageModel
-    return toolOk(contextSummary(snapshot, scope, hasImageModel))
-  }
-
-  if (WRITE_TOOLS.has(name)) {
-    if (!request.allowWrite) return toolError("当前 MCP 服务处于只读模式，请在设置 > MCP 服务中开启「允许修改皮肤」。")
-    if (!snapshot.editing) return toolError("当前处于交互预览模式，无法修改皮肤，请先在键设中切换到编辑模式。")
-    if (host.isBusy()) return toolError("内置 AI 设计正在运行中，请稍后再试。")
+    return toolOk(contextSummary(snapshot, scope, hasImageModel, appInstance))
   }
 
   try {

@@ -24,7 +24,7 @@ import { canvasDeviceValue, type CanvasBackground } from "../canvas-background.t
 import { packageArchive as exportArchive } from "./export-entry"
 export { packageArchive as exportArchive } from "./export-entry"
 import { updateHistoryButtons, updateDirty, prepareDocumentReplacement } from "./edit-history"
-import { fileRetentionLimit, recentSourceForPath, recentTemplateForSource, recordRecentFile } from "./recent-files"
+import { fileRetentionLimit, recentSourceForPath, recentTemplateForSource, recordRecentFile, refreshRecentFiles, waitForProjectIndex } from "./recent-files"
 import { dismissLayoutOverview, openPreferredLayoutOverview } from "./layout-overview-entry"
 import { renderFiles } from "./file-tree"
 import { preferredPath } from "./document-context"
@@ -289,6 +289,7 @@ export async function restoreLastSourceWorkspace(): Promise<void> {
   if (!isAndroidTauri() || localStorage.getItem("source-directory-enabled") !== "true") return
   const lastSourceWorkspace = localStorage.getItem(LAST_SOURCE_WORKSPACE_KEY)
   if (!lastSourceWorkspace) return
+  await waitForProjectIndex()
   await runFileOperation("恢复上次皮肤源码", async () => {
     try {
       return await loadSourceWorkspace(lastSourceWorkspace, "", recentTemplateForSource(lastSourceWorkspace))
@@ -300,7 +301,7 @@ export async function restoreLastSourceWorkspace(): Promise<void> {
 }
 export const UNSUPPORTED_SKIN_MESSAGE = "仅支持输入法皮肤文件或键设导出的 PSD 设计稿"
 /** Opens a skin file's bytes; a Sogou skin is unpacked first when it uses the encrypted container. */
-export async function openSkinBytes(bytes: Uint8Array, path: string): Promise<boolean> {
+export async function openSkinBytes(bytes: Uint8Array, path: string, asNew = false): Promise<boolean> {
   // Android pickers return content:// URIs without the file name, so the bytes decide there.
   const uri = path.startsWith("content://")
   const psd = /\.psd$/i.test(path) || (uri && bytes.length >= 4 && bytes[0] === 0x38 && bytes[1] === 0x42 && bytes[2] === 0x50 && bytes[3] === 0x53)
@@ -332,13 +333,15 @@ export async function openSkinBytes(bytes: Uint8Array, path: string): Promise<bo
     const { ssfDocumentBytes } = await import("../ssf/ssf-package.ts")
     bytes = await ssfDocumentBytes(bytes)
   }
-  await loadArchive(bytes, path)
+  if (asNew) await loadArchive(bytes, "", true, "", path.split(/[\\/]/).pop())
+  else await loadArchive(bytes, path)
   return true
 }
 
 export async function loadNativePath(path: string): Promise<boolean> {
   if (!isSupportedSkinPath(path)) throw new Error(UNSUPPORTED_SKIN_MESSAGE)
   await appState.sourceWorkspaceCreation
+  await refreshRecentFiles()
   const workspace = sourceDirectoryEnabledBySettings() ? recentSourceForPath(path) : undefined
   if (workspace) {
     try {

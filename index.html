@@ -954,6 +954,7 @@
                 </div>
                 <label class="settings-row"><span><span id="recent-history-label">保留数量</span><small id="recent-history-note">默认保留 27 项，填 0 不限。保存后移除超额的打开记录；创建源码时清理超额的键设源码目录，不删除皮肤包。</small></span><span class="ui-input settings-number"><input id="recent-history-limit" type="number" min="0" max="2147483647" step="1" required value="27" inputmode="numeric" aria-labelledby="recent-history-label" aria-describedby="recent-history-note"><span class="ui-input-affix">项</span></span></label>
               </section>
+              <p id="project-index-footnote" class="settings-footnote" hidden>项目索引 <span id="project-index-path"></span></p>
             </section>
 
             <section class="settings-page" data-settings-panel="source" role="tabpanel" id="settings-panel-source" aria-labelledby="settings-tab-source" hidden>
@@ -1077,6 +1078,7 @@
                         <span class="ui-badge" data-variant="pill">Streamable HTTP</span>
                       </div>
                       <p id="mcp-status-text" role="status" aria-live="polite">未启用</p>
+                      <p id="mcp-instance-text" class="mcp-instance-text" hidden></p>
                     </div>
                     <label class="mcp-hero-toggle">
                       <span>启用服务</span>
