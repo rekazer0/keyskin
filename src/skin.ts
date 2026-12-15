@@ -428,7 +428,7 @@ export class SkinArchive {
       : [["Info.txt", "light/skin/Info.txt", "dark/skin/Info.txt"], "", field]
     for (const path of paths) {
       const bytes = this.getBytes(path)
-      const name = bytes && IniDocument.parse(strFromU8(withoutTextNoise(bytes) ?? bytes)).get(section, key)?.trim()
+      const name = bytes && this.readIni(path, strFromU8(withoutTextNoise(bytes) ?? bytes)).get(section, key)?.trim()
       if (name) return name
     }
   }
@@ -440,8 +440,7 @@ export class SkinArchive {
   }
 
   readIni(path: string, text = this.getText(path)): IniDocument {
-    // Android BDS styles can override an earlier value with a later declaration of the same ID.
-    return IniDocument.parse(text, this.format === "bds" && /(?:^|\/)default\.css$/i.test(path) ? "last" : "first")
+    return IniDocument.parse(text, this.format === "bds" ? "bds" : "first")
   }
 
   /** getText drops a UTF-8 byte order mark; a file that has one keeps it, so an edit only changes what was edited. */
@@ -589,11 +588,15 @@ export class SkinArchive {
 
   conversionBytes(path: string): Uint8Array | undefined {
     const bytes = this.getBytes(path)
-    if (!bytes || !/(?:^|\/)default\.css$/i.test(path)) return bytes
+    if (!bytes) return bytes
+    const style = /(?:^|\/)default\.css$/i.test(path)
+    const bdsIni = this.format === "bds" && /\.(?:ini|css|til|cnd|pop)$/i.test(path)
+    if (!style && !bdsIni) return bytes
     const clean = withoutTextNoise(bytes) ?? bytes
     let text: string
     try { text = strictUtf8.decode(clean) } catch { return bytes }
-    const merged = this.readIni(path, text).mergedStyleText()
+    const document = this.readIni(path, text)
+    const merged = bdsIni ? document.mergedIniText(true) : document.mergedStyleText()
     return merged === undefined ? bytes : strToU8(merged)
   }
 
@@ -616,7 +619,7 @@ export class SkinArchive {
       if (bdiToBds && this.isText(path)) data = withoutTextNoise(data) ?? data
       if (bdiToBds && /\.til$/i.test(path)) data = bdiTilesForAndroid(path, data)
       if (format === "bdi" && this.format === "bds" && /\/(?:port|land)\/[^/]+\.(?:ini|cnd|pop)$/.test(path)) {
-        const document = IniDocument.parse(strFromU8(data))
+        const document = this.readIni(path, strFromU8(data))
         let changed = false
         for (const { section, key, value } of document.entries()) {
           if (key !== "POS_TYPE" || !value.split(",").some((part) => !part.trim())) continue

@@ -223,6 +223,45 @@ propertyTest(
 )
 
 propertyTest(
+  'IniDocument.mergedIniText(true) eliminates duplicate BDS sections (including replacing ANIM blocks) so first/last/bds agree',
+  fc.array(
+    fc.record({
+      kind: fc.constantFrom('ANIM', 'STYLE', 'KEY'),
+      id: fc.integer(1, 3),
+      entries: fc.array(
+        fc.record({
+          key: fc.constantFrom('TYPE', 'BUILD_LIST', 'FROM', 'TO', 'VIEW_RECT'),
+          val: fc.ascii({ minLength: 1, maxLength: 8, charset: 'abcdefghijklmnopqrstuvwxyz0123456789,' }),
+        }),
+        { minLength: 1, maxLength: 3 },
+      ),
+    }),
+    { minLength: 2, maxLength: 10 },
+  ),
+  (blocks) => {
+    const text = blocks
+      .map((b) => `[${b.kind}${b.id}]\n` + b.entries.map((e) => `${e.key}=${e.val}`).join('\n') + '\n')
+      .join('')
+    const doc = IniDocument.parse(text, 'bds')
+    const finalText = doc.mergedIniText(true) ?? text
+    const asFirst = IniDocument.parse(finalText, 'first')
+    const asBds = IniDocument.parse(finalText, 'bds')
+    for (const sec of doc.sections()) {
+      for (const entry of doc.entries(sec)) {
+        const expected = doc.get(sec, entry.key)
+        assert.equal(asFirst.get(sec, entry.key), expected)
+        assert.equal(asBds.get(sec, entry.key), expected)
+      }
+      for (const entry of asFirst.entries(sec)) {
+        assert.equal(entry.value, doc.get(sec, entry.key))
+      }
+    }
+    assert.equal(IniDocument.parse(finalText, 'bds').mergedIniText(true), undefined)
+  },
+  { runs: 80, sync: true, family: 'INI-PARSE-03', commits: INI_PARSE_COMMITS },
+)
+
+propertyTest(
   'layerSlots preserves exact comma-slot count and fills empty tokens with "0"',
   fc.array(fc.oneOf(fc.constant(''), fc.constant('  '), fc.ident({ minLength: 1, maxLength: 6 })), { minLength: 0, maxLength: 8 }),
   (tokens) => {

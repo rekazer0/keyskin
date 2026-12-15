@@ -18,6 +18,13 @@ type SectionBlock = {
   lines: Line[]
 }
 
+type DuplicatePolicy = "first" | "last" | "bds"
+
+// BDS 允许分段补写样式、布局等字段，但同编号动画可改换类型，旧段的 BUILD_LIST 等不能继承。
+function replacesSection(policy: DuplicatePolicy, section: string): boolean {
+  return policy === "bds" && /^ANIM\d+$/i.test(section)
+}
+
 type EntryIndex = Map<string, Map<string, Line>>
 
 type ParsedTemplate = {
@@ -25,8 +32,7 @@ type ParsedTemplate = {
   defaultEnding: string
   sectionList: string[]
   sectionSet: Set<string>
-  indexFirst?: EntryIndex
-  indexLast?: EntryIndex
+  indexes?: Partial<Record<DuplicatePolicy, EntryIndex>>
   sectionLines?: Map<string, Line[]>
 }
 
@@ -146,15 +152,16 @@ function sectionIndex(index: EntryIndex, section: string): Map<string, Line> {
   return keys
 }
 
-function buildIndex(blocks: SectionBlock[], duplicateKeys: "first" | "last"): EntryIndex {
+function buildIndex(blocks: SectionBlock[], duplicateKeys: DuplicatePolicy): EntryIndex {
   const index: EntryIndex = new Map()
   for (let b = 0; b < blocks.length; b++) {
     const { name, lines } = blocks[b]
     const keys = sectionIndex(index, name)
+    if (keys.size && replacesSection(duplicateKeys, name)) keys.clear()
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i]
       if (line.key === undefined) continue
-      if (duplicateKeys === "last" || !keys.has(line.key)) keys.set(line.key, line)
+      if (duplicateKeys !== "first" || !keys.has(line.key)) keys.set(line.key, line)
     }
   }
   return index
@@ -232,9 +239,9 @@ export class IniDocument {
   // 结构版本号，供 tiles.ts 等缓存段名映射时做 O(1) 失效检测。
   private _sectionVersion = 0
 
-  private readonly duplicateKeys: "first" | "last"
+  private readonly duplicateKeys: DuplicatePolicy
 
-  private constructor(template: ParsedTemplate, duplicateKeys: "first" | "last") {
+  private constructor(template: ParsedTemplate, duplicateKeys: DuplicatePolicy) {
     this.blocks = template.blocks
     this.template = template
     this.shared = true
@@ -311,13 +318,8 @@ export class IniDocument {
   private lookup(section: string, key: string): Line | undefined {
     if (!this.index) {
       if (this.shared && this.template) {
-        if (this.duplicateKeys === "last") {
-          this.template.indexLast ??= buildIndex(this.blocks, "last")
-          this.index = this.template.indexLast
-        } else {
-          this.template.indexFirst ??= buildIndex(this.blocks, "first")
-          this.index = this.template.indexFirst
-        }
+        const indexes = this.template.indexes ??= {}
+        this.index = indexes[this.duplicateKeys] ??= buildIndex(this.blocks, this.duplicateKeys)
       } else {
         this.index = buildIndex(this.blocks, this.duplicateKeys)
       }
@@ -325,7 +327,7 @@ export class IniDocument {
     return this.index.get(section)?.get(key)
   }
 
-  static parse(source: string, duplicateKeys: "first" | "last" = "first"): IniDocument {
+  static parse(source: string, duplicateKeys: DuplicatePolicy = "first"): IniDocument {
     let cached = parseCache.get(source)
     if (!cached) {
       cached = parseTemplate(source)
@@ -333,6 +335,11 @@ export class IniDocument {
       parseCache.set(source, cached)
     }
     return new IniDocument(cached, duplicateKeys)
+  }
+
+  /** 复制或重新载入源码时沿用原文档的重复定义规则。 */
+  reparse(source = this.toString()): IniDocument {
+    return IniDocument.parse(source, this.duplicateKeys)
   }
 
   get(section: string, key: string): string | undefined {
@@ -359,7 +366,8 @@ export class IniDocument {
     if (section !== "" && !this.hasSection(section)) return false
     this.detach()
     const blocksForSection = this.getSectionBlocks().get(section)
-    const block = blocksForSection?.[0]
+    if (!blocksForSection) return false
+    const block = this.duplicateKeys === "bds" ? blocksForSection.at(-1) : blocksForSection[0]
     if (!block) return false
 
     const lines = block.lines
@@ -401,7 +409,8 @@ export class IniDocument {
     this.detach()
     const blocksForSection = this.getSectionBlocks().get(section)
     if (!blocksForSection) return false
-    for (const { lines } of blocksForSection) removeKeyLines(lines, key)
+    if (replacesSection(this.duplicateKeys, section)) removeKeyLines(blocksForSection.at(-1)!.lines, key)
+    else for (const { lines } of blocksForSection) removeKeyLines(lines, key)
     this.index?.get(section)?.delete(key)
     const list = this.sectionLines?.get(section)
     if (list) removeKeyLines(list, key)
@@ -415,6 +424,7 @@ export class IniDocument {
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i]
         if (!line.key || line.section === undefined || line.value === undefined) continue
+        if (this.duplicateKeys === "bds" && this.lookup(line.section, line.key) !== line) continue
         out.push({ section: line.section, key: line.key, value: line.value })
       }
       return out
@@ -424,6 +434,7 @@ export class IniDocument {
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i]
         if (!line.key || line.section === undefined || line.value === undefined) continue
+        if (this.duplicateKeys === "bds" && this.lookup(line.section, line.key) !== line) continue
         out.push({ section: line.section, key: line.key, value: line.value })
       }
     }
@@ -510,6 +521,7 @@ export class IniDocument {
       this._sectionVersion++
     }
     const keys = this.index && sectionIndex(this.index, section)
+    if (keys && replacesSection(this.duplicateKeys, section)) keys.clear()
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i]
       const value = entry.value.trimStart()
@@ -522,7 +534,7 @@ export class IniDocument {
         value,
       }
       blockLines.push(line)
-      if (keys && (this.duplicateKeys === "last" || !keys.has(entry.key))) keys.set(entry.key, line)
+      if (keys && (this.duplicateKeys !== "first" || !keys.has(entry.key))) keys.set(entry.key, line)
       if (this.sectionLines) {
         const lines = this.sectionLines.get(section)
         if (lines) lines.push(line)
@@ -596,19 +608,29 @@ export class IniDocument {
     return renamed
   }
 
-  /** 跨格式写出时合并重复样式，避免目标平台用不同的优先级重新解释它们。 */
-  mergedStyleText(): string | undefined {
+  /** 跨格式写出时合并重复段与重复键，避免目标平台用不同的优先级重新解释它们。 */
+  mergedIniText(allSections = false): string | undefined {
+    const lastBlock = new Map<string, number>()
+    for (let b = 1; b < this.blocks.length; b++) {
+      const name = this.blocks[b].name
+      if (replacesSection(this.duplicateKeys, name)) lastBlock.set(name, b)
+    }
     const groups = new Map<string, Line[]>()
     const outBlocks: Line[][] = [[]]
     let block = outBlocks[0]
     let changed = false
     for (let b = 0; b < this.blocks.length; b++) {
+      const name = this.blocks[b].name
+      if (b > 0 && lastBlock.has(name) && lastBlock.get(name) !== b) {
+        changed = true
+        continue
+      }
       const srcLines = this.blocks[b].lines
       for (let i = 0; i < srcLines.length; i++) {
         const line = srcLines[i]
         if (line.section !== undefined && line.key === undefined) {
-          const style = /^STYLE\d+$/.test(line.section)
-          const previous = style && groups.get(line.section)
+          const merge = allSections ? line.section !== "" : /^STYLE\d+$/.test(line.section)
+          const previous = merge && groups.get(line.section)
           if (previous) {
             block = previous
             changed = true
@@ -616,9 +638,9 @@ export class IniDocument {
           }
           block = []
           outBlocks.push(block)
-          if (style) groups.set(line.section, block)
+          if (merge) groups.set(line.section, block)
         }
-        if (line.key && line.section && groups.has(line.section) && this.lookup(line.section, line.key) !== line) {
+        if (line.key && line.section !== undefined && (allSections || groups.has(line.section)) && this.lookup(line.section, line.key) !== line) {
           changed = true
           continue
         }
@@ -639,6 +661,11 @@ export class IniDocument {
       parts[i] = !line.ending && i < last ? line.raw + ending : line.raw
     }
     return parts.join("")
+  }
+
+  /** 跨格式写出时合并重复样式，避免目标平台用不同的优先级重新解释它们。 */
+  mergedStyleText(): string | undefined {
+    return this.mergedIniText(false)
   }
 
   toString(): string {

@@ -81,7 +81,7 @@ test('BDS styles use the later value for a duplicate ID without rewriting the so
 })
 
 test('追加重复段前是否读取过索引，不影响样式优先级', () => {
-  for (const policy of ['first', 'last']) {
+  for (const policy of ['first', 'last', 'bds']) {
     const doc = IniDocument.parse('[STYLE1]\nSHOW=a\n', policy)
     assert.equal(doc.get('STYLE1', 'SHOW'), 'a')
     doc.appendSection('STYLE1', [{ key: 'SHOW', value: 'b' }])
@@ -89,4 +89,54 @@ test('追加重复段前是否读取过索引，不影响样式优先级', () =>
     doc.set('STYLE1', 'SHOW', 'c')
     assert.equal(IniDocument.parse(doc.toString(), policy).get('STYLE1', 'SHOW'), 'c')
   }
+})
+
+test('BDS 所有 INI 按后定义生效，动画重名段整体覆盖，布局与样式重名段保留分段字段', () => {
+  const anim = '[ANIM15]\nBUILD_NUM=2\nBUILD_LIST=16,17\nBUILD_METHOD=1\n[ANIM15]\nTYPE=1\nFROM=15\nTO=-15\nDURATION=100\n'
+  const layout = '[KEY1]\nVIEW_RECT=0,0,10,10\nUP=1\n[KEY1]\nVIEW_RECT=10,20,30,40\n'
+  const css = '[STYLE406]\nPRESS_ANIM=9\n[STYLE406]\nHL_IMG=pic,1\n'
+  const til = '[IMG1]\nSOURCE_RECT=0,0,10,10\n[IMG1]\nSOURCE_RECT=0,0,20,20\n'
+  const bds = SkinArchive.fromFiles(new Map([
+    ['res/anim.ini', strToU8(anim)],
+    ['port/py_26.ini', strToU8(layout)],
+    ['res/default.css', strToU8(css)],
+    ['res/pic.til', strToU8(til)],
+  ]))
+  const bdi = SkinArchive.fromFiles(new Map([
+    ['skin/res/anim.ini', strToU8(anim)],
+    ['skin/port/py_26.ini', strToU8(layout)],
+    ['skin/res/default.css', strToU8(css)],
+    ['skin/res/pic.til', strToU8(til)],
+  ]))
+
+  const bdsAnim = bds.readIni('light/skin/res/anim.ini')
+  assert.equal(bdsAnim.get('ANIM15', 'BUILD_LIST'), undefined, 'BDS 动画后段不继承前段的 BUILD_LIST')
+  assert.equal(bdsAnim.get('ANIM15', 'TYPE'), '1')
+  assert.deepEqual(bdsAnim.entries('ANIM15').map(e => e.key), ['TYPE', 'FROM', 'TO', 'DURATION'])
+  assert.equal(bdsAnim.remove('ANIM15', 'DURATION'), true)
+  assert.equal(bdsAnim.reparse().get('ANIM15', 'DURATION'), undefined, '删除后段字段不会回退到前段')
+  assert.equal(bdsAnim.set('ANIM15', 'DELAY', '50'), true)
+  assert.equal(bdsAnim.reparse().get('ANIM15', 'DELAY'), '50')
+
+  const bdsLayout = bds.readIni('light/skin/port/py_26.ini')
+  assert.equal(bdsLayout.get('KEY1', 'VIEW_RECT'), '10,20,30,40')
+  assert.equal(bdsLayout.get('KEY1', 'UP'), '1', 'BDS 布局分段写法保留未覆写字段')
+  assert.equal(bds.readIni('light/skin/res/default.css').get('STYLE406', 'PRESS_ANIM'), '9')
+  assert.equal(bds.readIni('light/skin/res/default.css').get('STYLE406', 'HL_IMG'), 'pic,1')
+  assert.equal(bds.readIni('light/skin/res/pic.til').get('IMG1', 'SOURCE_RECT'), '0,0,20,20')
+
+  // BDI 保持先定义优先
+  assert.equal(bdi.readIni('light/skin/res/anim.ini').get('ANIM15', 'BUILD_LIST'), '16,17')
+  assert.equal(bdi.readIni('light/skin/port/py_26.ini').get('KEY1', 'VIEW_RECT'), '0,0,10,10')
+  assert.equal(bdi.readIni('light/skin/res/pic.til').get('IMG1', 'SOURCE_RECT'), '0,0,10,10')
+
+  // BDS 跨格式转换时消除重复定义，让 BDI 目标按同样结果解析
+  const convertedAnim = IniDocument.parse(new TextDecoder().decode(bds.conversionBytes('light/skin/res/anim.ini')))
+  assert.equal(convertedAnim.get('ANIM15', 'BUILD_LIST'), undefined)
+  assert.equal(convertedAnim.get('ANIM15', 'TYPE'), '1')
+  const convertedLayout = IniDocument.parse(new TextDecoder().decode(bds.conversionBytes('light/skin/port/py_26.ini')))
+  assert.equal(convertedLayout.get('KEY1', 'VIEW_RECT'), '10,20,30,40')
+  assert.equal(convertedLayout.get('KEY1', 'UP'), '1')
+  const convertedTil = IniDocument.parse(new TextDecoder().decode(bds.conversionBytes('light/skin/res/pic.til')))
+  assert.equal(convertedTil.get('IMG1', 'SOURCE_RECT'), '0,0,20,20')
 })
