@@ -3,9 +3,10 @@ import { SkinArchive } from "../skin.ts"
 import { type AiSkinEditableFile, type AiSkinDraftChange } from "../ai-skin-workspace.ts"
 import { bdaConfigPath } from "../bda.ts"
 import { bdaDecodedSourceEditable, decodedBdaEditorSource, applyDecodedBdaSource } from "../bda-source.ts"
-import { theme, orientation, previewCanvas, selectedKeyName, aiContextKey, aiContextPreview, aiDesignModel, aiDesignPanel, aiDesignStatus, documentName, layout, device, aiDesignThinking, aiDraftPanel, aiDesignChat, aiDesignSend, aiDraftFiles, aiDraftSummary, aiNewSession, aiDraftCancel, aiModelSettings, aiDesignIntensity, aiDesignScope } from "./dom"
+import { theme, orientation, selectedKeyName, aiDesignModel, aiDesignPanel, aiDesignStatus, documentName, layout, device, aiDesignThinking, aiDraftPanel, aiDesignChat, aiDesignSend, aiDraftFiles, aiDraftSummary, aiNewSession, aiDraftCancel, aiModelSettings, aiDesignIntensity, aiDesignScope } from "./dom"
 import { aiDesignOptions, aiDesignOptionsOpen, aiDesignOptionsSheet } from "./dom"
 import { appState } from "./state"
+import { syncAiContextBar } from "./ai-workspace"
 import { refreshBdaLayout } from "./bda-documents"
 import { preferredPath } from "./document-context"
 import { genConfigPath, styleConfigPath, legacyAnimationConfigPath, effectiveKeyValue } from "./config-context"
@@ -147,7 +148,7 @@ function aiWantsVariants(prompt: string): boolean {
 /** The scope chip: the current panel (default) or the whole skin. */
 function setAiDesignScope(project: boolean): void {
   aiDesignScope.setAttribute("aria-pressed", String(project))
-  aiDesignScope.textContent = project ? "整个皮肤" : "当前面板"
+  aiDesignScope.querySelector("span:last-child")!.textContent = project ? "整个皮肤" : "当前面板"
   aiDesignScope.title = project ? "AI 可以修改整个皮肤的所有面板，点击改为只改当前面板" : "AI 只修改当前面板及其引用的样式，点击改为整个皮肤"
 }
 
@@ -218,13 +219,7 @@ export function aiSelectedKeyContext(): { label: string; sections: string[]; val
 }
 
 export function syncAiDesignContext(): void {
-  aiContextKey.hidden = appState.selectedKeySections.length === 0
-  aiContextKey.textContent = appState.selectedKeySections.length > 1
-    ? `${appState.selectedKeySections.length} 个按键`
-    : `${selectedKeyName.textContent?.trim() || "按键"} · ${aiSelectedKeyContext().sections[0] ?? appState.selectedKeySections[0] ?? ""}`
-  const available = Boolean(appState.archive && previewCanvas.width && previewCanvas.height)
-  aiContextPreview.textContent = available ? "画布" : "暂无画布"
-  aiContextPreview.dataset.off = String(!available)
+  syncAiContextBar()
   syncAiDesignControls()
 }
 
@@ -580,6 +575,7 @@ export function syncAiDesignControls(): void {
   aiDesignScope.disabled = appState.aiDesignBusy
   aiDesignOptionsOpen.hidden = !appState.savedModels.length
   aiDesignOptionsOpen.disabled = aiDesignModel.disabled
+  syncOptionsTitle()
   aiNewSession.disabled = appState.aiDesignBusy || Boolean(appState.aiDesignVariants)
   syncAiSessionControls()
   // Pending direction choices wait for a selection or cancel; deep-chat keeps its stop
@@ -665,6 +661,10 @@ export function syncModelProfiles(all: ModelConfiguration[]): void {
   syncAiDesignControls()
 }
 
+function syncOptionsTitle(): void {
+  aiDesignOptionsOpen.title = `设计选项 · ${aiDesignIntensity.selectedOptions[0].text} · ${aiDesignThinking.selectedOptions[0]?.text ?? "自动"}`
+}
+
 let aiPanelWired = false
 
 export function wireAiPanel(): void {
@@ -676,12 +676,19 @@ export function wireAiPanel(): void {
   aiDesignOptionsOpen.addEventListener("click", () => {
     optionsBody.append(aiDesignOptions)
     aiDesignOptionsSheet.showModal()
+    aiDesignIntensity.focus()
   })
   aiDesignOptionsSheet.addEventListener("close", () => toolbar.prepend(aiDesignOptions))
-  aiDesignThinking.addEventListener("change", () => localStorage.setItem("ai-thinking-level", aiDesignThinking.value))
+  aiDesignThinking.addEventListener("change", () => {
+    localStorage.setItem("ai-thinking-level", aiDesignThinking.value)
+    syncOptionsTitle()
+  })
   aiDesignIntensity.value = localStorage.getItem("ai-design-intensity") || "balanced"
   if (!aiDesignIntensity.value) aiDesignIntensity.value = "balanced"
-  aiDesignIntensity.addEventListener("change", () => localStorage.setItem("ai-design-intensity", aiDesignIntensity.value))
+  aiDesignIntensity.addEventListener("change", () => {
+    localStorage.setItem("ai-design-intensity", aiDesignIntensity.value)
+    syncOptionsTitle()
+  })
   aiDesignScope.addEventListener("click", () => setAiDesignScope(aiDesignScope.getAttribute("aria-pressed") !== "true"))
   aiDesignModel.addEventListener("change", rememberAiDesignModel)
   wireAiSessions()

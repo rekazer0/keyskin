@@ -13,12 +13,10 @@ export function aiChatAuxiliaryStyle(): string {
   const lineSoft = "var(--line-soft)"
   const lineStrong = "var(--line-strong)"
   const accent = "var(--accent)"
-  const accentSoft = "var(--accent-soft)"
   const hover = "var(--hover)"
   const ok = "var(--state-ok)"
   const danger = "var(--state-danger)"
   const mono = "var(--font-mono)"
-  const radiusLg = "var(--radius-lg)"
   const radiusMd = "var(--radius-md)"
   const radiusSm = "var(--radius-sm)"
   const radiusFull = "var(--radius-full)"
@@ -40,46 +38,26 @@ export function aiChatAuxiliaryStyle(): string {
     .ai-run-holder .message-bubble { max-width: 100%; padding: 0; border: 0;
       border-radius: 0; background: transparent; box-shadow: none; color: ${text}; }
 
-    .intro-panel { position: static; display: flex; flex-direction: column; justify-content: center;
-      box-sizing: border-box; width: 100%; height: auto; min-height: 100%; margin: 0; }
-    .ai-welcome { display: grid; gap: var(--space-lg); box-sizing: border-box; width: 100%; max-width: 360px;
-      margin: auto; padding: var(--space-lg) var(--_chat-right) var(--space-lg) var(--_chat-left); text-align: left; color: ${text}; }
-    .ai-welcome-head { display: grid; gap: var(--space-sm); }
-    .ai-welcome-mark { display: grid; place-items: center; width: 36px; height: 36px;
-      border-radius: ${radiusLg}; background: ${accentSoft}; color: ${accent}; }
-    .ai-welcome-mark svg { display: block; width: var(--icon-size-md); height: var(--icon-size-md); }
-    .ai-welcome-copy { display: grid; gap: var(--space-xs); }
-    .ai-welcome h2 { margin: 0; font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); line-height: 1.3; letter-spacing: -0.01em; }
-    .ai-welcome p { margin: 0; color: ${secondary}; font-size: ${sm}; line-height: 1.55; text-wrap: balance; }
-    .ai-welcome-group { display: grid; gap: var(--space-sm); }
-    .ai-welcome h3 { margin: 0; color: ${muted}; font-size: ${xs}; font-weight: var(--font-weight-medium); }
-    .ai-suggestions { display: grid; gap: var(--space-xs); }
-    .ai-suggestions button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
-      gap: var(--space-sm); min-width: 0; padding: var(--space-sm) var(--space-md);
-      font: inherit; text-align: left; color: ${text}; background: ${sunken};
-      border: 1px solid ${lineSoft}; border-radius: ${radiusLg}; cursor: default;
-      transition: background-color ${fast}, border-color ${fast}, transform ${fast}; }
-    .ai-suggestion-icon { display: grid; place-items: center; width: 20px; height: 20px;
-      border-radius: 0; background: transparent; color: ${secondary};
-      transition: color ${fast}; }
-    .ai-suggestion-icon svg { display: block; width: var(--icon-size-md); height: var(--icon-size-md); }
-    .ai-suggestion-copy { display: grid; gap: var(--space-2xs); min-width: 0; }
-    .ai-suggestion-copy strong { font-size: ${sm}; font-weight: var(--font-weight-medium); color: ${text};
-      transition: color ${fast}; }
-    .ai-suggestion-copy span { color: ${muted}; font-size: ${xs}; line-height: 1.45; }
-    .ai-suggestion-arrow { display: grid; place-items: center; color: ${muted}; opacity: 0.45;
-      transition: color ${fast}, opacity ${fast}, transform ${fast}; }
-    .ai-suggestion-arrow svg { display: block; width: var(--icon-size-sm); height: var(--icon-size-sm); }
+    .intro-panel { position: static; display: flex; box-sizing: border-box; width: 100%; height: auto; min-height: 100%; margin: 0; }
+    .ai-welcome { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: var(--space-md);
+      padding: var(--space-md) 0 var(--space-sm); color: ${text}; }
+    .ai-welcome-head { display: grid; justify-items: center; gap: var(--space-sm);
+      margin: auto var(--_chat-right) auto var(--_chat-left); text-align: center; }
+    .ai-welcome-mark { display: flex; color: ${accent}; }
+    .ai-welcome-mark svg { width: var(--icon-size-lg); height: var(--icon-size-lg); }
+    .ai-welcome h2 { margin: 0; font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); line-height: 1.3; }
+    .ai-welcome p { margin: 0; color: ${secondary}; font-size: ${sm}; line-height: 1.5; text-wrap: balance; }
+    .ai-suggestions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-xs);
+      padding: var(--space-xs) var(--_chat-right) var(--space-xs) var(--_chat-left); }
+    .ai-suggestions button { flex: none; min-height: var(--control-height-md); padding: 0 var(--space-sm);
+      border: 0; border-radius: ${radiusFull}; background: ${sunken}; color: ${secondary};
+      font: inherit; font-size: ${sm}; white-space: nowrap; cursor: default;
+      transition: background-color ${fast}, color ${fast}, transform ${fast}; }
+    .ai-suggestions button:focus-visible { outline: 2px solid ${accent}; }
     @media (hover: hover) {
-      .ai-suggestions button:hover {
-        border-color: color-mix(in srgb, ${accent} 26%, ${lineSoft});
-        background: color-mix(in srgb, ${accentSoft} 55%, ${sunken});
-      }
-      .ai-suggestions button:hover .ai-suggestion-icon { color: ${accent}; }
-      .ai-suggestions button:hover .ai-suggestion-copy strong { color: ${accent}; }
-      .ai-suggestions button:hover .ai-suggestion-arrow { color: ${accent}; opacity: 1; transform: translate(1px, -1px); }
+      .ai-suggestions button:hover { background: ${hover}; color: ${text}; }
     }
-    .ai-suggestions button:active { background: color-mix(in srgb, ${text} 7%, ${sunken}); transform: scale(0.99); }
+    .ai-suggestions button:active { transform: scale(0.97); background: ${hover}; }
 
     /* A pending draft replaces the composer until it is applied or discarded. */
     :host([data-draft]) #input { display: none; }
@@ -175,76 +153,11 @@ export function aiChatAuxiliaryStyle(): string {
         --_chat-input-shadow: none;
       }
       .ai-resize { display: none; }
-      .intro-panel { justify-content: stretch; }
-      .ai-welcome {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        gap: var(--space-md);
-        max-width: none;
-        margin: 0;
-        padding: var(--space-md) 0 var(--space-sm);
-      }
-      .ai-welcome-head {
-        display: grid;
-        justify-items: center;
-        gap: 0;
-        margin: auto var(--_chat-right) auto var(--_chat-left);
-        padding: 0;
-        border: 0;
-        background: transparent;
-        text-align: center;
-      }
-      .ai-welcome-mark,
-      .ai-welcome p,
-      .ai-welcome h3,
-      .ai-suggestion-arrow,
-      .ai-suggestion-copy > span { display: none; }
-      .ai-welcome h2 {
-        font-size: var(--font-size-title);
-        font-weight: var(--font-weight-semibold);
-        letter-spacing: -0.01em;
-        color: ${text};
-      }
-      .ai-welcome-group { gap: 0; }
-      .ai-suggestions {
-        display: flex;
-        gap: var(--space-sm);
-        overflow-x: auto;
-        scrollbar-width: none;
-        padding: var(--space-2xs) var(--_chat-right) var(--space-xs) var(--_chat-left);
-      }
-      .ai-suggestions button {
-        flex: none;
-        display: inline-flex;
-        align-items: center;
-        gap: var(--space-xs);
-        height: var(--control-height-md);
-        min-height: var(--control-height-md);
-        padding: 0 var(--space-md);
-        border: 0;
-        border-radius: ${radiusFull};
-        background: var(--content);
-        box-shadow: none;
-        color: ${secondary};
-      }
-      .ai-suggestions button:active { transform: scale(0.97); background: var(--hover); }
-      .ai-suggestion-icon {
-        width: auto;
-        height: auto;
-        border: 0;
-        background: transparent;
-        color: ${muted};
-      }
-      .ai-suggestion-icon svg { width: var(--icon-size-sm); height: var(--icon-size-sm); }
-      .ai-suggestion-copy { display: block; }
-      .ai-suggestion-copy strong {
-        font-size: ${xs};
-        font-weight: var(--font-weight-medium);
-        color: ${secondary};
-        white-space: nowrap;
-      }
+      .ai-welcome-mark, .ai-welcome p { display: none; }
+      .ai-welcome h2 { font-size: var(--font-size-title); }
+      .ai-suggestions { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto;
+        gap: var(--space-sm); scrollbar-width: none; }
+      .ai-suggestions button { min-height: var(--mobile-control-height); padding: 0 var(--space-md); background: var(--content); }
       .outer-message-container { padding-inline: var(--_chat-left) var(--_chat-right); }
       .outer-message-container:first-child { padding-top: var(--space-sm); }
       .ai-run-head, .ai-run-think > summary { min-height: var(--control-height-lg); }

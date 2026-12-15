@@ -32,80 +32,28 @@
   gap: var(--space-sm);
   min-height: 44px;
   padding: var(--space-xs) var(--space-lg);
-  position: relative;
-  border-bottom: 1px solid transparent;
 }
-#ai-design-panel .ai-context { display: flex; flex: 1; align-items: center; gap: var(--space-xs); min-width: 0; }
-#ai-design-panel .ai-chip {
-  display: inline-flex;
+#ai-design-panel .ai-context {
+  display: flex;
+  flex: 1;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-xs);
   min-width: 0;
-  max-width: 100%;
-  height: var(--control-height-sm);
-  padding: 0 var(--space-sm);
-  overflow: hidden;
-  border-radius: var(--radius-full);
-  background: var(--material-content);
   color: var(--secondary);
-  font-size: var(--font-size-xs);
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  font-size: var(--font-size-sm);
 }
-#ai-design-panel #ai-context-preview {
-  background: transparent;
-  padding-inline: var(--space-xs);
-  color: var(--tertiary);
-}
-#ai-design-panel #ai-context-preview::before {
-  content: "";
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--state-ok);
-}
-#ai-design-panel #ai-context-preview[data-off="true"]::before { background: var(--tertiary); }
-#ai-design-panel #ai-context-key {
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: var(--font-weight-medium);
-}
-#ai-design-panel .ai-chip[hidden] { display: none; }
-/* 范围是唯一可点的标签：当前面板 ↔ 整个皮肤 */
-#ai-design-panel .ai-scope {
-  flex: none;
-  height: var(--control-height-sm);
-  min-height: var(--control-height-sm);
-  padding: 0 var(--space-sm);
-  border: 1px solid var(--line-soft);
-  background: var(--material-content);
-  color: var(--text);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-medium);
-  cursor: default;
-  transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
-}
-#ai-design-panel .ai-scope[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-#ai-design-panel .ai-scope:active:not(:disabled) { transform: scale(0.96); }
-@media (hover: hover) {
-#ai-design-panel .ai-scope:hover:not(:disabled) { border-color: var(--line); color: var(--text); background: var(--hover); }
-#ai-design-panel .ai-scope[aria-pressed="true"]:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 36%, transparent); color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
-}
+#ai-design-panel .ai-scope,
 #ai-design-panel #ai-new-session {
   flex: none;
-  height: var(--control-height-sm);
-  min-height: var(--control-height-sm);
-  padding-inline: var(--space-sm);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-medium);
+  min-height: var(--control-height-md);
+  padding-inline: var(--space-xs);
   color: var(--secondary);
+  font-size: var(--font-size-sm);
 }
+#ai-design-panel .ai-scope[aria-pressed="true"] { color: var(--accent); }
+#ai-design-panel #ai-context-key { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ai-design-panel #ai-context-key::before { content: "·"; margin-right: var(--space-xs); }
+#ai-design-panel #ai-context-preview { color: var(--tertiary); }
 
 #ai-design-panel:has(.ai-sessions:not([hidden]))::after {
   content: ""; position: absolute; inset: 0; z-index: 2; background: var(--backdrop);
@@ -196,7 +144,7 @@
 }
 #ai-design-send [data-pen-icon="square"] { fill: currentColor; width: var(--icon-size-xs); height: var(--icon-size-xs); }
 #ai-design-chat[data-draft] + .ai-design-toolbar { display: none; }
-#ai-design-options-open,
+#ai-design-options-open[hidden],
 #ai-design-panel .ai-design-settings[hidden] { display: none; }
 #ai-design-panel .ai-design-settings {
   height: var(--control-height-sm);
@@ -221,7 +169,11 @@
   min-width: 0;
 }
 #ai-design-options > label:has(> select[hidden]) { display: none; }
-#ai-design-panel .ai-design-toolbar #ai-design-options > label:not(:has(> select[hidden])) { display: contents; }
+#ai-design-panel .ai-design-toolbar #ai-design-options > label:first-child { display: contents; }
+#ai-design-panel .ai-design-toolbar #ai-design-options > label:not(:first-child) { display: none; }
+#ai-design-options-open { flex: none; color: var(--secondary); }
+#ai-design-options-sheet #ai-design-options { display: grid; gap: var(--space-lg); min-width: 0; }
+#ai-design-options-sheet select { width: 100%; min-width: 0; }
 #ai-design-panel .ai-design-toolbar #ai-design-options > label > span { display: none; }
 #ai-design-panel .ai-design-toolbar select {
   max-width: 100%;
@@ -243,7 +195,6 @@
 }
 /* 模型名最长，空间不够时只有它收缩 */
 #ai-design-panel .ai-design-toolbar #ai-design-model { flex: 0 1 auto; min-width: 64px; }
-#ai-design-panel .ai-design-toolbar select:focus { outline: none; }
 @media (hover: hover) {
 #ai-design-panel .ai-design-toolbar select:hover:not(:disabled) { background-color: var(--hover); color: var(--text); }
 }
@@ -348,9 +299,6 @@
 #ai-design-panel .ai-draft-actions > button { flex: none; }
 #ai-design-panel .ai-draft-actions > .ai-draft-cancel { margin-left: auto; }
 
-@container (max-width: 340px) {
-  #ai-design-panel:has(#ai-context-key:not([hidden])) #ai-context-preview { display: none; }
-}
 @container (max-width: 320px) {
   #ai-design-panel:not([hidden]) {
     --_chat-left: var(--space-md);
@@ -388,61 +336,13 @@
     border: 0;
     background: transparent;
   }
-  #ai-design-panel .ai-bar::after { display: none; }
-  #ai-design-panel .ai-context { gap: var(--space-xs); overflow-x: auto; scrollbar-width: none; }
   #ai-design-panel #ai-context-preview { display: none; }
-  #ai-design-panel .ai-chip {
-    height: var(--control-height-sm);
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    color: var(--tertiary);
-    font-weight: var(--font-weight-regular);
-  }
-  #ai-design-panel #ai-context-key {
-    background: transparent;
-    color: var(--tertiary);
-    font-weight: var(--font-weight-regular);
-  }
-  #ai-design-panel .ai-chip::before { display: none; }
-  #ai-design-panel #ai-context-key:not([hidden])::before {
-    content: "·";
-    display: inline;
-    width: auto;
-    height: auto;
-    border-radius: 0;
-    background: transparent;
-    color: var(--tertiary);
-  }
-  #ai-design-panel .ai-scope {
-    height: var(--control-height-sm);
-    min-height: var(--control-height-sm);
-    padding: 0 var(--space-xs) 0 0;
-    margin-inline-start: 0;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--secondary);
-    font-weight: var(--font-weight-medium);
-  }
-  #ai-design-panel .ai-scope[aria-pressed="true"] {
-    border: 0;
-    background: transparent;
-    color: var(--accent);
-    font-weight: var(--font-weight-semibold);
-  }
+  #ai-design-panel .ai-context { font-size: var(--font-size-xs); }
+  #ai-design-panel .ai-scope,
   #ai-design-panel #ai-new-session {
-    flex: none;
-    height: var(--control-height-sm);
-    min-height: var(--control-height-sm);
-    padding: 0 var(--space-2xs);
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--secondary);
+    min-height: var(--mobile-control-height);
+    padding-inline: var(--space-2xs);
     font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-medium);
   }
   #ai-design-panel .ai-design-status {
     margin: var(--space-xs) var(--_chat-right) 0 var(--_chat-left);

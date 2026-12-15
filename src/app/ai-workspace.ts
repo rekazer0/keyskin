@@ -1,5 +1,6 @@
 import { nativeSettings } from "./platform"
 import { appState } from "./state"
+import { aiContextKey, aiContextPreview, previewCanvas, selectedKeyName } from "./dom"
 
 export let aiWorkspace: typeof import("./ai-panel") | undefined
 let loading: Promise<typeof import("./ai-panel")> | undefined
@@ -29,7 +30,18 @@ export function loadModelPreferences() {
 
 let wired = false
 
+export function syncAiContextBar(): void {
+  aiContextKey.hidden = appState.selectedKeySections.length === 0
+  aiContextKey.textContent = appState.selectedKeySections.length > 1
+    ? `${appState.selectedKeySections.length} 个按键`
+    : selectedKeyName.textContent?.trim() || "按键"
+  aiContextKey.title = appState.selectedKeySections.join("、")
+  aiContextPreview.hidden = Boolean(appState.archive && previewCanvas.width && previewCanvas.height)
+}
+
 export function loadAiWorkspace() {
+  // Show the current selection immediately, including while the chat module loads.
+  syncAiContextBar()
   return loading ??= Promise.all([import("./ai-panel"), appState.savedModels.length ? models : loadModelPreferences()]).then(([module, preferences]) => {
     if (!wired) {
       module.wireAiPanel()
