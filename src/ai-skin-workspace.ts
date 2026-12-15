@@ -110,8 +110,10 @@ export class AiSkinWorkspace {
   private readonly createdPaths = new Set<string>()
   private readonly readPaths = new Set<string>()
   private readonly limits: AiSkinWorkspaceLimits
+  private readonly iniPolicy: "first" | "last" | "bds"
 
-  constructor(files: readonly AiSkinEditableFile[], limits: Partial<AiSkinWorkspaceLimits> = {}) {
+  constructor(files: readonly AiSkinEditableFile[], limits: Partial<AiSkinWorkspaceLimits> = {}, iniPolicy: "first" | "last" | "bds" = "first") {
+    this.iniPolicy = iniPolicy
     this.limits = {
       maxChangedFiles: positiveInteger(limits.maxChangedFiles, defaultLimits.maxChangedFiles),
       maxReadChars: positiveInteger(limits.maxReadChars, defaultLimits.maxReadChars),
@@ -152,7 +154,7 @@ export class AiSkinWorkspace {
   listIniSections(path: string, prefix = ""): { sections: string[]; total: number; truncated: boolean } {
     const file = this.requireFile(path)
     if (file.syntax !== "ini") throw new Error("该工具只能读取 INI 配置")
-    const document = IniDocument.parse(file.text)
+    const document = IniDocument.parse(file.text, this.iniPolicy)
     const upper = prefix.trim().toUpperCase()
     const matched = document.sections().filter((name) => !upper || name.toUpperCase().startsWith(upper))
     const limit = 200
@@ -162,7 +164,7 @@ export class AiSkinWorkspace {
   readIniSections(path: string, sections: readonly string[]): { sections: Record<string, Record<string, string>>; missing: string[] } {
     const file = this.requireFile(path)
     if (file.syntax !== "ini") throw new Error("该工具只能读取 INI 配置")
-    const document = IniDocument.parse(file.text)
+    const document = IniDocument.parse(file.text, this.iniPolicy)
     const existing = new Set(document.sections())
     const result: Record<string, Record<string, string>> = {}
     const missing: string[] = []
@@ -185,7 +187,7 @@ export class AiSkinWorkspace {
     singleLine("配置键", key, 512)
     singleLine("配置值", value)
     validateInfoTxtLine(path, key, value)
-    const document = IniDocument.parse(file.text)
+    const document = IniDocument.parse(file.text, this.iniPolicy)
     if (section && !document.sections().includes(section)) throw new Error(`配置节不存在：${section}`)
     const created = document.get(section, key) === undefined
     if (!document.set(section, key, value)) return "unchanged"
@@ -201,7 +203,7 @@ export class AiSkinWorkspace {
     const file = this.requireFile(path)
     if (file.syntax !== "ini") throw new Error("该工具只能修改 INI 配置")
     this.requireRead(path)
-    const document = IniDocument.parse(file.text)
+    const document = IniDocument.parse(file.text, this.iniPolicy)
     const existing = new Set(document.sections())
     let created = 0
     let updated = 0
@@ -229,7 +231,7 @@ export class AiSkinWorkspace {
     if (file.syntax !== "ini") throw new Error("该工具只能修改 INI 配置")
     this.requireRead(path)
     singleLine("配置键", key, 512)
-    const document = IniDocument.parse(file.text)
+    const document = IniDocument.parse(file.text, this.iniPolicy)
     if (!document.remove(section, key)) return false
     this.applyMutation(file, document.toString())
     return true
@@ -244,7 +246,7 @@ export class AiSkinWorkspace {
       singleLine("配置键", entry.key, 512)
       singleLine("配置值", entry.value)
     }
-    const document = IniDocument.parse(file.text)
+    const document = IniDocument.parse(file.text, this.iniPolicy)
     if (document.sections().includes(section)) throw new Error(`配置节已存在：${section}`)
     document.appendSection(section, entries)
     const renamed = normalizeKeySections(document)
@@ -276,7 +278,7 @@ export class AiSkinWorkspace {
       throw new Error("目前只允许新建 .ini 或 .til 配置文件（例如 anim.ini、logo.ini 或切片 .til）")
     }
     if (this.files.has(clean)) throw new Error(`文件已存在：${clean}`)
-    if (/\.til$/i.test(clean)) validateTilDocument(clean, IniDocument.parse(text))
+    if (/\.til$/i.test(clean)) validateTilDocument(clean, IniDocument.parse(text, this.iniPolicy))
     const changed = new Set(this.changes().map((change) => change.path))
     changed.add(clean)
     if (changed.size > this.limits.maxChangedFiles) throw new Error("已达到本轮可修改文件数量上限")
@@ -292,7 +294,7 @@ export class AiSkinWorkspace {
     const file = this.requireFile(path)
     if (file.syntax !== "ini") throw new Error("该工具只能修改 INI 配置")
     this.requireRead(path)
-    const document = IniDocument.parse(file.text)
+    const document = IniDocument.parse(file.text, this.iniPolicy)
     const missing = sections.filter((section) => !document.sections().includes(section))
     if (missing.length) throw new Error(`配置节不存在：${missing.join("、")}`)
     document.removeSections(sections)

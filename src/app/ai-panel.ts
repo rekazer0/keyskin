@@ -18,7 +18,6 @@ import { isTauri, source, currentDeviceValue } from "./canvas-interaction"
 import { isEditing, commitBatch, updateDirty } from "./edit-history"
 import { type AiDesignVariants, type AiDraftVariant } from "./types"
 import { type AiDesignConversation, type AiDesignUsage } from "../ai-design.ts"
-import { IniDocument } from "../ini.ts"
 import { renderFiles } from "./file-tree"
 import { selectFile } from "./navigation"
 import { keyboardSnapshot, refreshPreview } from "./preview-render"
@@ -139,7 +138,7 @@ export function aiEditableProjectImages(
     if (!target.isImage(path) || !/\.png$/i.test(path) || scope === "panel" && !folders.some((folder) => path.startsWith(folder) && !path.slice(folder.length).includes("/"))) return []
     const tilPath = path.replace(/\.png$/i, ".til")
     const slices = skin ? palmTileSlices(skin, path)
-      : target.isText(tilPath) ? tileSlices(IniDocument.parse(target.getText(tilPath))) : undefined
+      : target.isText(tilPath) ? tileSlices(target.readIni(tilPath)) : undefined
     return [{ path, bytes: target.getBytes(path)!, slices }]
   })
 }

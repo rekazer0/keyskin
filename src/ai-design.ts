@@ -435,7 +435,7 @@ async function runDesignAgent(
   options: AiDesignOptions,
   allowSubagents: boolean,
 ): Promise<AiDesignResult> {
-  const workspace = new AiSkinWorkspace(project.files)
+  const workspace = new AiSkinWorkspace(project.files, {}, project.format === "bds" ? "bds" : "first")
   const thinkingLevel = modelThinkingLevel(config, options.thinkingLevel ?? "medium")
   const model = configuredModel(config, thinkingLevel)
   const api = apiStreams(config.protocol)

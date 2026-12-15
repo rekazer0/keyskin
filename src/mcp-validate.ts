@@ -82,6 +82,8 @@ export function validateMcpSkin(snapshot: McpSkinSnapshot): McpValidationReport 
     }
   }
 
+  const iniPolicy = snapshot.format === "bds" ? "bds" : "first"
+
   // 1. Info.txt (BDI / BDS / BDA)
   const infoDocs: Array<{ path: string; name: string; author: string }> = []
   for (const file of snapshot.files) {
@@ -96,7 +98,7 @@ export function validateMcpSkin(snapshot: McpSkinSnapshot): McpValidationReport 
         })
       }
     }
-    const parsed = IniDocument.parse(file.text)
+    const parsed = IniDocument.parse(file.text, iniPolicy)
     const name = parsed.get("", "Name")?.trim() ?? ""
     const author = parsed.get("", "Author")?.trim() ?? ""
     infoDocs.push({ path: file.path, name, author })
@@ -137,7 +139,7 @@ export function validateMcpSkin(snapshot: McpSkinSnapshot): McpValidationReport 
   const tilRectsByPath = new Map<string, Map<number, [number, number, number, number]>>()
   for (const file of snapshot.files) {
     if (!/\.til$/i.test(file.path)) continue
-    const doc = IniDocument.parse(file.text)
+    const doc = IniDocument.parse(file.text, iniPolicy)
     const isToolbar = /\/logo\/pop_menu_icons\.til$/i.test(file.path)
     const pngPath = file.path.replace(/\.til$/i, ".png")
     const png = imagesByPath.get(pngPath)
@@ -222,7 +224,7 @@ export function validateMcpSkin(snapshot: McpSkinSnapshot): McpValidationReport 
         const genPath = `${theme}/skin/${orient}/gen.ini`
         const genFile = filesByPath.get(genPath)
         if (!genFile) continue
-        const gen = IniDocument.parse(genFile.text)
+        const gen = IniDocument.parse(genFile.text, iniPolicy)
         const logoName = gen.get("LOGO", "LAYOUT_NAME")?.trim()
         if (!logoName) {
           errors.push({
@@ -242,7 +244,7 @@ export function validateMcpSkin(snapshot: McpSkinSnapshot): McpValidationReport 
           })
           continue
         }
-        if (IniDocument.parse(logoFile.text).get("GLOBAL", "VERSION")?.trim() !== "1") {
+        if (IniDocument.parse(logoFile.text, iniPolicy).get("GLOBAL", "VERSION")?.trim() !== "1") {
           errors.push({
             path: logoPath,
             code: "toolbar_logo_version_missing",
@@ -257,7 +259,7 @@ export function validateMcpSkin(snapshot: McpSkinSnapshot): McpValidationReport 
   const cssByPath = new Map<string, IniDocument>()
   for (const file of snapshot.files) {
     if (!/default\.css$/i.test(file.path)) continue
-    const doc = IniDocument.parse(file.text)
+    const doc = IniDocument.parse(file.text, iniPolicy)
     cssByPath.set(file.path.toLowerCase(), doc)
     const sections = doc.sections()
     if (sections.length && sections[0] !== "GLOBAL") {
@@ -300,7 +302,7 @@ export function validateMcpSkin(snapshot: McpSkinSnapshot): McpValidationReport 
   // 5. anim.ini checks
   for (const file of snapshot.files) {
     if (!/(?:^|\/)anim\.ini$/i.test(file.path)) continue
-    const doc = IniDocument.parse(file.text)
+    const doc = IniDocument.parse(file.text, iniPolicy)
     let maxAnim = 0
     for (const section of doc.sections()) {
       const match = /^ANIM(\d+)$/i.exec(section)
@@ -336,7 +338,7 @@ export function validateMcpSkin(snapshot: McpSkinSnapshot): McpValidationReport 
   const genByDir = new Map<string, IniDocument>()
   for (const file of snapshot.files) {
     if (!/(?:^|\/)gen\.ini$/i.test(file.path)) continue
-    const doc = IniDocument.parse(file.text)
+    const doc = IniDocument.parse(file.text, iniPolicy)
     const dir = file.path.slice(0, file.path.lastIndexOf("/") + 1).toLowerCase()
     genByDir.set(dir, doc)
     let maxOffset = 0
@@ -367,7 +369,7 @@ export function validateMcpSkin(snapshot: McpSkinSnapshot): McpValidationReport 
   for (const file of snapshot.files) {
     const layoutMatch = /^(.*?)(port|land)\/(?!gen\.ini$|logo\.ini$)[^/]+\.ini$/i.exec(file.path)
     if (!layoutMatch) continue
-    const doc = IniDocument.parse(file.text)
+    const doc = IniDocument.parse(file.text, iniPolicy)
     if (!doc.hasSection("PANEL")) continue
     const sections = doc.sections()
     const keySections = sections.filter((section) => /^KEY\d+$/i.test(section))
