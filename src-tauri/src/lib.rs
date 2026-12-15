@@ -1614,7 +1614,8 @@ fn read_image_file_bytes(
     if !is_image_file_extension(&canonical) {
         return Err("仅支持读取本地图片文件（PNG/JPG/WebP/GIF/BMP）".into());
     }
-    let bytes = read_regular_file_capped(&canonical, MAX_IMAGE_FILE_BYTES, "图片文件不能超过 32 MB")?;
+    let bytes =
+        read_regular_file_capped(&canonical, MAX_IMAGE_FILE_BYTES, "图片文件不能超过 32 MB")?;
     if !is_supported_image_bytes(&bytes) {
         return Err("无效的图片文件格式".into());
     }
@@ -2882,8 +2883,8 @@ mod tests {
     use super::{
         acrylic_alpha, append_client_log_path, apply_source_changes_path, model_list_url,
         model_stream_error, parse_model_list, prune_source_workspaces, read_client_log_path,
-        read_file_bytes, read_image_file_bytes, read_model_configuration_path, read_source_changes_path,
-        read_source_files, safe_source_path, strip_verbatim_prefix_str,
+        read_file_bytes, read_image_file_bytes, read_model_configuration_path,
+        read_source_changes_path, read_source_files, safe_source_path, strip_verbatim_prefix_str,
         test_model_connection_inner, valid_share_filename, validate_model_configuration,
         validate_model_http_url, windows_material_kind, write_model_configuration_path,
         write_source_files, ModelConfiguration, MAX_ARCHIVE_BYTES, MAX_IMAGE_FILE_BYTES,
@@ -3206,12 +3207,8 @@ mod tests {
         let png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
         fs::write(&png, &png_bytes).expect("write png");
         assert_eq!(
-            read_image_file_bytes(
-                &png.to_string_lossy(),
-                Some(&canonical_protected),
-                None,
-            )
-            .expect("valid png should succeed"),
+            read_image_file_bytes(&png.to_string_lossy(), Some(&canonical_protected), None,)
+                .expect("valid png should succeed"),
             png_bytes
         );
 
