@@ -3,13 +3,13 @@ import { type RecentFile, type RecentThumb } from "./types"
 import { appState } from "./state"
 import { builtInProjectTemplateExtension } from "../operations"
 import { symbolSpan } from "../icons"
-import { isTauri, mobilePortraitQuery, LAST_SOURCE_WORKSPACE_KEY } from "./platform"
+import { isTauri, mobilePortraitQuery, LAST_SOURCE_WORKSPACE_KEY, sourceDirectoryEnabledBySettings } from "./platform"
 import { $, canvasWrap, settingsWorkspace, welcomeScroller } from "./dom"
 import { bindListActionKeys, bindListboxKeys, bindLongPress, iconButton } from "../dom-element"
 import { ask, confirmDeletion } from "./ask"
 import { openActionMenu } from "./context-menu"
 import { playPageSlide } from "../motion"
-import { renderBlobPreview, archiveDemoImage, MissingPreviewImageError, renderBuiltInTemplatePreview, releaseArchivePreview, showMissingPreview } from "../template-preview"
+import { renderBlobPreview, archiveDemoImage, archiveDemoImageBytes, demoImageBlob, MissingPreviewImageError, renderBuiltInTemplatePreview, releaseArchivePreview, showMissingPreview } from "../template-preview"
 import { syncDesktopCurrentCard, syncMobileHome } from "./mobile-home"
 import {
   clearProjectIndexEntries,
@@ -225,17 +225,44 @@ function recentThumbRequest<T>(
   }))
 }
 
-async function renderRecentPreview(path: string, stamp: string, host: HTMLElement): Promise<HTMLImageElement> {
+interface SourcePreviewStamp {
+  relativePath: string
+  size: number
+  modified: number
+}
+
+function memoryDemoStamp(bytes: Uint8Array): string {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < bytes.length; i++) {
+    hash ^= bytes[i]!
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return `memory:${bytes.length}:${(hash >>> 0).toString(16)}`
+}
+
+async function readSourcePreviewBlob(sourceDir: string): Promise<Blob> {
+  const { invoke } = await import("@tauri-apps/api/core")
+  const bytes = new Uint8Array(await invoke<ArrayBuffer>("read_source_preview", { path: sourceDir }))
+  if (!bytes.length) throw new MissingPreviewImageError("源码目录中的预览图为空")
+  return demoImageBlob(bytes)
+}
+
+async function renderCachedPreview(
+  path: string,
+  stamp: string,
+  host: HTMLElement,
+  loadBlob: () => Promise<Blob>,
+): Promise<HTMLImageElement> {
   const stored = await recentThumbRequest<RecentThumb | undefined>("readonly", (store) => store.get(path))
     .catch(() => undefined)
   if (stored?.stamp === stamp && stored.bytes) {
     try {
       return await renderBlobPreview(new Blob([stored.bytes], { type: stored.type }), host)
     } catch {
-      // 缓存的图解码失败就当没缓存，重新从皮肤包取。
+      // 缓存的图解码失败就当没缓存，重新读取。
     }
   }
-  const blob = await readDemoImageWithRetry(path)
+  const blob = await loadBlob()
   const image = await renderBlobPreview(blob, host)
   void blob.arrayBuffer()
     .then((bytes) => recentThumbRequest("readwrite", (store) => store.put({ stamp, bytes, type: blob.type } satisfies RecentThumb, path)))
@@ -279,42 +306,85 @@ async function drainRecentPreviews(): Promise<void> {
       if (!path || !host || host.dataset.preview) continue
       host.dataset.preview = "loading"
       const template = recentTemplateId(path)
+      const item = readRecentFiles().find((entry) => entry.path === path)
       const cached = recentPreviewCache.get(path)
       let stamp = ""
       let image: HTMLImageElement | undefined
+      let reused = false
+      const reuseCached = () => {
+        if (cached && host.querySelector("img")?.src !== cached.image.src) host.replaceChildren(cached.image.cloneNode(true))
+        host.dataset.preview = "rendered"
+        reused = true
+      }
       try {
-        if (template === undefined) {
+        const isCurrent = Boolean(appState.archive) && (template !== undefined
+          ? path === appState.currentTemplatePath
+          : !appState.unsavedNew && path === appState.currentPath)
+        const currentDemo = isCurrent && appState.archive ? archiveDemoImageBytes(appState.archive) : undefined
+        if (currentDemo) {
+          stamp = memoryDemoStamp(currentDemo)
+          if (cached?.stamp === stamp) reuseCached()
+          else image = await renderBlobPreview(demoImageBlob(currentDemo), host)
+        }
+        const sourceDir = !reused && !image && item?.source && !item.source.startsWith("content://")
+          && (template !== undefined || sourceDirectoryEnabledBySettings())
+          ? item.source
+          : ""
+        if (isTauri() && sourceDir) {
           const { invoke } = await import("@tauri-apps/api/core")
-          const fileStamp = await invoke<number[]>("skin_file_stamp", { path })
-          stamp = fileStamp.join(":")
-          const meta = card.querySelector<HTMLElement>(".recent-mobile-meta")
-          if (meta) meta.textContent += ` · ${(fileStamp[0] / 1024 / 1024).toFixed(1)} MB`
+          const sourceStamp = await invoke<SourcePreviewStamp | null>("source_preview_stamp", { path: sourceDir })
+            .catch(() => null)
+          if (sourceStamp && typeof sourceStamp.relativePath === "string") {
+            stamp = `source:${sourceDir}:${sourceStamp.relativePath}:${sourceStamp.size}:${sourceStamp.modified}`
+            if (cached?.stamp === stamp) reuseCached()
+            else {
+              try {
+                image = await renderCachedPreview(path, stamp, host, () => readSourcePreviewBlob(sourceDir))
+              } catch {
+                // 源码预览读取或解码失败时退回皮肤包或内置模板预览。
+                stamp = ""
+              }
+            }
+          }
         }
-        if (cached?.stamp === stamp) {
-          if (host.querySelector("img")?.src !== cached.image.src) host.replaceChildren(cached.image.cloneNode(true))
-          host.dataset.preview = "rendered"
-          continue
+        if (!reused && !image) {
+          if (template === undefined) {
+            const { invoke } = await import("@tauri-apps/api/core")
+            const fileStamp = await invoke<number[]>("skin_file_stamp", { path })
+            stamp = fileStamp.join(":")
+            const meta = card.querySelector<HTMLElement>(".recent-mobile-meta")
+            if (meta) meta.textContent += ` · ${(fileStamp[0] / 1024 / 1024).toFixed(1)} MB`
+            if (cached?.stamp === stamp) reuseCached()
+            else image = await renderCachedPreview(path, stamp, host, () => readDemoImageWithRetry(path))
+          } else {
+            stamp = `template:${template}`
+            if (cached?.stamp === stamp) reuseCached()
+            else image = await renderBuiltInTemplatePreview(template, host)
+          }
         }
-        image = template === undefined
-          ? await renderRecentPreview(path, stamp, host)
-          : await renderBuiltInTemplatePreview(template, host)
       } catch {
         showMissingPreview(host)
       } finally {
         host.removeAttribute("aria-busy")
       }
+      if (reused) continue
       if (cached) {
         releaseArchivePreview(cached.image)
         recentPreviewCache.delete(path)
       }
       if (!image) continue
-      if (readRecentFiles().some((item) => item.path === path)) recentPreviewCache.set(path, { stamp, image })
+      if (readRecentFiles().some((entry) => entry.path === path)) recentPreviewCache.set(path, { stamp, image })
       else releaseArchivePreview(image)
     }
   } finally {
     appState.recentPreviewRunning = false
     if (recentPreviewQueue.length && welcomeVisible()) void drainRecentPreviews()
   }
+}
+
+export function refreshVisibleRecentPreviews(): void {
+  if (!welcomeVisible() || appState.recentDeleting || appState.recentSelection) return
+  renderRecentFiles()
 }
 
 function queueRecentPreview(card: HTMLButtonElement): void {

@@ -15,6 +15,10 @@ function isDemoImagePath(name: string): boolean {
   return segments[segments.length - 1]?.toLowerCase() === "demo.png" || name.toLowerCase() === "square_preview.png"
 }
 
+export function isPreviewImagePath(name: string): boolean {
+  return name === SXI_PREVIEW_PATH || isDemoImagePath(name)
+}
+
 function demoImageType(bytes: Uint8Array): string {
   if (bytes[0] === 0xff && bytes[1] === 0xd8) return "image/jpeg"
   if (bytes[0] === 0x47 && bytes[1] === 0x49) return "image/gif"
@@ -32,18 +36,18 @@ async function demoImageBytes(bytes: Uint8Array): Promise<Uint8Array | undefined
   const entry = readArchiveEntry(bytes, (name) => name === SXI_PREVIEW_PATH) ?? readArchiveEntry(bytes, isDemoImagePath)
   if (entry) return entry.data
   const { SkinArchive } = await import("./skin.ts")
-  return demoImageBytesFrom(await SkinArchive.openAsync(bytes))
+  return archiveDemoImageBytes(await SkinArchive.openAsync(bytes))
 }
 
 /** 包内按 demo 图规则选出的那张图：手心 .sxi 的总预览图优先，其次是路径最浅的 demo 图。 */
-function demoImageBytesFrom(archive: SkinArchive): Uint8Array | undefined {
+export function archiveDemoImageBytes(archive: SkinArchive): Uint8Array | undefined {
   const path = archive.names()
     .filter(isDemoImagePath)
     .sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b))[0]
   return archive.getBytes(SXI_PREVIEW_PATH) ?? (path ? archive.getBytes(path) : undefined)
 }
 
-function demoImageBlob(bytes: Uint8Array): Blob {
+export function demoImageBlob(bytes: Uint8Array): Blob {
   return new Blob([bytes.slice() as BlobPart], { type: demoImageType(bytes) })
 }
 
@@ -90,7 +94,7 @@ export async function archiveDemoImage(bytes: Uint8Array): Promise<Blob> {
  * 包里没有 demo 图或图片解码失败时返回 undefined，由调用方决定怎么显示。
  */
 export async function archivePreviewImage(archive: SkinArchive): Promise<HTMLImageElement | undefined> {
-  const bytes = demoImageBytesFrom(archive)
+  const bytes = archiveDemoImageBytes(archive)
   if (!bytes) return undefined
   const objectURL = URL.createObjectURL(demoImageBlob(bytes))
   const image = previewImageElement(objectURL, objectURL)

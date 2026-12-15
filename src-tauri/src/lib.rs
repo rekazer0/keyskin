@@ -1290,6 +1290,162 @@ fn read_source_changes_path(
     read_source_changes_dir(&directory, changed_paths)
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SourcePreviewStamp {
+    relative_path: String,
+    size: u64,
+    modified: u64,
+}
+
+const MAX_SOURCE_PREVIEW_DEPTH: usize = 4;
+const MAX_SOURCE_PREVIEW_DIRS: usize = 256;
+
+fn is_source_preview_segment_skipped(name: &str) -> bool {
+    name == "__MACOSX" || name.starts_with("._")
+}
+
+/// 在本地源码目录中按与 `template-preview.ts` 一致的规则查找效果预览图：
+/// 根路径 `preview.png` 优先（手心皮肤），其次为层级最浅的 `demo.png` / `square_preview.png`。
+fn find_source_preview_file(
+    directory: &Path,
+) -> Result<Option<(String, PathBuf, fs::Metadata)>, String> {
+    let mut current_level = vec![(String::new(), directory.to_path_buf())];
+    let mut visited_dirs = 0usize;
+
+    for depth in 0..=MAX_SOURCE_PREVIEW_DEPTH {
+        let mut next_level = Vec::new();
+        let mut root_preview: Option<(String, PathBuf, fs::Metadata)> = None;
+        let mut matches: Vec<(String, PathBuf, fs::Metadata)> = Vec::new();
+
+        for (prefix, dir) in current_level {
+            if visited_dirs >= MAX_SOURCE_PREVIEW_DIRS {
+                break;
+            }
+            visited_dirs += 1;
+            let entries = match fs::read_dir(&dir) {
+                Ok(entries) => entries,
+                Err(_) if depth > 0 => continue,
+                Err(error) => return Err(error.to_string()),
+            };
+            for entry in entries {
+                let entry = entry.map_err(|error| error.to_string())?;
+                let file_name = entry.file_name();
+                if depth == 0 && (is_reserved_source_name(&file_name) || file_name == ".DS_Store") {
+                    continue;
+                }
+                let Some(name) = file_name.to_str() else {
+                    continue;
+                };
+                if is_source_preview_segment_skipped(name) {
+                    continue;
+                }
+                let file_type = entry.file_type().map_err(|error| error.to_string())?;
+                if file_type.is_symlink() {
+                    continue;
+                }
+                let entry_path = entry.path();
+                let relative = if prefix.is_empty() {
+                    name.to_string()
+                } else {
+                    format!("{prefix}/{name}")
+                };
+                if file_type.is_dir() {
+                    if depth < MAX_SOURCE_PREVIEW_DEPTH {
+                        next_level.push((relative, entry_path));
+                    }
+                    continue;
+                }
+                if !file_type.is_file() {
+                    continue;
+                }
+                if depth == 0 && name == "preview.png" {
+                    if let Ok(metadata) = entry.metadata() {
+                        root_preview = Some((relative, entry_path, metadata));
+                    }
+                    continue;
+                }
+                if name.eq_ignore_ascii_case("demo.png")
+                    || (depth == 0 && name.eq_ignore_ascii_case("square_preview.png"))
+                {
+                    if let Ok(metadata) = entry.metadata() {
+                        matches.push((relative, entry_path, metadata));
+                    }
+                }
+            }
+        }
+
+        if let Some(found) = root_preview {
+            return Ok(Some(found));
+        }
+        if !matches.is_empty() {
+            matches.sort_by(|left, right| left.0.cmp(&right.0));
+            return Ok(matches.into_iter().next());
+        }
+        if next_level.is_empty() {
+            break;
+        }
+        next_level.sort_by(|left, right| left.0.cmp(&right.0));
+        current_level = next_level;
+    }
+
+    Ok(None)
+}
+
+#[tauri::command]
+async fn source_preview_stamp(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<Option<SourcePreviewStamp>, String> {
+    ensure_main_window(&window)?;
+    #[cfg(target_os = "android")]
+    if path.starts_with("content://") {
+        return Ok(None);
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let directory = authorize_source_directory(&app, &path)?;
+        let Some((relative_path, _, metadata)) = find_source_preview_file(&directory)? else {
+            return Ok(None);
+        };
+        let modified = metadata
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |duration| duration.as_millis() as u64);
+        Ok(Some(SourcePreviewStamp {
+            relative_path,
+            size: metadata.len(),
+            modified,
+        }))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn read_source_preview(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<tauri::ipc::Response, String> {
+    ensure_main_window(&window)?;
+    #[cfg(target_os = "android")]
+    if path.starts_with("content://") {
+        return Err("Android content:// 源码目录暂不支持单独读取预览图".into());
+    }
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let directory = authorize_source_directory(&app, &path)?;
+        let Some((_, file_path, _)) = find_source_preview_file(&directory)? else {
+            return Err("源码目录中没有 demo 预览图".into());
+        };
+        read_regular_file_capped(&file_path, MAX_ARCHIVE_BYTES, "预览图超过 64 MB")
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 #[tauri::command]
 fn path_is_directory(window: tauri::WebviewWindow, app: tauri::AppHandle, path: String) -> bool {
     if window.label() != "main" {
@@ -3375,6 +3531,46 @@ mod tests {
     }
 
     #[test]
+    fn find_source_preview_file_matches_demo_priority_and_skips_macos_junk() {
+        let root = std::env::temp_dir().join(format!(
+            "bdi-source-preview-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(root.join("__MACOSX")).unwrap();
+        fs::create_dir_all(root.join("light/skin")).unwrap();
+        fs::create_dir_all(root.join("skin")).unwrap();
+        fs::write(root.join("__MACOSX/demo.png"), b"junk").unwrap();
+        fs::write(root.join("._demo.png"), b"junk").unwrap();
+        assert!(super::find_source_preview_file(&root).unwrap().is_none());
+
+        fs::write(root.join("light/skin/demo.png"), b"themed").unwrap();
+        let (rel, _, _) = super::find_source_preview_file(&root).unwrap().unwrap();
+        assert_eq!(rel, "light/skin/demo.png");
+
+        fs::write(root.join("skin/demo.png"), b"shallow").unwrap();
+        let (rel, _, _) = super::find_source_preview_file(&root).unwrap().unwrap();
+        assert_eq!(rel, "skin/demo.png");
+
+        fs::write(root.join("square_preview.png"), b"sogou").unwrap();
+        let (rel, _, _) = super::find_source_preview_file(&root).unwrap().unwrap();
+        assert_eq!(rel, "square_preview.png");
+
+        fs::write(root.join("demo.png"), b"root-demo").unwrap();
+        let (rel, _, _) = super::find_source_preview_file(&root).unwrap().unwrap();
+        assert_eq!(rel, "demo.png");
+
+        fs::write(root.join("preview.png"), b"sxi-preview").unwrap();
+        let (rel, _, _) = super::find_source_preview_file(&root).unwrap().unwrap();
+        assert_eq!(rel, "preview.png");
+
+        fs::remove_dir_all(root).expect("cleanup preview root");
+    }
+
+    #[test]
     fn default_source_root_is_not_blocked_when_app_config_equals_app_data() {
         let shared = std::path::PathBuf::from(
             "/Users/test/Library/Application Support/io.github.rekazer0.keyskin",
@@ -3577,6 +3773,8 @@ pub fn run() {
         open_source_workspace_archive,
         apply_source_changes,
         read_source_changes,
+        source_preview_stamp,
+        read_source_preview,
         path_is_directory,
         observe_window_insets,
         pick_source_directory,
@@ -3636,6 +3834,8 @@ pub fn run() {
         open_source_workspace_archive,
         apply_source_changes,
         read_source_changes,
+        source_preview_stamp,
+        read_source_preview,
         path_is_directory,
         observe_window_insets,
         pick_source_directory,

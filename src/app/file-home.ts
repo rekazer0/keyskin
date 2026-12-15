@@ -9,7 +9,7 @@ import { hydrateIcons } from "../icons"
 import { hydrateShortcuts } from "../dom-element"
 import { loadEditor, editorReady } from "./editor-loader"
 import { syncDesktopCurrentCard, syncMobileHome, wireMobileHome } from "./mobile-home"
-import { renderRecentFiles, wireRecentPage } from "./recent-files"
+import { refreshRecentFiles, renderRecentFiles, wireRecentPage } from "./recent-files"
 import { isSupportedSkinPath } from "./skin-path"
 import { wireAppTheme } from "./app-theme"
 import { bindNavigationKeys, bindPageReorder } from "./navigation-keys"
@@ -43,6 +43,11 @@ export function wireFileHome(): void {
   bindPageReorder(group, [...group.querySelectorAll<HTMLButtonElement>("[data-workspace-page]")])
   bindNavigationKeys(workspaceNavigation, "button.ui-icon-button")
   group.querySelector<HTMLButtonElement>('[data-workspace-page="overview"]')!.disabled = true
+  group.querySelector<HTMLButtonElement>('[data-workspace-page="files"]')?.addEventListener("click", () => {
+    if (editorReady) return
+    renderRecentFiles()
+    void refreshRecentFiles()
+  })
   for (const root of [welcome, workspaceNavigation]) {
     hydrateIcons(root)
     hydrateShortcuts(root)

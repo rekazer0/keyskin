@@ -2,7 +2,8 @@ import { isSoundPath } from "../sound-paths"
 import { canvasWrap, mode, theme, resourceSearch, dirty, undoButton, redoButton, sourceName, documentName, shareDocumentStatus } from "./dom"
 import { appState } from "./state"
 import { ask } from "./ask"
-import { recordRecentFile } from "./recent-files"
+import { recordRecentFile, refreshVisibleRecentPreviews } from "./recent-files"
+import { isPreviewImagePath } from "../template-preview"
 import { stripSkinExtension } from "./skin-path"
 import { flushNumberInputWheel, numberInputGesture } from "../number-input-wheel.ts"
 import { flushSourceAutosave, scheduleSourceAutosave } from "./source-workspace-entry"
@@ -114,6 +115,7 @@ export function commitBytes(path: string, before: Uint8Array | undefined, after:
   recordChange(appState.undoStack, { kind: "bytes", path, before, after }, numberInputGesture())
   appState.redoStack = []
   scheduleSourceAutosave([path])
+  if (isPreviewImagePath(path)) refreshVisibleRecentPreviews()
   updateHistoryButtons()
 }
 
@@ -138,7 +140,9 @@ export function commitBatch(changes: Change[], nextTitle?: string): void {
   if (title) setDocumentTitle(title.after)
   recordChange(appState.undoStack, { kind: "batch", changes, title }, title ? undefined : numberInputGesture())
   appState.redoStack = []
-  scheduleSourceAutosave(changes.flatMap((change) => change.kind === "batch" ? [] : [change.path]))
+  const changedPaths = changes.flatMap((change) => change.kind === "batch" ? [] : [change.path])
+  scheduleSourceAutosave(changedPaths)
+  if (changedPaths.some(isPreviewImagePath)) refreshVisibleRecentPreviews()
   updateHistoryButtons()
 }
 

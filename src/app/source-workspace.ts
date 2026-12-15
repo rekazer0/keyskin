@@ -13,6 +13,8 @@ import { renderFiles } from "./file-tree"
 import { IniDocument } from "../ini.ts"
 import { selectFile } from "./navigation"
 import { refreshPreview } from "./preview-render"
+import { refreshVisibleRecentPreviews } from "./recent-files"
+import { isPreviewImagePath } from "../template-preview"
 import { populateKeyInspector } from "./key-inspector"
 import { watch } from "@tauri-apps/plugin-fs"
 
@@ -182,6 +184,7 @@ async function refreshExternalSourceFiles(workspace: string, paths: string[]): P
     showError(error, "刷新外部源码")
   }
   updateDirty()
+  if ([...affected].some(isPreviewImagePath)) refreshVisibleRecentPreviews()
   showStatus(`已实时刷新 ${affected.size} 个源码文件`)
 }
 
