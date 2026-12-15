@@ -1,5 +1,6 @@
 import { ask } from "./ask"
 import { playEnter } from "../motion"
+import { wireSettingsSearch } from "./settings-search"
 import { wireMobileSettings } from "./mobile-settings"
 import { isTauri, mobilePortraitQuery, nativeSettings, supportsMcp } from "./platform"
 import { initializeSettings } from "../settings"
@@ -42,13 +43,13 @@ async function refreshUpdateStatus(): Promise<void> {
 }
 
 const settingsDescriptions: Record<string, string> = {
-  appearance: "调整界面主题、强调色和窗口材质。",
+  appearance: "更改主题、窗口材质和概览布局时，可即时预览效果。",
   canvas: "设置默认预览设备、画布背景和编辑辅助。",
   files: nativeSettings ? "管理皮肤的打开记录和本地源码。" : "设置「我的皮肤」的记录保留数量。",
-  source: "调整编辑器显示与输入辅助。",
-  model: "管理 AI 设计使用的对话和图像模型。",
+  source: "调整代码字号、分节导航和输入提示。",
+  model: "为 AI 设计配置对话和生图服务。API 密钥与登录凭据仅保存在本机。",
   mcp: "配置本地 AI 设计 MCP 服务与访问密钥。",
-  adb: "配置 Android 设备连接与皮肤预览。",
+  adb: "通过 USB 或无线调试，在 Android 设备上预览皮肤。",
 }
 
 function showSettingsPage(page: string): void {
@@ -78,9 +79,20 @@ function showSettingsPage(page: string): void {
     const selected = button.dataset.settingsPage === target.dataset.settingsPanel
     button.setAttribute("aria-selected", String(selected))
     button.tabIndex = selected ? 0 : -1
+    if (selected && button.getClientRects().length) button.scrollIntoView({ block: "nearest", inline: "nearest" })
   }
   settingsWorkspace.querySelector<HTMLElement>(".settings-content")?.scrollTo({ top: 0 })
   if (target.dataset.settingsPanel === "about") void refreshUpdateStatus()
+}
+
+function revealSetting(target: Element): void {
+  const panel = target.closest<HTMLElement>("[data-settings-panel]")
+  if (panel?.hidden) showSettingsPage(panel.dataset.settingsPanel!)
+  const group = target.closest<HTMLElement>("#settings-model-section .settings-group[hidden]")
+  const button = group?.getAttribute("aria-labelledby")
+  if (button) document.getElementById(button)?.click()
+  const details = target.closest("details.ui-disclosure")
+  if (details instanceof HTMLDetailsElement) details.open = true
 }
 
 export function wireSettingsPage() {
@@ -90,10 +102,20 @@ export function wireSettingsPage() {
   const externalSettingsDraft = {
     begin() { modelSettingsDraft.begin(); mcpSettingsDraft.begin() },
     cancel() { modelSettingsDraft.cancel(); mcpSettingsDraft.cancel() },
-    dirty() { return modelSettingsDraft.dirty() || mcpSettingsDraft.dirty() },
+    changedPages() {
+      const pages = new Set<string>()
+      if (modelSettingsDraft.dirty()) pages.add("model")
+      if (mcpSettingsDraft.dirty()) pages.add("mcp")
+      return pages
+    },
     async save() {
-      if (modelSettingsDraft.dirty()) await modelSettingsDraft.save()
-      if (mcpSettingsDraft.dirty()) await mcpSettingsDraft.save()
+      for (const [page, draft] of [["model", modelSettingsDraft], ["mcp", mcpSettingsDraft]] as const) {
+        if (!draft.dirty()) continue
+        try { await draft.save() } catch (error) {
+          showSettingsPage(page)
+          throw error
+        }
+      }
     },
   }
   const settingsController = initializeSettings(settingsWorkspace, () => document.dispatchEvent(new Event("settings-guides-change")), externalSettingsDraft, () => {
@@ -101,7 +123,7 @@ export function wireSettingsPage() {
     localStorage.setItem(aiEnabled.id, String(aiEnabled.checked))
     syncAiDesignVisibility()
   })
-  fileRetentionLimitInput.addEventListener("invalid", () => showSettingsPage("files"))
+  settingsWorkspace.addEventListener("invalid", event => revealSetting(event.target as Element), true)
   wireCanvasPreferences()
   if (isTauri()) void import("./source-directory").then(({ wireSourceDirectory }) => wireSourceDirectory())
   if (!isTauri()) wireWindowMaterial()
@@ -225,6 +247,7 @@ export function wireSettingsPage() {
   // 网页端拿不到文件路径，不记录最近打开。
   $(".welcome-recent")!.toggleAttribute("data-platform-hidden", !nativeSettings)
   showSettingsPage("appearance")
+  wireSettingsSearch(settingsNavItems, revealSetting)
   wireMobileSettings()
   return openSettings
 }

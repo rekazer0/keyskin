@@ -1,9 +1,10 @@
+import { wireModelViews } from "./model-settings-view"
 import { cloneJson } from "./clone-json.ts"
 import type { Api, Model, ModelThinkingLevel } from "@earendil-works/pi-ai"
 import { ANTHROPIC_MODELS } from "@earendil-works/pi-ai/providers/anthropic.models"
 import { OPENAI_CODEX_MODELS } from "@earendil-works/pi-ai/providers/openai-codex.models"
 import { invoke } from "@tauri-apps/api/core"
-import { bindDropdownMenu } from "./dom-element"
+import { bindDropdownMenu, bindListboxKeys, element } from "./dom-element"
 import { IMAGE_MODEL_PRESETS, MODEL_PROVIDER_PRESETS, MODEL_THINKING_LEVELS, imageModelPreset, modelProviderPreset, type ModelProtocol } from "./model-providers"
 
 export interface ModelConfiguration {
@@ -105,17 +106,17 @@ function providerProblem(provider: ModelProvider, accounts: ReadonlyMap<string, 
  * Returns the first problem in a provider list, so the editor can select the offending entry.
  * `accounts` holds the signed-in subscriptions; those need no API key.
  */
-export function validateModelProviders(providers: ModelProvider[], accounts: ReadonlyMap<string, string> = new Map()): { index: number; message: string } | undefined {
+export function validateModelProviders(providers: ModelProvider[], accounts: ReadonlyMap<string, string> = new Map()): { index: number; message: string; address?: boolean; thinkingModel?: string } | undefined {
   const seen = new Set<string>()
   for (const [index, provider] of providers.entries()) {
     const preset = modelProviderPreset(provider.provider)
     if (preset.subscription && !accounts.has(provider.provider)) return { index, message: `请先登录 ${preset.label}` }
-    if (!provider.apiUrl) return { index, message: "请填写 API 地址" }
-    if (!/^https?:\/\/[^/]/i.test(provider.apiUrl)) return { index, message: "API 地址必须以 http:// 或 https:// 开头" }
+    if (!provider.apiUrl) return { index, address: true, message: "请填写 API 地址" }
+    if (!/^https?:\/\/[^/]/i.test(provider.apiUrl)) return { index, address: true, message: "API 地址必须以 http:// 或 https:// 开头" }
     if (!preset.subscription && !provider.apiKey) return { index, message: "请填写 API 密钥" }
     if (!provider.models.length) return { index, message: "请至少选择一个模型" }
     for (const model of flattenModelProviders([provider])) {
-      if (!parseThinkingOverride(provider.thinkingOverrides?.get(model.model))) return { index, message: `模型 ${model.model} 的思考等级无效` }
+      if (!parseThinkingOverride(provider.thinkingOverrides?.get(model.model))) return { index, thinkingModel: model.model, message: `模型 ${model.model} 的思考等级无效` }
       const key = modelConfigurationKey(model)
       if (seen.has(key)) return { index, message: `模型 ${model.model} 已在相同服务商和地址下存在` }
       seen.add(key)
@@ -150,8 +151,8 @@ export function initializeModelSettings(section: HTMLElement, options: {
   const $ = <T extends HTMLElement>(id: string) => section.querySelector<T>(`#${id}`)!
   const profiles = $<HTMLUListElement>("model-profiles")
   const editor = $<HTMLElement>("model-editor")
-  const editorTitle = section.querySelector<HTMLElement>("#model-editor-title")
-  const editorBadge = section.querySelector<HTMLElement>("#model-editor-badge")
+  const editorTitle = $<HTMLElement>("model-editor-title")
+  const views = wireModelViews(section, options.icon)
   const provider = $<HTMLSelectElement>("model-provider")
   const apiUrl = $<HTMLInputElement>("model-api-url")
   const apiKey = $<HTMLInputElement>("model-api-key")
@@ -161,8 +162,6 @@ export function initializeModelSettings(section: HTMLElement, options: {
   const thinkingModel = $<HTMLSelectElement>("model-thinking-target")
   const thinkingOverride = $<HTMLInputElement>("model-thinking-override")
   const choiceCount = $<HTMLElement>("model-choices-count")
-  const toggleKey = $<HTMLButtonElement>("toggle-model-api-key")
-  const toggleImageKey = $<HTMLButtonElement>("toggle-image-model-api-key")
   const refresh = $<HTMLButtonElement>("refresh-model-list")
   const test = $<HTMLButtonElement>("test-model-connection")
   const statusText = $<HTMLElement>("model-configuration-status")
@@ -189,9 +188,7 @@ export function initializeModelSettings(section: HTMLElement, options: {
   let draft: ModelProvider[] = []
   let imageDraft: ModelConfiguration | undefined
   let active = -1
-  // Models fetched from the open provider's API; offered as choices but not saved.
   let fetched: string[] = []
-  // Image models returned by the selected service.
   let imageFetched: string[] = []
   let loadError = ""
   // Signed-in subscriptions (provider id → email). Signing in and out apply at once, like any account.
@@ -201,18 +198,16 @@ export function initializeModelSettings(section: HTMLElement, options: {
   const services = MODEL_PROVIDER_PRESETS.filter((preset) => !preset.subscription)
   provider.replaceChildren(...services.map((preset) => new Option(preset.label, preset.id)))
   const menuItem = (icon: string) => (preset: (typeof MODEL_PROVIDER_PRESETS)[number]) => {
-    const item = document.createElement("button")
+    const item = element("button", "ui-list-item")
     item.type = "button"
-    item.className = "ui-list-item"
     item.setAttribute("role", "menuitem")
-    const label = document.createElement("span")
+    const label = element("span")
     label.textContent = preset.label
     item.append(options.icon(icon), label)
     item.addEventListener("click", () => addProfile(preset.id))
     return item
   }
-  const separator = document.createElement("hr")
-  separator.className = "ui-menu-separator"
+  const separator = element("hr", "ui-menu-separator")
   addMenu.querySelector(".ui-menu")!.replaceChildren(
     ...MODEL_PROVIDER_PRESETS.filter((preset) => preset.subscription).map(menuItem("user-round")),
     separator,
@@ -232,52 +227,54 @@ export function initializeModelSettings(section: HTMLElement, options: {
   }
   const current = () => draft[active]
 
-  function iconButton(icon: string, label: string, onClick: () => void): HTMLButtonElement {
-    const button = document.createElement("button")
-    button.type = "button"
-    button.className = "ui-icon-button"
-    button.title = label
-    button.setAttribute("aria-label", label)
-    button.append(options.icon(icon))
-    button.addEventListener("click", onClick)
-    return button
+  const defaultButton = $<HTMLButtonElement>("model-profile-default")
+  const removeButton = $<HTMLButtonElement>("model-profile-remove")
+  defaultButton.addEventListener("click", () => makeDefault(active))
+  removeButton.addEventListener("click", () => removeProfile(active))
+  bindListboxKeys(profiles, option => option.click())
+
+  function focusProfile(): void {
+    (profiles.querySelector<HTMLElement>('[aria-selected="true"]') ?? addMenu.querySelector("summary")!).focus()
   }
 
   function renderProfiles(): void {
     profiles.replaceChildren(...draft.map((group, index) => {
-      const label = modelProviderPreset(group.provider).label
+      const preset = modelProviderPreset(group.provider)
       const problem = providerProblem(group, accounts)
-      const item = document.createElement("li")
-      const select = document.createElement("button")
+      const item = element("li")
+      item.setAttribute("role", "presentation")
+      const select = element("button", "ui-list-item model-profile")
       select.type = "button"
-      select.className = "model-profile"
-      select.setAttribute("aria-pressed", String(index === active))
-      const text = document.createElement("span")
-      text.className = "model-profile-text"
-      const title = document.createElement("strong")
-      title.textContent = label
-      const detail = document.createElement("small")
-      const where = modelProviderPreset(group.provider).subscription ? accounts.get(group.provider) : modelHost(group.apiUrl)
-      detail.textContent = problem ?? [group.models.join("、"), where].filter(Boolean).join(" · ")
+      select.setAttribute("role", "option")
+      select.setAttribute("aria-selected", String(index === active))
+      select.tabIndex = index === active ? 0 : -1
+      const text = element("span", "ui-list-item-text")
+      const title = element("strong")
+      title.textContent = preset.label
+      const detail = element("small")
+      const where = preset.subscription ? accounts.get(group.provider) : modelHost(group.apiUrl)
+      const summary = group.models.length === 1 ? group.models[0] : `${group.models.length} 个模型`
+      const repeated = draft.some(other => other !== group && other.provider === group.provider)
+      detail.textContent = problem ?? (repeated && where ? where : summary)
+      select.title = [preset.label, where, ...group.models].filter(Boolean).join("\n")
       if (problem) detail.dataset.problem = ""
       text.append(title, detail)
-      select.append(text)
+      select.append(options.icon(preset.subscription ? "user-round" : "plug"), text)
       if (index === 0) {
-        const badge = document.createElement("span")
-        badge.className = "ui-badge"
+        const badge = element("span", "ui-badge")
         badge.textContent = "默认"
         select.append(badge)
       }
-      select.addEventListener("click", () => selectProfile(index))
+      select.addEventListener("click", () => {
+        if (index !== active) selectProfile(index)
+        focusProfile()
+      })
       item.append(select)
-      if (index > 0) item.append(iconButton("arrow-up", `将 ${label} 设为默认`, () => makeDefault(index)))
-      item.append(iconButton("trash-2", `删除 ${label}`, () => removeProfile(index)))
       return item
     }))
     if (!draft.length) {
-      const empty = document.createElement("li")
-      empty.className = "ui-empty"
-      empty.textContent = "还没有服务商"
+      const empty = element("li", "ui-empty")
+      empty.textContent = "添加服务商并保存对话模型后，即可在编辑器中使用 AI 设计。"
       profiles.append(empty)
     }
   }
@@ -286,6 +283,7 @@ export function initializeModelSettings(section: HTMLElement, options: {
     const group = current()
     if (!group) return
     const all = choiceModels(group)
+    addModel.disabled = !name.value.trim()
     const query = name.value.trim().toLowerCase()
     // Chosen models stay on top so a long fetched list never hides what is in use.
     const shown = all
@@ -304,7 +302,7 @@ export function initializeModelSettings(section: HTMLElement, options: {
         notify()
       })
       const text = document.createElement("span")
-      text.textContent = model
+      text.title = text.textContent = model
       label.append(box, text)
       item.append(label)
       return item
@@ -333,7 +331,10 @@ export function initializeModelSettings(section: HTMLElement, options: {
     const selected = thinkingModel.value
     thinkingModel.replaceChildren(...group.models.map((model) => new Option(model, model)))
     if (group.models.includes(selected)) thinkingModel.value = selected
-    thinkingModel.disabled = thinkingOverride.disabled = group.models.length === 0
+    const noModels = group.models.length === 0
+    thinkingModel.disabled = thinkingOverride.disabled = noModels
+    $("model-thinking-fields").hidden = noModels
+    views.advanced.hidden = noModels && Boolean(modelProviderPreset(group.provider).subscription)
     syncThinkingOverride()
   }
 
@@ -350,14 +351,12 @@ export function initializeModelSettings(section: HTMLElement, options: {
   function renderEditor(): void {
     const group = current()
     editor.hidden = test.hidden = !group
+    defaultButton.hidden = active < 1
+    apiUrl.disabled = !group || Boolean(modelProviderPreset(group.provider).subscription)
     if (!group) return
     const preset = modelProviderPreset(group.provider)
     const subscription = Boolean(preset.subscription)
-    if (editorTitle) editorTitle.textContent = preset.label
-    if (editorBadge) {
-      editorBadge.hidden = false
-      editorBadge.textContent = subscription ? "订阅账号" : "API"
-    }
+    editorTitle.textContent = preset.label
     // A subscription signs in instead of taking an address and key; listing its models is the connection test.
     for (const row of keyRows) row.hidden = subscription
     accountRow.hidden = !subscription
@@ -436,10 +435,7 @@ export function initializeModelSettings(section: HTMLElement, options: {
     imageStatus.hidden = !message
   }
 
-  /**
-   * Lists the image service's models. A signed-in subscription does this quietly on its own;
-   * an API service does it from 获取列表 (`report`), which says how it went.
-   */
+  /** Subscriptions fetch silently. Manual refresh reports progress. */
   async function fetchImageModels(report = false): Promise<void> {
     const image = imageDraft
     if (!image) return
@@ -476,6 +472,7 @@ export function initializeModelSettings(section: HTMLElement, options: {
     imageName.value = imageDraft?.model ?? ""
     // A subscription uses the signed-in account and picks from image models only.
     const subscription = Boolean(imageDraft && imageModelPreset(imageDraft.provider)?.subscription)
+    imageApiUrl.disabled = !imageDraft || subscription
     for (const row of imageKeyRows) row.hidden = subscription
     imageAccountRow.hidden = !subscription
     imageOptions.replaceChildren(...imageFetched.map((model) => new Option(model)))
@@ -494,7 +491,11 @@ export function initializeModelSettings(section: HTMLElement, options: {
 
   function selectProfile(index: number): void {
     const changed = index !== active
-    if (changed) fetched = []
+    if (changed) {
+      views.advanced.open = Boolean(draft[index] && !draft[index].apiUrl)
+      fetched = []
+      views.maskChat()
+    }
     active = index
     render()
     setStatus("")
@@ -521,25 +522,28 @@ export function initializeModelSettings(section: HTMLElement, options: {
       return
     }
     // Compatible-format presets have no address yet; the rest only need a key.
-    const first = preset.apiUrl ? apiKey : apiUrl
-    first.focus()
-    setStatus("填写 API 密钥并勾选模型后保存")
+    views.advanced.open = !preset.apiUrl
+    if (preset.apiUrl) apiKey.focus()
+    else apiUrl.focus()
+    setStatus(preset.apiUrl ? "填写 API 密钥并勾选模型后保存" : "填写 API 地址和密钥，再选择或添加模型")
   }
 
   function makeDefault(index: number): void {
     const [group] = draft.splice(index, 1)
     draft.unshift(group)
-    active = active === index ? 0 : active < index ? active + 1 : active
-    render()
+    active = 0
+    defaultButton.hidden = true
+    renderProfiles()
+    focusProfile()
     setStatus(`${modelProviderPreset(group.provider).label} 已设为默认，保存后生效`)
     notify()
   }
 
   function removeProfile(index: number): void {
     draft.splice(index, 1)
-    if (index === active) fetched = []
-    active = Math.min(active > index ? active - 1 : active, draft.length - 1)
-    render()
+    active = -1
+    selectProfile(Math.min(index, draft.length - 1))
+    focusProfile()
     setStatus("已删除，保存后生效")
     notify()
   }
@@ -566,6 +570,7 @@ export function initializeModelSettings(section: HTMLElement, options: {
   provider.addEventListener("change", () => {
     const group = current()
     if (!group) return
+    views.maskChat()
     const previous = modelProviderPreset(group.provider)
     const next = modelProviderPreset(provider.value)
     // Only replace values the user has not customised.
@@ -579,9 +584,11 @@ export function initializeModelSettings(section: HTMLElement, options: {
       models: untouched ? (next.model ? [next.model] : []) : group.models,
       thinkingOverrides: undefined,
     })
-    renderChoices()
+    renderEditor()
+    setStatus("")
   })
   imageProvider.addEventListener("change", () => {
+    views.maskImage()
     const next = imageModelPreset(imageProvider.value)
     const previous = imageDraft && imageModelPreset(imageDraft.provider)
     // Keep a typed key when switching services; replace only untouched preset values.
@@ -613,24 +620,10 @@ export function initializeModelSettings(section: HTMLElement, options: {
   addModel.addEventListener("click", addCustomModel)
   name.addEventListener("input", renderChoices)
   name.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter") return
+    if (event.isComposing || event.key !== "Enter") return
     event.preventDefault()
     addCustomModel()
   })
-
-  function syncKeyToggle(toggle: HTMLButtonElement, input: HTMLInputElement): void {
-    const revealed = input.type === "text"
-    toggle.title = revealed ? "隐藏 API 密钥" : "显示 API 密钥"
-    toggle.setAttribute("aria-label", toggle.title)
-    toggle.setAttribute("aria-pressed", String(revealed))
-    toggle.replaceChildren(options.icon(revealed ? "eye-off" : "eye"))
-  }
-  for (const [toggle, input] of [[toggleKey, apiKey], [toggleImageKey, imageApiKey]] as const) {
-    toggle.addEventListener("click", () => {
-      input.type = input.type === "password" ? "text" : "password"
-      syncKeyToggle(toggle, input)
-    })
-  }
 
   async function request<T>(pending: string, failure: string, command: string, model: string): Promise<T | undefined> {
     const group = current()
@@ -727,7 +720,7 @@ export function initializeModelSettings(section: HTMLElement, options: {
       active = draft.length ? 0 : -1
       render()
       options.onSaved(cloneJson(saved))
-      if (statusText.dataset.state !== "success") setStatus(saved.length ? "" : "尚未配置模型")
+      if (statusText.dataset.state !== "success") setStatus("")
     } catch (error) {
       loadError = `读取配置失败：${String(error)}`
       setStatus(loadError, "error")
@@ -740,9 +733,9 @@ export function initializeModelSettings(section: HTMLElement, options: {
     begin(): void {
       draft = groupModelConfigurations(chatModels(saved))
       imageDraft = cloneJson(savedImage())
-      apiKey.type = imageApiKey.type = "password"
-      syncKeyToggle(toggleKey, apiKey)
-      syncKeyToggle(toggleImageKey, imageApiKey)
+      views.advanced.open = false
+      views.maskChat()
+      views.maskImage()
       active = Math.min(Math.max(active, 0), draft.length - 1)
       fetched = []
       imageFetched = []
@@ -758,7 +751,7 @@ export function initializeModelSettings(section: HTMLElement, options: {
     dirty(): boolean {
       // Compare normalized forms: grouping may reorder or merge saved entries.
       const savedNormalized = [...flattenModelProviders(groupModelConfigurations(chatModels(saved))), ...(savedImage() ? [savedImage()] : [])]
-      return draft.some((group) => group.models.some((model) => !parseThinkingOverride(group.thinkingOverrides?.get(model))))
+      return draft.some((group) => !group.models.length || group.models.some((model) => !parseThinkingOverride(group.thinkingOverrides?.get(model))))
         || JSON.stringify(allModels()) !== JSON.stringify(savedNormalized)
     },
     async save(): Promise<void> {
@@ -767,12 +760,19 @@ export function initializeModelSettings(section: HTMLElement, options: {
       if (loadError) throw new Error(loadError)
       const problem = validateModelProviders(draft, accounts)
       if (problem) {
+        views.show("model-chat")
         selectProfile(problem.index)
+        views.advanced.open = Boolean(problem.address || problem.thinkingModel)
+        if (problem.thinkingModel) {
+          thinkingModel.value = problem.thinkingModel
+          syncThinkingOverride()
+        }
         setStatus(problem.message, "error")
         throw new Error(`AI 模型 · ${problem.message}`)
       }
       const imageProblem = validateImageModel(imageDraft, accounts)
       if (imageProblem) {
+        views.show("model-image")
         setStatus(imageProblem, "error")
         throw new Error(`AI 模型 · ${imageProblem}`)
       }

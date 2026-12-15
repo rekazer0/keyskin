@@ -797,9 +797,9 @@
         <div id="ai-design-panel" hidden>
           <header class="ai-bar">
             <div class="ai-context">
-              <button id="ai-design-scope" class="ui-button ai-chip ai-scope" data-size="lg" type="button" aria-pressed="false" title="AI 只修改当前面板及其引用的样式，点击改为整个皮肤">当前面板</button>
-              <span id="ai-context-preview" class="ai-chip" title="每次请求都会附带当前画布预览图">画布</span>
-              <span id="ai-context-key" class="ai-chip" title="当前选中的按键会告诉模型" hidden></span>
+              <button id="ai-design-scope" class="ui-button ai-scope" data-variant="quiet" data-size="lg" type="button" aria-pressed="false" title="AI 只修改当前面板及其引用的样式，点击改为整个皮肤"><span data-icon="arrow-left-right" aria-hidden="true"></span><span>当前面板</span></button>
+              <span id="ai-context-preview" title="当前无法附带画布预览图" hidden>暂无画布</span>
+              <span id="ai-context-key" title="当前选中的按键会告诉模型" hidden></span>
             </div>
             <button id="ai-new-session" class="ui-button" data-variant="quiet" data-size="lg" type="button" aria-controls="ai-sessions" aria-expanded="false"><span class="system-symbol" data-icon="message-square" aria-hidden="true"></span>会话</button>
           </header>
@@ -814,18 +814,13 @@
               <section class="ai-welcome" aria-label="开始设计">
                 <header class="ai-welcome-head">
                   <span class="ai-welcome-mark" data-icon="sparkles" data-icon-size="20" aria-hidden="true"></span>
-                  <div class="ai-welcome-copy">
-                    <h2>设计你的键盘</h2>
-                    <p>描述想改的配色、文字或样式，修改会直接生效，随时可撤销。</p>
-                  </div>
+                  <h2>设计你的键盘</h2>
+                  <p>描述想改的地方，修改后可随时撤销。</p>
                 </header>
-                <div class="ai-welcome-group">
-                  <h3>局部调整</h3>
-                  <div class="ai-suggestions">
-                    <button type="button" data-ai-prompt="适当增大按键文字，提高所有按键文字与背景的对比度，常态与按下态都要清晰。保留现有配色风格和布局。"><span class="ai-suggestion-icon" data-icon="type" data-icon-size="16" aria-hidden="true"></span><span class="ai-suggestion-copy"><strong>让文字更清晰</strong><span>增大字号并提升对比度，保留原配色</span></span><span class="ai-suggestion-arrow" data-icon="arrow-up-right" data-icon-size="14" aria-hidden="true"></span></button>
-                    <button type="button" data-ai-prompt="让回车、空格和删除键在视觉上更突出：回车用强调色底，空格和删除与字母键明显区分，按下态同步调整。其余按键不变。"><span class="ai-suggestion-icon" data-icon="keyboard" data-icon-size="16" aria-hidden="true"></span><span class="ai-suggestion-copy"><strong>突出功能键</strong><span>强化回车、空格与删除键的视觉区分</span></span><span class="ai-suggestion-arrow" data-icon="arrow-up-right" data-icon-size="14" aria-hidden="true"></span></button>
-                    <button type="button" data-ai-prompt="只优化当前选中的按键视觉样式，参考画布预览调整背景、文字颜色和字号；不要修改其他按键、动作或布局。"><span class="ai-suggestion-icon" data-icon="wand-sparkles" data-icon-size="16" aria-hidden="true"></span><span class="ai-suggestion-copy"><strong>优化当前按键</strong><span>按画布效果调整所选按键的背景与文字</span></span><span class="ai-suggestion-arrow" data-icon="arrow-up-right" data-icon-size="14" aria-hidden="true"></span></button>
-                  </div>
+                <div class="ai-suggestions">
+                  <button type="button" data-ai-prompt="适当增大按键文字，提高所有按键文字与背景的对比度，常态与按下态都要清晰。保留现有配色风格和布局。">让文字更清晰</button>
+                  <button type="button" data-ai-prompt="让回车、空格和删除键在视觉上更突出：回车用强调色底，空格和删除与字母键明显区分，按下态同步调整。其余按键不变。">突出功能键</button>
+                  <button type="button" data-ai-prompt="只优化当前选中的按键视觉样式，参考画布预览调整背景、文字颜色和字号；不要修改其他按键、动作或布局。">优化当前按键</button>
                 </div>
               </section>
             </deep-chat>
@@ -835,7 +830,7 @@
                 <label class="ui-field"><span>设计力度</span><select id="ai-design-intensity" aria-label="设计力度" title="设计力度：精修只改点名的地方；大胆会重塑整体风格；3 个方向会并行生成三套方案供选择" disabled hidden><option value="refine">精修</option><option value="balanced">均衡</option><option value="bold">大胆</option><option value="variants">3 个方向</option></select></label>
                 <label class="ui-field"><span>思考强度</span><select id="ai-design-thinking" aria-label="思考强度" title="模型支持的思考等级" disabled hidden><option value="medium" selected>medium</option></select></label>
               </div>
-              <button id="ai-design-options-open" class="ui-icon-button" data-size="lg" type="button" aria-label="设计选项" aria-haspopup="dialog" aria-controls="ai-design-options-sheet" title="设计选项" data-icon="sliders-horizontal" hidden></button>
+              <button id="ai-design-options-open" class="ui-icon-button" data-variant="quiet" data-size="lg" type="button" aria-label="设计选项" aria-haspopup="dialog" aria-controls="ai-design-options-sheet" title="设计选项" data-icon="sliders-horizontal" hidden></button>
               <button class="ui-button ai-design-settings" data-variant="quiet" data-size="lg" type="button" data-settings-entry="model">配置模型</button>
               <button id="ai-design-send" class="ui-icon-button" data-size="lg" data-variant="filled" type="button" aria-label="发送消息" title="发送消息" disabled><span class="system-symbol" data-icon="arrow-up" data-icon-size="16" aria-hidden="true"></span></button>
             </footer>
@@ -872,20 +867,22 @@
         <form class="ui-form">
           <header class="settings-header" data-tauri-drag-region="deep"><div><h2 id="settings-title" tabindex="-1">设置</h2></div></header>
           <div class="settings-layout">
-            <nav class="settings-sidebar" role="tablist" aria-label="设置分类">
-              <span class="settings-nav-heading" role="presentation" aria-hidden="true">界面</span>
-              <button class="ui-list-item settings-nav-item" type="button" data-settings-page="appearance" role="tab" id="settings-tab-appearance" aria-controls="settings-panel-appearance" aria-selected="true"><span class="system-symbol" data-icon="paintbrush" aria-hidden="true"></span><span>外观</span></button>
-              <button class="ui-list-item settings-nav-item" type="button" data-settings-page="canvas" role="tab" id="settings-tab-canvas" aria-controls="settings-panel-canvas" aria-selected="false"><span class="system-symbol" data-icon="smartphone" aria-hidden="true"></span><span>预览与画布</span></button>
-              <span class="settings-nav-heading" role="presentation" aria-hidden="true">工作流</span>
-              <button class="ui-list-item settings-nav-item" type="button" data-settings-page="files" role="tab" id="settings-tab-files" aria-controls="settings-panel-files" aria-selected="false"><span class="system-symbol" data-icon="folder-open" aria-hidden="true"></span><span>文件</span></button>
-              <button class="ui-list-item settings-nav-item" type="button" data-settings-page="source" role="tab" id="settings-tab-source" aria-controls="settings-panel-source" aria-selected="false"><span class="system-symbol" data-icon="code-xml" aria-hidden="true"></span><span>源代码</span></button>
-              <button id="settings-model-nav" class="ui-list-item settings-nav-item" type="button" data-settings-page="model" role="tab" aria-controls="settings-model-section" aria-selected="false" hidden><span class="system-symbol" data-icon="sparkles" aria-hidden="true"></span><span>AI 模型</span></button>
-              <button id="settings-mcp-nav" class="ui-list-item settings-nav-item" type="button" data-settings-page="mcp" role="tab" aria-controls="settings-panel-mcp" aria-selected="false" hidden><span class="system-symbol" data-icon="link" aria-hidden="true"></span><span>MCP 服务</span></button>
-              <span class="settings-nav-heading" role="presentation" aria-hidden="true">设备</span>
-              <button id="settings-adb-nav" class="ui-list-item settings-nav-item" type="button" data-settings-page="adb" role="tab" aria-controls="settings-panel-adb" aria-selected="false" hidden><span class="system-symbol" data-icon="plug" aria-hidden="true"></span><span>ADB 预览</span></button>
-              <span class="settings-nav-heading" role="presentation" aria-hidden="true">其他</span>
-              <button class="ui-list-item settings-nav-item" type="button" data-settings-page="about" role="tab" id="settings-tab-about" aria-controls="settings-panel-about" aria-selected="false"><span class="system-symbol" data-icon="info" aria-hidden="true"></span><span>关于</span></button>
-            </nav>
+            <aside class="settings-sidebar" aria-label="设置导航">
+              <nav class="settings-categories" role="tablist" aria-label="设置分类">
+                <span class="settings-nav-heading" role="presentation" aria-hidden="true">界面</span>
+                <button class="ui-list-item settings-nav-item" type="button" data-settings-page="appearance" role="tab" id="settings-tab-appearance" aria-controls="settings-panel-appearance" aria-selected="true"><span class="system-symbol" data-icon="paintbrush" aria-hidden="true"></span><span>外观</span></button>
+                <button class="ui-list-item settings-nav-item" type="button" data-settings-page="canvas" role="tab" id="settings-tab-canvas" aria-controls="settings-panel-canvas" aria-selected="false"><span class="system-symbol" data-icon="smartphone" aria-hidden="true"></span><span>预览与画布</span></button>
+                <span class="settings-nav-heading" role="presentation" aria-hidden="true">工作流</span>
+                <button class="ui-list-item settings-nav-item" type="button" data-settings-page="files" role="tab" id="settings-tab-files" aria-controls="settings-panel-files" aria-selected="false"><span class="system-symbol" data-icon="folder-open" aria-hidden="true"></span><span>文件</span></button>
+                <button class="ui-list-item settings-nav-item" type="button" data-settings-page="source" role="tab" id="settings-tab-source" aria-controls="settings-panel-source" aria-selected="false"><span class="system-symbol" data-icon="code-xml" aria-hidden="true"></span><span>源代码</span></button>
+                <button id="settings-model-nav" class="ui-list-item settings-nav-item" type="button" data-settings-page="model" role="tab" aria-controls="settings-model-section" aria-selected="false" hidden><span class="system-symbol" data-icon="sparkles" aria-hidden="true"></span><span>AI 模型</span></button>
+                <button id="settings-mcp-nav" class="ui-list-item settings-nav-item" type="button" data-settings-page="mcp" role="tab" aria-controls="settings-panel-mcp" aria-selected="false" hidden><span class="system-symbol" data-icon="link" aria-hidden="true"></span><span>MCP 服务</span></button>
+                <span class="settings-nav-heading" role="presentation" aria-hidden="true">设备</span>
+                <button id="settings-adb-nav" class="ui-list-item settings-nav-item" type="button" data-settings-page="adb" role="tab" aria-controls="settings-panel-adb" aria-selected="false" hidden><span class="system-symbol" data-icon="plug" aria-hidden="true"></span><span>ADB 预览</span></button>
+                <span class="settings-nav-heading" role="presentation" aria-hidden="true">其他</span>
+                <button class="ui-list-item settings-nav-item" type="button" data-settings-page="about" role="tab" id="settings-tab-about" aria-controls="settings-panel-about" aria-selected="false"><span class="system-symbol" data-icon="info" aria-hidden="true"></span><span>关于</span></button>
+              </nav>
+            </aside>
             <div class="settings-content">
             <div class="settings-category-header"><h3 id="settings-category-title"></h3><p id="settings-category-description"></p></div>
             <section class="settings-page" data-settings-panel="appearance" role="tabpanel" id="settings-panel-appearance" aria-labelledby="settings-tab-appearance">
@@ -896,15 +893,10 @@
                   <div id="settings-theme-list" class="settings-preview-list" role="listbox" aria-labelledby="settings-theme-label" aria-orientation="horizontal"></div>
                   <select id="interface-theme" hidden><option value="default">默认</option><option value="refined" data-color-scheme="light">精修浅色</option><option value="workbench" data-color-scheme="dark">深色工作台</option><option value="paper" data-color-scheme="light">纸感暖色</option><option value="industrial" data-color-scheme="light">工业</option><option value="aurora" data-color-scheme="light">极光玻璃</option><option value="terminal" data-color-scheme="dark">终端</option><option value="rose-quartz" data-color-scheme="light">玫瑰石英</option><option value="deep-sea" data-color-scheme="dark">深海蓝</option></select>
                 </div>
-                <div class="settings-row settings-preview-row" id="settings-overview-row">
-                  <span id="settings-overview-label">概览布局</span>
-                  <div id="settings-overview-list" class="settings-preview-list" role="listbox" aria-labelledby="settings-overview-label" aria-orientation="horizontal"></div>
-                  <select id="overview-layout" hidden><option value="default">默认布局</option><option value="sidebar">侧边栏布局</option><option value="global">全局预览</option></select>
-                </div>
                 <div class="settings-row"><span>外观模式<small id="interface-theme-note" hidden>设计主题使用固定明暗配色</small></span><div class="ui-segmented settings-appearance-mode" role="group" aria-label="外观模式"><button type="button" data-setting-choice="app-theme" data-value="system" aria-label="跟随系统"><span class="system-symbol" data-icon="sun-moon" aria-hidden="true"></span><span class="settings-appearance-label">跟随系统</span></button><button type="button" data-setting-choice="app-theme" data-value="light" aria-label="浅色"><span class="system-symbol" data-icon="sun" aria-hidden="true"></span><span class="settings-appearance-label">浅色</span></button><button type="button" data-setting-choice="app-theme" data-value="dark" aria-label="深色"><span class="system-symbol" data-icon="moon" aria-hidden="true"></span><span class="settings-appearance-label">深色</span></button></div><select id="app-theme" aria-label="外观模式" hidden><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></div>
                 <label class="settings-row"><span>强调色</span><span class="ui-input ui-color settings-color"><input id="interface-accent" type="color" value="#3a6df0" aria-label="强调色"><output id="interface-accent-value" for="interface-accent">#3A6DF0</output></span></label>
                 <div class="settings-row"><span>界面密度<small class="mobile-settings-subtitle">列表与检查器的间距</small></span><div class="ui-segmented" role="group" aria-label="界面密度"><button type="button" data-setting-choice="interface-density" data-value="standard">标准</button><button type="button" data-setting-choice="interface-density" data-value="compact">紧凑</button></div><label class="ui-input ui-select mobile-settings-density" hidden><select id="interface-density" aria-label="界面密度"><option value="standard">标准</option><option value="compact">紧凑</option></select></label></div>
-                <label class="settings-row"><span>减少动态效果<small>跟随系统或停用界面过渡</small></span><input id="reduce-interface-motion" class="ui-switch" type="checkbox" role="switch"></label>
+                <label class="settings-row"><span>减少动态效果<small>开启后停用界面过渡，关闭时跟随系统</small></span><input id="reduce-interface-motion" class="ui-switch" type="checkbox" role="switch"></label>
               </section>
               <section class="settings-group" aria-labelledby="settings-material-title">
                 <h3 id="settings-material-title">窗口材质</h3>
@@ -913,20 +905,28 @@
                 <label id="workspace-navigation-opacity-setting" class="settings-row"><span id="workspace-navigation-opacity-label">左导航栏不透明度</span><span class="settings-range"><input id="workspace-navigation-opacity" class="ui-slider" data-variant="filled" type="range" min="20" max="100" step="1" value="64" aria-labelledby="workspace-navigation-opacity-label"><output id="workspace-navigation-opacity-value" for="workspace-navigation-opacity">64%</output></span></label>
               </section>
               <section class="settings-group" aria-labelledby="settings-chrome-title">
-                <h3 id="settings-chrome-title">界面元素</h3>
-                <label class="settings-row"><span>检查器分组显示<small>只显示当前分类；关闭后可连续滚动查看全部配置</small></span><input id="inspector-grouped-display" class="ui-switch" type="checkbox" role="switch" checked></label>
+                <h3 id="settings-chrome-title">概览与检查器</h3>
+                <div class="settings-row settings-preview-row" id="settings-overview-row">
+                  <span id="settings-overview-label">概览布局</span>
+                  <div id="settings-overview-list" class="settings-preview-list" role="listbox" aria-labelledby="settings-overview-label" aria-orientation="horizontal"></div>
+                  <select id="overview-layout" hidden><option value="default">默认布局</option><option value="sidebar">侧边栏布局</option><option value="global">全局预览</option></select>
+                </div>
+                <label class="settings-row"><span>检查器分组显示<small>关闭后，可连续滚动查看所有分类</small></span><input id="inspector-grouped-display" class="ui-switch" type="checkbox" role="switch" checked></label>
                 <label class="settings-row"><span>显示概览源文件<small>概览条目下方的文件名</small></span><input id="overview-meta-visible" class="ui-switch" type="checkbox" role="switch"></label>
               </section>
             </section>
 
             <section class="settings-page" data-settings-panel="canvas" role="tabpanel" id="settings-panel-canvas" aria-labelledby="settings-tab-canvas" hidden>
               <section class="settings-group" aria-labelledby="settings-preview-title">
-                <h3 id="settings-preview-title">预览</h3>
+                <h3 id="settings-preview-title">设备与预览</h3>
                 <label class="settings-row"><span>默认设备<small>打开皮肤时使用</small></span><span class="ui-input ui-select"><select id="default-device"><option value="canvas">画布</option><option value="iphone-17-pro">iPhone 17 Pro</option><option value="iphone-17-pro-max">iPhone 17 Pro Max</option><option value="xiaomi-17">Xiaomi 17</option><option value="pixel-10-pro">Pixel 10 Pro</option><option value="galaxy-s25-ultra">Galaxy S25 Ultra</option></select></span></label>
-                <label class="settings-row"><span>画布背景</span><span class="ui-input ui-select"><select id="canvas-background"><option value="glass">玻璃</option><option value="checkerboard" selected>棋盘格</option><option value="checkerboard-soft">棋盘格（柔和）</option><option value="checkerboard-panel">棋盘格（仅面板）</option><option value="light-gray">浅灰</option><option value="white">白色</option><option value="gray">中灰</option><option value="dark">深色</option></select></span></label>
-                <label class="settings-row"><span>深色画布降低对比</span><input id="dark-canvas-soften" class="ui-switch" type="checkbox" role="switch" checked></label>
-                <label class="settings-row"><span>默认锁定画布<small>下次打开或新建皮肤时生效</small></span><input id="default-canvas-locked" class="ui-switch" type="checkbox" role="switch" checked></label>
                 <label class="settings-row"><span><span>气泡预览<span class="ui-badge" data-variant="accent">实验</span></span><small>按住按键时显示按键气泡</small></span><input id="hint-preview-enabled" class="ui-switch" type="checkbox" role="switch" checked></label>
+              </section>
+              <section class="settings-group" aria-labelledby="settings-canvas-title">
+                <h3 id="settings-canvas-title">画布显示与操作</h3>
+                <label class="settings-row"><span>画布背景</span><span class="ui-input ui-select"><span class="settings-background-swatch" aria-hidden="true"></span><select id="canvas-background"><option value="glass">玻璃</option><option value="checkerboard" selected>棋盘格</option><option value="checkerboard-soft">棋盘格（柔和）</option><option value="checkerboard-panel">棋盘格（仅面板）</option><option value="light-gray">浅灰</option><option value="white">白色</option><option value="gray">中灰</option><option value="dark">深色</option></select></span></label>
+                <label class="settings-row"><span>深色画布降低对比</span><input id="dark-canvas-soften" class="ui-switch" type="checkbox" role="switch" checked></label>
+                <label class="settings-row"><span>默认锁定画布<small>下次打开或新建皮肤时，锁定画布的缩放和平移</small></span><input id="default-canvas-locked" class="ui-switch" type="checkbox" role="switch" checked></label>
               </section>
               <section class="settings-group" aria-labelledby="settings-guides-title">
                 <h3 id="settings-guides-title">编辑辅助</h3>
@@ -942,127 +942,125 @@
               <section class="settings-group" aria-labelledby="settings-skin-files-title">
                 <h3 id="settings-skin-files-title">皮肤文件</h3>
                 <div id="settings-storage-section" hidden>
-                  <label id="source-directory-enabled-setting" class="settings-row"><span>保存皮肤源码<small>把打开的皮肤解包到本地，供其他编辑器查看。</small></span><input id="source-directory-enabled" class="ui-switch" type="checkbox" role="switch"></label>
+                  <label id="source-directory-enabled-setting" class="settings-row"><span>保存皮肤源码<small>打开皮肤时解包到本地。此开关和目录更改立即生效。</small></span><input id="source-directory-enabled" class="ui-switch" type="checkbox" role="switch"></label>
                   <div class="source-directory-setting">
+                    <span>源码目录</span>
                     <span class="settings-path">
                       <input id="source-directory" type="text" autocomplete="off" spellcheck="false" aria-label="皮肤源码保存目录">
                       <button id="choose-source-directory" class="ui-icon-button" type="button" title="选择目录" aria-label="选择皮肤源码保存目录"><span class="system-symbol" data-icon="folder" aria-hidden="true"></span></button>
                       <button id="reset-source-directory" class="ui-icon-button" type="button" title="恢复内置目录" aria-label="恢复内置皮肤源码保存目录"><span class="system-symbol" data-icon="undo-2" aria-hidden="true"></span></button>
                     </span>
-                    <small id="source-directory-status"></small>
+                    <small id="source-directory-status" role="status"></small>
                   </div>
                 </div>
-                <label class="settings-row"><span><span id="recent-history-label">保留数量</span><small id="recent-history-note">默认保留 27 项，填 0 不限。保存后移除超额的打开记录；创建源码时清理超额的键设源码目录，不删除皮肤包。</small></span><span class="ui-input settings-number"><input id="recent-history-limit" type="number" min="0" max="2147483647" step="1" required value="27" inputmode="numeric" aria-labelledby="recent-history-label" aria-describedby="recent-history-note"><span class="ui-input-affix">项</span></span></label>
+                <label class="settings-row"><span><span id="recent-history-label">保留数量</span><small id="recent-history-note">默认保留 27 项，填 0 不限。保存后移除超额的打开记录。<span>新建源码时只清理超额的键设源码目录，保留皮肤包。</span></small></span><span class="ui-input settings-number"><input id="recent-history-limit" type="number" min="0" max="2147483647" step="1" required value="27" inputmode="numeric" aria-labelledby="recent-history-label" aria-describedby="recent-history-note"><span class="ui-input-affix">项</span></span></label>
               </section>
               <p id="project-index-footnote" class="settings-footnote" hidden>项目索引 <span id="project-index-path"></span></p>
             </section>
 
             <section class="settings-page" data-settings-panel="source" role="tabpanel" id="settings-panel-source" aria-labelledby="settings-tab-source" hidden>
               <section class="settings-group" aria-labelledby="settings-editor-title">
-                <h3 id="settings-editor-title">编辑器</h3>
-                <label class="settings-row"><span>字号</span><span class="ui-input settings-number"><input id="source-font-size" type="number" min="8" max="32" step="1" value="11" inputmode="numeric"><span class="ui-input-affix">px</span></span></label>
+                <h3 id="settings-editor-title">编辑器显示</h3>
+                <label class="settings-row"><span>字号<small>可设置为 8 到 32 px</small></span><span class="ui-input settings-number"><input id="source-font-size" type="number" min="8" max="32" step="1" value="11" inputmode="numeric"><span class="ui-input-affix">px</span></span></label>
+                <pre id="settings-code-preview" aria-label="字号预览"><code><span>[KEY1]</span>
+<b>VIEW_RECT</b>=0,0,108,120
+<b>BACK_STYLE</b>=1</code></pre>
                 <label class="settings-row"><span>分节定位滚动条<small>按 [节标题] 显示短线，点击跳转</small></span><input id="source-section-scrollbar" class="ui-switch" type="checkbox" role="switch" checked></label>
-                <label class="settings-row"><span>源代码补全</span><input id="source-completion-enabled" class="ui-switch" type="checkbox" role="switch"></label>
-                <label class="settings-row"><span>值解析与快捷编辑</span><input id="source-value-hints-enabled" class="ui-switch" type="checkbox" role="switch"></label>
-                <label class="settings-row"><span>当前行释义</span><input id="source-line-explanation-enabled" class="ui-switch" type="checkbox" role="switch"></label>
+              </section>
+              <section class="settings-group" aria-labelledby="settings-assist-title">
+                <h3 id="settings-assist-title">编辑辅助</h3>
+                <label class="settings-row"><span>源代码补全<small>输入时显示补全建议</small></span><input id="source-completion-enabled" class="ui-switch" type="checkbox" role="switch"></label>
+                <label class="settings-row"><span>值解析与快捷编辑<small>查看配置值的含义并就地修改</small></span><input id="source-value-hints-enabled" class="ui-switch" type="checkbox" role="switch"></label>
+                <label class="settings-row"><span>当前行释义<small>显示光标所在行的配置说明</small></span><input id="source-line-explanation-enabled" class="ui-switch" type="checkbox" role="switch"></label>
               </section>
             </section>
 
             <section id="settings-model-section" class="settings-page" data-settings-panel="model" role="tabpanel" aria-labelledby="settings-model-nav" hidden>
-              <section class="settings-group">
-                <label class="settings-row"><span>显示 AI 设计<small>配置并保存对话模型后显示入口</small></span><input id="ai-design-enabled" class="ui-switch" type="checkbox" role="switch" checked></label>
-              </section>
-              <section class="settings-group model-chat-section" aria-labelledby="model-chat-title">
-                <div class="settings-group-header">
-                  <div>
-                    <h3 id="model-chat-title">对话模型</h3>
-                    <p class="settings-group-note">支持 API 与订阅账号登录，首位服务商为默认；密钥与凭据仅保存在本机。</p>
-                  </div>
+              <div class="model-toolbar">
+                <div class="ui-segmented" role="group" aria-label="模型类型">
+                  <button id="model-chat-title" type="button" aria-controls="model-chat" aria-pressed="true">对话模型</button>
+                  <button id="model-image-title" type="button" aria-controls="model-image" aria-pressed="false">生图模型</button>
                 </div>
-                <div class="model-workbench">
-                  <aside class="model-rail" aria-label="服务商列表">
-                    <div class="model-rail-head">
-                      <span class="model-rail-title">服务商</span>
-                      <details id="model-profile-add" class="model-add-menu"><summary class="ui-button" data-size="sm"><span class="system-symbol" data-icon="plus" aria-hidden="true"></span>添加</summary><div class="ui-menu" role="menu" aria-label="添加服务商"></div></details>
-                    </div>
-                    <ul id="model-profiles" class="model-profiles" aria-label="已配置服务商"></ul>
-                  </aside>
-                  <div class="model-stage">
-                    <div id="model-editor" class="model-editor" hidden>
-                      <header class="model-editor-head">
-                        <div class="model-editor-heading">
-                          <h4 id="model-editor-title">服务商配置</h4>
-                          <span id="model-editor-badge" class="ui-badge" hidden></span>
-                        </div>
-                        <button id="test-model-connection" class="ui-button" data-size="sm" type="button">测试连接</button>
-                      </header>
-                      <p id="model-configuration-status" role="status" aria-live="polite"></p>
-                      <div class="model-fields-grid">
-                        <div id="model-account-row" class="settings-row model-field model-field-full model-account-card" hidden>
-                          <span>订阅账号</span>
-                          <span class="model-account"><small id="model-account-text"></small><button id="model-account-action" class="ui-button" data-size="sm" type="button"></button></span>
-                        </div>
-                        <label class="settings-row model-field"><span>服务商</span><span class="ui-input ui-select"><select id="model-provider"></select></span></label>
-                        <label class="settings-row model-field"><span>API 地址</span><input id="model-api-url" type="url" autocomplete="url" spellcheck="false" placeholder="https://api.openai.com/v1"></label>
-                        <label class="settings-row model-field model-field-full"><span>API 密钥</span><span class="ui-input settings-secret"><input id="model-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…"><button id="toggle-model-api-key" class="ui-icon-button" data-size="sm" type="button" title="显示 API 密钥" aria-label="显示 API 密钥"><span class="system-symbol" data-icon="eye" aria-hidden="true"></span></button></span></label>
-                      </div>
-                      <div class="model-choices-section">
-                        <div class="model-subsection-head">
-                          <span>启用模型</span>
-                          <small id="model-choices-count" class="ui-badge" data-variant="pill"></small>
-                        </div>
-                        <div class="model-choices-panel">
-                          <div class="model-choices-tools">
-                            <span class="ui-input"><span class="ui-input-affix" data-icon="search" aria-hidden="true"></span><input id="model-name" type="text" autocomplete="off" spellcheck="false" placeholder="筛选，或输入模型 ID 回车添加" aria-label="筛选或添加模型 ID"></span>
-                            <button id="model-name-add" class="ui-icon-button" type="button" title="添加输入的模型 ID" aria-label="添加输入的模型 ID"><span class="system-symbol" data-icon="plus" aria-hidden="true"></span></button>
-                            <button id="refresh-model-list" class="ui-button" type="button" title="从服务商获取可用模型列表"><span class="system-symbol" data-icon="rotate-cw" aria-hidden="true"></span>获取列表</button>
-                          </div>
-                          <ul id="model-choices" class="model-choices" aria-label="可用模型"></ul>
-                        </div>
-                      </div>
-                      <div class="model-thinking-section">
-                        <div class="model-subsection-head">
-                          <span>思考等级覆写</span>
-                          <small class="model-subsection-note">留空自动识别；多个等级用逗号分隔</small>
-                        </div>
-                        <div class="model-thinking-grid">
-                          <label class="model-field"><span>目标模型</span><span class="ui-input ui-select"><select id="model-thinking-target" aria-label="选择要配置思考等级的模型"></select></span></label>
-                          <label class="model-field"><span>自定义思考等级</span><input id="model-thinking-override" type="text" autocomplete="off" spellcheck="false" placeholder="off, minimal, low, medium, high, xhigh, max" maxlength="120"></label>
-                        </div>
-                      </div>
-                    </div>
-                    <div class="model-editor-empty">
-                      <span class="system-symbol" data-icon="sparkles" aria-hidden="true"></span>
-                      <p>在左侧添加或选择一个服务商开始配置</p>
-                    </div>
+                <label class="model-visibility" title="配置并保存对话模型后显示入口"><span>显示 AI 设计</span><input id="ai-design-enabled" class="ui-switch" type="checkbox" role="switch" checked></label>
+              </div>
+              <p id="model-configuration-status" role="status" aria-live="polite"></p>
+              <section id="model-chat" class="settings-group model-chat-section" aria-labelledby="model-chat-title">
+                <div class="model-services">
+                  <div class="settings-group-header">
+                    <h3>服务商</h3>
+                    <details id="model-profile-add" class="model-add-menu"><summary class="ui-button" data-variant="quiet" aria-label="添加服务商"><span class="system-symbol" data-icon="plus" aria-hidden="true"></span>添加</summary><div class="ui-menu" role="menu" aria-label="添加服务商"></div></details>
                   </div>
+                  <ul id="model-profiles" class="model-profiles" role="listbox" aria-label="已配置服务商"></ul>
                 </div>
-              </section>
-              <section class="settings-group model-image-section" aria-labelledby="model-image-title">
-                <div class="model-image-card">
-                  <div class="model-image-head">
-                    <div class="model-image-heading">
-                      <h3 id="model-image-title">生图模型</h3>
-                      <p id="image-model-hint" class="settings-group-note">需要为按键或底板生成新图案时调用；仅调配色可不配置。</p>
+                <div id="model-editor" class="model-editor" hidden>
+                  <header class="model-editor-head">
+                    <h4 id="model-editor-title">服务商配置</h4>
+                    <div class="model-editor-actions">
+                      <button id="model-profile-default" class="ui-button" data-variant="quiet" type="button">设为默认</button>
+                      <button id="test-model-connection" class="ui-button" data-variant="quiet" type="button">测试连接</button>
+                      <button id="model-profile-remove" class="ui-icon-button" type="button" title="删除服务商" aria-label="删除服务商"><span data-icon="trash-2" aria-hidden="true"></span></button>
                     </div>
-                    <span class="ui-input ui-select model-image-provider-select"><select id="image-model-provider" aria-label="生图服务商" aria-describedby="image-model-hint"></select></span>
+                  </header>
+                  <div class="model-fields-grid">
+                    <div id="model-account-row" class="settings-row model-field model-field-full model-account-card" hidden>
+                      <span>订阅账号</span>
+                      <span class="model-account"><small id="model-account-text"></small><button id="model-account-action" class="ui-button" data-size="sm" type="button"></button></span>
+                    </div>
+                    <label class="settings-row model-field model-field-full"><span>API 密钥</span><span class="ui-input settings-secret"><input id="model-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…"><button id="toggle-model-api-key" class="ui-icon-button" data-size="sm" type="button" title="显示 API 密钥" aria-label="显示 API 密钥"><span class="system-symbol" data-icon="eye" aria-hidden="true"></span></button></span></label>
                   </div>
-                  <div id="image-model-fields" class="model-image-body" hidden>
+                  <div class="model-choices-section">
+                    <div class="model-subsection-head">
+                      <span>启用模型</span>
+                      <small id="model-choices-count" class="ui-badge" data-variant="pill"></small>
+                    </div>
+                    <div class="model-choices-panel">
+                      <div class="model-choices-tools">
+                        <span class="ui-input"><span class="ui-input-affix" data-icon="search" aria-hidden="true"></span><input id="model-name" type="text" autocomplete="off" spellcheck="false" placeholder="筛选或输入模型 ID" aria-label="筛选或添加模型 ID"></span>
+                        <button id="model-name-add" class="ui-icon-button" type="button" title="添加输入的模型 ID" aria-label="添加输入的模型 ID"><span class="system-symbol" data-icon="plus" aria-hidden="true"></span></button>
+                        <button id="refresh-model-list" class="ui-button" type="button" title="从服务商获取可用模型列表"><span class="system-symbol" data-icon="rotate-cw" aria-hidden="true"></span>获取列表</button>
+                      </div>
+                      <ul id="model-choices" class="model-choices" aria-label="可用模型"></ul>
+                    </div>
+                  </div>
+                  <details id="model-advanced" class="ui-disclosure">
+                    <summary class="ui-button" data-variant="quiet" data-icon="chevron-right">高级设置</summary>
                     <div class="model-fields-grid">
-                      <div id="image-model-account-row" class="settings-row model-field model-field-full model-account-card" hidden>
-                        <span>订阅账号</span>
-                        <span class="model-account"><small id="image-model-account-text"></small><button id="image-model-account-action" class="ui-button" data-size="sm" type="button"></button></span>
-                      </div>
-                      <label class="settings-row model-field"><span>API 地址</span><input id="image-model-api-url" type="url" autocomplete="url" spellcheck="false"></label>
-                      <label class="settings-row model-field"><span>API 密钥</span><span class="ui-input settings-secret"><input id="image-model-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…"><button id="toggle-image-model-api-key" class="ui-icon-button" data-size="sm" type="button" title="显示 API 密钥" aria-label="显示 API 密钥"><span class="system-symbol" data-icon="eye" aria-hidden="true"></span></button></span></label>
-                      <div class="settings-row model-field model-field-full">
-                        <span>模型名称</span>
-                        <span class="model-image-name"><input id="image-model-name" type="text" list="image-model-options" autocomplete="off" spellcheck="false" aria-label="生图模型"><button id="refresh-image-model-list" class="ui-button" type="button" title="从服务商获取生图模型列表"><span class="system-symbol" data-icon="rotate-cw" aria-hidden="true"></span>获取列表</button></span>
-                        <datalist id="image-model-options"></datalist>
-                      </div>
+                      <label class="settings-row model-field"><span>服务商</span><span class="ui-input ui-select"><select id="model-provider"></select></span></label>
+                      <label class="settings-row model-field"><span>API 地址</span><input id="model-api-url" type="url" autocomplete="url" spellcheck="false" placeholder="https://api.openai.com/v1"></label>
                     </div>
-                    <p id="image-model-status" role="status" aria-live="polite" hidden></p>
+                    <div id="model-thinking-fields">
+                      <div class="model-fields-grid">
+                        <label class="model-field"><span>目标模型</span><span class="ui-input ui-select"><select id="model-thinking-target" aria-label="选择要配置思考等级的模型"></select></span></label>
+                        <label class="model-field"><span>自定义思考等级</span><input id="model-thinking-override" type="text" autocomplete="off" spellcheck="false" placeholder="例如 low, medium, high" maxlength="120"></label>
+                      </div>
+                      <p class="settings-group-note">思考等级留空时自动识别，多个等级用逗号分隔。</p>
+                    </div>
+                  </details>
+                </div>
+              </section>
+              <section id="model-image" class="settings-group model-image-section" aria-labelledby="model-image-title" hidden>
+                <div class="model-image-head">
+                  <div class="model-image-heading">
+                    <h3>生图服务商</h3>
+                    <p id="image-model-hint" class="settings-group-note">用于生成按键和底板图案。只调配色时可选「不使用」。</p>
                   </div>
+                  <span class="ui-input ui-select model-image-provider-select"><select id="image-model-provider" aria-label="生图服务商" aria-describedby="image-model-hint"></select></span>
+                </div>
+                <div id="image-model-fields" class="model-image-body" hidden>
+                  <div class="model-fields-grid">
+                    <div id="image-model-account-row" class="settings-row model-field model-field-full model-account-card" hidden>
+                      <span>订阅账号</span>
+                      <span class="model-account"><small id="image-model-account-text"></small><button id="image-model-account-action" class="ui-button" data-size="sm" type="button"></button></span>
+                    </div>
+                    <label class="settings-row model-field"><span>API 地址</span><input id="image-model-api-url" type="url" autocomplete="url" spellcheck="false"></label>
+                    <label class="settings-row model-field"><span>API 密钥</span><span class="ui-input settings-secret"><input id="image-model-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…"><button id="toggle-image-model-api-key" class="ui-icon-button" data-size="sm" type="button" title="显示 API 密钥" aria-label="显示 API 密钥"><span class="system-symbol" data-icon="eye" aria-hidden="true"></span></button></span></label>
+                    <div class="settings-row model-field model-field-full">
+                      <span>模型名称</span>
+                      <span class="model-image-name"><input id="image-model-name" type="text" list="image-model-options" autocomplete="off" spellcheck="false" aria-label="生图模型"><button id="refresh-image-model-list" class="ui-button" type="button" title="从服务商获取生图模型列表"><span class="system-symbol" data-icon="rotate-cw" aria-hidden="true"></span>获取列表</button></span>
+                      <datalist id="image-model-options"></datalist>
+                    </div>
+                  </div>
+                  <p id="image-model-status" role="status" aria-live="polite" hidden></p>
                 </div>
               </section>
               <p class="settings-footnote">配置文件 <span id="model-configuration-path"></span></p>
@@ -1102,7 +1100,7 @@
                     <span class="mcp-config-label"><span>默认操作范围</span><small>未指定时授权当前面板或整个皮肤</small></span>
                     <span class="ui-input ui-select"><select id="mcp-default-scope"><option value="panel">当前面板</option><option value="project" selected>整个皮肤</option></select></span>
                   </label>
-                  <label class="mcp-config-cell mcp-config-cell-full mcp-config-switch">
+                  <label class="mcp-config-cell">
                     <span class="mcp-config-label"><span>允许修改皮肤</span><small>关闭后外部客户端仅可查看皮肤配置、格式技能与预览图</small></span>
                     <input id="mcp-allow-write" class="ui-switch" type="checkbox" role="switch" checked>
                   </label>
@@ -1113,7 +1111,7 @@
                   <div class="mcp-keys-head">
                     <div>
                       <h3 id="settings-mcp-keys-title">访问密钥</h3>
-                      <p class="settings-group-note">请求需携带 Authorization: Bearer 密钥；完整密钥仅创建时显示一次，本机仅保存加盐哈希。</p>
+                      <p class="settings-group-note">请求需携带 Authorization: Bearer 密钥。完整密钥只在创建时显示一次，本机仅保存加盐哈希。</p>
                     </div>
                   </div>
                   <div class="mcp-key-create">
@@ -1142,23 +1140,27 @@
 
             <section class="settings-page" data-settings-panel="adb" role="tabpanel" id="settings-panel-adb" aria-labelledby="settings-adb-nav" data-platform-hidden hidden>
               <section class="settings-group" aria-labelledby="settings-adb-title">
-                <h3 id="settings-adb-title">连接与预览</h3>
-                <p class="settings-group-note">安装 Android Platform Tools，连接设备并允许调试；分享前请先在系统设置中将目标输入法设为当前输入法。分享会导出并推送当前皮肤到设备安装启用，不会覆盖本机文件；手心通过 .piska 文件直接导入。
+                <h3 id="settings-adb-title">设备连接</h3>
+                <p class="settings-group-note">安装 Android Platform Tools，并在设备上允许调试。使用 USB 连接时无需填写 IP 和端口。</p>
                 <label class="settings-row"><span>ADB 路径<small>支持 adb / adb.exe 或完整路径</small></span><input id="adb-executable" type="text" autocomplete="off" spellcheck="false" placeholder="adb"></label>
                 <label class="settings-row"><span>设备 IP<small>网络 ADB 填写 IP；USB 连接留空</small></span><input id="adb-host" type="text" autocomplete="off" spellcheck="false" placeholder="未设置"></label>
                 <label class="settings-row"><span>连接端口<small>填写设备显示的 ADB 连接端口</small></span><input id="adb-port" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="未设置"></label>
                 <label class="settings-row"><span>设备序列号<small>仅 USB / 已连接设备使用；留空选择唯一设备</small></span><input id="adb-serial" type="text" autocomplete="off" spellcheck="false" placeholder="未设置"></label>
-                <label class="settings-row"><span>设备目录<small>留空使用输入法专属目录；手心的 .piska 导入入口从「下载」目录读取</small></span><input id="adb-directory" type="text" autocomplete="off" spellcheck="false" placeholder="未设置"></label>
-                <label class="settings-row"><span>输入法包名<small>百度 / 搜狗 / 手心按包名识别；定制版请填写对应包名</small></span><input id="adb-package" type="text" autocomplete="off" spellcheck="false" placeholder="com.baidu.input"></label>
-                <label class="settings-row"><span>导入 Activity<small>留空使用目标输入法默认入口；手心为 .FTInputSettingsActivity</small></span><input id="adb-activity" type="text" autocomplete="off" spellcheck="false" placeholder="未设置"></label>
                 <div class="settings-row"><span>连接状态<small id="adb-test-status" role="status">尚未测试连接</small></span><button id="adb-test" class="ui-button" type="button">测试连接</button></div>
               </section>
               <section class="settings-group" aria-labelledby="settings-adb-pair-title">
                 <h3 id="settings-adb-pair-title">无线调试配对</h3>
-                <p class="settings-group-note">Android 11 及以上：打开手机“无线调试 → 使用配对码配对设备”，填写上方设备 IP、下方配对端口和六位配对码。配对成功后，用无线调试主页的连接端口测试连接。配对码不是锁屏密码；第三方模拟器的专有密码认证不适用此流程。</p>
+                <p class="settings-group-note">在 Android 11 及以上设备打开「无线调试 → 使用配对码配对设备」。填好上方设备 IP，再输入配对端口和六位配对码。配对后请用无线调试主页的连接端口测试连接。</p>
                 <label class="settings-row"><span>配对端口<small>与连接端口通常不同</small></span><input id="adb-pair-port" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="未设置"></label>
-                <label class="settings-row"><span>一次性配对码<small>不保存；用完或关闭设置即清除</small></span><input data-adb-pair-code type="password" inputmode="numeric" autocomplete="off" spellcheck="false" aria-label="一次性配对码" placeholder="未设置"></label>
+                <label class="settings-row"><span>一次性配对码<small>请勿输入锁屏密码。配对后或关闭设置时自动清除</small></span><input data-adb-pair-code type="password" inputmode="numeric" autocomplete="off" spellcheck="false" aria-label="一次性配对码" placeholder="未设置"></label>
                 <div class="settings-row"><span>配对状态<small id="adb-pair-status" role="status">尚未配对；USB / 传统网络 ADB 无需配对码，请在设备端允许调试授权</small></span><button id="adb-pair" class="ui-button" type="button">配对设备</button></div>
+              </section>
+              <section class="settings-group" aria-labelledby="settings-adb-target-title">
+                <h3 id="settings-adb-target-title">输入法与导入位置</h3>
+                <p class="settings-group-note">分享前请先切换到目标输入法。分享会把当前皮肤推送到设备，不覆盖本机文件。手心通过 .piska 文件直接导入。</p>
+                <label class="settings-row"><span>设备目录<small>留空使用输入法专属目录；手心的 .piska 导入入口从「下载」目录读取</small></span><input id="adb-directory" type="text" autocomplete="off" spellcheck="false" placeholder="未设置"></label>
+                <label class="settings-row"><span>输入法包名<small>百度 / 搜狗 / 手心按包名识别；定制版请填写对应包名</small></span><input id="adb-package" type="text" autocomplete="off" spellcheck="false" placeholder="com.baidu.input"></label>
+                <label class="settings-row"><span>导入 Activity<small>留空使用目标输入法默认入口；手心为 .FTInputSettingsActivity</small></span><input id="adb-activity" type="text" autocomplete="off" spellcheck="false" placeholder="未设置"></label>
               </section>
             </section>
 
@@ -1173,7 +1175,7 @@
                 <h3 id="about-support-title">更新与支持</h3>
                 <div id="about-update" class="settings-row" data-current-version="2.10.162"><span><span data-icon="rotate-cw" aria-hidden="true"></span>版本更新<small id="update-status" aria-live="polite">正在检查更新…</small><a id="download-update" href="https://github.com/rekazer0/keyskin/releases" target="_blank" rel="noreferrer" hidden>查看最新版本</a></span><button id="check-update" class="ui-button" type="button">检查更新</button></div>
                 <div id="about-diagnostics" class="settings-row" hidden><span><span data-icon="file-text" aria-hidden="true"></span>诊断日志<small id="export-logs-status" aria-live="polite">用于排查卡顿和解析异常，不含皮肤文件正文。</small></span><button id="export-logs" class="ui-button" type="button">导出日志 ZIP</button></div>
-                <div class="settings-row"><span><span data-icon="message-square" aria-hidden="true"></span>交流与反馈</span><span class="about-contact-actions"><button id="copy-qq-group" class="ui-button" type="button" aria-live="polite">复制 QQ 群号</button><a class="ui-button" href="https://github.com/rekazer0/keyskin" target="_blank" rel="noreferrer">GitHub<span data-icon="arrow-up-right" aria-hidden="true"></span></a></span></div>
+                <div class="settings-row"><span><span data-icon="message-square" aria-hidden="true"></span>交流与反馈<small>加入 QQ 群或在 GitHub 上反馈问题</small></span><span class="about-contact-actions"><button id="copy-qq-group" class="ui-button" type="button" aria-live="polite">复制 QQ 群号</button><a class="ui-button" href="https://github.com/rekazer0/keyskin" target="_blank" rel="noreferrer">GitHub<span data-icon="arrow-up-right" aria-hidden="true"></span></a></span></div>
               </section>
               <section id="about-disclaimer-copy" class="settings-group settings-about-disclaimer" aria-labelledby="about-disclaimer-title">
                 <h3 id="about-disclaimer-title" tabindex="-1">免责声明</h3>

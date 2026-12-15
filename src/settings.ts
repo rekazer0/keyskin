@@ -1,12 +1,12 @@
 import { readAppearance } from "./app/appearance"
 import './settings.css'
-import { bindListboxKeys, element } from './dom-element'
+import { bindListboxKeys, element, iconButton } from './dom-element'
 import { createSettingsDraft } from './settings-draft'
 
 type Control = HTMLInputElement | HTMLSelectElement
 
 /** Live preferences reuse the editor's existing change handlers; cancel replays the opening values. */
-export function initializeSettings(workspace: HTMLElement, setGuides: (enabled: boolean) => void, modelEditing: { begin(): void; cancel(): void; dirty(): boolean; save(): Promise<void> }, onSaved: () => void) {
+export function initializeSettings(workspace: HTMLElement, setGuides: (enabled: boolean) => void, modelEditing: { begin(): void; cancel(): void; changedPages(): Set<string>; save(): Promise<void> }, onSaved: () => void) {
   const input = (id: string) => workspace.querySelector<Control>(`#${id}`)!
   const read = (control: Control) => control instanceof HTMLInputElement && control.type === 'checkbox' ? String(control.checked) : control.value
   const write = (control: Control, value: string) => {
@@ -44,12 +44,31 @@ export function initializeSettings(workspace: HTMLElement, setGuides: (enabled: 
       option.click()
       option.focus()
     })
+    const actions = element('div', 'settings-preview-actions')
+    actions.hidden = true
+    const move = (direction: number) => {
+      const cards = list.querySelectorAll<HTMLElement>('[role="option"]')
+      if (cards.length < 2) return
+      const step = cards[1].offsetLeft - cards[0].offsetLeft
+      list.scrollLeft += direction * step * Math.max(1, Math.floor(list.clientWidth / step))
+    }
+    const previous = iconButton('chevron-left', '向左浏览', () => move(-1))
+    const next = iconButton('chevron-right', '向右浏览', () => move(1))
+    actions.append(previous, next)
+    list.before(actions)
+    const updateActions = () => {
+      actions.hidden = list.scrollWidth <= list.clientWidth
+      previous.disabled = list.scrollLeft <= 1
+      next.disabled = list.scrollLeft + list.clientWidth >= list.scrollWidth - 1
+    }
+    list.addEventListener('scroll', updateActions)
     new ResizeObserver(() => {
       const card = list.querySelector<HTMLElement>('[aria-selected="true"]')
       if (!card || !list.clientWidth) return
       const inset = (list.firstElementChild as HTMLElement).offsetLeft
       list.scrollLeft = Math.min(card.offsetLeft - inset, Math.max(list.scrollLeft,
         card.offsetLeft + card.offsetWidth + inset - list.clientWidth))
+      updateActions()
     }).observe(list)
   }
   const sync = () => {
@@ -72,17 +91,33 @@ export function initializeSettings(workspace: HTMLElement, setGuides: (enabled: 
   })
   // Directory actions retain their explicit, immediate semantics; the model and MCP pages keep their own drafts.
   const controls = [...workspace.querySelectorAll<Control>('input[id], select[id]')].filter(control => !/^(source-directory|model-|image-model-|mcp-)/.test(control.id))
+  const tabs = workspace.querySelectorAll<HTMLButtonElement>('[data-settings-page]')
+  const controlPages = new Map(controls.map(control => [control, control.closest<HTMLElement>('[data-settings-panel]')!.dataset.settingsPanel!]))
   const storageKeys = [...controls.map(control => control.id), 'window-glass-opacity', 'window-acrylic-opacity']
   let values = new Map<Control, string>()
   const draft = createSettingsDraft(localStorage, storageKeys)
   let reverting = false
   let saving = false
   const state = workspace.querySelector<HTMLElement>('#settings-save-state')!
-  const dirty = () => modelEditing.dirty() || controls.some(control => values.has(control) && read(control) !== values.get(control))
+  const changedPages = () => {
+    const pages = modelEditing.changedPages()
+    for (const [control, initial] of values) {
+      if (read(control) !== initial) pages.add(controlPages.get(control)!)
+    }
+    return pages
+  }
+  const dirty = () => changedPages().size > 0
   const status = () => {
-    state.dataset.dirty = String(dirty())
-    workspace.querySelector('#settings-dirty-label')!.textContent = dirty() ? '有未保存的更改' : '所有更改已保存'
-    const last = localStorage.getItem('settings-saved-at')
+    const pages = changedPages()
+    for (const tab of tabs) {
+      const changed = pages.has(tab.dataset.settingsPage!)
+      tab.toggleAttribute('data-dirty', changed)
+      if (changed) tab.setAttribute('aria-description', '有未保存的更改')
+      else tab.removeAttribute('aria-description')
+    }
+    state.dataset.dirty = String(pages.size > 0)
+    workspace.querySelector('#settings-dirty-label')!.textContent = pages.size ? '有未保存的更改' : '所有更改已保存'
+    const last = pages.size ? null : localStorage.getItem('settings-saved-at')
     workspace.querySelector('#settings-saved-at')!.textContent = last ? `上次保存 ${new Date(last).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}` : ''
     sync()
   }
@@ -110,13 +145,13 @@ export function initializeSettings(workspace: HTMLElement, setGuides: (enabled: 
     reverting = false
     apply()
     sync()
-    draft.cancel()
     exit()
   }
   workspace.querySelector('#settings-cancel')!.addEventListener('click', cancel)
   const capture = (event: Event) => {
     const control = event.target
-    if (!workspace.hidden && !saving && !reverting && (control instanceof HTMLInputElement || control instanceof HTMLSelectElement)) {
+    if (workspace.hidden || saving || reverting || event.type === 'focusout' && control !== input('source-font-size')) return
+    if (control instanceof HTMLInputElement || control instanceof HTMLSelectElement) {
       if (event.type === 'input' && control.id === 'window-material-opacity' || event.type === 'change' && control.id !== 'window-material-opacity' || event.type === 'focusout' && control.id === 'source-font-size') {
         draft.capture(control.id === 'window-material-opacity' ? ['window-glass-opacity', 'window-acrylic-opacity'] : [control.id])
       }
@@ -128,13 +163,17 @@ export function initializeSettings(workspace: HTMLElement, setGuides: (enabled: 
   workspace.addEventListener('focusout', capture)
   workspace.querySelector('form')!.addEventListener('submit', event => { event.preventDefault(); workspace.querySelector<HTMLButtonElement>('#settings-save')!.click() })
   workspace.querySelector('#settings-save')!.addEventListener('click', () => void (async () => {
-    if (saving) return
-    if (!workspace.querySelector('form')!.reportValidity()) return
+    if (saving || workspace.hidden) return
+    const invalid = workspace.querySelector<HTMLInputElement>('input:invalid, select:invalid')
+    if (invalid) {
+      invalid.reportValidity()
+      return
+    }
     saving = true
     const button = workspace.querySelector<HTMLButtonElement>('#settings-save')!
     button.disabled = true
     try {
-      if (modelEditing.dirty()) await modelEditing.save()
+      if (modelEditing.changedPages().size) await modelEditing.save()
       draft.commit()
       // Flush inputs such as a color picker or number field before committing.
       for (const control of controls) if (read(control) !== values.get(control)) control.dispatchEvent(new Event('change', { bubbles: true }))

@@ -1,4 +1,4 @@
-import { canvasBackground, canvasWrap, defaultDevice, device, editorCoordinateSnap, editorCrosshair, files, hintPreviewEnabled, overviewMetaVisible, sourceCompletionEnabled, sourceEditor, sourceFontSize, sourceLineExplanationEnabled, sourceValueHintsEnabled } from "./dom"
+import { canvasBackground, canvasWrap, defaultDevice, device, editorCoordinateSnap, editorCrosshair, files, hintPreviewEnabled, overviewMetaVisible, sourceCompletionEnabled, sourceEditor, settingsCodePreview, sourceFontSize, sourceLineExplanationEnabled, sourceValueHintsEnabled } from "./dom"
 import { type CanvasBackground, canvasBackgroundValues } from "../canvas-background.ts"
 import { effectiveDeviceValue, canvasDeviceValue } from "../canvas-background"
 
@@ -21,7 +21,7 @@ const initialCanvasBackground = savedCanvasBackground === "default"
 function applySourceFontSize(): void {
   const size = Number(sourceFontSize.value)
   if (!Number.isFinite(size) || size < 8 || size > 32) return
-  sourceEditor.style.setProperty("--source-font-size", `${size}px`)
+  for (const host of [sourceEditor, settingsCodePreview]) host.style.setProperty("--source-font-size", `${size}px`)
 }
 
 const savedSourceFontSize = localStorage.getItem("source-font-size")

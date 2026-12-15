@@ -7,7 +7,7 @@ import { sourceDirectory, sourceDirectoryStatus, settingsStorageSection, sourceD
 
 function setSourceDirectoryState(path: string, custom: boolean, error = ""): void {
   sourceDirectory.value = path
-  sourceDirectory.closest("label")?.setAttribute("data-invalid", String(Boolean(error)))
+  sourceDirectory.closest(".source-directory-setting")?.setAttribute("data-invalid", String(Boolean(error)))
   sourceDirectoryStatus.textContent = error || (custom ? "自定义目录" : "内置目录")
 }
 

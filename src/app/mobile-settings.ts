@@ -3,8 +3,7 @@ import { createIcon } from "../icons"
 import { playPageSlide } from "../motion"
 import { $, settingsWorkspace } from "./dom"
 import { ask } from "./ask"
-import { nativeSettings } from "./platform"
-import { mobilePortraitQuery } from "./platform"
+import { nativeSettings, mobilePortraitQuery } from "./platform"
 
 /** 设置首页复用原控件，预览、保存和取消仍由 settings 的草稿负责。 */
 export function wireMobileSettings(): void {
@@ -12,10 +11,10 @@ export function wireMobileSettings(): void {
   const placements: { row: HTMLElement; placeholder: Comment; host: HTMLElement }[] = []
   let returnLink: HTMLButtonElement | undefined
   let overviewScroll = 0
-  const group = (title: string, icon: string) => {
+  const group = (title: string) => {
     const section = element("section", "mobile-settings-group")
     const heading = element("h3")
-    heading.append(createIcon(icon), title)
+    heading.textContent = title
     const rows = element("div", "mobile-settings-rows")
     section.append(heading, rows)
     overview.append(section)
@@ -54,28 +53,31 @@ export function wireMobileSettings(): void {
     const value = Object.assign(element("small", "mobile-settings-value"), { textContent: "" })
     return { button: link(host, label, action, "", value), value }
   }
-  const open = (page: string) => settingsWorkspace.querySelector<HTMLButtonElement>(`[data-settings-page="${page}"]`)!.click()
-  const appearance = group("外观", "paintbrush")
+  const open = (page: string, target?: string) => {
+    settingsWorkspace.querySelector<HTMLButtonElement>(`[data-settings-page="${page}"]`)!.click()
+    if (target) queueMicrotask(() => $(target).closest(".settings-row")?.scrollIntoView({ block: "center" }))
+  }
+  const appearance = group("外观")
   const theme = summary(appearance, "界面主题", () => open("appearance"))
   move("#interface-accent", appearance)
-  const opacity = summary(appearance, "材质不透明度", () => open("appearance"))
+  const opacity = summary(appearance, "材质不透明度", () => open("appearance", "#window-material-opacity"))
   move("#settings-layout-guides", appearance)
-  const editing = group("编辑", "sliders-horizontal")
+  const editing = group("编辑")
   const device = summary(editing, "默认设备", () => open("canvas"))
-  const densitySummary = summary(editing, "界面密度", () => open("appearance"))
+  const densitySummary = summary(editing, "界面密度", () => open("appearance", "#interface-density"))
   move("#reduce-interface-motion", editing)
   const appearanceOrder = [theme.button, $("#interface-accent").closest<HTMLElement>(".settings-row")!, opacity.button, $("#settings-layout-guides").closest<HTMLElement>(".settings-row")!]
   const editingOrder = [device.button, densitySummary.button, $("#reduce-interface-motion").closest<HTMLElement>(".settings-row")!]
-  const more = group("更多设置", "settings")
+  const more = group("更多设置")
   const storage = link(more, "本地存储", () => open("files"), "由浏览器管理")
   const size = storage.querySelector("small")!
   link(more, "更多外观设置", () => open("appearance"))
   link(more, "预览与画布", () => open("canvas"))
-  link(more, "源代码", () => open("source"))
+  link(more, "源代码", () => open("source"), "字号、补全与配置说明")
   if (!$("#settings-adb-nav").hidden) link(more, "ADB 预览", () => open("adb"))
   if (!$("#settings-mcp-nav").hidden) link(more, "MCP 服务", () => open("mcp"))
   if (nativeSettings) link(more, "AI 模型", () => open("model"))
-  const about = group("关于", "info")
+  const about = group("关于")
   link(about, "关于键设", () => open("about"), `版本 ${$("#about-update").dataset.currentVersion} · 文件仅在本机处理`)
   if (nativeSettings) {
     const clear = $("#recent-clear")
@@ -90,7 +92,7 @@ export function wireMobileSettings(): void {
     syncClear()
   }
   const disclaimerTitle = $("#about-disclaimer-title")
-  link(more, disclaimerTitle.textContent!, () => {
+  link(about, disclaimerTitle.textContent!, () => {
     open("about")
     disclaimerTitle.focus({ preventScroll: true })
     disclaimerTitle.scrollIntoView({ block: "start" })
@@ -101,12 +103,14 @@ export function wireMobileSettings(): void {
   const footerHome = actions.parentElement!
   const header = $(".settings-header")
   const syncValues = () => {
-    theme.value.textContent = ($("#app-theme") as HTMLSelectElement).selectedOptions[0]?.textContent?.trim() ?? ""
+    const selectedTheme = $<HTMLSelectElement>("#interface-theme")
+    const mode = selectedTheme.value === "default" ? $<HTMLSelectElement>("#app-theme") : selectedTheme
+    theme.value.textContent = mode.selectedOptions[0]?.textContent?.trim() ?? ""
     opacity.value.textContent = $("#window-material-opacity-value").textContent?.trim() ?? ""
     device.value.textContent = ($("#default-device") as HTMLSelectElement).selectedOptions[0]?.textContent?.trim() ?? ""
     densitySummary.value.textContent = ($("#interface-density") as HTMLSelectElement).selectedOptions[0]?.textContent?.trim() ?? ""
   }
-  for (const id of ["#app-theme", "#window-material-opacity", "#default-device", "#interface-density"]) {
+  for (const id of ["#interface-theme", "#app-theme", "#window-material-opacity", "#default-device", "#interface-density"]) {
     $(id).addEventListener("change", syncValues)
     $(id).addEventListener("input", syncValues)
   }
@@ -124,6 +128,7 @@ export function wireMobileSettings(): void {
       else if (!index && row.previousSibling !== placeholder) placeholder.after(row)
     }
     if (index) {
+      opacity.button.hidden = $("#window-material-opacity-setting").hidden
       appearance.append(...appearanceOrder)
       editing.append(...editingOrder)
     }

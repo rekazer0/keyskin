@@ -102,6 +102,8 @@ export const canvasBackground = $("#canvas-background") as HTMLSelectElement
 export const appTheme = $("#app-theme") as HTMLSelectElement
 export const interfaceTheme = $("#interface-theme") as HTMLSelectElement
 
+export const settingsCodePreview = $("#settings-code-preview")
+
 export const sourceFontSize = $("#source-font-size") as HTMLInputElement
 
 export const windowMaterial = $("#window-material") as HTMLInputElement
