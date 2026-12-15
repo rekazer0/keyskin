@@ -4,7 +4,7 @@ import { wireMobileOverview } from "./mobile-overview"
 import { syncDesktopCurrentCard, syncMobileHome } from "./mobile-home"
 import { mobileLayoutQuery, mobilePortraitQuery } from "./canvas-interaction"
 import { setMobilePane, selectChoice } from "./mobile-layout"
-import { exitMobileInspectorFullscreen } from "./mobile-inspector"
+import { exitMobileInspectorFullscreen, isMobileInspectorDragging } from "./mobile-inspector"
 import { selectFile } from "./navigation"
 import { setSidebarView } from "./source-files"
 import { bindDocumentTitle } from "./document-name"
@@ -13,7 +13,7 @@ import { appState } from "./state"
 import { openResources, showResourceList } from "./resource-entry"
 import { closeDialog, playPageSlide, playReveal } from "../motion"
 import type { WorkbenchPage } from "./mobile-workbench"
-import { $, canvasWrap, mode, settingsWorkspace, files, inspectorPane, inspectorTabs, asset, inspectorSourceToggle, quickInspector, sourceEditor, aiDesignPanel, documentName, mobileBack, mobileMore, mobileRouteTitle, mobileRouteSubtitle, workspaceImageFigure, resourceInspector, previewLayout, skinState, skinStateControl, dirty } from "./dom"
+import { $, canvasWrap, mode, settingsWorkspace, files, inspectorPane, inspectorTabs, asset, inspectorSourceToggle, quickInspector, sourceEditor, aiDesignPanel, documentName, mobileBack, mobileEditorToolbar, mobileMore, mobileRouteTitle, mobileRouteSubtitle, workspaceImageFigure, resourceInspector, previewLayout, skinState, skinStateControl, dirty } from "./dom"
 import { element } from "../dom-element"
 import { bindNavigationKeys } from "./navigation-keys"
 
@@ -272,7 +272,7 @@ export function wireMobileStudio(): void {
   mobileBack.addEventListener("click", back)
   $("#mobile-resource-back").addEventListener("click", back)
 
-  const toolbar = $("#mobile-editor-toolbar")
+  const toolbar = mobileEditorToolbar
   const editorTabs = $("#mobile-editor-tabs")
   const project = $("#project-sidebar")
   const projectTabs = $(".sidebar-view-control")
@@ -334,7 +334,7 @@ export function wireMobileStudio(): void {
   inspectorPane.addEventListener("touchend", event => {
     const start = swipe
     swipe = undefined
-    if (!start || event.touches.length || start.list !== !projectTabs.hidden) return
+    if (!start || event.touches.length || start.list !== !projectTabs.hidden || isMobileInspectorDragging()) return
     const touch = event.changedTouches[0]
     const dx = touch.clientX - start.x, dy = touch.clientY - start.y
     if (Math.abs(dx) < 32 || Math.abs(dx) < Math.abs(dy) * 1.5) return

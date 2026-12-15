@@ -2672,8 +2672,8 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
 
   /* 页签栏是所有编辑页共用的首行，正文和分组栏各自滚动。 */
   :root[data-mobile-page] .source > .pane-heading { display: none; }
-  #mobile-editor-toolbar { display: flex; position: relative; z-index: 2; flex: none; align-items: flex-start; height: calc(var(--control-height-md) + 1px); padding-inline: var(--mobile-page-left) var(--mobile-page-right); border-bottom: 1px solid var(--line-soft); background: var(--panel); }
-  #mobile-editor-toolbar > .ui-segmented { display: flex; flex: 1; min-width: 0; --_height: var(--mobile-control-height); border-bottom: 0; touch-action: pan-y; }
+  #mobile-editor-toolbar { display: flex; position: relative; z-index: 2; flex: none; align-items: flex-start; height: calc(var(--control-height-md) + 1px); padding-inline: var(--mobile-page-left) var(--mobile-page-right); border-bottom: 1px solid var(--line-soft); background: var(--panel); touch-action: none; }
+  #mobile-editor-toolbar > .ui-segmented { display: flex; flex: 1; min-width: 0; --_height: var(--mobile-control-height); border-bottom: 0; touch-action: none; }
   #mobile-editor-toolbar > .ui-segmented::after { display: block; position: static; align-self: center; flex: none; inset: auto; width: 1px; height: var(--space-lg); margin: 0 var(--space-2xs) calc(var(--mobile-control-height) - var(--control-height-md)); background: var(--line); border-radius: var(--radius-full); pointer-events: none; }
   #mobile-editor-toolbar > .ui-segmented > button { min-width: var(--mobile-control-height); min-height: var(--mobile-control-height); padding: 0 0 calc(var(--mobile-control-height) - var(--control-height-md)); border-bottom: 0; font-size: var(--font-size-md); color: var(--secondary); transition: color var(--duration-fast) var(--ease-standard); }
   #mobile-editor-toolbar > .ui-segmented > button[aria-pressed="true"] { color: var(--accent); font-weight: var(--font-weight-semibold); }
