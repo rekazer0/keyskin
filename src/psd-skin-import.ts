@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync } from "fflate"
 import { SkinArchive } from "./skin.ts"
 import { encodePng, type RgbaImage } from "./png-codec.ts"
 import { crc32 } from "./zip-write.ts"
-import { isPsdFile, maxPsdBytes, maxPsdLayouts, psdAssetsGroup, psdBoardId, psdBubbleGroup, psdBundleMarker, psdKeyActions, psdPanelGroup, psdToolbarGroup,
+import { isPsdFile, maxPsdBytes, maxPsdLayerPixels, maxPsdLayouts, psdAssetsGroup, psdBoardId, psdBubbleGroup, psdBundleMarker, psdKeyActions, psdPanelGroup, psdToolbarGroup,
   readPsdSkinMetadata, type PsdBox, type PsdLayoutInfo, type PsdSkinKey } from "./psd-skin-metadata.ts"
 import { isZipEntryEncrypted, MAX_UNPACKED_BYTES, parseZip } from "./skin-zip.ts"
 import { logoLayout, writeAndroidMenuAtlas } from "./ios-toolbar.ts"
@@ -127,7 +127,7 @@ export async function importSkinPsd(bytes: Uint8Array, name: string, bundle: boo
   let pixels = 0, nextImage = 0
   const reserve = (width: number, height: number) => {
     pixels += width * height
-    if (width <= 0 || height <= 0 || width > 30_000 || height > 30_000 || width * height > 16_000_000 || pixels > 110_000_000) {
+    if (width <= 0 || height <= 0 || width > 30_000 || height > 30_000 || width * height > 16_000_000 || pixels > maxPsdLayerPixels) {
       throw new Error("PSD 图层超出原尺寸导入容量上限")
     }
   }

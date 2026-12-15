@@ -6,6 +6,7 @@ export const psdBubbleGroup = "气泡样式"
 export { isPsdFile, psdBundleMarker } from "./psd-file.ts"
 export const maxPsdLayouts = 256
 export const maxPsdBytes = 200_000_000
+export const maxPsdLayerPixels = 110_000_000
 const namespace = "urn:keyskin:psd:1"
 
 export type PsdBox = [x: number, y: number, width: number, height: number]

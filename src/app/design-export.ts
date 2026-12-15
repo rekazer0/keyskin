@@ -8,7 +8,7 @@ import { paintPreview } from "../preview-paint.ts"
 import { foregroundLayer, previewLayerInfo } from "../preview-planes.ts"
 import { parseLegacyHint, type LegacyHint } from "../preview-hints.ts"
 import { designPixelBudget, encodeDesignPsd, imageAssetLayer, layoutRaster, type SkinDesignLayout } from "../psd-design.ts"
-import { maxPsdLayouts, psdBundleMarker, psdKeyActions, psdLayoutBasename, psdPanelGroup, type PsdSkinBoard, type PsdBox } from "../psd-skin-metadata.ts"
+import { maxPsdLayerPixels, maxPsdLayouts, psdBundleMarker, psdKeyActions, psdLayoutBasename, psdPanelGroup, type PsdSkinBoard, type PsdBox } from "../psd-skin-metadata.ts"
 import { MAX_UNPACKED_BYTES } from "../skin-zip.ts"
 import { crc32 } from "../zip-write.ts"
 import { flushNumberInputWheel } from "../number-input-wheel.ts"
@@ -286,6 +286,7 @@ export async function exportDesignPsd(choices: DesignChoice[], split: boolean): 
   await waitForInterfacePaint()
   const reserve = designPixelBudget()
   const assets: Layer[] = []
+  let assetPixels = 0
   const paths = archive.names().filter(path => /\.(?:png|jpe?g|gif|webp|bmp|ico|avif|svg)$/i.test(path)).sort()
   const byChecksum = new Map<string, Uint8Array[]>()
   for (const path of paths) {
@@ -303,7 +304,9 @@ export async function exportDesignPsd(choices: DesignChoice[], split: boolean): 
       continue
     }
     try {
-      assets.push(imageAssetLayer(path, image, reserve))
+      assetPixels += image.width * image.height
+      if (assetPixels > maxPsdLayerPixels) throw new Error("原始图片超出 PSD 图层导入容量上限")
+      assets.push(await imageAssetLayer(path, image, reserve))
     } finally {
       image.close()
     }

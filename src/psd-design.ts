@@ -1,4 +1,5 @@
 import type { Layer } from "ag-psd"
+import { zlibSync } from "fflate"
 import { maxProjectPixels } from "./raster-budget.ts"
 import type { Rect } from "./preview-items.ts"
 import { maxPsdBytes, psdAssetsGroup, writePsdSkinMetadata, type PsdLayoutInfo } from "./psd-skin-metadata.ts"
@@ -118,13 +119,24 @@ export function layoutRaster(name: string, width: number, height: number, reserv
   }
 }
 
-export function imageAssetLayer(name: string, image: ImageBitmap, reserve: (pixels: number) => void): Layer {
+export async function imageAssetLayer(name: string, image: ImageBitmap, reserve: (pixels: number) => void): Promise<Layer> {
+  const { ChannelID, ColorMode, Compression } = await import("ag-psd")
   const { width, height } = image
-  reserve(width * height)
   const context = canvasContext(width, height, true)
   try {
     context.drawImage(image, 0, 0)
-    return { name, hidden: true, imageData: context.getImageData(0, 0, width, height) }
+    // Store PSD-ready channels so only the current source needs an RGBA buffer.
+    const { data } = context.getImageData(0, 0, width, height)
+    const plane = new Uint8Array(width * height)
+    const channels = [ChannelID.Transparency, ChannelID.Color0, ChannelID.Color1, ChannelID.Color2].map(id => {
+      const offset = id === ChannelID.Transparency ? 3 : id
+      for (let i = 0; i < plane.length; i++) plane[i] = data[i * 4 + offset]
+      const compressed = zlibSync(plane, { level: 1 })
+      reserve(Math.ceil(compressed.byteLength / 4))
+      return { id, compression: Compression.ZipWithoutPrediction, data: compressed }
+    })
+    return { name, hidden: true, left: 0, top: 0, right: width, bottom: height,
+      rawData: { colorMode: ColorMode.RGB, bitsPerChannel: 8, large: false, channels } }
   } finally {
     context.canvas.width = 0
   }
@@ -138,8 +150,8 @@ export async function encodeDesignPsd(layouts: SkinDesignLayout[], assets: Layer
     Math.ceil(Math.sqrt(layouts.reduce((area, { image }) => area + (image.width + gap) * (image.height + gap), 0))))
   let x = 0, y = 0, rowHeight = 0
   // Hidden material retains its full layer bounds without enlarging the merged layout image.
-  let width = layouts.length ? 1 : Math.max(1, ...assets.map(asset => asset.imageData!.width))
-  let height = layouts.length ? 1 : Math.max(1, ...assets.map(asset => asset.imageData!.height))
+  let width = layouts.length ? 1 : Math.max(1, ...assets.map(asset => asset.imageData?.width ?? asset.right ?? 0))
+  let height = layouts.length ? 1 : Math.max(1, ...assets.map(asset => asset.imageData?.height ?? asset.bottom ?? 0))
   const positions = layouts.map(({ image }) => {
     if (x && x + image.width > target) {
       y += rowHeight + gap
