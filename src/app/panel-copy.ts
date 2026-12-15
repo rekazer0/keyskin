@@ -54,8 +54,8 @@ function panelSizeForPath(path: string): [number, number] | undefined {
   if (appState.archive?.format === "sxi") return palmPanelSize(path)
   if (!appState.archive?.isText(path)) return
   const directory = path.slice(0, path.lastIndexOf("/"))
-  return panelSizeFrom(IniDocument.parse(appState.archive.getText(path))) ??
-    (appState.archive.isText(`${directory}/gen.ini`) ? panelSizeFrom(IniDocument.parse(appState.archive.getText(`${directory}/gen.ini`))) : undefined)
+  return panelSizeFrom(appState.archive.readIni(path)) ??
+    (appState.archive.isText(`${directory}/gen.ini`) ? panelSizeFrom(appState.archive.readIni(`${directory}/gen.ini`)) : undefined)
 }
 
 /** Paths the dialog copies from and to; a Palm skin also lists the parts of its skin.json. */
@@ -224,7 +224,7 @@ export async function copyPanel(): Promise<boolean> {
       const output = scaled && source.toLowerCase().endsWith(".png")
         ? await resizePng(bytes, xRatio, yRatio)
         : scaled && /\.(?:ini|til)$/i.test(source) && currentArchive.isText(source)
-          ? encoder.encode(scaleIniDocument(IniDocument.parse(currentArchive.getText(source)), xRatio, yRatio).toString())
+          ? encoder.encode(scaleIniDocument(currentArchive.readIni(source), xRatio, yRatio).toString())
           : bytes.slice()
       staged.set(target, output)
     }

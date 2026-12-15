@@ -217,7 +217,7 @@ export function refreshPreview(): void {
     if (currentArchive.format === "bda" && !hasBdaHints) return
     const path = currentArchive.format === "bda" ? bdaEditor!.bdaBasePath(hintPath(name)) : hintPath(name)
     if (!hintSource?.isText(path)) return
-    const document = IniDocument.parse(hintSource.getText(path))
+    const document = hintSource.readIni(path)
     return bdaInfo ? bdaEditor!.bdaLayoutDocument(document, bdaInfo.appearance, layout.value) : document
   }
   // 每个面板用 [HINT] LAYOUT_NAME 指定一个 pop（未写时取 gen.ini），pop 内同时含普通气泡与长按 [BAR]。
@@ -238,7 +238,7 @@ export function refreshPreview(): void {
   const defaults = context?.gen ?? bdaGen
   const symbols = currentArchive.format === "bdi" && appState.layoutDocument
     && bdiPinyinListSymbols(appState.layoutPath, appState.layoutDocument, defaults)
-  const previewDefaults = symbols ? IniDocument.parse(defaults?.toString() ?? "") : defaults
+  const previewDefaults = symbols ? (defaults ? defaults.reparse() : IniDocument.parse("")) : defaults
   if (symbols && previewDefaults) {
     if (!previewDefaults.hasSection("LIST")) previewDefaults.appendSection("LIST", [])
     previewDefaults.set("LIST", "NAMES", symbols)
@@ -258,7 +258,7 @@ export function refreshPreview(): void {
     const symbolPanel = candidateArea.hidden
     const candidatePath = toolbarConfigPath()
     const candidateLayout = candidatePath && layouts?.isText(candidatePath)
-      ? IniDocument.parse(layouts.getText(candidatePath))
+      ? layouts.readIni(candidatePath)
       : undefined
     const config = resolvePanelConfig(
       appState.layoutDocument,

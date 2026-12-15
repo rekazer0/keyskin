@@ -4,7 +4,6 @@ import { bdaEditor, palmInspector, sogouDocuments, sogouInspector, legacyInspect
 import { showError } from "./file-operations"
 import { appState } from "./state"
 import { visualResolver } from "./document-context"
-import { IniDocument } from "../ini.ts"
 import { availableStyleIDs, canAddStyle, editStyleConfig, recentStyleScope, rememberStyle, styleConfigDocument, styleKind, stylePickerLabel, styleSoundFile } from "./style-document"
 import { type StyleKind } from "./types"
 import { isStyleReferenceKey, styleReferenceForeground, styleWriteTarget, styleReferenceKey, openStyleReferenceEditor, refreshStyleReferenceThumbnails, updateStylePreviews, layoutAnimationFields, styleUsages, replaceStyleReferences } from "./style-references"
@@ -91,7 +90,7 @@ export function styleLibraryCategories(): Map<string, Set<string>> {
   const prefix = `${theme.value}/skin/${orientation.value}/`
   const documents = appState.archive?.format === "bda" ? [appState.layoutDocument] :
     (appState.archive?.names() ?? []).filter(path => path.startsWith(prefix) && /\.(ini|cnd|pop)$/i.test(path))
-      .map(path => path === appState.layoutPath ? appState.layoutDocument : IniDocument.parse(appState.archive!.getText(path)))
+      .map(path => path === appState.layoutPath ? appState.layoutDocument : appState.archive!.readIni(path))
   for (const document of documents) for (const { section, key, value } of document?.entries() ?? []) {
     if (!isStyleReferenceKey(key)) continue
     const category = /CAND|INPUT|CELL/.test(section + key) ? "candidate" : styleReferenceForeground(key) ? "foreground" : section === "PANEL" ? "panel" : "key"
@@ -385,7 +384,7 @@ async function nativeStyleLibraryPayload(sliceBack: boolean): Promise<StyleLibra
     imagesCompatible: !animationOnly && (!targetType || targetType === "image"),
     replaceReferences: Boolean(currentID && currentID !== "0" && !imageSelection && !animations),
     applyToStyle: Boolean(currentID && ids.includes(currentID) && (!targetType || bdaEditor?.bdaStyleRef(currentID)?.type === "image")),
-    bitmaps: {}, animationText: "", animationFiles: {}, particleVisuals: {}, styles: [], images: [], sounds: [],
+    bitmaps: {}, bds: source.format === "bds", animationText: "", animationFiles: {}, particleVisuals: {}, styles: [], images: [], sounds: [],
   }
   if (payload.soundOnly) {
     payload.sounds = cache.sounds ??= ids.flatMap(styleID => {

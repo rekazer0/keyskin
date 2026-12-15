@@ -1,6 +1,5 @@
 import { bdaEditor, sogouInspector, palmInspector, legacyInspector, animationStyleInspector } from "./format-modules"
 import { foregroundSlot, previewLayerInfo } from "../preview-planes.ts"
-import { IniDocument } from "../ini.ts"
 import { appState } from "./state"
 import { cachedIniDocument } from "./style-document"
 import { effectiveKeyValue, isSkinInfoPath, isToolbarPath, effectiveToolbarSections, currentSkinState, genConfigPath, keyboardContext, listGeometryDocument, effectiveKeySection, setSourceValue } from "./config-context"
@@ -528,7 +527,7 @@ export function updateToolbar(field: HTMLInputElement): void {
   const targetSection = key ? section : "CAND"
   // Write where the field reads from (the .cnd first, then gen.ini [CAND], as the preview does);
   // a value neither file has goes to gen.ini for VIEW_RECT and to the .cnd otherwise.
-  const general = appState.archive.isText(genConfigPath()) ? IniDocument.parse(appState.archive.getText(genConfigPath())) : undefined
+  const general = appState.archive.isText(genConfigPath()) ? appState.archive.readIni(genConfigPath()) : undefined
   const path = appState.selectedDocument.get(targetSection, property) !== undefined
     ? appState.selectedPath
     : general?.get(targetSection, property) !== undefined || property === "VIEW_RECT" && general ? genConfigPath() : appState.selectedPath

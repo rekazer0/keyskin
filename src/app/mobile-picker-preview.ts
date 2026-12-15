@@ -1,4 +1,3 @@
-import { IniDocument } from "../ini"
 import { tileSlices } from "../tiles"
 import { type Visual } from "../atlas"
 import { appState } from "./state"
@@ -33,7 +32,7 @@ export async function previewMobilePickerSelection(selected: { session?: string;
     else if (selected.imagePath && archive.isImage(selected.imagePath)) {
       bitmap = await pngImage(archive.getBytes(selected.imagePath)!)
       const tilePath = selected.imagePath.replace(/\.png$/i, ".til")
-      const slices = archive.isText(tilePath) ? tileSlices(IniDocument.parse(archive.getText(tilePath))) : []
+      const slices = archive.isText(tilePath) ? tileSlices(archive.readIni(tilePath)) : []
       // 多切片必须由下一步明确选择，整张图只作未提交预览。
       const slice = slices.length === 1 ? slices[0] : undefined
       visual = { image: bitmap, source: slice?.source ?? [0, 0, bitmap.width, bitmap.height], inner: slice?.inner }

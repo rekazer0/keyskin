@@ -1,7 +1,6 @@
 import { sxiAnimationInspector } from "./format-modules"
 import { element } from "../dom-element.ts"
 import { createIcon } from "../icons.ts"
-import { IniDocument } from "../ini.ts"
 import { isListCell } from "../layout.ts"
 import { STYLE_ANIM_FIELDS, STYLE_ANIM_FIELD_LABELS } from "../legacy-animation.ts"
 import { readAnimationBinding, writeAnimationBindings } from "../legacy-animation-binding.ts"
@@ -68,7 +67,7 @@ function legacyDropBinding(id: string, target: Target) {
   if (!archive?.isText(target.path) || !appState.selectedDocument?.sections().includes(`ANIM${id}`)) return
   const path = styleConfigPath(), state = currentSkinState()
   const before = archive.getText(target.path), styleBefore = archive.isText(path) ? archive.getText(path) : undefined
-  const layout = IniDocument.parse(before), styles = IniDocument.parse(styleBefore ?? "")
+  const layout = archive.readIni(target.path, before), styles = archive.readIni(path, styleBefore ?? "")
   const targets = [...new Set(target.sections.map(section => isListCell(section) ? "LIST" : section))].map(section => ({ section, state, field: "ANIM_STYLE" as const }))
   for (const { section } of targets) {
     if (layout.sections().includes(section)) continue
@@ -83,7 +82,7 @@ function legacyDropBinding(id: string, target: Target) {
     }).length })),
     apply(event: string) {
       if (path !== styleConfigPath() || before !== archive.getText(target.path) || styleBefore !== (archive.isText(path) ? archive.getText(path) : undefined)) return showStatus("目标已变化，请重新拖动动画")
-      const next = writeAnimationBindings(layout.toString(), styleBefore ?? "", targets, event, id, STYLE_ANIM_FIELD_LABELS[event])
+      const next = writeAnimationBindings(layout, styles, targets, event, id, STYLE_ANIM_FIELD_LABELS[event])
       commitTextChanges([{ path: target.path, before, after: next.layout }, { path, before: styleBefore, after: next.styles }])
     },
   }

@@ -20,7 +20,6 @@ import { wireCanvasPreferences } from "../canvas-preferences"
 import { setGuidesVisible, updateDevicePreview, refreshPreview } from "../preview-render"
 import { selectFile } from "../navigation"
 import { scheduleSourceInputHighlight, applySourceColorPicker, selectKeyFromSourceOffset } from "../source-panel"
-import { IniDocument } from "../../ini.ts"
 import { tileSlices } from "../../tiles.ts"
 import { bindMenuKeys } from "../../dom-element.ts"
 import { populateTileInspector, drawAtlas } from "../tile-editing-entry"
@@ -205,7 +204,7 @@ export function wireFilesAndSettings(): void {
     }
     if (appState.resourceConfigActive && appState.selectedResourcePath) {
       const before = appState.tileDocument?.toString() ?? ""
-      appState.tileDocument = IniDocument.parse(source.value)
+      appState.tileDocument = appState.archive.readIni(appState.tilePath, source.value)
       commitText(appState.tilePath, before, source.value)
       appState.slices = tileSlices(appState.tileDocument)
       if (!appState.slices.some((slice) => slice.index === appState.selectedTileIndex)) appState.selectedTileIndex = undefined
@@ -223,7 +222,7 @@ export function wireFilesAndSettings(): void {
       return
     }
     const before = appState.archive.getText(appState.selectedPath)
-    appState.selectedDocument = IniDocument.parse(source.value)
+    appState.selectedDocument = appState.archive.readIni(appState.selectedPath, source.value)
     commitText(appState.selectedPath, before, source.value)
     if (appState.selectedPath === appState.layoutPath) appState.layoutDocument = appState.selectedDocument
     updateDirty()

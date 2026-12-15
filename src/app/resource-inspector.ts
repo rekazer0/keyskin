@@ -118,7 +118,7 @@ function styleSectionTarget(styleID: string, property: "NM_IMG" | "HL_IMG"): Sty
   return {
     source: "BACK_STYLE",
     property,
-    document: IniDocument.parse(appState.archive.getText(path)),
+    document: appState.archive.readIni(path),
     path,
     sections: [`STYLE${styleID}`],
   }
@@ -239,7 +239,7 @@ export async function renderStyleResourceDetail(embedded?: {
       return
     }
     if (!appState.archive?.isText(path) || !isEditing()) return
-    const current = IniDocument.parse(appState.archive.getText(path))
+    const current = appState.archive.readIni(path)
     const before = current.toString()
     if (current.get(section, key) === undefined && !next) return
     if (!current.set(section, key, next)) return

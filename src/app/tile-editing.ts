@@ -67,7 +67,7 @@ export function resourceImageSlices(path: string): TileSlice[] {
   if (sliceStore() === "palm") return palmInspector!.palmTileSlices(palmInspector?.openPalmSkin(), path)
   if (sliceStore() === "ssf") return []
   const til = path.replace(/\.png$/i, ".til")
-  return tileSlices(IniDocument.parse(appState.archive?.isText(til) ? appState.archive.getText(til) : ""))
+  return tileSlices(appState.archive?.isText(til) ? appState.archive.readIni(til) : IniDocument.parse(""))
 }
 
 /** The first slice number the image does not use yet. */
@@ -488,7 +488,7 @@ export function loadTiles(path: string, selected?: number): void {
     return
   }
   appState.tilePath = path.replace(/\.png$/i, ".til")
-  appState.tileDocument = IniDocument.parse(tileText(appState.tilePath))
+  appState.tileDocument = appState.archive ? appState.archive.readIni(appState.tilePath, tileText(appState.tilePath)) : IniDocument.parse(tileText(appState.tilePath))
   appState.slices = tileSlices(appState.tileDocument)
   setSourceValue(appState.tileDocument.toString())
   sourceName.textContent = appState.tilePath

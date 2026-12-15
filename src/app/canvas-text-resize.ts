@@ -1,4 +1,4 @@
-import { IniDocument } from "../ini.ts"
+import type { IniDocument } from "../ini.ts"
 import { cloneStyle, nextStyleID, updateStyleCounter } from "../style-properties.ts"
 import type { Rect } from "../preview-items.ts"
 import { foregroundSlot, type PreviewLayer } from "../preview-planes.ts"
@@ -62,7 +62,7 @@ export function saveTextResizes(layer: PreviewLayer, edits: readonly TextResize[
   const archive = appState.archive!
   const path = appState.layoutPath, stylePath = styleConfigPath()
   const layoutBefore = archive.getText(path), styleBefore = archive.getText(stylePath)
-  const layout = IniDocument.parse(layoutBefore), styles = IniDocument.parse(styleBefore)
+  const layout = archive.readIni(path, layoutBefore), styles = archive.readIni(stylePath, styleBefore)
   applyTextResizes(layout, styles, foregroundSlot(layer), edits)
   commitTextChanges([{ path, before: layoutBefore, after: layout.toString() },
     { path: stylePath, before: styleBefore, after: styles.toString() }])

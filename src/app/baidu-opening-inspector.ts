@@ -1,4 +1,3 @@
-import { IniDocument } from "../ini.ts"
 import { writeAnimationBindings } from "../legacy-animation-binding.ts"
 import { currentConfigPath, legacyAnimationConfigPath, styleConfigPath } from "./config-context"
 import { commitBytes, commitTextChanges, groupUndoChanges, isEditing } from "./edit-history"
@@ -16,10 +15,10 @@ function bindingChanges(target: OpeningTarget, animation: string) {
   const stylePath = styleConfigPath()
   const before = archive.getText(target.path)
   const styleBefore = archive.isText(stylePath) ? archive.getText(stylePath) : undefined
-  const document = IniDocument.parse(before)
+  const document = archive.readIni(target.path, before)
   if (!document.hasSection(target.section)) document.appendSection(target.section, [])
   if (target.localStyle === undefined && target.style) document.set(target.section, "ANIM_STYLE", target.style)
-  const next = writeAnimationBindings(document.toString(), styleBefore ?? "", [
+  const next = writeAnimationBindings(document, archive.readIni(stylePath, styleBefore ?? ""), [
     { section: target.section, field: "ANIM_STYLE" },
   ], "SHOW_ANIM", animation === "0" ? undefined : animation, OPENING_ANIMATION_LABEL)
   return [
@@ -53,8 +52,8 @@ export function baiduOpeningAnimationSettings(): HTMLElement {
       const archive = appState.archive
       if (!current() || !archive) return
       const before = archive.isText(path) ? archive.getText(path) : undefined
-      const added = appendLegacyAnimation(before ?? "", "frame")
-      const after = writeLegacyAnimationFields(added.text, added.section, { ANIM_PATH: name, INFO: name })
+      const added = appendLegacyAnimation(archive.readIni(path, before ?? ""), "frame")
+      const after = writeLegacyAnimationFields(archive.readIni(path, added.text), added.section, { ANIM_PATH: name, INFO: name })
       const changes = bindingChanges(target, added.section.slice(4))
       groupUndoChanges(() => {
         commitBytes(path.replace(/[^/]+$/, name), undefined, bytes)

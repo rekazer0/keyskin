@@ -77,7 +77,7 @@ function commitVariantCopies(copies: ReturnType<typeof variantCopyPaths>, label:
 
 export function textDocument(path: string): IniDocument | undefined {
   const source = layoutSource()
-  if (source?.isText(path)) return IniDocument.parse(source.getText(path))
+  if (source?.isText(path)) return source.readIni(path)
   return bdaEditor?.bdaTextDocument(path)
 }
 

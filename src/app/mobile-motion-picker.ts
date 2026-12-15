@@ -1,7 +1,6 @@
 import { bindListboxKeys, bindOptionActivation, element } from "../dom-element.ts"
 import { closeDialog } from "../motion.ts"
 import { createDialog } from "../dialog.ts"
-import { IniDocument } from "../ini.ts"
 import { writeLegacyAnimationFields } from "../legacy-animation.ts"
 import { appState } from "./state.ts"
 import { availableStyleIDs, styleConfigDocument, styleKind } from "./style-picker.ts"
@@ -20,7 +19,7 @@ export function openMobileMotionPicker(input: HTMLInputElement, openLibrary: () 
   const revision = archive.revision
   const selection = `${appState.selectedPath}|${appState.selectedKeySections.join(",")}`
   const path = legacyAnimationConfigPath()
-  const config = path && archive.isText(path) ? IniDocument.parse(archive.getText(path)) : undefined
+  const config = path && archive.isText(path) ? archive.readIni(path) : undefined
   const ids = availableStyleIDs().filter(id => styleKind(id, styles) === "anim")
   let chosen = input.value.trim() || "0"
   const durations = new Map<string, string>()
@@ -76,7 +75,7 @@ export function openMobileMotionPicker(input: HTMLInputElement, openLibrary: () 
         const duration = durations.get(section)
         if (path && section && duration && config && Number(duration) >= 0 && Number.isFinite(Number(duration))) {
           const before = archive.getText(path)
-          const after = writeLegacyAnimationFields(before, section, { DURATION: duration })
+          const after = writeLegacyAnimationFields(config, section, { DURATION: duration })
           if (after !== before) commitText(path, before, after)
         }
         input.value = chosen

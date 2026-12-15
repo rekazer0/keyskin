@@ -24,15 +24,15 @@ import { applyTextResizes, type TextResize } from "./canvas-text-resize"
 
 function currentLayoutDocument(): IniDocument | undefined {
   if (!appState.archive || appState.archive.format === "bda") return
-  if (appState.archive.isText(appState.layoutPath)) return IniDocument.parse(appState.archive.getText(appState.layoutPath))
+  if (appState.archive.isText(appState.layoutPath)) return appState.archive.readIni(appState.layoutPath)
   const path = currentConfigPath(layout.value)
-  return appState.archive.isText(path) ? IniDocument.parse(appState.archive.getText(path)) : appState.layoutDocument
+  return appState.archive.isText(path) ? appState.archive.readIni(path) : appState.layoutDocument
 }
 
 export function currentGenDocument(): IniDocument | undefined {
   const path = genConfigPath()
   const source = layoutSource()
-  return source?.isText(path) ? IniDocument.parse(source.getText(path)) : undefined
+  return source?.isText(path) ? source.readIni(path) : undefined
 }
 
 export function nextResourceBase(root = resourceRootPath()): string {
@@ -203,7 +203,7 @@ function layerStretchChanges({ target, stretches, layer }: LayoutImageInput, lay
     const path = imagePath.replace(/\.png$/i, ".til")
     if (!documents.has(path)) {
       const before = archive.getText(path)
-      documents.set(path, { before, tiles: IniDocument.parse(before) })
+      documents.set(path, { before, tiles: archive.readIni(path, before) })
     }
     const { tiles } = documents.get(path)!
     const original = tiles.sections().find(name => /^IMG\d+$/i.test(name) && Number(name.slice(3)) === atlasTile.index)
@@ -239,12 +239,12 @@ export async function replaceLayoutImage(input: LayoutImageInput, highlight?: La
   const alphaMode = archive.format === "bds" ? 1 : 2
   if (target === "candidate" || layer.candidateIcon) {
     const candPath = toolbarConfigPath()
-    const cand = candPath && archive.isText(candPath) ? IniDocument.parse(archive.getText(candPath)) : undefined
+    const cand = candPath && archive.isText(candPath) ? archive.readIni(candPath) : undefined
     if (!candPath || !cand) throw new Error("当前主题未找到候选栏配置文件")
     const base = nextResourceBase()
     const name = base.split("/").pop()!
     const stylesDoc = archive.readIni(stylePath, styles.toString())
-    const candDoc = IniDocument.parse(cand.toString())
+    const candDoc = cand.reparse()
     let plan: LayoutImagePlan
     if (layer.candidateIcon) {
       const [section] = input.sections
@@ -296,7 +296,7 @@ export async function replaceLayoutImage(input: LayoutImageInput, highlight?: La
     })
   }
   if (target !== "panel" && !keys.length) throw new Error("当前布局没有可替换的按键")
-  const layoutDoc = IniDocument.parse(layout.toString())
+  const layoutDoc = layout.reparse()
   const base = nextResourceBase()
   const name = base.split("/").pop()!
   const stylesDoc = archive.readIni(stylePath, styles.toString())

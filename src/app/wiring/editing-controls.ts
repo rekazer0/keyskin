@@ -15,7 +15,6 @@ import { palmInspector, bdaEditor, sogouPreview } from "../format-modules"
 import { preferredPath, createMissingVariant } from "../document-context"
 import { renderFiles } from "../file-tree"
 import { selectPreviewBoard } from "../navigation"
-import { IniDocument } from "../../ini.ts"
 import { populateTileInspector } from "../tile-editing-entry"
 import { isEditing } from "../edit-history"
 import { renderResourceInspector, renderStyleResourceDetail } from "../resource-entry"
@@ -187,7 +186,7 @@ export function wireEditingControls(): void {
         }
       } else if (appState.archive?.names().includes(path)) {
         appState.layoutPath = path
-        appState.layoutDocument = IniDocument.parse(appState.archive.getText(path))
+        appState.layoutDocument = appState.archive.readIni(path)
         appState.selectedKeySections = []
         preview.setSelected([])
         renderFiles()

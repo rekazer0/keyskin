@@ -10,7 +10,6 @@ import { invoke, Channel } from "@tauri-apps/api/core"
 import { showError, showStatus } from "./file-operations"
 import { updateHistoryButtons, updateDirty } from "./edit-history"
 import { renderFiles } from "./file-tree"
-import { IniDocument } from "../ini.ts"
 import { selectFile } from "./navigation"
 import { refreshPreview } from "./preview-render"
 import { refreshVisibleRecentPreviews } from "./recent-files"
@@ -168,7 +167,7 @@ async function refreshExternalSourceFiles(workspace: string, paths: string[]): P
   renderFiles()
   try {
     if (affected.has(appState.layoutPath) && appState.archive.isText(appState.layoutPath)) {
-      appState.layoutDocument = IniDocument.parse(appState.archive.getText(appState.layoutPath))
+      appState.layoutDocument = appState.archive.readIni(appState.layoutPath)
     }
     if (appState.selectedPath && (appState.archive.getBytes(appState.selectedPath) || bdaEditor?.isBdaAppearancePartPath(appState.selectedPath))) {
       selectFile(appState.selectedPath, appState.sidebarView, "document", true)

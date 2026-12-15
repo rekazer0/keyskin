@@ -325,7 +325,7 @@ export function populateDocumentInspector(layer?: PreviewLayer): void {
   const panelInputBackground = inputSelected && appState.archive?.format === "bds" && !inputBarInKeyboard()
     ? appState.layoutDocument?.get("INPUT", "BACK_STYLE")?.trim() : undefined
   // 候选栏覆盖全局配置；安卓布局定义的拼音栏背景优先。
-  const inputDocument = inputSelected ? IniDocument.parse(general?.toString() ?? "") : appState.selectedDocument
+  const inputDocument = inputSelected ? (general ? general.reparse() : IniDocument.parse("")) : appState.selectedDocument
   if (inputSelected) for (const entry of appState.selectedDocument.entries()) {
     if (!entry.value.trim()) continue
     if (!inputDocument.hasSection(entry.section)) inputDocument.appendSection(entry.section, [])

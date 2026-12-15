@@ -75,14 +75,14 @@ function styleDocument(): IniDocument | undefined {
   const archive = appState.archive
   const path = styleConfigPath()
   if (!archive?.isText(path)) return undefined
-  return IniDocument.parse(archive.getText(path))
+  return archive.readIni(path)
 }
 
 function layoutDocument(): IniDocument | undefined {
   if (appState.layoutDocument) return appState.layoutDocument
   const archive = appState.archive
   if (!archive?.isText(appState.layoutPath)) return undefined
-  return IniDocument.parse(archive.getText(appState.layoutPath))
+  return archive.readIni(appState.layoutPath)
 }
 
 function fieldValue(entry: LegacyAnimationEntry, key: string): string | undefined {
@@ -90,12 +90,13 @@ function fieldValue(entry: LegacyAnimationEntry, key: string): string | undefine
 }
 
 /* —— 写回：一次编辑 = 一个撤销步骤，检查器、源码与画布一起刷新 —— */
-function edit(update: (text: string) => string): void {
+function edit(update: (document: IniDocument) => string): void {
   if (!isEditing() || !appState.selectedDocument) return
   const before = appState.selectedDocument.toString()
-  const after = update(before)
+  const after = update(appState.selectedDocument)
   if (before === after) return
-  appState.selectedDocument = IniDocument.parse(after)
+  if (appState.archive?.format === "bds") appState.selectedDocument = appState.archive.readIni(appState.selectedPath, after)
+  else appState.selectedDocument = IniDocument.parse(after)
   commitText(appState.selectedPath, before, after)
   setSourceValue(after)
   refreshPreview()
@@ -338,7 +339,7 @@ function legacyPlayerArtwork(styles: ReadonlySet<string>, config: string) {
   }
 }
 
-function legacyDirectEdit(text: string, document: IniDocument, section: string): AnimationDirectEdit | undefined {
+function legacyDirectEdit(document: IniDocument, section: string): AnimationDirectEdit | undefined {
   const handles = animationHandles(document, section)
   const codes = document.get(section, "INTPOL")
   if (!handles.length && codes === undefined) return
@@ -349,7 +350,7 @@ function legacyDirectEdit(text: string, document: IniDocument, section: string):
     pivot: pivot.length === 2 && pivot.every(Number.isFinite) ? pivot : undefined,
     delay: Number(document.get(section, "DELAY")) || 0,
     curve: codes === undefined ? undefined : { codes, commit: value => edit(current => writeLegacyAnimationFields(current, section, { INTPOL: value })) },
-    preview: (handle, value) => iniPreviewClip(IniDocument.parse(moveAnimationHandle(text, section, handle, value)), section, { fillBefore: true }),
+    preview: (handle, value) => iniPreviewClip(document.reparse(moveAnimationHandle(document, section, handle, value)), section, { fillBefore: true }),
     commit: (handle, value) => edit(current => moveAnimationHandle(current, section, handle, value)),
   }
 }
@@ -358,8 +359,7 @@ function legacyDirectEdit(text: string, document: IniDocument, section: string):
 export function populateLegacyAnimationInspector(container: HTMLElement): boolean {
   if (!isLegacyAnimationDocument()) return false
   const document = appState.selectedDocument!
-  const text = document.toString()
-  const model = parseLegacyAnimationFile(text)
+  const model = parseLegacyAnimationFile(document)
   const byIndex = new Map(model.entries.flatMap((entry) => entry.index === undefined ? [] : [[String(entry.index), entry] as const]))
   const references = legacyAnimationReferences(styleDocument(), layoutDocument())
   const referencesOf = (entry: LegacyAnimationEntry) => references.filter((reference) => reference.animation === entry.index)
@@ -422,7 +422,7 @@ export function populateLegacyAnimationInspector(container: HTMLElement): boolea
           const next = appendLegacyAnimation(current, preset.category === "particle" ? "particle" : "basic")
           rememberAnimation(next.section)
           index = Number(next.section.slice(4))
-          return writeLegacyAnimationFields(next.text, next.section, { ...preset.fields, INFO: preset.label })
+          return writeLegacyAnimationFields(current.reparse(next.text), next.section, { ...preset.fields, INFO: preset.label })
         })
         if (keys.length && index !== undefined) {
           const style = addStyle(index)
@@ -445,7 +445,7 @@ export function populateLegacyAnimationInspector(container: HTMLElement): boolea
     remove: entry ? {
       blocked: referencesOf(entry).length || model.entries.some((candidate) => candidate.section !== entry.section && candidate.kind === "combination"
         && buildList(candidate).some((id) => Number(id) === entry.index)) ? "请先解除样式、布局或组合引用" : undefined,
-      run: () => edit((current) => removeLegacyAnimation(current, entry.section, styleDocument(), layoutDocument()) ?? current),
+      run: () => edit((current) => removeLegacyAnimation(current, entry.section, styleDocument(), layoutDocument()) ?? current.toString()),
     } : undefined,
     listRows,
     player: entry && {
@@ -453,12 +453,12 @@ export function populateLegacyAnimationInspector(container: HTMLElement): boolea
       key: `${appState.selectedPath}|${entry.section}`,
       ...legacyPlayerArtwork(boundStyles(entry.section), appState.selectedPath),
       keyboard: keyboardPlayback(key => plays(entry.section, key)),
-      direct: isEditing() ? legacyDirectEdit(text, appState.selectedDocument!, entry.section) : undefined,
+      direct: isEditing() ? legacyDirectEdit(document, entry.section) : undefined,
     },
     warnings: entry?.category !== undefined && entry.category !== kindCategory(entry.kind)
       ? [animationWarning(`CATEGORY=${entry.category} 与识别出的${legacyAnimationKindLabel(entry.kind)}不一致，已按内容编辑。`, {
           label: "修正", disabled: !isEditing(),
-          run: () => edit((current) => writeLegacyAnimationFields(current, entry.section, { CATEGORY: String(kindCategory(entry.kind)) })),
+          run: () => edit((text) => writeLegacyAnimationFields(text, entry.section, { CATEGORY: String(kindCategory(entry.kind)) })),
         })]
       : [],
     sections: entry ? parameterSections(entry, byIndex) : [],
@@ -479,7 +479,7 @@ function referencedAnimations(value: string): Array<{ id: string; slot: number; 
   if (!document) return []
   let entries = styleAnimationEntries.get(document)
   if (!entries) {
-    entries = parseLegacyAnimationFile(document.toString()).entries
+    entries = parseLegacyAnimationFile(document).entries
     styleAnimationEntries.set(document, entries)
   }
   return ids.map(({ id, slot }) => ({ id, slot, entry: entries.find((candidate) => candidate.index === Number(id)) }))
@@ -618,7 +618,7 @@ export { LEGACY_ANIMATION_FIELDS } from "../legacy-animation.ts"
 /** 对象头：动效设计 / 粒子设计与文件位置。 */
 export function legacyAnimationInspectorTitle(): { name: string; context: string } | undefined {
   if (!isLegacyAnimationDocument()) return undefined
-  const model = parseLegacyAnimationFile(appState.selectedDocument!.toString())
+  const model = parseLegacyAnimationFile(appState.selectedDocument!)
   const count = model.entries.filter((entry) => shownInAnimationView(entry.kind === "particle")).length
   return { name: animationModeTitle(appState.animationDesignMode), context: `${appState.selectedPath} · ${count} 个${appState.animationDesignMode === "particle" ? "粒子" : "动效"}` }
 }

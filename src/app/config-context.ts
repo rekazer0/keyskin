@@ -185,7 +185,7 @@ export function listGeometryDocument(field: string): { document: IniDocument; pa
   const path = genConfigPath()
   const source = layoutSource()
   if (!source?.isText(path)) return local
-  const document = IniDocument.parse(source.getText(path))
+  const document = source.readIni(path)
   return document.get("LIST", key) !== undefined ? { document, path } : local
 }
 
@@ -240,7 +240,7 @@ export function keyboardContext():
   const stylePath = styleConfigPath()
   if (!source.isText(genPath) || !source.isText(stylePath)) return
   return {
-    gen: IniDocument.parse(source.getText(genPath)),
+    gen: source.readIni(genPath),
     genPath,
     styles: source.readIni(stylePath),
     stylePath,
@@ -255,7 +255,7 @@ export function toolbarConfigPath(): string | undefined {
   const source = appState.archive.format === "bda" ? appState.bdaBase : layoutSource()
   const sourceGenPath = appState.archive.format === "bda" ? bdaEditor!.bdaBasePath(genPath) : genPath
   const configured = source?.isText(sourceGenPath)
-    ? IniDocument.parse(source.getText(sourceGenPath)).get("CAND", "LAYOUT_NAME")?.trim()
+    ? source.readIni(sourceGenPath).get("CAND", "LAYOUT_NAME")?.trim()
     : undefined
   const sourceDirectory = appState.archive.format === "bda" ? bdaEditor!.bdaBasePath(directory) : directory
   const found = source && firstExistingPath(source.names(), sourceDirectory, [
@@ -439,7 +439,7 @@ export function refreshToolbarPreview(
   toolbarCanvas.style.setProperty("--toolbar-height", String(height))
   toolbarCanvas.style.setProperty("--candidate-input-height", String(inputHeight))
   applyCandidateGeometry(document, width)
-  const toolbarDocument = IniDocument.parse(document.toString())
+  const toolbarDocument = document.reparse()
   toolbarDocument.set("CAND", "BACK_STYLE", "")
   if (ssfLook) {
     const hide = toolbarDocument.sections().find((section) => toolbarDocument.get(section, "KEY") === "F8")

@@ -12,7 +12,6 @@ import { keySoundBuffers, recordChange, mobilePortraitQuery, pendingSourcePaths,
 import { saveArchive, currentExportFormat } from "./archive-io"
 import { type Change } from "../history.ts"
 import { insertedTextRange } from "../highlight.ts"
-import { IniDocument } from "../ini.ts"
 import { availableSkinThemes, legacyAnimationConfigPath, setSourceValue, usesSkinThemeDirectories } from "./config-context"
 import { tileSlices } from "../tiles.ts"
 import { updateSourceHighlight } from "./source-panel"
@@ -183,13 +182,13 @@ function applyTextSnapshot(path: string, text: string, refresh = true): void {
 }
 
 function refreshTextViews(path: string, text: string): void {
-  if (path === appState.layoutPath) appState.layoutDocument = IniDocument.parse(text)
+  if (path === appState.layoutPath) appState.layoutDocument = appState.archive!.readIni(path, text)
   if (path === appState.selectedPath) {
-    appState.selectedDocument = IniDocument.parse(text)
+    appState.selectedDocument = appState.archive!.readIni(path, text)
     setSourceValue(text)
   } else if (path === sourceEditPath()) setSourceValue(text)
   if (appState.resourceConfigActive && path === appState.tilePath) {
-    appState.tileDocument = IniDocument.parse(text)
+    appState.tileDocument = appState.archive!.readIni(path, text)
     appState.slices = tileSlices(appState.tileDocument)
     setSourceValue(text)
     sourceName.textContent = appState.tilePath

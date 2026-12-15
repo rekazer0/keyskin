@@ -291,7 +291,7 @@ export function replaceStyleReferences(from: string, to: string): boolean {
     const changes = legacyStyleReferencePaths(archive).flatMap(path => {
       const before = archive.getText(path)
       if (!before.includes(from)) return []
-      const document = IniDocument.parse(before)
+      const document = archive.readIni(path, before)
       let changed = false
       for (const { section, key, value } of document.entries()) {
         if (!isStyleReferenceKey(key)) continue
@@ -337,7 +337,7 @@ function styleUsageIndex(): Map<string, string[]> {
     }
     for (const orientation of ["port", "land"] as const) walk(asObject(skin?.[palmInspector!.palmTheme()])?.[`${orientation}_layout`], [palmInspector!.palmTheme(), `${orientation}_layout`], orientation)
   } else for (const path of legacyStyleReferencePaths(archive)) {
-    const document = path === appState.layoutPath && appState.layoutDocument ? appState.layoutDocument : IniDocument.parse(archive.getText(path))
+    const document = path === appState.layoutPath && appState.layoutDocument ? appState.layoutDocument : archive.readIni(path)
     for (const { section, key, value } of document.entries()) {
       if (isStyleReferenceKey(key)) for (const id of new Set(value.split(",").map((part) => part.trim()).filter(Boolean))) add(id, `${path} · [${section}] ${key}`)
     }
@@ -402,7 +402,7 @@ export function styleWriteTarget(
     return sections.length ? { source, property, path, sections } : { source, property }
   }
   if (!appState.archive?.isText(path)) return { source, property }
-  const document = IniDocument.parse(appState.archive.getText(path))
+  const document = appState.archive.readIni(path)
   // Images are read from STYLE<id> only (atlas.ts resolveVisualSpec); STYLE<id/100> is a text fallback
   // and is often another key's text style, so an image must never be written there.
   const sections = [...new Set(styleIDs.map((token) => `STYLE${token.trim()}`).filter((section) => document.sections().includes(section)))]

@@ -202,7 +202,7 @@ export function selectFile(
     showImage(path)
   } else if (appState.archive?.isText(path) || sogouDocuments?.isSsfBoardPath(path)) {
     // A Sogou board is a skeleton layout, not a file of the skin; its source is the skin's phoneSkin.ini.
-    appState.selectedDocument = sogouDocuments?.ssfBoardDocument(path) ?? IniDocument.parse(appState.archive!.getText(path))
+    appState.selectedDocument = sogouDocuments?.ssfBoardDocument(path) ?? appState.archive!.readIni(path)
     const sourcePath = sourceEditPath(path)
     setSourceValue(appState.archive!.getText(sourcePath))
     source.disabled = false

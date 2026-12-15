@@ -1,5 +1,5 @@
 import { baiduOffsetWriter } from "../baidu-offsets.ts"
-import { IniDocument } from "../ini.ts"
+import type { IniDocument } from "../ini.ts"
 import { foregroundLayer, foregroundSlot } from "../preview-planes.ts"
 import { foregroundOffset, paddedRect, type PreviewItem } from "../preview-items.ts"
 import type { PalmOrientation, PalmTheme } from "../palm/palm-board.ts"
@@ -36,7 +36,7 @@ function moveBaiduForeground(key: PreviewItem, slot: number, dx: number, dy: num
   const archive = appState.archive!
   const layoutPath = appState.layoutPath, genPath = genConfigPath()
   const layoutBefore = archive.getText(layoutPath), genBefore = archive.getText(genPath)
-  const layout = IniDocument.parse(layoutBefore), gen = IniDocument.parse(genBefore)
+  const layout = archive.readIni(layoutPath, layoutBefore), gen = archive.readIni(genPath, genBefore)
   const area = paddedRect(key)
   const [x, y] = foregroundOffset(preview.offsets, key, slot, area)
   const section = drop?.section ?? key.section

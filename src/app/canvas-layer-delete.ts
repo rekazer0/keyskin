@@ -1,5 +1,5 @@
 import { bdaEditor } from "./format-modules"
-import { IniDocument } from "../ini.ts"
+import type { IniDocument } from "../ini.ts"
 import { privatePanelStateSection } from "../panel-tools.ts"
 import { foregroundSlot, previewLayerInfo, type PreviewLayer } from "../preview-planes.ts"
 import { source } from "./canvas-interaction"
@@ -77,7 +77,7 @@ export function deleteLayer(layer: PreviewLayer): void {
   }
   if (!canDeleteLayer(layer)) return
   const before = archive!.getText(layoutPath)
-  const layout = IniDocument.parse(before)
+  const layout = archive!.readIni(layoutPath, before)
   if (layer === "keyboard") layout.set("PANEL", "BACK_STYLE", "0")
   else {
     const skinState = currentSkinState()

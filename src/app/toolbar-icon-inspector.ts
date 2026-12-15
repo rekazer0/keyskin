@@ -74,7 +74,7 @@ async function replaceIcon(visual: ToolbarVisual, imagePath: string, source?: Ti
     try {
       const atlas = visual.atlas
       const tilesBefore = atlas && archive.getBytes(atlas.path)
-      const tiles = atlas && IniDocument.parse(tilesBefore ? archive.getText(atlas.path) : "")
+      const tiles = atlas && (tilesBefore ? archive.readIni(atlas.path) : IniDocument.parse(""))
       const tileCount = Number(tiles?.get("GLOBAL", "TILE_NUM")) || 0
       const slice = atlas && tiles && tileSlices(tiles).find(slice => slice.index === atlas.index)
       const sourceRect = slice?.source

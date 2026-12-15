@@ -320,7 +320,7 @@ export async function applyImageSliceSelection(index: number, newStyle = false):
         } else {
           const tilePath = path.replace(/\.png$/i, ".til")
           const before = archive.getBytes(tilePath)
-          const tiles = IniDocument.parse(before ? archive.getText(tilePath) : "")
+          const tiles = before ? archive.readIni(tilePath) : IniDocument.parse("")
           index = nextTileIndex(tiles)
           updateTileSlice(tiles, { index, source })
           const after = withTileHeader(tiles).toString()
@@ -357,7 +357,7 @@ export function openImageSlicePicker(path: string, target: StyleImagePickerTarge
   appState.pickerTarget = target
   const tilePathForPicker = path.replace(/\.png$/i, ".til")
   appState.pickerSlices = appState.archive.format === "sxi" ? palmInspector!.palmTileSlices(palmInspector?.openPalmSkin(), path)
-    : appState.archive.isText(tilePathForPicker) ? tileSlices(IniDocument.parse(appState.archive.getText(tilePathForPicker))) : []
+    : appState.archive.isText(tilePathForPicker) ? tileSlices(appState.archive.readIni(tilePathForPicker)) : []
   appState.pickerSelectedIndex = !appState.pickerSlices.length && selectedSource
     ? WHOLE_IMAGE_INDEX
     : appState.pickerSlices.find((slice) => selectedSource && slice.source.join(",") === selectedSource.join(","))?.index
