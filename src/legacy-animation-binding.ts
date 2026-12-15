@@ -76,11 +76,11 @@ function styleWith(styles: IniDocument, binding: AnimationBinding, trigger: stri
 
 /** Copy-on-write for both key and panel bindings. Inputs and shared styles are never mutated. */
 export function writeAnimationBindings(
-  layoutBefore: string, stylesBefore: string, targets: readonly AnimationBindingTarget[],
+  layoutBefore: string | IniDocument, stylesBefore: string | IniDocument, targets: readonly AnimationBindingTarget[],
   trigger: string, animation: string | undefined, label: string,
 ): { layout: string; styles: string } {
-  const layout = IniDocument.parse(layoutBefore)
-  const styles = IniDocument.parse(stylesBefore)
+  const layout = typeof layoutBefore === "string" ? IniDocument.parse(layoutBefore) : layoutBefore.reparse()
+  const styles = typeof stylesBefore === "string" ? IniDocument.parse(stylesBefore) : stylesBefore.reparse()
   for (const target of targets) {
     if (!layout.sections().includes(target.section)) continue
     const binding = readAnimationBinding(layout, styles, target, trigger)

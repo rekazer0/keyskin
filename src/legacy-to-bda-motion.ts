@@ -76,7 +76,7 @@ class MotionWriter {
     this.warn = warn
     this.roots = [`${theme}/skin/${orientation}/res`, `${theme}/skin/res`]
     this.styles = this.document("default.css")
-    const parsed = parseLegacyAnimationFile(this.document("anim.ini").toString())
+    const parsed = parseLegacyAnimationFile(this.document("anim.ini"))
     this.entries = new Map(parsed.entries.map((entry) => [entry.index!, entry]))
     if (parsed.extraSections.length) warn(`${theme}/${orientation} 动画附加段 ${parsed.extraSections.join("、")} 未映射（包括粒子路径）`)
   }
@@ -88,7 +88,7 @@ class MotionWriter {
     for (const root of [...this.roots].reverse()) {
       const path = `${root}/${name}`
       if (!this.source.isText(path)) continue
-      const document = IniDocument.parse(this.source.getText(path))
+      const document = this.source.readIni(path)
       for (const section of document.sections()) {
         let entries = sections.get(section)
         if (!entries) sections.set(section, entries = new Map())
@@ -138,7 +138,7 @@ class MotionWriter {
     if (!path) throw new Error(`缺少粒子图片 ${name}`)
     const atlas = decodePng(this.source.getBytes(path)!)
     const til = this.find(`${name.replace(/\.png$/i, "")}.til`)
-    const rect = til && IniDocument.parse(this.source.getText(til)).get(`IMG${tile}`, "SOURCE_RECT")
+    const rect = til && this.source.readIni(til).get(`IMG${tile}`, "SOURCE_RECT")
     if (!rect) throw new Error(`粒子图片 ${name},${tile} 缺少 SOURCE_RECT`)
     const parts = rect.split(",").map(numeric)
     const [x, y, width, height] = parts
@@ -359,7 +359,7 @@ class MotionWriter {
     const prefix = `${this.theme}/skin/${this.orientation}/`
     const panelKeys = new Set<string>()
     for (const path of this.source.names().filter((path) => path.startsWith(prefix) && /\.(ini|cnd|pop)$/.test(path) && !path.slice(prefix.length).includes("/"))) {
-      const layout = IniDocument.parse(this.source.getText(path))
+      const layout = this.source.readIni(path)
       const panelName = path.slice(prefix.length).replace(/\.ini$/, "")
       const panel = appearance.panels.get(panelName)
       if (panel) for (const key of panel.keys.keys()) panelKeys.add(key)
@@ -393,7 +393,7 @@ class MotionWriter {
     const effects = [...this.effects.values()].flatMap((effect) => effect ? [effect.bytes] : [])
     const bindings = [...this.targets].map(([target, values]) => message(1, mapEntry(target, join(values))))
     const gen = `${prefix}gen.ini`
-    const width = this.source.isText(gen) ? Number(IniDocument.parse(this.source.getText(gen)).get("PANEL", "SIZE")?.split(",")[0]) : 0
+    const width = this.source.isText(gen) ? Number(this.source.readIni(gen).get("PANEL", "SIZE")?.split(",")[0]) : 0
     this.output.setBytes(path, join([integer(12, width > 0 ? width : appearance.designWidth ?? 1080), ...effects, ...bindings]))
     if ([...this.targets.keys()].some((target) => target.startsWith("KEY_"))) {
       this.warn(`${this.theme}/${this.orientation} BDA 按键动效按动作名跨面板共享，源布局的单面板限定不能保留`)

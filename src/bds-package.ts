@@ -42,7 +42,7 @@ export async function completeBdsPackage(archive: SkinArchive, compose: ComposeA
   // 安卓按 SupportDarkMode 决定从根目录还是 light/dark 找配置，必须与实际目录一致。
   // Info.txt 换行不是 CRLF 时报错 288（“当前皮肤不完整”）；单行达 128 UTF-8 字节时 SkinSysIO.readInfo 溢出（index=-128）。
   if (archive.getBytes("Info.txt")) {
-    const info = IniDocument.parse(archive.getText("Info.txt"))
+    const info = archive.readIni("Info.txt")
     const themed = archive.sourcePaths().some((path) => /^(?:light|dark)\/(?:port|land|res)\//.test(path))
     if (themed || info.get("", "SupportDarkMode") !== undefined) info.set("", "SupportDarkMode", themed ? "1" : "0")
     const lines = info.toString().split(/\r?\n/).map((line) => truncateUtf8Bytes(line, 127))
@@ -59,7 +59,7 @@ export async function completeBdsPackage(archive: SkinArchive, compose: ComposeA
     for (const orientation of ["port", "land"]) {
       const dir = `${theme}/skin/${orientation}/`
       exportForegroundOffsets(archive, dir, update)
-      const py9 = archive.getBytes(`${dir}py_9.ini`) ? IniDocument.parse(archive.getText(`${dir}py_9.ini`)) : undefined
+      const py9 = archive.getBytes(`${dir}py_9.ini`) ? archive.readIni(`${dir}py_9.ini`) : undefined
       // 缺 symbol.ini 时报错 8192。
       if (py9 && !archive.getBytes(`${dir}symbol.ini`)) {
         const symbol = symbolLayoutFrom(py9)
@@ -103,7 +103,7 @@ function ensureAndroidToolbarIcons(
   const pngBytes = archive.getBytes(`${prefix}res/logo/pop_menu_icons.png`)
   const tilPath = `${prefix}res/logo/pop_menu_icons.til`
   if (!pngBytes || !isPng(pngBytes) || !archive.getBytes(tilPath)) return
-  const tiles = IniDocument.parse(archive.getText(tilPath))
+  const tiles = archive.readIni(tilPath)
   const indices = tiles.sections()
     .flatMap((section) => /^IMG(\d+)$/i.test(section) ? [Number(section.slice(3))] : [])
   if (!indices.length) return
@@ -119,7 +119,7 @@ function ensureAndroidToolbarIcons(
     const genPath = `${dir}gen.ini`
     const candPath = `${dir}cand1.cnd`
     if (!archive.getBytes(genPath) || !archive.getBytes(candPath)) continue
-    const gen = IniDocument.parse(archive.getText(genPath))
+    const gen = archive.readIni(genPath)
     const logoName = gen.get("LOGO", "LAYOUT_NAME")?.trim() || "logo"
     if (!gen.hasSection("LOGO")) gen.appendSection("LOGO", [])
     if (!gen.get("LOGO", "LAYOUT_NAME")?.trim()) gen.set("LOGO", "LAYOUT_NAME", logoName)
@@ -127,24 +127,24 @@ function ensureAndroidToolbarIcons(
 
     const logoPath = `${dir}${logoName}.ini`
     if (archive.getBytes(logoPath)) {
-      const logo = IniDocument.parse(archive.getText(logoPath))
+      const logo = archive.readIni(logoPath)
       if (!logo.hasSection("GLOBAL")) logo.appendSection("GLOBAL", [])
       if (logo.get("GLOBAL", "VERSION")?.trim() === undefined) logo.set("GLOBAL", "VERSION", "1")
       update(logoPath, logo.toString())
       continue
     }
     const cssPath = archive.getBytes(`${dir}res/default.css`) ? `${dir}res/default.css` : `${prefix}res/default.css`
-    const cand = IniDocument.parse(archive.getText(candPath))
+    const cand = archive.readIni(candPath)
     const textStyle = cand.get("CAND", "FORE_STYLE")?.split(",")[0].trim() || "160"
     let backStyle = cand.get("CAND", "BACK_STYLE")?.split(",")[0].trim() || "117"
     if (archive.getBytes(cssPath)) {
-      const css = IniDocument.parse(archive.getText(cssPath))
+      const css = archive.readIni(cssPath)
       const slice = (resource: string, tile: string) => {
         const resDir = archive.getBytes(`${dir}res/${resource}.png`) ? `${dir}res/` : `${prefix}res/`
         const bytes = archive.getBytes(`${resDir}${resource}.png`)
         const til = archive.getBytes(`${resDir}${resource}.til`)
         if (!bytes || !til) return
-        const rect = rectOf(IniDocument.parse(archive.getText(`${resDir}${resource}.til`)).get(`IMG${tile}`, "SOURCE_RECT"))
+        const rect = rectOf(archive.readIni(`${resDir}${resource}.til`).get(`IMG${tile}`, "SOURCE_RECT"))
         return rect ? { bytes, rect } : undefined
       }
       const before = css.toString()
@@ -174,7 +174,7 @@ function normalizeBdsConfig(archive: SkinArchive, path: string): void {
 }
 
 function withoutRedundantNinePatches(text: string): string {
-  const tiles = IniDocument.parse(text)
+  const tiles = IniDocument.parse(text, "bds")
   for (const section of tiles.sections()) {
     if (!/^IMG\d+$/i.test(section)) continue
     const source = rectOf(tiles.get(section, "SOURCE_RECT"))
@@ -198,8 +198,8 @@ function exportForegroundOffsets(archive: SkinArchive, dir: string, update: (pat
     if (!path.startsWith(dir) || !/^[^/]+\.(?:ini|cnd|pop)$/.test(path.slice(dir.length))) continue
     const text = archive.getText(path)
     if (!/^[^\S\r\n]*FORE_OFFSET\s*=/m.test(text)) continue
-    general ??= IniDocument.parse(archive.getBytes(genPath) ? archive.getText(genPath) : "")
-    const document = path === genPath ? general : IniDocument.parse(text)
+    general ??= archive.getBytes(genPath) ? archive.readIni(genPath) : IniDocument.parse("", "bds")
+    const document = path === genPath ? general : archive.readIni(path, text)
     for (const { section, key, value } of document.entries()) {
       if (key !== "FORE_OFFSET") continue
       const offsets = value.split(";").map(parseOffset)
@@ -230,7 +230,7 @@ export function withInheritedSections(layout: string): string {
 }
 
 export function withMoreDefaults(gen: string, listForeStyle: string | undefined): string {
-  const document = IniDocument.parse(gen)
+  const document = IniDocument.parse(gen, "bds")
   const defaults = { SYM_LAYOUT: "symbol", GRID: "4,4", ...(listForeStyle ? { FORE_STYLE: listForeStyle } : {}) }
   const missing = Object.entries(defaults).filter(([key]) => document.get("MORE", key) === undefined)
   if (!missing.length) return gen
@@ -299,7 +299,7 @@ async function packImages(archive: SkinArchive, theme: string, compose: ComposeA
     .filter((image) => image.til && !image.name.startsWith(BAKED_IMAGE) && !image.name.startsWith("keyskin_keys_"))
     .flatMap((image) => {
       const size = pngSize(image.png)
-      return size ? [{ ...image, ...size, tiles: IniDocument.parse(archive.getText(`${res}${image.name}.til`)) }] : []
+      return size ? [{ ...image, ...size, tiles: archive.readIni(`${res}${image.name}.til`) }] : []
     })
   const available = MAX_IMAGE_FILES - (paths.length - images.length)
   if (images.length <= available) return

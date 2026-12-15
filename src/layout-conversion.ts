@@ -60,7 +60,7 @@ function layoutPaths(archive: SkinArchive, skin?: JsonObject): string[] {
   }
   if (archive.format !== "bds" && archive.format !== "bdi") return []
   return archive.names().filter(path => /^(?:light|dark)\/skin\/(?:port|land)\/(?!gen\.ini$)[^/]+\.ini$/i.test(path) &&
-    IniDocument.parse(archive.getText(path)).sections().some(section => /^KEY\d+$/.test(section)))
+    archive.readIni(path).sections().some(section => /^KEY\d+$/.test(section)))
 }
 
 export function readConversionLayout(archive: SkinArchive, path: string): ConversionLayout {
@@ -96,9 +96,9 @@ function readLayout(archive: SkinArchive, path: string, skin?: JsonObject): Conv
     return { path, board, global, keys, size: sizeOf(asObject(board.board)?.size ?? asObject(global.board)?.size), list: listOf(listValue("pos"), listValue("size"), listValue("count"), listValue("order") === true, listValue("rect") === undefined ? undefined : rectParts(listValue("rect")), listValue("titles"), listValue("values")) }
   }
   if (archive.format !== "bds" && archive.format !== "bdi" || !/^(light|dark)\/skin\/(port|land)\/[^/]+\.ini$/.test(path)) throw new Error("此格式不支持布局转换")
-  const document = IniDocument.parse(archive.getText(path))
+  const document = archive.readIni(path)
   const genPath = path.replace(/[^/]+$/, "gen.ini")
-  const defaults = IniDocument.parse(archive.isText(genPath) ? archive.getText(genPath) : "")
+  const defaults = archive.isText(genPath) ? archive.readIni(genPath) : IniDocument.parse("")
   const keys = document.sections().filter(section => /^KEY\d+$/.test(section)).map(section => ({
     section, actions: Object.fromEntries(document.entries(section).filter(({ key }) => BUTTON_KEYS.includes(key)).map(({ key, value }) => [key, value])),
     rect: rectOf(document.get(section, "VIEW_RECT"), section),
@@ -223,7 +223,7 @@ export function convertLayout(archive: SkinArchive, path: string, templateArchiv
 
 /** Keep current resources, gestures and state bindings; only the template's key arrangement is used. */
 function convertIniLayout(current: ConversionLayout, template: ConversionLayout, matches: ConversionMatch[], textStyle: (text: string) => string, listSource?: ConversionLayout): string {
-  const output = IniDocument.parse(current.document!.toString())
+  const output = current.document!.reparse()
   const defaults = current.defaults!
   const ids = new Map<string, string>()
   const occupied = [output, defaults].flatMap(doc => [...doc.sections().flatMap(section => {
@@ -310,7 +310,7 @@ function iniConversionText(archive: SkinArchive, current: ConversionLayout) {
   const directory = current.path.replace(/[^/]+$/, "")
   const path = [`${directory}res/default.css`, `${root}/res/default.css`].find(path => archive.isText(path)) ?? `${root}/res/default.css`
   const before = archive.isText(path) ? archive.getText(path) : undefined
-  const styles = IniDocument.parse(before ?? "")
+  const styles = before !== undefined ? archive.readIni(path, before) : archive.readIni(path, "")
   const source = current.keys.flatMap(key => textStyleSections(styles, current.document!.get(key.section, "FORE_STYLE") ?? ""))[0]
     ?? styles.sections().find(section => /^STYLE\d+$/.test(section) && styles.get(section, "FONT_SIZE") && !styles.get(section, "NM_IMG") && !styles.get(section, "HL_IMG"))
   const font = ["FONT_SIZE", "FONT_NAME", "FONT_PATH", "FONT_CLEARTYPE", "NM_COLOR", "HL_COLOR"].flatMap(key => {

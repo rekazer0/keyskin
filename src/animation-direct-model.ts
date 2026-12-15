@@ -6,7 +6,7 @@ export type AnimationHandle = { field: string; index: number; label: string; val
 
 /** Only literal values can be manipulated: never replace a random expression with its sampled value. */
 export function animationHandles(document: IniDocument, section: string): AnimationHandle[] {
-  const entry = parseLegacyAnimationFile(document.toString()).entries.find((item) => item.section === section)
+  const entry = parseLegacyAnimationFile(document).entries.find((item) => item.section === section)
   if (!entry) return []
   const handles: AnimationHandle[] = []
   const add = (field: string, labels: string[], unit: string, step = 1, min?: number, max?: number) => {
@@ -34,15 +34,15 @@ export function animationHandles(document: IniDocument, section: string): Animat
   return handles
 }
 
-export function moveAnimationHandle(text: string, section: string, handle: AnimationHandle, value: number): string {
-  if (!Number.isFinite(value)) return text
-  const document = IniDocument.parse(text)
+export function moveAnimationHandle(source: string | IniDocument, section: string, handle: AnimationHandle, value: number): string {
+  if (!Number.isFinite(value)) return source.toString()
+  const document = typeof source === "string" ? IniDocument.parse(source, "bds") : source
   const current = animationHandles(document, section).find((item) => item.field === handle.field && item.index === handle.index)
-  if (!current) return text
+  if (!current) return source.toString()
   const parts = legacyAnimationValueParts(document.get(section, handle.field)!)
   const next = Math.max(current.min ?? -Infinity, Math.min(current.max ?? Infinity, value))
   parts[handle.index] = String(Math.round(next * 100) / 100)
-  return writeLegacyAnimationFields(text, section, { [handle.field]: parts.join(",") })
+  return writeLegacyAnimationFields(document, section, { [handle.field]: parts.join(",") })
 }
 
 /** Positions are in the player's stage coordinates, before the fit transform. */

@@ -456,7 +456,7 @@ export class AtlasResolver {
     const tilePath = path.replace(/\.png$/, ".til")
     let tiles = this.tiles.get(tilePath)
     if (!tiles) {
-      tiles = IniDocument.parse(this.archive.getText(tilePath))
+      tiles = this.archive.readIni(tilePath)
       this.tiles.set(tilePath, tiles)
     }
     const section = this.tileSection(tiles, spec!.tile!)
@@ -499,7 +499,7 @@ export class AtlasResolver {
 
     let tiles = this.tiles.get(tilePath)
     if (!tiles) {
-      tiles = IniDocument.parse(this.archive.getText(tilePath))
+      tiles = this.archive.readIni(tilePath)
       this.tiles.set(tilePath, tiles)
     }
     const section = this.tileSection(tiles, spec.tile!)
@@ -557,7 +557,7 @@ export class AtlasResolver {
     const { ANDROID_TOOLBAR_ICONS } = await import("./android-toolbar.ts")
     const path = `${this.theme}/skin/res/logo/pop_menu_icons`
     const all = limit === Number.POSITIVE_INFINITY
-    const tiles = IniDocument.parse(this.archive.isText(`${path}.til`) ? this.archive.getText(`${path}.til`) : "")
+    const tiles = this.archive.isText(`${path}.til`) ? this.archive.readIni(`${path}.til`) : IniDocument.parse("")
     const image = await this.bitmap(`${path}.png`)
     // 缺图保留默认功能位，画布和检查器使用默认图标，查看时不创建资源。
     const functions = all ? ANDROID_TOOLBAR_ICONS : ANDROID_TOOLBAR_ICONS.slice(0, 6)

@@ -115,7 +115,7 @@ class BaiduStyles {
     this.warnings = warnings
     this.roots = [`${theme}/skin/${orientation}/res`, `${theme}/skin/res`]
     const gen = `${theme}/skin/port/gen.ini`
-    const width = numbers(archive.isText(gen) ? IniDocument.parse(archive.getText(gen)).get("PANEL", "SIZE") : undefined)[0]
+    const width = numbers(archive.isText(gen) ? archive.readIni(gen).get("PANEL", "SIZE") : undefined)[0]
     this.scale = width > 0 ? SOGOU_WIDTH / width : 1
     const css = this.roots.map((root) => `${root}/default.css`).find((path) => archive.isText(path))
     this.styles = css ? archive.readIni(css) : IniDocument.parse("")
@@ -308,14 +308,14 @@ function sampleKeys(archive: SkinArchive, theme: Theme, warnings: string[]): Map
   for (const orientation of ["port", "land"] as const) {
     const styles = new BaiduStyles(archive, theme, orientation, warnings)
     const prefix = `${theme}/skin/${orientation}/`
-    const gen = archive.isText(`${prefix}gen.ini`) ? IniDocument.parse(archive.getText(`${prefix}gen.ini`)) : undefined
+    const gen = archive.isText(`${prefix}gen.ini`) ? archive.readIni(`${prefix}gen.ini`) : undefined
     const layouts = archive.names().filter((path) => path.startsWith(prefix) && /^[^/]+\.ini$/.test(path.slice(prefix.length)) && !path.endsWith("/gen.ini"))
     // Several boards share a Sogou class (`Key_Q`, `Key_Space`): the main pinyin boards decide it,
     // then the other boards Sogou styles per class, and symbol pages last.
     layouts.sort((a, b) => layoutRank(a) - layoutRank(b) || a.localeCompare(b))
     for (const path of layouts) {
       const layout = path.slice(prefix.length, -4)
-      const document = IniDocument.parse(archive.getText(path))
+      const document = archive.readIni(path)
       for (const section of document.sections().filter((name) => /^KEY\d+$/.test(name))) {
         const action = document.get(section, "CENTER")?.trim()
         if (!action) continue
@@ -381,7 +381,7 @@ function backgroundFit(samples: Map<string, KeySample & { layout: string }>, key
  * skins converted from BDA in each layout's own [PANEL] / [CAND].
  */
 function styleSources(archive: SkinArchive, theme: Theme) {
-  const parse = (path: string) => archive.isText(path) ? [IniDocument.parse(archive.getText(path))] : []
+  const parse = (path: string) => archive.isText(path) ? [archive.readIni(path)] : []
   const root = `${theme}/skin/port/`
   const gen = parse(`${root}gen.ini`)
   const candName = gen[0]?.get("CAND", "LAYOUT_NAME")?.trim()
@@ -482,7 +482,7 @@ function toolbarImages(archive: SkinArchive, theme: Theme, styles: BaiduStyles, 
   })
   const atlas = "logo/pop_menu_icons"
   if (archive.format !== "bdi" && containers.length && archive.isText(`${root}pop_menu_icons.til`)) {
-    const tiles = IniDocument.parse(archive.getText(`${root}pop_menu_icons.til`))
+    const tiles = archive.readIni(`${root}pop_menu_icons.til`)
     for (const [index, , id] of TOOLBAR_FUNCTIONS) {
       if (id === "45" || !tiles.get(`IMG${index}`, "SOURCE_RECT")) continue // Android 62 is 次遇, not AI侃侃.
       const image = styles.slice(`${atlas},${index}`)?.image
@@ -520,7 +520,7 @@ function convertAnimations(archive: SkinArchive, theme: Theme, writer: StatusWri
     if (!animationPaths.length) continue
     const sourceAnimations = IniDocument.parse("")
     for (const path of animationPaths) {
-      const document = IniDocument.parse(archive.getText(path))
+      const document = archive.readIni(path)
       for (const section of document.sections()) {
         if (!sourceAnimations.sections().includes(section)) sourceAnimations.appendSection(section, [])
         for (const { key, value } of document.entries(section)) sourceAnimations.set(section, key, value)
@@ -535,12 +535,12 @@ function convertAnimations(archive: SkinArchive, theme: Theme, writer: StatusWri
       const scaled = resizeImage(image, Math.max(1, Math.round(image.width * scale)), Math.max(1, Math.round(image.height * scale)))
       return { file: writer.file(scaled), width: scaled.width, height: scaled.height }
     }, animations, handledGifs)
-    const gen = archive.isText(`${prefix}gen.ini`) ? IniDocument.parse(archive.getText(`${prefix}gen.ini`)) : undefined
+    const gen = archive.isText(`${prefix}gen.ini`) ? archive.readIni(`${prefix}gen.ini`) : undefined
     const fallbackSize = numbers(gen?.get("PANEL", "SIZE"))
     const layouts = archive.names().filter(path => path.startsWith(prefix) && /^[^/]+\.ini$/.test(path.slice(prefix.length)) && !path.endsWith("/gen.ini"))
       .sort((a, b) => layoutRank(a) - layoutRank(b) || a.localeCompare(b))
     for (const path of layouts) {
-      const layout = IniDocument.parse(archive.getText(path))
+      const layout = archive.readIni(path)
       const panelSize = numbers(layout.get("PANEL", "SIZE"))
       const [boardWidth, boardHeight] = panelSize.length === 2 ? panelSize : fallbackSize
       for (const section of layout.sections().filter(name => /^KEY\d+$/.test(name))) {
@@ -631,7 +631,7 @@ function convertTheme(archive: SkinArchive, theme: Theme, folder: string, output
   toolbarImages(archive, theme, styles, writer)
   // The 9-key symbol column is Sogou's candidate code view.
   const nine = `${theme}/skin/port/py_9.ini`
-  const list = archive.isText(nine) ? IniDocument.parse(archive.getText(nine)) : undefined
+  const list = archive.isText(nine) ? archive.readIni(nine) : undefined
   // A board's [LIST] usually only places the column; its styles are inherited from gen.ini.
   const listStyle = (key: string) => firstStyle(styles, [...(list ? [list] : []), ...styleSources(archive, theme).panel], "LIST", key)
   const listBack = listStyle("BACK_STYLE")
@@ -692,7 +692,7 @@ async function soundFiles(archive: SkinArchive, themes: Theme[], output: Map<str
     for (const orientation of ["port", "land"] as const) {
       const prefix = `${theme}/skin/${orientation}/`
       const genPath = `${prefix}gen.ini`
-      const gen = archive.isText(genPath) ? IniDocument.parse(archive.getText(genPath)) : undefined
+      const gen = archive.isText(genPath) ? archive.readIni(genPath) : undefined
       const styles = new BaiduStyles(archive, theme, orientation, warnings).styles
       // Sogou plays one sound per key class; a Baidu palette's panel show/hide sounds have nowhere to go.
       if (PANEL_SOUND_FIELDS.some((field) => styles.sections().some((section) => /^STYLE\d+$/.test(section) && styles.get(section, field)?.trim()))) {
@@ -704,7 +704,7 @@ async function soundFiles(archive: SkinArchive, themes: Theme[], output: Map<str
       }
       const layouts = names.filter((path) => path.startsWith(prefix) && /^[^/]+\.ini$/i.test(path.slice(prefix.length)) && !/^gen\.ini$/i.test(path.slice(prefix.length)))
         .sort((a, b) => layoutRank(a) - layoutRank(b) || a.localeCompare(b))
-        .map((path) => ({ path, layout: IniDocument.parse(archive.getText(path)) }))
+        .map((path) => ({ path, layout: archive.readIni(path) }))
       // Without a gen.ini default (BDA exports write it per layout), the main board's panel sound is Sogou's [Key].
       const generalID = gen?.get("PANEL", "SOUND_STYLE")?.trim()
         || layouts.map(({ layout }) => layout.get("PANEL", "SOUND_STYLE")?.trim()).find(Boolean)

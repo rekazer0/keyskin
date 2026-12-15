@@ -133,7 +133,7 @@ export function scaleIniDocument(
   xRatio: number,
   yRatio: number,
 ): IniDocument {
-  const output = IniDocument.parse(source.toString())
+  const output = source.reparse()
   for (const { section, key, value } of output.entries()) {
     if (rectKeys.has(key) && value.split(",").length === 4) {
       output.set(section, key, scaled(value, xRatio, yRatio))

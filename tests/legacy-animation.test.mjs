@@ -424,3 +424,74 @@ test("顶层逗号切分不会拆开 rand() 里的逗号", () => {
   assert.deepEqual(legacyAnimationValueParts("rand(-50,0),rand(1,2)"), ["rand(-50,0)", "rand(1,2)"])
   assert.deepEqual(legacyAnimationValueParts("10,20,30"), ["10", "20", "30"])
 })
+
+test("BDS 重名 ANIM 段按后定义整段生效，画布预览、检查器播放器与模型保持一致", () => {
+  const animText = `[GLOBAL]
+ANIM_NUM=600
+
+[ANIM15]
+BUILD_NUM=2
+BUILD_LIST=16,17
+BUILD_METHOD=1
+
+[ANIM15]
+TYPE=1
+FROM=15
+TO=-15
+DURATION=100
+
+[ANIM542]
+TYPE=2
+DURATION=100
+FROM=-40,0
+TO=0,0
+REPEAT_MODE=0
+INTPOL=0
+
+[ANIM542]
+TYPE=4
+REPEAT_CNT=1
+REPEAT_MODE=0
+DURATION=500
+FROM=60,60
+TO=120,120
+
+[ANIM543]
+TYPE=0
+REPEAT_CNT=1
+REPEAT_MODE=0
+DURATION=350
+FROM=255
+TO=0
+
+[ANIM544]
+BUILD_NUM=2
+BUILD_LIST=542,543
+BUILD_METHOD=0
+`
+  const styles = IniDocument.parse("[STYLE358]\nPRESS_ANIM=544\n", "bds")
+  const animations = IniDocument.parse(animText, "bds")
+  const model = parseLegacyAnimationFile(animations)
+  const anim15 = model.entries.find((entry) => entry.section === "ANIM15")
+  const anim542 = model.entries.find((entry) => entry.section === "ANIM542")
+  assert.equal(anim15?.kind, "basic", "重名旋转段不能继承旧组合段的 BUILD_LIST")
+  assert.equal(anim15?.type, 1)
+  assert.equal(anim542?.kind, "basic")
+  assert.equal(anim542?.type, 4)
+
+  const legacy = parseLegacyAnimation(styles, animations)
+  const clip = iniPreviewClip(animations, "ANIM544", { fillBefore: true })
+  const size = { width: 108, height: 145 }
+  for (const [elapsed, expectedScale] of [[0, 0.6], [150, 0.78], [500, 1.2]]) {
+    const canvas = legacyAnimationMotion(legacy, "358", elapsed, size, { holdEnd: true })
+    const inspector = motionAt(clip.tracks, elapsed, size)
+    assert.equal(canvas?.translation, undefined, `${elapsed}ms 不应带入旧段横向位移`)
+    assert.equal(inspector?.translation, undefined)
+    assert.ok(Math.abs(canvas.scale[0] - expectedScale) < 1e-9, `${elapsed}ms 画布缩放应为 ${expectedScale}`)
+    assert.ok(Math.abs(inspector.scale[0] - expectedScale) < 1e-9, `${elapsed}ms 检查器缩放应为 ${expectedScale}`)
+  }
+
+  const updated = writeLegacyAnimationFields(animations, "ANIM542", { DURATION: "600" })
+  assert.equal(IniDocument.parse(updated, "bds").get("ANIM542", "DURATION"), "600")
+  assert.equal(IniDocument.parse(updated, "bds").get("ANIM542", "TYPE"), "4")
+})

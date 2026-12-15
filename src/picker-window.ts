@@ -51,6 +51,7 @@ export type StyleLibraryPayload = {
   applyToStyle?: boolean
   replaceReferences?: boolean
   bitmaps: Record<string, string>
+  bds?: boolean
   animationText: string
   animationFiles: Record<string, number[]>
   particleVisuals: Record<string, StyleLibraryVisual | null>
@@ -464,7 +465,7 @@ async function libraryAnimationPlayers(style: StyleLibraryPayload["styles"][numb
     return effects ? [animationPlayer({ thumbnail: true, key: style.styleID, clip: emptyClip(), native: async () => ({ key, effects }) })] : []
   }
   if (!payload?.animationText) return []
-  const document = libraryAnimations ??= IniDocument.parse(payload.animationText)
+  const document = libraryAnimations ??= IniDocument.parse(payload.animationText, payload.bds ? "bds" : "first")
   const resolver: VisualResolver = {
     resolve: async id => {
       const visual = payload.particleVisuals[id]

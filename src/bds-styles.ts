@@ -1,4 +1,3 @@
-import { IniDocument } from "./ini.ts"
 import { SkinArchive } from "./skin.ts"
 import { skinStylePaths } from "./font-files.ts"
 
@@ -7,7 +6,7 @@ export function normalizeBdsStyles(archive: SkinArchive): boolean {
   let changed = false
   for (const theme of ["light", "dark"]) {
     const paths = skinStylePaths(archive.names()).filter((path) => path.startsWith(`${theme}/`))
-    const ids = [...new Set(paths.flatMap((path) => IniDocument.parse(archive.getText(path)).sections()
+    const ids = [...new Set(paths.flatMap((path) => archive.readIni(path).sections()
       .flatMap((section) => /^STYLE\d+$/.test(section) ? [Number(section.slice(5))] : [])))].sort((a, b) => a - b)
     const compact = (ids.at(-1) ?? 0) > 32767
     const mapping = new Map(ids.map((id, index) => [String(id), String(id === 0 ? 0 : index + (ids[0] === 0 ? 0 : 1))]))
@@ -21,7 +20,7 @@ export function normalizeBdsStyles(archive: SkinArchive): boolean {
     for (const path of archive.names()) {
       if (!path.startsWith(`${theme}/skin/`) || !/\.(?:css|ini|cnd|pop)$/i.test(path)) continue
       const before = archive.getText(path)
-      const document = IniDocument.parse(compact ? before.replace(/^\[STYLE(\d+)\]/gm,
+      const document = archive.readIni(path, compact ? before.replace(/^\[STYLE(\d+)\]/gm,
         (header, id: string) => mapping.has(id) ? `[STYLE${mapping.get(id)}]` : header) : before)
       if (compact) {
         for (const { section, key, value } of document.entries()) {

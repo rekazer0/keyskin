@@ -230,10 +230,10 @@ function mergedIni(archive: SkinArchive, paths: readonly string[]): IniDocument 
   const existing: string[] = []
   for (const path of paths) if (archive.isText(path)) existing.push(path)
   if (existing.length === 0) return IniDocument.parse("")
-  if (existing.length === 1) return IniDocument.parse(archive.getText(existing[0]))
-  const result = IniDocument.parse(archive.getText(existing[0]))
+  if (existing.length === 1) return archive.readIni(existing[0])
+  const result = archive.readIni(existing[0]).reparse()
   for (let i = 1; i < existing.length; i++) {
-    const doc = IniDocument.parse(archive.getText(existing[i]))
+    const doc = archive.readIni(existing[i])
     for (const section of doc.sections()) {
       if (!result.hasSection(section)) result.appendSection(section, doc.entries(section).map(({ key, value }) => ({ key, value })))
       else for (const { key, value } of doc.entries(section)) result.set(section, key, value)
@@ -301,7 +301,7 @@ export function collectBaiduBacklightOp(
     const layoutName = path.slice(prefix.length, -4)
     const board = ssfBacklightBoardKind(layoutName)
     if (!board) continue
-    const layout = IniDocument.parse(archive.getText(path))
+    const layout = archive.readIni(path)
     for (const section of layout.sections().filter((name) => /^KEY\d+$/.test(name))) {
       const action = layout.get(section, "CENTER")?.trim()
       if (!action) continue
@@ -324,7 +324,7 @@ export function collectBaiduBacklightOp(
   if (handled.size) warnings.push("按键 GIF 帧动画已展开为 PNG 序列并写入搜狗 op.ini 背光动效")
 
   // Opening animation: `[PANEL] ANIM_STYLE` → `SHOW_ANIM` → `CATEGORY=2` file.
-  const gen = archive.isText(`${prefix}gen.ini`) ? IniDocument.parse(archive.getText(`${prefix}gen.ini`)) : undefined
+  const gen = archive.isText(`${prefix}gen.ini`) ? archive.readIni(`${prefix}gen.ini`) : undefined
   const panelStyle = gen?.get("PANEL", "ANIM_STYLE")?.trim()
   const showId = panelStyle ? cssDoc.get(`STYLE${panelStyle}`, "SHOW_ANIM")?.trim() : undefined
   const openingFile = showId ? collectFrameFiles(animDoc, showId)[0] : undefined

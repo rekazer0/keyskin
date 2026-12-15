@@ -150,8 +150,13 @@ function detectType(document: IniDocument, section: string, kind: LegacyAnimatio
   return kind === "basic" ? (type >= 0 && type <= 5 ? type : undefined) : (type === 0 || type === 1 ? type : undefined)
 }
 
-export function parseLegacyAnimationFile(text: string): LegacyAnimationDocument {
-  const document = IniDocument.parse(text)
+// 编辑一份独立副本，保留归档的读取规则。单独传入的 anim.ini 文本按 BDS 解析。
+function editableAnimation(source: string | IniDocument): IniDocument {
+  return typeof source === "string" ? IniDocument.parse(source, "bds") : source.reparse()
+}
+
+export function parseLegacyAnimationFile(source: string | IniDocument): LegacyAnimationDocument {
+  const document = typeof source === "string" ? editableAnimation(source) : source
   const sections = document.sections()
   const entries = sections.filter((section) => sectionIndex(section) !== undefined).map((section): LegacyAnimationEntry => {
     const kind = detectKind(document, section)
@@ -264,12 +269,12 @@ export function isLegacyAnimationConfig(path: string): boolean {
 
 /** Android reads only BUILD_NUM children and only animation IDs covered by ANIM_NUM. */
 export function normalizeLegacyAnimationCounts(text: string): string {
-  let document = IniDocument.parse(text)
+  let document = editableAnimation(text)
   const sections = document.sections().filter(section => sectionIndex(section) !== undefined)
   if (!sections.length) return text
   if (!document.hasSection("GLOBAL")) {
     const ending = text.match(/\r\n|\n|\r/)?.[0] ?? "\n"
-    document = IniDocument.parse(`[GLOBAL]${ending}${text}`)
+    document = document.reparse(`[GLOBAL]${ending}${text}`)
   }
   updateAnimNum(document)
   for (const section of sections) {
@@ -305,9 +310,9 @@ function readKind(document: IniDocument, section: string): LegacyAnimationKind {
 }
 
 /** Delete an unreferenced animation, refusing direct style or combination references. */
-export function removeLegacyAnimation(text: string, section: string, styles: IniDocument | undefined, layout: IniDocument | undefined): string | undefined {
-  const document = IniDocument.parse(text)
-  const entries = parseLegacyAnimationFile(text).entries
+export function removeLegacyAnimation(source: string | IniDocument, section: string, styles: IniDocument | undefined, layout: IniDocument | undefined): string | undefined {
+  const document = editableAnimation(source)
+  const entries = parseLegacyAnimationFile(document).entries
   const entry = entries.find((candidate) => candidate.section === section)
   if (!entry || legacyAnimationReferences(styles, layout).some((reference) => reference.animation === entry.index)) return
   if (entries.some((candidate) => candidate.section !== section && candidate.kind === "combination"
@@ -319,12 +324,12 @@ export function removeLegacyAnimation(text: string, section: string, styles: Ini
 }
 /** 改一个或多个字段；`undefined` 表示删掉该键。段顺序、未知键与注释原样保留，并同步 ANIM_NUM。 */
 export function writeLegacyAnimationFields(
-  text: string,
+  source: string | IniDocument,
   section: string,
   fields: Readonly<Record<string, string | undefined>>,
 ): string {
-  const document = IniDocument.parse(text)
-  if (!document.sections().includes(section)) return text
+  const document = editableAnimation(source)
+  if (!document.sections().includes(section)) return source.toString()
   for (const [key, value] of Object.entries(fields)) {
     if (value === undefined) {
       if (document.get(section, key) !== undefined) document.remove(section, key)
@@ -337,10 +342,10 @@ export function writeLegacyAnimationFields(
 }
 
 /** 切换动效家族：删除新家族不适用的已知字段、写入该家族默认值，未知字段与段顺序不变。 */
-export function writeLegacyAnimationKind(text: string, section: string, kind: LegacyAnimationKind): string {
-  const document = IniDocument.parse(text)
-  if (!document.sections().includes(section)) return text
-  if (readKind(document, section) === kind) return text
+export function writeLegacyAnimationKind(source: string | IniDocument, section: string, kind: LegacyAnimationKind): string {
+  const document = editableAnimation(source)
+  if (!document.sections().includes(section)) return source.toString()
+  if (readKind(document, section) === kind) return source.toString()
   const nextType = kind === "basic" ? 0 : kind === "particle" ? 0 : undefined
   const keep = applicableKeys(kind, nextType)
   for (const key of document.entries(section).map((entry) => entry.key)) {
@@ -352,18 +357,18 @@ export function writeLegacyAnimationKind(text: string, section: string, kind: Le
 }
 
 /** 切换基础动效 TYPE（0–5）或粒子 TYPE（0–1）；FROM / TO 的写法随类型重置，不适用的字段被清理。 */
-export function writeLegacyAnimationType(text: string, section: string, type: number): string {
-  const document = IniDocument.parse(text)
-  if (!document.sections().includes(section)) return text
+export function writeLegacyAnimationType(source: string | IniDocument, section: string, type: number): string {
+  const document = editableAnimation(source)
+  if (!document.sections().includes(section)) return source.toString()
   const kind = readKind(document, section)
-  if (kind !== "basic" && kind !== "particle") return text
+  if (kind !== "basic" && kind !== "particle") return source.toString()
   if (kind === "particle") {
-    if (type !== 0 && type !== 1) return text
+    if (type !== 0 && type !== 1) return source.toString()
     document.set(section, "TYPE", String(type))
     updateAnimNum(document)
     return document.toString()
   }
-  if (!Number.isInteger(type) || !BASIC_TYPE_KEYS[type]) return text
+  if (!Number.isInteger(type) || !BASIC_TYPE_KEYS[type]) return source.toString()
   const keep = applicableKeys("basic", type)
   for (const key of document.entries(section).map((entry) => entry.key)) {
     if (KNOWN_KEYS.has(key) && !keep.has(key)) document.remove(section, key)
@@ -385,8 +390,8 @@ function basicTypeDefaults(type: number): readonly [string, string] {
 }
 
 /** 在末尾追加 [ANIM n+1]：新建时写入该家族的默认字段，复制时照抄 `copyOf` 的全部键；同步 ANIM_NUM。 */
-export function appendLegacyAnimation(text: string, kind: LegacyAnimationKind, copyOf?: string): { text: string; section: string } {
-  const document = IniDocument.parse(text)
+export function appendLegacyAnimation(source: string | IniDocument, kind: LegacyAnimationKind, copyOf?: string): { text: string; section: string } {
+  const document = editableAnimation(source)
   const next = Math.max(0, ...document.sections().map((section) => sectionIndex(section) ?? 0)) + 1
   const section = `ANIM${next}`
   const entries = copyOf && document.sections().includes(copyOf)
