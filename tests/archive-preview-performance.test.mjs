@@ -8,11 +8,14 @@ import { SkinArchive } from '../src/skin.ts'
 import { AtlasResolver } from '../src/atlas.ts'
 import { declaredSkinPlatform } from '../src/export.ts'
 import { IniDocument } from '../src/ini.ts'
+import { availableSkinStates, availableSkinStatesFromTexts } from '../src/panel-tools.ts'
 import { bdaPlatform, convertBdaPlatform } from '../src/bda-platform.ts'
 import { decodeBdaAppearance, decodeBdaSoundConfig } from '../src/bda-decode.ts'
 import { encodedField, encodeVarint, join } from '../src/bda-encode.ts'
-import { documentPackage } from '../src/ssf/ssf-convert.ts'
-import { ssfFixture } from './helpers/ssf-fixture.mjs'
+import { documentPackage, ssfDocumentBytes } from '../src/ssf/ssf-convert.ts'
+import { indexSkinFiles, fileBytes } from '../src/skin-file-index.ts'
+import { crc32 } from '../src/zip-write.ts'
+import { ssfFixture, skinContainer } from './helpers/ssf-fixture.mjs'
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 const ast = path => ts.createSourceFile(path, read(path), ts.ScriptTarget.Latest, true)
@@ -224,4 +227,110 @@ test('preview refresh reuses decoded BDA animations and preserves playback until
   preview.animation = {} // Another native preview may replace animation state.
   context.update()
   assert.equal(sets, 6)
+})
+
+test('indexSkinFiles lazily indexes streaming-ZIP data-descriptor entries and rejects tampered descriptors', async () => {
+  const payload = strToU8('hello streaming zip')
+  const base = zipSync({ 'light/port/py_9.ini': payload }, { level: 0 })
+  const dv = new DataView(base.buffer, base.byteOffset, base.byteLength)
+  const nameLen = dv.getUint16(26, true)
+  const extraLen = dv.getUint16(28, true)
+  const compSize = dv.getUint32(18, true)
+  const uncompSize = dv.getUint32(22, true)
+  const crc = crc32(payload)
+  const localEnd = 30 + nameLen + extraLen + compSize
+  const eocdOffset = base.length - 22
+  const cdOffset = dv.getUint32(eocdOffset + 16, true)
+  for (const withSignature of [false, true]) {
+    const descLen = withSignature ? 16 : 12
+    const out = new Uint8Array(base.length + descLen)
+    out.set(base.subarray(0, localEnd), 0)
+    const outView = new DataView(out.buffer)
+    // Set bit 3 (data descriptor) and zero out local CRC/sizes like streaming ZipOutputStream.
+    outView.setUint16(6, outView.getUint16(6, true) | 8, true)
+    outView.setUint32(14, 0, true)
+    outView.setUint32(18, 0, true)
+    outView.setUint32(22, 0, true)
+    let pos = localEnd
+    if (withSignature) { outView.setUint32(pos, 0x08074b50, true); pos += 4 }
+    outView.setUint32(pos, crc, true)
+    outView.setUint32(pos + 4, compSize, true)
+    outView.setUint32(pos + 8, uncompSize, true)
+    out.set(base.subarray(localEnd), localEnd + descLen)
+    const newCd = cdOffset + descLen
+    outView.setUint16(newCd + 8, outView.getUint16(newCd + 8, true) | 8, true)
+    outView.setUint32(out.length - 22 + 16, newCd, true)
+
+    const indexed = indexSkinFiles(out)
+    assert.ok(indexed, `expected lazy index for ${descLen}-byte descriptor`)
+    assert.equal(strFromU8(fileBytes(indexed.files.get('light/port/py_9.ini'))), 'hello streaming zip')
+
+    // Editing and saving through SkinArchive.openAsync -> patchZip must round-trip losslessly.
+    const opened = await SkinArchive.openAsync(out, 'bds')
+    opened.setText('Info.txt', 'Name=dd-saved\n')
+    const saved = SkinArchive.open(await opened.toBytesAsync('bds'), 'bds')
+    assert.equal(saved.getText('light/skin/port/py_9.ini'), 'hello streaming zip')
+    assert.equal(saved.getText('Info.txt'), 'Name=dd-saved\n')
+
+    // Tampering descriptor CRC must fall back instead of indexing.
+    outView.setUint32(pos, (crc ^ 1) >>> 0, true)
+    assert.equal(indexSkinFiles(out), undefined)
+  }
+})
+
+test('availableSkinStatesFromTexts matches IniDocument-based availableSkinStates on real archives and edge cases', () => {
+  for (const file of ['../public/default-template.bds', '../public/bda-base.bds']) {
+    const archive = SkinArchive.open(new Uint8Array(readFileSync(new URL(file, import.meta.url))))
+    const texts = archive.names().filter((name) => name.endsWith('.ini') && archive.isText(name)).map((name) => archive.getText(name))
+    assert.deepEqual(
+      availableSkinStatesFromTexts(texts),
+      availableSkinStates(...texts.map((t) => IniDocument.parse(t))),
+      file,
+    )
+  }
+  const tricky = [
+    '\uFEFF[KEY1]\rSTAT_STYLE = S12_1|S34_2\rCENTER=S45_3\r;STAT_STYLE=S99_1\r#DOWN=S98\r[KEY2=S97]\rDOWN=S123\rUP=S0\r',
+    '  STAT_STYLE=S7_1\n  KEY = S8 \n',
+  ]
+  assert.deepEqual(
+    availableSkinStatesFromTexts(tricky),
+    availableSkinStates(...tricky.map((t) => IniDocument.parse(t))),
+  )
+})
+
+test('SSF documentPackage and ssfDocumentBytes avoid eagerly decompressing unrelated binary entries', async () => {
+  const files = unzipSync(ssfFixture())
+  files['default/unused.wav'] = new Uint8Array(64 * 1024).fill(7)
+  const zip = zipSync(files, { level: 6 })
+  const validated = await ssfDocumentBytes(zip)
+  assert.equal(validated, zip)
+
+  const archive = await SkinArchive.openAsync(zip, 'ssf')
+  const reads = []
+  const origGetBytes = archive.getBytes.bind(archive)
+  archive.getBytes = (path) => { reads.push(path); return origGetBytes(path) }
+  const pkg = documentPackage(archive)
+  assert.equal(pkg.files.has('default/unused.wav'), true)
+  assert.equal(reads.includes('default/unused.wav'), false, 'unused binary entry must not be inflated on open')
+  assert.equal(pkg.files.get('default/unused.wav')?.byteLength, 64 * 1024)
+  assert.equal(reads.includes('default/unused.wav'), true)
+
+  const encDoc = await ssfDocumentBytes(await skinContainer(files))
+  const encArchive = await SkinArchive.openAsync(encDoc, 'ssf')
+  assert.equal(encArchive.format, 'ssf')
+  assert.equal(encArchive.getBytes('default/unused.wav')?.byteLength, 64 * 1024)
+})
+
+test('AtlasResolver.imagePath checks existence without decompressing image bytes', async () => {
+  const archive = await SkinArchive.openAsync(zipSync({
+    'light/res/default.css': strToU8('[STYLE1]\nNM_IMG=key,1\n'),
+    'light/res/key.til': strToU8('[IMG1]\nSOURCE_RECT=0,0,12,24\n'),
+    'light/res/key.png': new Uint8Array([137, 80, 78, 71]),
+  }, { level: 6 }))
+  const reads = []
+  const origGetBytes = archive.getBytes.bind(archive)
+  archive.getBytes = (path) => { reads.push(path); return origGetBytes(path) }
+  const resolver = new AtlasResolver(archive, 'light', 'port')
+  assert.equal(resolver.imagePath('1', false), 'light/skin/res/key.png')
+  assert.equal(reads.includes('light/skin/res/key.png'), false)
 })

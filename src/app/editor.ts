@@ -8,11 +8,9 @@ import { wireEditingControls } from "./wiring/editing-controls"
 import { wireResourcesAndStartup } from "./wiring/resources-and-startup"
 import { mobileLayoutQuery } from "./canvas-interaction"
 
-import { runFileOperation, readBrowserSkinFile } from "./file-operations"
+import { runFileOperation } from "./file-operations"
 import { newDocument } from "./new-document"
-import { openNative, loadDroppedSourceWorkspace, restoreLastSourceWorkspace, openSkinBytes, UNSUPPORTED_SKIN_MESSAGE } from "./archive-io"
-import { isSupportedSkinPath } from "./skin-path"
-import { prepareDocumentReplacement } from "./edit-history"
+import { openNative, loadDroppedSourceWorkspace, restoreLastSourceWorkspace, loadDroppedFile } from "./archive-io"
 import { isTauri } from "./platform"
 
 export function startEditor(): void {
@@ -46,12 +44,8 @@ export function createProject(templateID: string, bytes?: Uint8Array, name?: str
   return runFileOperation("新建皮肤", () => newDocument(templateID, undefined, bytes, name))
 }
 
-export function openBrowserFile(file: File): Promise<void> {
-  return runFileOperation("打开", async () => {
-    if (!isSupportedSkinPath(file.name)) throw new Error(UNSUPPORTED_SKIN_MESSAGE)
-    if (!(await prepareDocumentReplacement("open"))) return false
-    return openSkinBytes(await readBrowserSkinFile(file), file.name)
-  })
+export function openBrowserFile(file: File, preReadBytes?: Uint8Array): Promise<void> {
+  return runFileOperation("打开", () => loadDroppedFile(file, preReadBytes))
 }
 
 export function openNativePath(path?: string, directory = false): Promise<void> {

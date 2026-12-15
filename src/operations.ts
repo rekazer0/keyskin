@@ -91,12 +91,32 @@ export function builtInProjectTemplateExtension(id: string): string {
   return builtInProjectTemplatePaths[id]?.match(/\.\w+$/)?.[0] ?? ".bds"
 }
 
+const sharedAssetRequests = new Map<string, Promise<Uint8Array>>()
+
+function loadCachedPublicAsset(path: string, errorMessage: string): Promise<Uint8Array> {
+  let request = sharedAssetRequests.get(path)
+  if (!request) {
+    request = fetchPublicAsset(path).then(async (response) => {
+      if (!response.ok) throw new Error(errorMessage)
+      return new Uint8Array(await response.arrayBuffer())
+    }).catch((error) => {
+      sharedAssetRequests.delete(path)
+      throw error
+    })
+    sharedAssetRequests.set(path, request)
+  }
+  return request
+}
+
 export async function loadBuiltInProjectTemplate(
   id: string,
   fetcher: ProjectTemplateFetcher = fetchPublicAsset,
 ): Promise<Uint8Array> {
   const path = builtInProjectTemplatePaths[id]
   if (!path) throw new Error(`未知的内置项目模板：${id}`)
+  if (fetcher === fetchPublicAsset && id === "official-sogou") {
+    return loadCachedPublicAsset(path, "无法加载内置默认皮肤模板")
+  }
   const response = await fetcher(path)
   if (!response.ok) throw new Error("无法加载内置默认皮肤模板")
   return new Uint8Array(await response.arrayBuffer())
@@ -104,6 +124,7 @@ export async function loadBuiltInProjectTemplate(
 
 /** The official BDA skin's INI layout skeleton (1080 × 641 portrait), the base BDI/BDS conversion lays on. */
 export async function loadBdaBase(fetcher: ProjectTemplateFetcher = fetchPublicAsset): Promise<Uint8Array> {
+  if (fetcher === fetchPublicAsset) return loadCachedPublicAsset("/bda-base.bds", "无法加载 BDA 官方基础布局")
   const response = await fetcher("/bda-base.bds")
   if (!response.ok) throw new Error("无法加载 BDA 官方基础布局")
   return new Uint8Array(await response.arrayBuffer())

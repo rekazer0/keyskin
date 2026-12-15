@@ -10,6 +10,7 @@ import { layout, orientation, theme } from "./dom"
 import { showStatus } from "./file-operations"
 import { syncSegmentedControls } from "./mobile-layout"
 import { refreshPreview, updateDevicePreview } from "./preview-render"
+import { loadSogouTemplate } from "./sogou-template"
 import { appState } from "./state"
 import { preview } from "./canvas-interaction"
 import { renderFiles } from "./file-tree"
@@ -17,10 +18,6 @@ import { selectFile } from "./navigation"
 import { isSsfBoardPath, ssfBoardDocument, ssfDocumentPackage } from "./ssf-documents"
 
 export { ssfDocumentPackage } from "./ssf-documents"
-
-export async function loadSogouTemplate(): Promise<SkinArchive> {
-  return appState.sogouTemplate ??= await SkinArchive.openAsync(await loadBuiltInProjectTemplate("official-sogou"))
-}
 
 export async function ssfTemplates(): Promise<SsfTemplates> {
   const [bda, sogou] = await Promise.all([

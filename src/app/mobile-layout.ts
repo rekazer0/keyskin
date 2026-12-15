@@ -125,13 +125,16 @@ export function revealActiveRailButton(group = mobileInspectorGroups): void {
   const rail = group.parentElement
   const button = group.querySelector<HTMLElement>('button[aria-pressed="true"]')
   if (!rail || !button) return
+  // 第一项连同上面的筛选按钮一起露出来，无需触发布局测量。
+  if (!button.previousElementSibling) {
+    rail.scrollTop = 0
+    return
+  }
   const view = rail.getBoundingClientRect()
   const box = button.getBoundingClientRect()
   // 底部留白是渐隐区，当前项要停在渐隐区之上。
   const bottom = view.bottom - parseFloat(getComputedStyle(rail).paddingBottom)
-  // 第一项连同上面的筛选按钮一起露出来
-  if (!button.previousElementSibling) rail.scrollTop = 0
-  else if (box.top < view.top) rail.scrollTop -= view.top - box.top
+  if (box.top < view.top) rail.scrollTop -= view.top - box.top
   else if (box.bottom > bottom) rail.scrollTop += box.bottom - bottom
 }
 
@@ -139,10 +142,13 @@ export function revealActiveRailButton(group = mobileInspectorGroups): void {
 function scrollToInspectorGroup(): void {
   quickInspector.scrollTop = 0
   if (document.documentElement.hasAttribute("data-inspector-grouped-display") && !quickInspector.hasAttribute("data-filtering")) return
+  // 未筛选且停在首个分区时，scrollTop = 0 已对齐顶部，避免读取几何触发整页重排。
+  const targetId = quickInspector.dataset.mobileInspectorGroup
+  if (!targetId || targetId === "0" && !quickInspector.hasAttribute("data-filtering")) return
   const groups = Array.from(quickInspector.querySelectorAll<HTMLElement>(".mobile-inspector-managed"))
     .filter((group) => group.getClientRects().length > 0)
     .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
-  const current = groups.find((group) => group.dataset.mobileInspectorGroup === quickInspector.dataset.mobileInspectorGroup)
+  const current = groups.find((group) => group.dataset.mobileInspectorGroup === targetId)
   if (current && current !== groups[0]) quickInspector.scrollTop = current.getBoundingClientRect().top - quickInspector.getBoundingClientRect().top
 }
 

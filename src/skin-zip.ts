@@ -1,8 +1,10 @@
 import { crc32, writeUint16, writeUint32, zipCentralHeader, zipLocalHeader } from "./zip-write.ts"
 import { deflateSync, Inflate, inflateSync, strFromU8, strToU8, Unzip, UnzipInflate } from "fflate"
 
+import { MAX_ARCHIVE_BYTES } from "./skin-limits.ts"
+export { MAX_ARCHIVE_BYTES }
+
 export const MAX_FILES = 5_000
-export const MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
 export const MAX_UNPACKED_BYTES = 256 * 1024 * 1024
 export const LOCAL_SIGNATURE = 0x04034b50
 export const CENTRAL_SIGNATURE = 0x02014b50
@@ -710,10 +712,14 @@ export async function unpackArchive(
   if (!onProgress) return unpackArchiveSync(bytes)
   const chunks = unpackChunks(bytes)
   let progress = 0
+  // 按主线程实际工作时间分片，避免每处理 64/256 KB 就等待一次浏览器定时器。
+  let sliceStart = performance.now()
   for (let result = chunks.next(); ; result = chunks.next()) {
     if (result.done) return result.value
     progress = Math.max(progress, result.value)
+    if (performance.now() - sliceStart < 8) continue
     onProgress(progress * 0.85)
     await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    sliceStart = performance.now()
   }
 }

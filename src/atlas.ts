@@ -311,7 +311,8 @@ export function skinImageBitmap(bytes: Uint8Array): Promise<ImageBitmap | undefi
   let image = skinBitmaps.get(bytes)
   if (!image) {
     // 损坏的图片按缺图处理（回退到样式颜色），不抛出未处理的解码错误。
-    image = createImageBitmap(new Blob([new Uint8Array(bytes)])).catch(() => undefined)
+    const part = bytes.buffer instanceof ArrayBuffer ? bytes as Uint8Array<ArrayBuffer> : new Uint8Array(bytes)
+    image = createImageBitmap(new Blob([part])).catch(() => undefined)
     skinBitmaps.set(bytes, image)
   }
   return image
@@ -471,7 +472,7 @@ export class AtlasResolver {
     const spec = this.styles && resolveVisualSpec(this.styles, styleID, highlighted)
     if (!spec?.imageName || !Number.isInteger(spec.tile)) return
     return this.resourceRoots.map(root => `${root}/${spec.imageName}.png`)
-      .find(path => this.archive.getBytes(path) && this.archive.getBytes(path.replace(/\.png$/i, ".til")))
+      .find(path => this.archive.hasFile(path) && this.archive.hasFile(path.replace(/\.png$/i, ".til")))
   }
 
   async resolve(styleID: string, highlighted: boolean): Promise<Visual | undefined> {
@@ -485,8 +486,8 @@ export class AtlasResolver {
     const base = this.resourceRoots
       .map((root) => `${root}/${spec.imageName}`)
       .find((candidate) =>
-        this.archive.getBytes(`${candidate}.png`) !== undefined &&
-        this.archive.getBytes(`${candidate}.til`) !== undefined,
+        this.archive.hasFile(`${candidate}.png`) &&
+        this.archive.hasFile(`${candidate}.til`),
       )
     if (!base) return { color: spec.color, borderColor: spec.borderColor }
     const imagePath = `${base}.png`

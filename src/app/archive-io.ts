@@ -1,13 +1,15 @@
 import { bdaEditor, palmInspector, loadFormatModules, sogouPreview, sogouDocuments } from "./format-modules"
+import { readBrowserSkinFile } from "./browser-skin"
+import { preloadFormatForPath } from "./editor-loader"
 import { isSupportedSkinPath } from "./skin-path"
 export { isSupportedSkinPath } from "./skin-path"
 import { resetPreviewViewport, setPreviewPanLocked } from "./preview-render"
 import { clientLog, flushClientLogs } from "../client-log.ts"
-import { showSkinLoadProgress, showFileOperationProgress, showFileOperationResult, waitForInterfacePaint, updateFileOperationProgress, showStatus, showError, runFileOperation, readNativeSkinFile, readBrowserSkinFile, waitForTap, logShareExport } from "./file-operations"
+import { showSkinLoadProgress, showFileOperationProgress, showFileOperationResult, waitForInterfacePaint, updateFileOperationProgress, showStatus, showError, runFileOperation, readNativeSkinFile, waitForTap, logShareExport } from "./file-operations"
 import { flushSourceAutosave, activateSourceWorkspace } from "./source-workspace-entry"
 import { ask } from "./ask.ts"
 import { appState } from "./state"
-import { mobilePortraitQuery, preview, toolbarPreview, candidateBackgroundPreview, releaseKeySound, keySoundBuffers, sourceDirectoryEnabledBySettings, isTauri, isAndroidTauri, exportTargets, LAST_SOURCE_WORKSPACE_KEY, isIOSWeb, isAndroidWeb, syncMobileShareLabel } from "./canvas-interaction"
+import { mobilePortraitQuery, preview, toolbarPreview, candidateBackgroundPreview, releaseKeySound, keySoundBuffers, sourceDirectoryEnabledBySettings, isTauri, isAndroidTauri, exportTargets, LAST_SOURCE_WORKSPACE_KEY, isIOSWeb, isAndroidWeb, syncMobileShareLabel, LARGE_SKIN_BYTES } from "./canvas-interaction"
 import { SkinArchive } from "../skin.ts"
 import { parseZip } from "../skin-zip.ts"
 import { psdBundleMarker } from "../psd-file.ts"
@@ -34,7 +36,22 @@ import { flushNumberInputWheel } from "../number-input-wheel.ts"
 import { loadPreviewAnimation } from "../preview-animation-loader.ts"
 import { loadBdaBase, operationErrorLog } from "../operations.ts"
 
+import { loadSogouTemplate } from "./sogou-template"
 import { availableSkinThemes } from "./config-context"
+
+// 快速读取不显示一闪而过的进度窗，慢速磁盘和兼容解压仍提供进度。
+const SKIN_PROGRESS_DELAY_MS = 150
+
+async function loadPreviewTemplate(format: ExportFormat): Promise<void> {
+  if (format === "bda" && !appState.bdaBase) {
+    if (appState.fileOperationProgressVisible) updateFileOperationProgress(52, "正在加载 BDA 基础布局…")
+    appState.bdaBase = await SkinArchive.openAsync(await loadBdaBase())
+  } else if (format === "ssf" && !appState.sogouTemplate) {
+    if (appState.fileOperationProgressVisible) updateFileOperationProgress(52, "正在生成搜狗皮肤预览…")
+    await loadSogouTemplate()
+  }
+}
+
 export async function loadArchive(
   bytes: Uint8Array | SkinArchive,
   path: string,
@@ -53,15 +70,20 @@ export async function loadArchive(
     sourceWorkspace: Boolean(existingSourceWorkspace),
   })
   dismissLayoutOverview()
-  if (showSkinLoadProgress(sizeBytes)) await waitForInterfacePaint()
   let nextArchive: SkinArchive
   try {
-    updateFileOperationProgress(18, "正在解析皮肤包…")
+    if (appState.fileOperationProgressVisible) updateFileOperationProgress(18, "正在解析皮肤包…")
     nextArchive = bytes instanceof SkinArchive ? bytes : await SkinArchive.openAsync(
       bytes,
       exportFormatFromPath(displayName || path),
-      appState.fileOperationProgressVisible
-        ? (progress) => updateFileOperationProgress(18 + progress * 32, `正在解析皮肤包… ${Math.round(progress * 100)}%`)
+      appState.fileOperationProgressVisible || sizeBytes > LARGE_SKIN_BYTES
+        ? (progress) => {
+            if (!appState.fileOperationProgressVisible) {
+              if (progress === 1 || performance.now() - started < SKIN_PROGRESS_DELAY_MS) return
+              showSkinLoadProgress(sizeBytes)
+            }
+            updateFileOperationProgress(18 + progress * 32, `正在解析皮肤包… ${Math.round(progress * 100)}%`)
+          }
         : undefined,
     )
   } catch (error) {
@@ -73,23 +95,17 @@ export async function loadArchive(
     void flushClientLogs()
     throw error
   }
-  const hasBakedFonts = (nextArchive.format === "bds" || nextArchive.format === "bdi")
-    && nextArchive.names().some((name) => name.endsWith("default.css") && nextArchive.getText(name).includes("BAKED_"))
+  const names = nextArchive.names()
+  const legacy = nextArchive.format === "bds" || nextArchive.format === "bdi"
+  const hasBakedFonts = legacy && names.some((name) => name.endsWith("default.css") && nextArchive.getText(name).includes("BAKED_"))
   await Promise.all([
     loadFormatModules(nextArchive.format),
-    hasBakedFonts ? import("./font-restore").then(({ offerBakedFontRestore }) => offerBakedFontRestore(nextArchive)) : Promise.resolve(),
-    (nextArchive.format === "bds" || nextArchive.format === "bdi") && nextArchive.names().some((name) => /(?:^|\/)anim\.ini$/i.test(name))
-      ? loadPreviewAnimation()
-      : Promise.resolve(),
+    loadPreviewTemplate(nextArchive.format),
+    hasBakedFonts ? import("./font-restore").then(({ offerBakedFontRestore }) => offerBakedFontRestore(nextArchive)) : undefined,
+    legacy && names.some((name) => /(?:^|\/)anim\.ini$/i.test(name)) ? loadPreviewAnimation() : undefined,
   ])
-  if (nextArchive.format === "bda" && !appState.bdaBase) {
-    updateFileOperationProgress(52, "正在加载 BDA 基础布局…")
-    appState.bdaBase = await SkinArchive.openAsync(await loadBdaBase())
-  }
-  if (nextArchive.format === "ssf") {
-    updateFileOperationProgress(52, "正在生成搜狗皮肤预览…")
-    await sogouPreview!.loadSogouTemplate()
-  }
+  // 复用打开时的 ZIP 索引，先校验手机皮肤，再替换当前文档。
+  if (nextArchive.format === "ssf") sogouDocuments!.ssfDocumentPackage(nextArchive)
   const bdaWarnings = nextArchive.format === "bda" ? bdaEditor!.bdaCompatibilityWarnings(nextArchive) : []
   if (bdaWarnings.length) clientLog.info("bda.compatibility.warning", { warnings: bdaWarnings.join("；") })
   updateFileOperationProgress(55, "正在建立编辑工作区…")
@@ -100,7 +116,7 @@ export async function loadArchive(
   appState.sourceWorkspacePendingArchive = undefined
   appState.assetURL = releaseImagePreviewURL(appState.assetURL)
   clearImageSlicePicker()
-  if (appState.archive?.format === "ssf" || sogouPreview) {
+  if (appState.archive?.format === "ssf") {
     preview.setScene(undefined)
     toolbarPreview.setScene(undefined)
     candidateBackgroundPreview.setScene(undefined)
@@ -171,7 +187,7 @@ export async function loadArchive(
   appState.previewReturnName = palmBoard ? palmInspector!.boardFileName(palmBoard[3]) : appState.layoutPath.split("/").pop() ?? layout.value
   const initial = appState.archive.format === "bda" && bdaEditor?.isBdaLayoutPath(appState.layoutPath)
     ? appState.layoutPath
-    : appState.archive.names().includes(appState.layoutPath) || sogouDocuments?.isSsfBoardPath(appState.layoutPath) || palmInspector?.isSxiBoardAddress(appState.layoutPath)
+    : appState.archive.hasFile(appState.layoutPath) || sogouDocuments?.isSsfBoardPath(appState.layoutPath) || palmInspector?.isSxiBoardAddress(appState.layoutPath)
       ? appState.layoutPath
       : (isNew ? nextArchive.names().find(name => /\/skin\/(?:port|land)\/(?!gen\.ini$)[^/]+\.ini$/i.test(name)) : undefined)
         ?? nextArchive.names().find(name => nextArchive.isText(name))
@@ -330,8 +346,8 @@ export async function openSkinBytes(bytes: Uint8Array, path: string, asNew = fal
     return true
   }
   if (ssf) {
-    const { ssfDocumentBytes } = await import("../ssf/ssf-package.ts")
-    bytes = await ssfDocumentBytes(bytes)
+    const { isSkinContainer, ssfDocumentBytes } = await import("../ssf/ssf-package.ts")
+    if (isSkinContainer(bytes)) bytes = await ssfDocumentBytes(bytes)
   }
   if (asNew) await loadArchive(bytes, "", true, "", path.split(/[\\/]/).pop())
   else await loadArchive(bytes, path)
@@ -356,10 +372,24 @@ export async function loadNativePath(path: string): Promise<boolean> {
   return openSkinBytes(bytes, path)
 }
 
-export async function loadDroppedFile(file: File): Promise<boolean> {
-  if (!isSupportedSkinPath(file.name)) return false
+export async function loadDroppedFile(file: File, preReadBytes?: Uint8Array): Promise<boolean> {
+  if (!isSupportedSkinPath(file.name)) throw new Error(UNSUPPORTED_SKIN_MESSAGE)
   if (!(await prepareDocumentReplacement("open"))) return false
-  return openSkinBytes(await readBrowserSkinFile(file), file.name)
+  if (preReadBytes) return openSkinBytes(preReadBytes, file.name)
+  preloadFormatForPath(file.name)
+  if (file.size <= LARGE_SKIN_BYTES) return openSkinBytes(await readBrowserSkinFile(file), file.name)
+  const timer = window.setTimeout(() => showSkinLoadProgress(file.size), SKIN_PROGRESS_DELAY_MS)
+  let bytes: Uint8Array
+  try {
+    bytes = await readBrowserSkinFile(file, fraction => {
+      if (appState.fileOperationProgressVisible) {
+        updateFileOperationProgress(2 + fraction * 16, `正在读取皮肤文件… ${Math.round(fraction * 100)}%`)
+      }
+    })
+  } finally {
+    clearTimeout(timer)
+  }
+  return openSkinBytes(bytes, file.name)
 }
 
 export async function loadDroppedPath(path: string): Promise<boolean> {

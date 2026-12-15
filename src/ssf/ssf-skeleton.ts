@@ -9,6 +9,8 @@ import { SkinArchive } from "../skin.ts"
 import type { SsfTheme, SsfPackage } from "./ssf-package.ts"
 import { ssfKeyActions } from "./ssf-keymap.ts"
 
+const utf8Decoder = new TextDecoder()
+
 function size(value: string | undefined): number[] {
   return value?.split(",").map((part) => Number(part.trim())) ?? []
 }
@@ -40,7 +42,7 @@ export function copySsfSkeleton(base: SkinArchive, theme: SsfTheme, output: Map<
     const orientation = name.match(/^(port|land)\/.*\.(?:ini|cnd)$/i)?.[1] as "port" | "land" | undefined
     const [xScale, yScale] = orientation ? scales[orientation] : [1, 1]
     if (orientation) {
-      const document = scaleIniDocument(IniDocument.parse(new TextDecoder().decode(bytes)), xScale, yScale)
+      const document = scaleIniDocument(IniDocument.parse(utf8Decoder.decode(bytes)), xScale, yScale)
       for (const section of document.sections().filter((section) => /^KEY\d+$/.test(section))) {
         const action = document.get(section, "CENTER")
         if (!action) continue

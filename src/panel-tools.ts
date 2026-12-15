@@ -25,6 +25,25 @@ export function availableSkinStates(...documents: IniDocument[]): number[] {
     .sort((a, b) => a - b)
 }
 
+/** 直接扫描原始 INI 文本提取皮肤状态编号，结果与 availableSkinStates 一致但无需整套建树解析。 */
+export function availableSkinStatesFromTexts(texts: Iterable<string>): number[] {
+  const states = new Set<number>(knownSkinStates)
+  for (const text of texts) {
+    if (!text.includes("S")) continue
+    for (const match of text.matchAll(/(?:^|[\r\n])[ \t\uFEFF]*STAT_STYLE[ \t]*=[ \t]*([^\r\n]*)/g)) {
+      for (const state of match[1].matchAll(/(?:^|\|)S(\d+)_/g)) {
+        const id = Number(state[1])
+        if (id >= 0 && id <= 122) states.add(id)
+      }
+    }
+    for (const match of text.matchAll(/(?:^|[\r\n])[ \t\uFEFF]*(?![;#\[])[^=\r\n\s][^=\r\n]*=[ \t]*S(\d+)(?:_\d+)?[ \t]*(?=$|[\r\n])/g)) {
+      const id = Number(match[1])
+      if (id >= 0 && id <= 122) states.add(id)
+    }
+  }
+  return [...states].sort((a, b) => a - b)
+}
+
 export function stateStyleValue(value: string | undefined, state: number): number | undefined {
   if (state === 0) return
   const match = value?.match(new RegExp(`(?:^|\\|)\\s*S${state}_(\\d+)\\s*(?=\\||$)`))

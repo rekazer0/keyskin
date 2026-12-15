@@ -16,7 +16,7 @@ import { bdiPinyinListSymbols, previewItems, previewStateImpact, previewSurfaceH
 import { IniDocument } from "../ini.ts"
 import { resolvePanelConfig, DEFAULT_BDA_PANEL_WIDTH, DEFAULT_BDA_PANEL_HEIGHT } from "../keyboard.ts"
 import { resolveCandidateInputTextVisual, resolveCandidateTextVisuals } from "../candidate-style.ts"
-import { availableSkinStates, canvasFitWidth, previewScalePercent } from "../panel-tools.ts"
+import { availableSkinStatesFromTexts, canvasFitWidth, previewScalePercent } from "../panel-tools.ts"
 import { populateKeyInspector } from "./key-inspector"
 import { bdaEditor, sogouPreview, palmPreview, xunfeiPreview } from "./format-modules"
 import { refreshNativeScenes } from "./native-preview"
@@ -364,26 +364,34 @@ export function refreshSimulationPreview(): void {
   if (archive.format === "bdi") refreshNativeScenes()
 }
 
-// 每次切换布局都会把全部布局文件重新解析（BDA 还要按当前布局逐个合成）来统计皮肤状态；内容不变时复用结果。
+// 统计当前外观与方向下全部布局声明的皮肤状态；直接扫原文免去几十份 INI 建树解析，内容不变时复用结果。
 function currentSkinStates(): number[] {
   const key = [appState.archive, appState.archive?.revision, appState.bdaBase, appState.bdaBase?.revision, theme.value, orientation.value]
   if (!appState.cachedSkinStates?.key.every((value, index) => value === key[index])) appState.cachedSkinStates = { key, byLayout: new Map() }
-  let states = appState.cachedSkinStates.byLayout.get(layout.value)
-  if (!states) appState.cachedSkinStates.byLayout.set(layout.value, states = availableSkinStates(...skinStateDocuments()))
+  let states = appState.cachedSkinStates.byLayout.get("")
+  if (!states) appState.cachedSkinStates.byLayout.set("", states = availableSkinStatesFromTexts(skinStateTexts()))
   return [...states]
 }
 
-function skinStateDocuments(): IniDocument[] {
+function skinStateTexts(): string[] {
   const layouts = layoutSource()
   if (!appState.archive || !layouts) return []
+  if (appState.archive.format === "bda") {
+    const base = appState.bdaBase
+    if (!base) return []
+    const texts: string[] = []
+    for (const path of bdaEditor!.bdaAvailableLayoutPaths()) {
+      const basePath = bdaEditor!.bdaBasePath(path)
+      if (base.isText(basePath)) texts.push(base.getText(basePath))
+    }
+    return texts
+  }
   const prefix = `${theme.value}/skin/${orientation.value}/`
-  const paths = appState.archive.format === "bda"
-    ? bdaEditor!.bdaAvailableLayoutPaths()
-    : layouts.names().filter((path) => path.startsWith(prefix) && path.endsWith(".ini") && layouts.isText(path))
-  return paths.flatMap((path) => {
-    const document = textDocument(path)
-    return document ? [document] : []
-  })
+  const texts: string[] = []
+  for (const path of layouts.names()) {
+    if (path.startsWith(prefix) && path.endsWith(".ini") && layouts.isText(path)) texts.push(layouts.getText(path))
+  }
+  return texts
 }
 
 export function measureCanvasWrapInnerSize(): { width: number; height: number } {
@@ -726,7 +734,7 @@ export function updateDevicePreview(): void {
   } else applyPreviewZoom(appState.previewZoom)
   // Device switches change whether the canvas is the panel surface, which
   // decides if the gesture hot zones can line up.
-  populateKeyInspector()
+  if (appState.archive) populateKeyInspector()
 }
 
 export function setGuidesVisible(enabled: boolean): void {

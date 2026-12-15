@@ -1,6 +1,5 @@
 import type { SkinArchive } from "../skin.ts"
 import { zipSync } from "fflate"
-import { withDirectoryEntries } from "../skin-zip.ts"
 // Reader for Sogou phone skins (`.ssf`). A phone skin is a plain ZIP (iOS and Android share it), or the
 // same files in Sogou's encrypted container (ssf-container.ts):
 //
@@ -16,10 +15,12 @@ import { withDirectoryEntries } from "../skin-zip.ts"
 // it is built into the Sogou app, so converters lay the skin onto a Baidu base layout instead.
 
 import { IniDocument } from "../ini.ts"
-import { MAX_FILES, MAX_UNPACKED_BYTES, parseZip, safePath, unpackArchiveSync, validateArchiveLimits } from "../skin-zip.ts"
+import { withDirectoryEntries, MAX_ARCHIVE_BYTES, MAX_FILES, MAX_UNPACKED_BYTES, parseZip, safePath, unpackArchiveSync, validateArchiveLimits } from "../skin-zip.ts"
+import { fileBytes, indexSkinFiles, type SkinFile } from "../skin-file-index.ts"
 import { normalizeArchive } from "../skin-zip-repair.ts"
 import { isSkinContainer, unpackSkinContainer } from "./ssf-container.ts"
 
+export { isSkinContainer }
 export type SsfTheme = "light" | "dark"
 /** Stretchable band of a Sogou image: pixel ranges `left..right` and `top..bottom`. */
 export type SsfStretch = [left: number, right: number, top: number, bottom: number]
@@ -203,12 +204,59 @@ export class SsfPackage {
 /** Sogou's `sound=` value has no extension; skins ship any of these next to the INI. */
 const SOUND_EXTENSIONS = ["wav", "ogg", "mp3", "aiff", "aif", "caf"]
 
+/** 按需读取的只读文件表：遍历键名与存在性检查不触发解压，仅在读取具体文件时才取字节。 */
+class LazyFileMap extends Map<string, Uint8Array> {
+  private readonly read: (path: string) => Uint8Array | undefined
+
+  constructor(paths: Iterable<string>, read: (path: string) => Uint8Array | undefined) {
+    super()
+    this.read = read
+    for (const path of paths) super.set(path, EMPTY_BYTES)
+  }
+
+  override get(key: string): Uint8Array | undefined {
+    if (!super.has(key)) return undefined
+    const cached = super.get(key)
+    if (cached !== EMPTY_BYTES) return cached
+    const bytes = this.read(key)
+    if (bytes !== undefined) super.set(key, bytes)
+    return bytes
+  }
+
+  override *[Symbol.iterator](): MapIterator<[string, Uint8Array]> {
+    for (const key of super.keys()) {
+      const bytes = this.get(key)
+      if (bytes !== undefined) yield [key, bytes]
+    }
+  }
+
+  override entries(): MapIterator<[string, Uint8Array]> {
+    return this[Symbol.iterator]()
+  }
+
+  override *values(): MapIterator<Uint8Array> {
+    for (const [, value] of this) yield value
+  }
+
+  override forEach(callbackfn: (value: Uint8Array, key: string, map: Map<string, Uint8Array>) => void, thisArg?: unknown): void {
+    for (const [key, value] of this) callbackfn.call(thisArg, value, key, this)
+  }
+}
+
+const EMPTY_BYTES = new Uint8Array(0)
+
+function lazyIndexedFiles(files: Map<string, SkinFile>): Map<string, Uint8Array> {
+  const normalized = new Map<string, SkinFile>()
+  for (const [name, entry] of files) {
+    if (!name.endsWith("/")) normalized.set(name.replace(/\\/g, "/"), entry)
+  }
+  return new LazyFileMap(normalized.keys(), (path) => fileBytes(normalized.get(path)))
+}
+
 /** The document's own files, not copies: derived images are cached by the arrays they come from. */
 export function documentPackage(archive: SkinArchive): SsfPackage {
-  return SsfPackage.fromFiles(new Map(archive.names().flatMap((path) => {
-    const bytes = path.endsWith("/") ? undefined : archive.getBytes(path)
-    return bytes ? [[path, bytes] as const] : []
-  })))
+  const paths = archive.names().filter((path) => !path.endsWith("/"))
+  return SsfPackage.fromFiles(new LazyFileMap(paths, (path) => archive.getBytes(path)))
 }
 
 /**
@@ -216,7 +264,22 @@ export function documentPackage(archive: SkinArchive): SsfPackage {
  * entries; an encrypted container is repacked as a ZIP, which Sogou reads too. PC skins are rejected.
  */
 export async function ssfDocumentBytes(bytes: Uint8Array): Promise<Uint8Array> {
-  const files = await unpackSsf(bytes)
-  SsfPackage.fromFiles(files)
-  return isSkinContainer(bytes) ? zipSync(Object.fromEntries(withDirectoryEntries(files)), { level: 6 }) : bytes
+  if (isSkinContainer(bytes)) {
+    const files = await unpackSkinContainer(bytes)
+    SsfPackage.fromFiles(files)
+    // 打开阶段只做格式验证和归档包装，采用无压缩打包避免主线程重压整包 PNG/WAV。
+    const entries = Object.fromEntries(withDirectoryEntries(files))
+    const stored = zipSync(entries, { level: 0 })
+    // 压缩容器解开后可能超过普通 ZIP 的输入上限，此时仍需压缩后交给归档读取器。
+    return stored.length <= MAX_ARCHIVE_BYTES ? stored : zipSync(entries, { level: 6 })
+  }
+  const normalized = normalizeArchive(bytes)
+  validateArchiveLimits(normalized)
+  const indexed = indexSkinFiles(normalized, normalized !== bytes)
+  if (indexed) {
+    SsfPackage.fromFiles(lazyIndexedFiles(indexed.files))
+    return bytes
+  }
+  SsfPackage.fromFiles(zipEntries(bytes))
+  return bytes
 }

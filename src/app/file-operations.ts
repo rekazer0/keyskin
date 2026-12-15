@@ -15,7 +15,6 @@ import { createIcon } from "../icons.ts"
 import { type TileRect } from "../tiles.ts"
 import { atlasCanvas, workspaceImageEmpty, workspaceImageError } from "./dom"
 import { ensureTileEditing } from "./tile-editing-entry"
-import { MAX_ARCHIVE_BYTES } from "../skin-zip.ts"
 
 export async function canvasToPngBytes(canvas: HTMLCanvasElement, errorMessage = "PNG 导出失败"): Promise<Uint8Array> {
   const blob = await new Promise<Blob>((resolve, reject) => {
@@ -241,26 +240,6 @@ export function showFileOperationResult(detail: string, outcome?: "download-requ
   fileOperationResult.hidden = false
   const filename = /^文件：([^\n]+)/.exec(detail)?.[1]
   if (filename) fileOperationDialog.dataset.resultFile = filename
-}
-
-export async function readBrowserSkinFile(file: File): Promise<Uint8Array> {
-  if (file.size > MAX_ARCHIVE_BYTES) throw new Error("皮肤文件超过 64 MB")
-  if (!showSkinLoadProgress(file.size)) return new Uint8Array(await file.arrayBuffer())
-  const output = new Uint8Array(file.size)
-  const reader = file.stream().getReader()
-  let offset = 0
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      output.set(value, offset)
-      offset += value.length
-      updateFileOperationProgress(2 + offset / file.size * 16, `正在读取皮肤文件… ${Math.round(offset / file.size * 100)}%`)
-    }
-  } finally {
-    reader.releaseLock()
-  }
-  return output
 }
 
 export async function readNativeSkinFile(path: string): Promise<Uint8Array> {

@@ -16,13 +16,25 @@ export default defineConfig({
     rollupOptions: {
       input: ["index.html", "picker.html"],
       output: {
-        manualChunks: {
-          // 核心编辑器
-          editor: ["@codemirror/commands", "@codemirror/lang-json", "@codemirror/language", "@codemirror/state", "@codemirror/view"],
-          // AI 功能
-          ai: ["@earendil-works/pi-agent-core", "@earendil-works/pi-ai"],
-          // 音频处理
-          audio: ["@wasm-audio-decoders/ogg-vorbis"],
+        manualChunks(id) {
+          const normalized = id.replaceAll("\\", "/")
+          if (normalized.includes("vite/preload-helper")) return "app-shared"
+          if (normalized.includes("/node_modules/@codemirror/")) return "editor"
+          if (normalized.includes("/node_modules/@earendil-works/pi-")) return "ai"
+          if (normalized.includes("/node_modules/@wasm-audio-decoders/ogg-vorbis/")) return "audio"
+          if (normalized.includes("/node_modules/fflate/")) return "skin-core"
+          const src = normalized.split("/src/")[1]
+          if (!src) return
+          if (src === "keyboard.ts") return "app-shared"
+          if ([
+            "preview-items.ts", "ini.ts", "style-animation-fields.ts",
+            "tiles.ts", "candidate-style.ts", "wheel-zoom.ts",
+          ].includes(src)) return "preview-shared"
+          if ([
+            "skin.ts", "skin-zip.ts", "skin-zip-repair.ts", "skin-text.ts", "skin-file-index.ts",
+            "zip-write.ts", "bytes.ts", "export.ts", "sound-paths.ts", "devices.ts",
+            "preview-hints.ts", "json-value.ts", "png-size.ts",
+          ].includes(src)) return "skin-core"
         },
       },
     },

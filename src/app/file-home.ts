@@ -1,4 +1,4 @@
-import { loadBuiltInProjectTemplate } from "../operations"
+import { builtInProjectTemplateExtension, loadBuiltInProjectTemplate } from "../operations"
 import { loadModelPreferences } from "./ai-workspace"
 import { readAppearance } from "./appearance"
 import { $, newButton, openButton, browserOpen, workspaceNavigation, settingsEntryButtons, settingsWorkspace, appViewport } from "./dom"
@@ -7,9 +7,10 @@ import { wireNewProjectChooser } from "./project-entry"
 import { ask } from "./ask"
 import { hydrateIcons } from "../icons"
 import { hydrateShortcuts } from "../dom-element"
-import { loadEditor, editorReady } from "./editor-loader"
+import { loadEditor, editorReady, preloadEditor, preloadFormatForPath } from "./editor-loader"
 import { syncDesktopCurrentCard, syncMobileHome, wireMobileHome } from "./mobile-home"
 import { refreshRecentFiles, renderRecentFiles, wireRecentPage } from "./recent-files"
+import { readBrowserSkinFile } from "./browser-skin"
 import { isSupportedSkinPath } from "./skin-path"
 import { wireAppTheme } from "./app-theme"
 import { bindNavigationKeys, bindPageReorder } from "./navigation-keys"
@@ -77,6 +78,7 @@ export function wireFileHome(): void {
     }
   }
   wireNewProjectChooser((id, name) => void run(async () => {
+    preloadFormatForPath(builtInProjectTemplateExtension(id))
     const [editor, bytes] = await Promise.all([loadEditor(), editorReady ? undefined : loadBuiltInProjectTemplate(id)])
     await editor.createProject(id, bytes, name)
   }))
@@ -92,14 +94,26 @@ export function wireFileHome(): void {
       const path = await picker.chooseSkinPath()
       if (typeof path === "string") await run(async () => (await loadEditor()).openNativePath(path))
     }).catch(reportError)
-    else browserOpen.click()
+    else {
+      preloadEditor()
+      browserOpen.click()
+    }
   })
+  const openPickedFile = async (file: File) => {
+    if (!editorReady && isSupportedSkinPath(file.name)) {
+      preloadFormatForPath(file.name)
+      const [editor, bytes] = await Promise.all([loadEditor(), readBrowserSkinFile(file)])
+      await editor.openBrowserFile(file, bytes)
+      return
+    }
+    await (await loadEditor()).openBrowserFile(file)
+  }
   if (isAndroidWeb()) browserOpen.accept = "application/*"
   else if (iosWeb) browserOpen.removeAttribute("accept")
   browserOpen.addEventListener("change", () => {
     const file = browserOpen.files?.[0]
     browserOpen.value = ""
-    if (file) void run(async () => (await loadEditor()).openBrowserFile(file))
+    if (file) void run(() => openPickedFile(file))
   })
 
   let settingsPage: Promise<(button: HTMLButtonElement) => void> | undefined
@@ -127,7 +141,7 @@ export function wireFileHome(): void {
     const file = Array.from(event.dataTransfer?.files ?? []).find(file => isSupportedSkinPath(file.name))
     if (!file) return
     event.preventDefault()
-    void run(async () => (await loadEditor()).openBrowserFile(file))
+    void run(() => openPickedFile(file))
   }
   document.addEventListener("dragover", dragOver)
   document.addEventListener("drop", drop)

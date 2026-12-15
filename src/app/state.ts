@@ -51,6 +51,7 @@ export const appState = {
   recentStyles: new WeakMap<SkinArchive, Map<string, string[]>>(),
   bdaBase: undefined as SkinArchive | undefined,
   sogouTemplate: undefined as SkinArchive | undefined,
+  sogouTemplateLoading: undefined as Promise<SkinArchive> | undefined,
   bdaTemplate: undefined as SkinArchive | undefined,
   /** Sogou's official skeleton for the open SSF document's resolution and looks; never part of the document. */
   ssfSkeleton: undefined as { archive: SkinArchive; key: string; boards: SkinArchive } | undefined,

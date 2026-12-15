@@ -302,7 +302,7 @@ export class SkinArchive {
     const sourceBytes = normalizeArchive(bytes)
     validateArchiveLimits(sourceBytes)
 
-    const indexed = indexSkinFiles(sourceBytes)
+    const indexed = indexSkinFiles(sourceBytes, sourceBytes !== bytes)
     if (indexed) {
       const archive = new SkinArchive(indexed.files, indexed.bytes, formatHint, indexed.zip)
       onProgress?.(1)

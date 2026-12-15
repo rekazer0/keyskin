@@ -8,7 +8,8 @@ import { bakeExportedFonts } from "./font-bake-export"
 import { completeBdsPackage } from "../bds-package"
 import { composeAtlasPng } from "../png-codec"
 import { convertLegacyToBda, convertSsfDocument, exportSsf } from "../ssf/ssf-convert"
-import { ssfTemplates, loadSogouTemplate } from "./ssf-preview"
+import { ssfTemplates } from "./ssf-preview"
+import { loadSogouTemplate } from "./sogou-template"
 import { exportTargetLabel } from "./archive-io"
 
 /**

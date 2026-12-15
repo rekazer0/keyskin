@@ -15,7 +15,7 @@ import { ssfPackage, ssfTheme } from "./ssf-documents"
 import { appState } from "./state"
 import { setCandidateScenes, type CandidateText } from "./candidate-scenes"
 
-export { loadSogouTemplate, rebuildSsfPreview, switchSsfPreviewLayout } from "./ssf-preview"
+export { rebuildSsfPreview, switchSsfPreviewLayout } from "./ssf-preview"
 
 export function ssfCandidateLook(archive: SkinArchive, width: number): SsfLook {
   return new SsfLook(ssfDocumentPackage(archive), ssfTheme(), [], width)
