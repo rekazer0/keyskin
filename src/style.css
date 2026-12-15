@@ -2536,9 +2536,15 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
 .mobile-back,
 .mobile-more,
 .mobile-route-copy small:empty { display: none; }
+.mobile-route-copy strong[role="button"] { line-height: var(--mobile-control-height); cursor: text; }
+.mobile-route-copy .ui-input { height: var(--mobile-control-height); background: var(--content); }
+#mobile-share-name[hidden] { display: none; }
+#mobile-share-name { flex: none; height: var(--mobile-control-height); background: var(--panel); font-weight: var(--font-weight-medium); }
 
 /* 手机横竖屏共用的页头与画布工具行。 */
 @media (max-width: 760px) and (orientation: portrait), (max-width: 950px) and (max-height: 600px) and (orientation: landscape) {
+  :root[data-keyboard-open="true"] #share-dialog { top: auto; bottom: calc(100% - var(--keyboard-viewport-height)); max-height: var(--keyboard-viewport-height); margin-block: 0; }
+  :root[data-keyboard-open="true"] #share-dialog .ui-share-content { max-height: var(--keyboard-viewport-height); }
   .mobile-brand { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
   .mobile-brand-mark { flex: none; width: var(--control-height-md); height: var(--control-height-md); border-radius: var(--radius-md); }
   .mobile-brand h1 { margin: 0; color: var(--text); font-size: var(--font-size-title); font-weight: var(--font-weight-semibold); line-height: 1.25; }

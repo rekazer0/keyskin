@@ -195,6 +195,19 @@ function palmOverviewEntries(): NavEntry[] {
   ]
 }
 
+function setSkinCardName(button: HTMLElement): void {
+  const name = appState.archive?.infoField("Name") || "未命名皮肤"
+  button.querySelector(".nav-label")!.textContent = name
+  button.title = `皮肤信息 · ${name}`
+}
+
+export function syncFileTreeName(): void {
+  const root = files.querySelector(".source-root-row .nav-label")
+  if (root) root.textContent = documentName.textContent
+  const card = files.querySelector<HTMLElement>(".skin-card-info")
+  if (card) setSkinCardName(card)
+}
+
 export function renderFiles(): void {
   // 重建文件树前记住展开的文件夹，上传、删除、撤销后树不会整体收起。
   const openFolders = Array.from(files.querySelectorAll<HTMLDetailsElement>("details.raw-folder[open]"))
@@ -417,9 +430,8 @@ export function renderFiles(): void {
       observeSkinPreview(button, entry.path)
       continue
     }
-    const name = appState.archive.infoField("Name") || "未命名皮肤"
     button.classList.add("skin-card-info")
-    button.querySelector(".nav-label")!.textContent = name
+    setSkinCardName(button)
     button.querySelector(".nav-meta")!.textContent = "皮肤信息"
     const format = document.createElement("span")
     format.className = "ui-badge"
@@ -427,7 +439,6 @@ export function renderFiles(): void {
     format.textContent = appState.archive.format.toUpperCase()
     button.querySelector(".nav-meta")!.append(format)
     button.append(symbolSpan("chevron-right"))
-    button.title = `皮肤信息 · ${name}`
   }
   if (skinCard.childElementCount && !skinCard.querySelector(".skin-card-preview")) {
     addSkinPreviewUpload(skinCard, demoPath)

@@ -22,7 +22,8 @@ import { decorateStyleReferenceInput } from "../style-references"
 import { bindAnimationInspectorShell } from "../animation-shell"
 import { bindFieldServices } from "../property-rows"
 import { pickAnimationKeys } from "../animation-entry"
-import { populateKeyInspector, renameDocumentTitle } from "../key-inspector"
+import { populateKeyInspector } from "../key-inspector"
+import { bindDocumentTitle } from "../document-name"
 import { syncKeyGeometryLayout } from "../key-geometry"
 import { initDisclosureReveal, initSegmentSlide } from "../../motion"
 import { exitMobileInspectorFullscreen, wireMobileInspector } from "../mobile-inspector"
@@ -534,14 +535,5 @@ export function wireCanvasAndInspector(): void {
     source.commit()
   })
   for (const input of [...keyboardFields, ...toolbarFields, ...keyFields]) decorateStyleReferenceInput(input)
-  documentName.parentElement?.addEventListener("click", (event) => {
-    if ((event.target as HTMLElement).id === "document-name") renameDocumentTitle()
-  })
-  documentName.parentElement?.addEventListener("keydown", (event) => {
-    if ((event.target as HTMLElement).id !== "document-name") return
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault()
-      renameDocumentTitle()
-    }
-  })
+  bindDocumentTitle(documentName)
 }

@@ -7,6 +7,7 @@ import { setMobilePane, selectChoice } from "./mobile-layout"
 import { exitMobileInspectorFullscreen } from "./mobile-inspector"
 import { selectFile } from "./navigation"
 import { setSidebarView } from "./source-files"
+import { bindDocumentTitle } from "./document-name"
 import { stripSkinExtension } from "./skin-path"
 import { appState } from "./state"
 import { openResources, showResourceList } from "./resource-entry"
@@ -267,6 +268,7 @@ export function wireMobileStudio(): void {
   skinState.addEventListener("keydown", event => {
     if (event.key === "Enter" || event.key === " " || event.key === "ArrowDown" || event.key === "ArrowUp") openStatePicker(event)
   })
+  bindDocumentTitle(mobileRouteTitle)
   mobileBack.addEventListener("click", back)
   $("#mobile-resource-back").addEventListener("click", back)
 
@@ -387,6 +389,15 @@ export function wireMobileStudio(): void {
     }
     if (page === "source") syncSourceFiles()
     const editing = page === "edit"
+    if (editing) {
+      mobileRouteTitle.setAttribute("role", "button")
+      mobileRouteTitle.tabIndex = 0
+      mobileRouteTitle.title = documentName.title
+    } else {
+      mobileRouteTitle.removeAttribute("role")
+      mobileRouteTitle.removeAttribute("tabindex")
+      mobileRouteTitle.removeAttribute("title")
+    }
     mobileBack.hidden = page === "home" || page === "settings" || page === "resources"
     const backToEdit = !list && (dockedAi || dockedSource && !inspectorSourceToggle.hidden)
     mobileBack.setAttribute("aria-label", editing && !backToEdit ? "返回首页" : "返回编辑")

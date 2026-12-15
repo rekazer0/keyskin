@@ -83,6 +83,8 @@ export type BrowserSaveFileHandle = {
 export interface RecentFile {
   path: string
   name: string
+  // 模板卡片默认显示模板名，只有用户命名后才用它恢复文档标题。
+  projectName?: string
   at: number
   // 这份皮肤对应的源码目录；源码存储开启时从这里打开，而不是重新解析原包。
   source?: string

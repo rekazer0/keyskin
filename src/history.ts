@@ -1,7 +1,7 @@
 export type Change =
   | { kind: "text"; path: string; before: string; after: string }
   | { kind: "bytes"; path: string; before?: Uint8Array; after?: Uint8Array }
-  | { kind: "batch"; changes: Change[] }
+  | { kind: "batch"; changes: Change[]; title?: { before: string; after: string } }
 
 // 每步保存整份文件的前后内容，不设上限会让内存随编辑次数线性增长。
 const HISTORY_LIMIT = 200

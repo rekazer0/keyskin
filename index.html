@@ -128,7 +128,7 @@
         <div class="ui-dialog-body" data-layout="stack">
           <div class="ui-share-document">
             <span class="ui-share-document-icon" data-icon="keyboard" data-icon-size="20" aria-hidden="true"></span>
-            <div class="ui-list-item-text"><strong id="share-document-name"></strong><small id="share-document-status"></small></div>
+            <div class="ui-list-item-text"><strong id="share-document-name"></strong><input id="mobile-share-name" class="ui-input" type="text" aria-label="皮肤名称" placeholder="皮肤名称" enterkeyhint="done" autocomplete="off" hidden><small id="share-document-status"></small></div>
             <span id="share-document-format" class="ui-badge" data-variant="pill"></span>
           </div>
           <div id="share-operation"></div>
@@ -1207,6 +1207,7 @@
           <label class="project-template-option"><input type="radio" name="project-template" value="strawberry-puff-dream" /><span><strong>草莓奶芙 · 梦境甜星</strong><small>物哀文本 · 少女心动效</small></span></label>
         </fieldset>
         <div class="mobile-new-project-meta">
+          <label class="ui-field"><span>皮肤名称</span><input id="mobile-new-name" class="ui-input" type="text" placeholder="未命名" enterkeyhint="done" autocomplete="off"></label>
           <div class="ui-field"><span>已选格式</span><output id="mobile-new-format">选择模板后确定</output></div>
         </div>
         <footer class="ui-dialog-footer mobile-new-project-footer">

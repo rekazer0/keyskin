@@ -1,9 +1,11 @@
-import { exportTargets, isAndroidTauri } from "./canvas-interaction"
-import { $, mobileShareButton, systemShareButton, shareDialog, mobileExportFormats, documentName, adbShareButton, saveButton, fileOperationDialog, fileOperationClose, shareTitle, shareDocumentName, shareDocumentFormat, shareAdbAction, shareExport, shareExportPsd, shareDesignHint, shareExportName, shareResourceCheck } from "./dom"
+import { normalizedSkinName, renameDocument } from "./document-name"
+import { stripSkinExtension } from "./skin-path"
+import { exportTargets, isAndroidTauri, mobileLayoutQuery } from "./canvas-interaction"
+import { $, mobileShareButton, systemShareButton, shareDialog, mobileExportFormats, documentName, adbShareButton, saveButton, fileOperationDialog, fileOperationClose, shareTitle, shareDocumentName, mobileShareName, shareDocumentFormat, shareAdbAction, shareExport, shareExportPsd, shareDesignHint, shareExportName, shareResourceCheck } from "./dom"
 import { currentExportFormat, saveArchive } from "./archive-io"
 import { showError, runFileOperation } from "./file-operations"
 import { shareArchiveToMobile } from "./system-share"
-import { type ExportFormat, exportName } from "../export.ts"
+import { type ExportFormat, exportName, skinFileName } from "../export.ts"
 import type { BdaPlatform } from "../bda-platform.ts"
 import { skinPlatform } from "./document-context"
 import { appState } from "./state"
@@ -144,6 +146,34 @@ function wireMobileExport(): void {
   let bdaChoice = ""
   const currentChoice = () => currentExportFormat() === "bda" ? bdaChoice : currentExportFormat()
   const selected = () => mobileExportFormats.find(input => input.checked)
+  const syncName = () => {
+    shareDocumentName.hidden = mobileLayoutQuery.matches
+    mobileShareName.hidden = !mobileLayoutQuery.matches
+    mobileShareName.value = stripSkinExtension(documentName.textContent ?? "")
+  }
+  mobileLayoutQuery.addEventListener("change", syncName)
+  mobileShareName.addEventListener("keydown", event => {
+    if (event.isComposing || event.key !== "Enter" && event.key !== "Escape") return
+    event.preventDefault()
+    if (event.key === "Escape") syncName()
+    mobileShareName.blur()
+  })
+  mobileShareName.addEventListener("blur", () => {
+    if (mobileShareName.value !== stripSkinExtension(documentName.textContent ?? "")) renameDocument(mobileShareName.value)
+    syncName()
+    syncExportName()
+  })
+  // iOS 上轻点操作按钮不一定会先让输入框失焦。
+  shareDialog.addEventListener("click", event => {
+    if ((event.target as Element).closest("button")) mobileShareName.blur()
+  }, true)
+  const syncExportName = () => {
+    const format = selected()?.dataset.exportFormat as ExportFormat | undefined
+    const name = mobileShareName.hidden ? "" : normalizedSkinName(mobileShareName.value)
+    shareExportName.textContent = !format || exportDetails.hidden ? ""
+      : name ? skinFileName(name, format) : exportName(documentName.textContent ?? "皮肤", format)
+  }
+  mobileShareName.addEventListener("input", syncExportName)
   const syncSelection = () => {
     const input = selected()
     for (const choice of mobileExportFormats) choice.closest("label")!.toggleAttribute("data-checked", choice === input)
@@ -155,7 +185,7 @@ function wireMobileExport(): void {
     systemShareButton.disabled = saveButton.disabled || !!input?.disabled
     if (exporting) submit.dataset.variant = "primary"
     else delete submit.dataset.variant
-    shareExportName.textContent = exporting ? exportName(documentName.textContent ?? "皮肤", input.dataset.exportFormat as ExportFormat) : ""
+    syncExportName()
   }
   const sync = () => {
     for (const button of shareDialog.querySelectorAll<HTMLButtonElement>(".ui-share-content > .ui-dialog-header button")) button.disabled = appState.fileOperationRunning
@@ -167,6 +197,7 @@ function wireMobileExport(): void {
     for (const input of exportTargets) input.closest("label")!.setAttribute("aria-disabled", String(input.disabled))
     shareAdbAction.hidden = adbShareButton.hidden
     shareDocumentName.textContent = documentName.textContent
+    if (document.activeElement !== mobileShareName) syncName()
     shareDocumentFormat.textContent = appState.archive?.format.toUpperCase() ?? ""
     syncSelection()
   }

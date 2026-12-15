@@ -413,8 +413,16 @@ export class SkinArchive {
     return raw === undefined ? undefined : fileBytes(this.files.get(raw))
   }
 
-  /** A field the skin declares about itself: Info.txt `Name` / `Author`, or phoneTheme.ini `skin_name` / `skin_author` for Sogou. */
+  /** Read the declared name or author from the package metadata. */
   infoField(field: "Name" | "Author"): string | undefined {
+    if (this.format === "sxi") {
+      try {
+        const value = JSON.parse(this.getText(SXI_SKIN_PATH)).info?.[field.toLowerCase()]
+        return typeof value === "string" ? value.trim() || undefined : undefined
+      } catch {
+        return undefined
+      }
+    }
     const [paths, section, key] = this.format === "ssf"
       ? [["phoneTheme.ini"], "General", `skin_${field.toLowerCase()}`]
       : [["Info.txt", "light/skin/Info.txt", "dark/skin/Info.txt"], "", field]

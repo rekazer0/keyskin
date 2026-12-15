@@ -276,7 +276,8 @@ export async function loadSourceWorkspace(path: string, skinPath = "", template?
   if (!sourceFiles.length) throw new Error("源码文件夹为空")
   const sourceArchive = await sourceArchiveFromFiles(sourceFiles, exportFormatFromPath(skinPath || name))
   const connected = !template || sourceDirectoryEnabledBySettings()
-  await loadArchive(sourceArchive, skinPath, Boolean(template), connected ? path : "", skinPath || template ? "" : name, sourcePrefix)
+  const displayName = template?.projectName ? skinFileName(template.projectName, sourceArchive.format) : skinPath || template ? "" : name
+  await loadArchive(sourceArchive, skinPath, Boolean(template), connected ? path : "", displayName, sourcePrefix)
   if (template) {
     appState.currentTemplatePath = template.path
     recordRecentFile(template.path, template.name, path)

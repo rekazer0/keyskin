@@ -11,7 +11,7 @@ export const newButton = $("#new") as HTMLButtonElement
 export const newProjectDialog = $("#new-project-dialog") as HTMLDialogElement
 
 export const newProjectForm = $("#new-project-form") as HTMLFormElement
-
+export const mobileNewName = $<HTMLInputElement>("#mobile-new-name")
 
 export const openButton = $("#open") as HTMLButtonElement
 
@@ -155,6 +155,7 @@ export const mobileExportOpen = $("#mobile-export-open") as HTMLButtonElement
 export const shareDialog = $("#share-dialog") as HTMLDialogElement
 export const shareTitle = $("#share-title")
 export const shareDocumentName = $("#share-document-name")
+export const mobileShareName = $<HTMLInputElement>("#mobile-share-name")
 export const shareDocumentStatus = $("#share-document-status")
 export const shareDocumentFormat = $("#share-document-format")
 export const shareAdbAction = $("#share-adb-action")

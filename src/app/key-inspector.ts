@@ -496,65 +496,6 @@ export function updateSkinInfo(field: HTMLInputElement): void {
   updateDirty()
 }
 
-export function renameDocumentTitle(): void {
-  const currentNode = $("#document-name")
-  const currentArchive = appState.archive
-  if (!currentArchive || currentNode.parentElement?.querySelector("input")) return
-  const current = currentNode.textContent?.trim() ?? ""
-  if (!current || current === "未打开皮肤") return
-  const input = document.createElement("input")
-  input.type = "text"
-  input.value = current
-  input.setAttribute("aria-label", "皮肤名称")
-  // 复用原标题节点：替换节点会让全局 documentName 指向脱离 DOM 的旧节点，导致只能改名一次
-  currentNode.hidden = true
-  currentNode.after(input)
-  input.select()
-  input.focus()
-
-  let finished = false
-  const finish = (save: boolean): void => {
-    if (finished) return
-    finished = true
-    const next = save ? input.value.trim() : current
-    currentNode.textContent = next || current
-    currentNode.hidden = false
-    input.remove()
-    if (!save || !next || next === current) return
-    // Keep the archive's skin metadata in sync with the title when available.
-    const infoPath = currentArchive.names().includes(`${theme.value}/skin/Info.txt`)
-      ? `${theme.value}/skin/Info.txt`
-      : currentArchive.names().includes("Info.txt") ? "Info.txt" : undefined
-    if (infoPath && currentArchive.isText(infoPath)) {
-      const info = infoPath === appState.selectedPath && appState.selectedDocument
-        ? appState.selectedDocument
-        : IniDocument.parse(currentArchive.getText(infoPath))
-      const before = info.toString()
-      info.set("", "Name", next)
-      const after = info.toString()
-      if (before !== after) {
-        commitText(infoPath, before, after)
-        if (infoPath === appState.selectedPath) {
-          appState.selectedDocument = info
-          setSourceValue(after)
-          populateKeyInspector()
-        }
-      }
-    }
-    updateDirty()
-  }
-  input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault()
-      finish(true)
-    } else if (event.key === "Escape") {
-      event.preventDefault()
-      finish(false)
-    }
-  })
-  input.addEventListener("blur", () => finish(true), { once: true })
-}
-
 export function updateKeyboard(field: HTMLInputElement): void {
   if (!appState.archive) return
   const context = keyboardContext()

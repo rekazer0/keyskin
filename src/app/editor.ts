@@ -42,8 +42,8 @@ export function startEditor(): void {
   mobileLayoutQuery.addEventListener("change", syncViewportFeatures)
 }
 
-export function createProject(templateID: string, bytes?: Uint8Array): Promise<void> {
-  return runFileOperation("新建皮肤", () => newDocument(templateID, undefined, bytes))
+export function createProject(templateID: string, bytes?: Uint8Array, name?: string): Promise<void> {
+  return runFileOperation("新建皮肤", () => newDocument(templateID, undefined, bytes, name))
 }
 
 export function openBrowserFile(file: File): Promise<void> {

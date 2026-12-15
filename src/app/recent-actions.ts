@@ -30,7 +30,7 @@ export function openRecentFile(item: RecentFile): void {
     return
   }
   void runFileOperation("打开", async () => {
-    if (template !== undefined && !item.source) return newDocument(template, item.path)
+    if (template !== undefined && !item.source) return newDocument(template, item.path, undefined, item.projectName)
     if (!(await prepareDocumentReplacement("open"))) return false
     return template !== undefined && item.source ? loadSourceWorkspace(item.source, "", item) : loadNativePath(item.path)
   })

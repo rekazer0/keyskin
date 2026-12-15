@@ -45,6 +45,7 @@ function readRecentFiles(): RecentFile[] {
         && typeof item.path === "string"
         && typeof item.name === "string"
         && typeof item.at === "number"
+        && (item.projectName === undefined || typeof item.projectName === "string")
         && (item.source === undefined || typeof item.source === "string"),
     )
   } catch {
@@ -60,18 +61,22 @@ export function recentTemplateForSource(source: string): RecentFile | undefined 
   return readRecentFiles().find(item => item.source === source && recentTemplateId(item.path) !== undefined)
 }
 
-export function recordRecentTemplate(id: string, name: string, withSource: boolean, replacedPath = templatePrefix + id): string {
+export function recordRecentTemplate(id: string, name: string, withSource: boolean, replacedPath = templatePrefix + id, projectName?: string): string {
   const base = templatePrefix + id
   const path = withSource ? `${base}:${crypto.randomUUID()}` : base
-  recordRecentFile(path, name, "", replacedPath)
+  recordRecentFile(path, name, "", replacedPath, projectName)
   return path
 }
 
-export function recordRecentFile(path: string, name: string, source = "", replacedPath = ""): void {
+export function recordRecentFile(path: string, name: string, source = "", replacedPath = "", projectName?: string): void {
   if (!path) return
-  const next = [{ path, name, at: Date.now(), source: source || recentSourceForPath(path) }, ...readRecentFiles().filter(
-    (item) => item.path !== path && item.path !== replacedPath,
-  )]
+  const records = readRecentFiles()
+  if (!replacedPath && recentTemplateId(path)) projectName ??= records.find(item => item.path === path)?.projectName
+  const current = {
+    path, name: projectName || name, projectName: projectName || undefined,
+    at: Date.now(), source: source || recentSourceForPath(path),
+  }
+  const next = [current, ...records.filter(item => item.path !== path && item.path !== replacedPath)]
   const limit = fileRetentionLimit()
   localStorage.setItem(recentFilesKey, JSON.stringify(limit ? next.slice(0, limit) : next))
   appState.recentPage = 0
@@ -582,9 +587,8 @@ export function wireRecentPage(): void {
   }
   previous.addEventListener("click", () => turnPage(-1, previous, next))
   next.addEventListener("click", () => turnPage(1, next, previous))
-  mobilePortraitQuery.addEventListener("change", renderRecentFiles)
-  new ResizeObserver(([entry]) => {
-    if (mobilePortraitQuery.matches || !entry?.contentRect.width) return
+  const desktopGridSize = new ResizeObserver(([entry]) => {
+    if (!entry?.contentRect.width) return
     const columns = getComputedStyle(grid).gridTemplateColumns.split(" ").length
     const size = columns * desktopRecentRows
     if (size === appState.recentPageSize) return
@@ -612,7 +616,17 @@ export function wireRecentPage(): void {
       fallback?.focus({ preventScroll: true })
     }
     observeRecentPreviews()
-  }).observe(grid)
+  })
+  // 手机卡片按内容调整行高，避免同时监听父网格引起 ResizeObserver 循环。
+  const syncGridObserver = () => {
+    if (mobilePortraitQuery.matches) desktopGridSize.disconnect()
+    else desktopGridSize.observe(grid)
+  }
+  syncGridObserver()
+  mobilePortraitQuery.addEventListener("change", () => {
+    syncGridObserver()
+    renderRecentFiles()
+  })
 }
 
 export function renderRecentFiles(): void {

@@ -21,9 +21,12 @@ export function exportName(name: string, format: ExportFormat | "psd"): string {
 }
 
 /** A skin's declared name as a file name: characters file systems reject become "_". */
+export function safeSkinName(name: string | undefined): string {
+  return (name ?? "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim()
+}
+
 export function skinFileName(name: string | undefined, format: ExportFormat): string {
-  const safe = (name ?? "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim()
-  return `${safe || "未命名皮肤"}.${format}`
+  return `${safeSkinName(name) || "未命名皮肤"}.${format}`
 }
 
 /** Where a per-item warning occurred: a layout section (`light/skin/port/py_9.ini [KEY5]`) or a numbered animation or style. */

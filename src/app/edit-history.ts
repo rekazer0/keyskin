@@ -2,6 +2,8 @@ import { isSoundPath } from "../sound-paths"
 import { canvasWrap, mode, theme, resourceSearch, dirty, undoButton, redoButton, sourceName, documentName, shareDocumentStatus } from "./dom"
 import { appState } from "./state"
 import { ask } from "./ask"
+import { recordRecentFile } from "./recent-files"
+import { stripSkinExtension } from "./skin-path"
 import { flushNumberInputWheel, numberInputGesture } from "../number-input-wheel.ts"
 import { flushSourceAutosave, scheduleSourceAutosave } from "./source-workspace-entry"
 import { showError } from "./file-operations"
@@ -115,8 +117,17 @@ export function commitBytes(path: string, before: Uint8Array | undefined, after:
   updateHistoryButtons()
 }
 
-export function commitBatch(changes: Change[]): void {
-  if (!appState.archive || !changes.length) return
+function setDocumentTitle(title: string): void {
+  documentName.textContent = title
+  if (appState.currentTemplatePath) {
+    const name = stripSkinExtension(title)
+    recordRecentFile(appState.currentTemplatePath, name, appState.sourceWorkspacePath, "", name)
+  }
+}
+
+export function commitBatch(changes: Change[], nextTitle?: string): void {
+  const title = nextTitle ? { before: documentName.textContent ?? "", after: nextTitle } : undefined
+  if (!appState.archive || !changes.length && !title) return
   for (const change of changes) {
     if (change.kind === "text") appState.archive.setText(change.path, change.after)
     else if (change.kind === "bytes") {
@@ -124,7 +135,8 @@ export function commitBatch(changes: Change[]): void {
       else appState.archive.delete(change.path)
     }
   }
-  recordChange(appState.undoStack, { kind: "batch", changes }, numberInputGesture())
+  if (title) setDocumentTitle(title.after)
+  recordChange(appState.undoStack, { kind: "batch", changes, title }, title ? undefined : numberInputGesture())
   appState.redoStack = []
   scheduleSourceAutosave(changes.flatMap((change) => change.kind === "batch" ? [] : [change.path]))
   updateHistoryButtons()
@@ -275,6 +287,7 @@ export function applyChangeSnapshot(change: Change, side: "before" | "after"): v
   if (change.kind === "text") return applyTextSnapshot(change.path, change[side])
   if (change.kind === "bytes") return applyBytesSnapshot(change.path, change[side])
   // A batch (panel copy, iOS 26 adaptation…) writes every file first and redraws once, not once per file.
+  if (change.title) setDocumentTitle(change.title[side])
   const leaves = historyLeaves(change)
   for (const leaf of side === "before" ? [...leaves].reverse() : leaves) {
     if (leaf.kind === "text") applyTextSnapshot(leaf.path, leaf[side], false)

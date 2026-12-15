@@ -71,10 +71,9 @@ export function wireFileHome(): void {
       welcome.removeAttribute("aria-busy")
     }
   }
-  wireNewProjectChooser(id => void run(async () => {
-    if (editorReady) return (await loadEditor()).createProject(id)
-    const [editor, bytes] = await Promise.all([loadEditor(), loadBuiltInProjectTemplate(id)])
-    await editor.createProject(id, bytes)
+  wireNewProjectChooser((id, name) => void run(async () => {
+    const [editor, bytes] = await Promise.all([loadEditor(), editorReady ? undefined : loadBuiltInProjectTemplate(id)])
+    await editor.createProject(id, bytes, name)
   }))
   for (const button of welcome.querySelectorAll<HTMLElement>("#mobile-welcome-new, #mobile-welcome-example")) {
     button.addEventListener("click", () => newButton.click())

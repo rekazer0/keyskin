@@ -54,6 +54,13 @@
 #new-project-dialog .project-template-card small { color: var(--secondary); white-space: normal; overflow-wrap: anywhere; }
 
 .mobile-new-project-meta, .mobile-new-project-footer { display: none; }
+.mobile-new-project-meta .ui-field { display: flex; align-items: center; justify-content: space-between; min-height: var(--control-height-md); gap: var(--space-sm); }
+.mobile-new-project-meta .ui-field > span { flex: none; color: var(--tertiary); font-size: var(--font-size-xs); }
+.mobile-new-project-meta .ui-input { height: var(--mobile-control-height); background: var(--content); }
+@media (max-width: 950px) and (max-height: 600px) and (orientation: landscape) {
+  .mobile-new-project-meta { display: block; grid-row: 2; }
+  .mobile-new-project-meta > div { display: none; }
+}
 @media (max-width: 760px) and (orientation: portrait) {
   #new-project-dialog {
     --_dialog-travel: translateY(var(--space-2xl));
@@ -62,6 +69,7 @@
     padding: 0;
     background: var(--panel);
   }
+  :root[data-keyboard-open="true"] #new-project-dialog { bottom: calc(100% - var(--keyboard-viewport-height)); }
   #new-project-dialog > .project-chooser { height: auto; max-height: calc(var(--viewport-height) * 0.88); grid-template-rows: auto minmax(0, 1fr) auto auto; }
   #new-project-dialog .ui-dialog-header {
     min-height: var(--mobile-header-height);
@@ -103,8 +111,6 @@
     color: var(--tertiary);
   }
   .mobile-new-project-meta { display: grid; padding: var(--space-xs) var(--mobile-page-right) 0 var(--mobile-page-left); border-top: 1px solid var(--line-soft); background: var(--panel); }
-  .mobile-new-project-meta .ui-field { display: flex; align-items: center; justify-content: space-between; min-height: var(--control-height-md); gap: var(--space-sm); }
-  .mobile-new-project-meta .ui-field > span { color: var(--tertiary); font-size: var(--font-size-xs); }
   .mobile-new-project-meta .ui-field > output { padding: 0; border-radius: 0; background: transparent; color: var(--accent); font-family: var(--font-mono); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); }
   .mobile-new-project-footer {
     display: flex;
