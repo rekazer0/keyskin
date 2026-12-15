@@ -27,8 +27,6 @@ import { stateStyleValue, stateTipSection } from "../panel-tools.ts"
 import { createIcon } from "../icons"
 import { pngImage } from "./file-operations"
 
-export const scrollbarIdleTimers = new WeakMap<HTMLElement, number>()
-
 export const exportTargets = Array.from(
   document.querySelectorAll<HTMLInputElement>("[data-export-format]"),
 )

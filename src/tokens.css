@@ -122,6 +122,7 @@
   --duration-fast: 120ms;   /* hover、按下、颜色变化 */
   --motion-repeat: infinite; /* 减少动态效果时不启动循环 */
   --canvas-layer-highlight-duration: 1000ms;
+  --scrollbar-idle-delay: 1000ms;
   --canvas-layer-muted-opacity: 0.6;
   --canvas-layer-dialog-width: 840px;
   --canvas-layer-card-width: 100px;
@@ -170,10 +171,8 @@
   --text: #121419;
   --secondary: #5b616e;
   --tertiary: #6f7684;
-  --scrollbar-thumb: rgb(18 20 25 / 30%);
+  --scrollbar-thumb: rgb(18 20 25 / 21%);
   --scrollbar-thumb-hover: rgb(18 20 25 / 52%);
-  --scrollbar-thumb-border: rgb(0 0 0 / 10%);
-  --scrollbar-thumb-highlight: rgb(255 255 255 / 45%);
   --accent: #3a6df0;
   --accent-fill: var(--accent);
   --accent-soft: #EAF0FF;
@@ -346,10 +345,8 @@
   --text: #f3f5f8;
   --secondary: #a1a8b3;
   --tertiary: #8b93a0;
-  --scrollbar-thumb: rgb(243 245 248 / 32%);
+  --scrollbar-thumb: rgb(243 245 248 / 22%);
   --scrollbar-thumb-hover: rgb(243 245 248 / 56%);
-  --scrollbar-thumb-border: rgb(255 255 255 / 12%);
-  --scrollbar-thumb-highlight: rgb(255 255 255 / 20%);
   --accent: #7a9bff;
   --accent-soft: #1d2740;
   --selection: #ff8a55;
@@ -698,7 +695,7 @@
   --workspace-navigation-surface: var(--workspace-navigation-base);
   --source-background: var(--material-panel);
   --source-gutter-background: var(--material-window);
-  --scrollbar-thumb: color-mix(in srgb, var(--secondary) 35%, transparent);
+  --scrollbar-thumb: color-mix(in srgb, var(--secondary) 25%, transparent);
   --scrollbar-thumb-hover: color-mix(in srgb, var(--secondary) 60%, transparent);
 }
 :root[data-interface-theme="refined"][data-app-theme]:not([data-interface-theme="default"]) {

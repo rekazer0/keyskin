@@ -1,5 +1,5 @@
 import { installClientLogging } from "../../client-log.ts"
-import { isIOSWeb, scrollbarIdleTimers, source, schedulePointerCoordinates, syncMobileShareLabel, syncUndoButtons, mobileLayoutQuery, mobilePortraitQuery, preview, toolbarPreview, keyboardFields } from "../canvas-interaction"
+import { isIOSWeb, source, schedulePointerCoordinates, syncMobileShareLabel, syncUndoButtons, mobileLayoutQuery, mobilePortraitQuery, preview, toolbarPreview, keyboardFields } from "../canvas-interaction"
 import { installNumberInputWheel } from "../../number-input-wheel.ts"
 import { wheelZoomFactor } from "../../wheel-zoom.ts"
 import { isMixedKeyGeometry, keyEventElement, nudgeMixedKeyGeometry, selectParentObject } from "../key-editing"
@@ -109,16 +109,6 @@ export function wireCanvasAndInspector(): void {
   })
   preview.onAnimationKeys = pickAnimationKeys
   installNumberInputWheel(document, { isMixed: isMixedKeyGeometry, moveMixed: nudgeMixedKeyGeometry })
-  document.addEventListener("scroll", (event) => {
-    if (!(event.target instanceof HTMLElement)) return
-    const target = event.target
-    if (target.dataset.ignoreScrollActive === "true") return
-    target.classList.add("scrollbar-active")
-    window.clearTimeout(scrollbarIdleTimers.get(target))
-    scrollbarIdleTimers.set(target, window.setTimeout(() => {
-      target.classList.remove("scrollbar-active")
-    }, 1000))
-  }, true)
   window.addEventListener("pointerdown", (event) => {
     if (event.button !== 0 || event.pointerType !== "mouse") return
     for (const target of event.composedPath()) {

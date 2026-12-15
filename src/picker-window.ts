@@ -1,4 +1,5 @@
 import "./webview-compat"
+import { bindScrollbarActivity } from "./motion"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import { LogicalSize } from "@tauri-apps/api/dpi"
 import { bindSlicePickerZoom, drawSlicePicker, MAX_SLICE_ZOOM, MIN_SLICE_ZOOM, pickableSlices, slicePickerLabel } from "./slice-picker-canvas.ts"
@@ -87,6 +88,7 @@ export type StyleLibraryPreview = {
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 hydrateIcons()
 hydrateShortcuts()
+bindScrollbarActivity(document)
 // 取色器窗口跟随系统深浅色，与主窗口一样通过 data-app-theme 切换 token。
 const systemDark = matchMedia("(prefers-color-scheme: dark)")
 const syncTheme = () => { document.documentElement.dataset.appTheme = systemDark.matches ? "dark" : "light" }

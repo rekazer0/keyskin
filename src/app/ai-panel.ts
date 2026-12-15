@@ -6,6 +6,7 @@ import { bdaDecodedSourceEditable, decodedBdaEditorSource, applyDecodedBdaSource
 import { theme, orientation, selectedKeyName, aiDesignModel, aiDesignPanel, aiDesignStatus, documentName, layout, device, aiDesignThinking, aiDraftPanel, aiDesignChat, aiDesignSend, aiDraftFiles, aiDraftSummary, aiNewSession, aiDraftCancel, aiModelSettings, aiDesignIntensity, aiDesignScope } from "./dom"
 import { aiDesignOptions, aiDesignOptionsOpen, aiDesignOptionsSheet } from "./dom"
 import { appState } from "./state"
+import { bindScrollbarActivity } from "../motion"
 import { syncAiContextBar } from "./ai-workspace"
 import { refreshBdaLayout } from "./bda-documents"
 import { preferredPath } from "./document-context"
@@ -562,6 +563,7 @@ export function ensureAiChat(): Promise<AiChatController> {
   appState.aiChatInitialization ??= Promise.all([import("../ai-chat.ts"), import("../model-thinking.ts")])
     .then(async ([{ connectAiChat }, thinking]) => {
       const controller = await connectAiChat(aiDesignChat, runAiDesignRequest, aiDesignSend)
+      if (aiDesignChat.shadowRoot) bindScrollbarActivity(aiDesignChat.shadowRoot)
       appState.aiThinking = thinking
       appState.aiChatController = controller
       syncAiDesignThinking()

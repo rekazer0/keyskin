@@ -847,10 +847,21 @@ label.ui-list-item { position: relative; }
 
 /* —— 基础：所有窗口共用（盒模型、字体、表单继承、焦点、滚动条） —— */
 *, ::before, ::after {
-  --_scrollbar-size: 6px;
   box-sizing: border-box;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
+}
+
+/* 标准属性会让 Chromium 忽略 WebKit 伪元素，只有不支持伪元素的浏览器才使用它们。 */
+::-webkit-scrollbar { width: var(--space-xs); height: var(--space-xs); }
+::-webkit-scrollbar-track { margin: var(--space-xs); background: transparent; }
+::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { border-radius: var(--radius-full); background: transparent; }
+.scrollbar-active::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); }
+@media (hover: hover) and (pointer: fine) {
+  .scrollbar-active::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
+}
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+  .scrollbar-active { scrollbar-color: var(--scrollbar-thumb) transparent; }
 }
 body {
   margin: 0;

@@ -27,37 +27,6 @@
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 
-::-webkit-scrollbar {
-  width: var(--_scrollbar-size);
-  height: var(--_scrollbar-size);
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  border: 1px solid transparent;
-  border-radius: var(--radius-full);
-  background: transparent;
-}
-
-.scrollbar-active {
-  scrollbar-color: var(--_scrollbar-thumb, var(--scrollbar-thumb)) transparent;
-}
-
-.scrollbar-active::-webkit-scrollbar-thumb {
-  border-color: var(--scrollbar-thumb-border);
-  background: var(--_scrollbar-thumb, var(--scrollbar-thumb));
-  box-shadow: inset 0 1px var(--scrollbar-thumb-highlight);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .scrollbar-active::-webkit-scrollbar-thumb:hover {
-    background: var(--scrollbar-thumb-hover);
-  }
-}
-
 :root[data-window-material="off"] body {
   background: var(--window);
 }
@@ -1279,8 +1248,6 @@ body:has(.canvas-wrap.empty) .workspace {
 }
 
 #source .cm-scroller {
-  --_scrollbar-size: 9px;
-  --_scrollbar-thumb: var(--tertiary);
   overflow: auto;
   font: inherit;
   line-height: inherit;
@@ -1682,9 +1649,6 @@ body:has(.canvas-wrap.empty) .workspace {
 }
 
 :root:not([data-source-section-scrollbar="false"]) #source [data-section-scrollbar="true"] .cm-scroller {
-  /* Engines ignore ::-webkit-scrollbar once scrollbar-color/width is set, which left a second thumb beside the markers. */
-  scrollbar-width: auto;
-  scrollbar-color: auto;
   margin-right: 24px;
 }
 
@@ -1994,7 +1958,7 @@ main {
 .source-tree-scrollbar::after {
   content: "";
   position: absolute;
-  inset: var(--space-2xs) var(--space-xs) var(--space-2xs) auto;
+  inset: var(--space-xs) var(--space-2xs) var(--space-xs) auto;
   width: var(--space-xs);
   background: var(--scrollbar-thumb);
   border-radius: var(--radius-full);
@@ -2952,7 +2916,7 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   :root[data-mobile-page="home"] main > .workspace { position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); width: 100%; height: 100%; border: 0; background: var(--window); }
   :root[data-mobile-page="home"] .preview-toolbar { display: none; }
   :root[data-mobile-page="home"] .canvas-wrap.empty { display: grid; margin: 0; padding: 0; border: 0; background: var(--window); }
-  :root[data-mobile-page="home"] .welcome-main { display: block; padding: 0 var(--mobile-page-right) var(--_mobile-page-bottom) var(--mobile-page-left); background: var(--window); }
+  :root[data-mobile-page="home"] .welcome-main { display: block; margin-right: var(--space-2xs); padding: 0 calc(var(--mobile-page-right) - var(--space-2xs)) var(--_mobile-page-bottom) var(--mobile-page-left); background: var(--window); }
   :root[data-mobile-page="home"] .welcome-hero,
   :root[data-mobile-page="home"] #file-project-chooser,
   :root[data-mobile-page="home"] .welcome-note { display: none; }
@@ -3236,7 +3200,7 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
     overflow: hidden;
   }
   :root[data-mobile-page="resources"] #resource-gallery[hidden] { display: none; }
-  :root[data-mobile-page="resources"] :is(.resource-gallery, #resource-catalog:not([hidden])) { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-md) var(--mobile-page-right) var(--_mobile-page-bottom) var(--mobile-page-left); }
+  :root[data-mobile-page="resources"] :is(.resource-gallery, #resource-catalog:not([hidden])) { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-right: var(--space-2xs); padding: var(--space-md) calc(var(--mobile-page-right) - var(--space-2xs)) var(--_mobile-page-bottom) var(--mobile-page-left); }
   :root[data-mobile-page="resources"] #resource-detail { overflow-y: auto; padding: 0; background: var(--window); }
   :root[data-mobile-page="resources"] #image-resource-preview-frame { max-height: 240px; }
   @media (max-width: 359px) {
@@ -3410,7 +3374,8 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
     grid-auto-rows: max-content;
     align-content: start;
     gap: var(--space-lg) var(--space-sm);
-    padding: max(var(--safe-area-top), var(--space-sm)) var(--mobile-page-right) var(--_mobile-page-bottom) var(--mobile-page-left);
+    margin-right: var(--space-2xs);
+    padding: max(var(--safe-area-top), var(--space-sm)) calc(var(--mobile-page-right) - var(--space-2xs)) var(--_mobile-page-bottom) var(--mobile-page-left);
   }
   .mobile-home-header, .mobile-home-actions-row { display: contents; }
   .mobile-brand { grid-area: 1 / 1; align-self: center; }
@@ -3512,7 +3477,8 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: var(--space-sm) var(--mobile-page-right) var(--_mobile-page-bottom) var(--mobile-page-left);
+    margin-right: var(--space-2xs);
+    padding: var(--space-sm) calc(var(--mobile-page-right) - var(--space-2xs)) var(--_mobile-page-bottom) var(--mobile-page-left);
   }
   :root[data-mobile-page="animation"] main > .workspace { inset: 0 40% 0 0; }
   :root[data-mobile-page="animation"] main > .source { inset: 0 0 0 60%; }

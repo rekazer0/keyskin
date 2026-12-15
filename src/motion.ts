@@ -12,6 +12,19 @@ export function cssTimeMs(value: string): number {
   return Number.parseFloat(time) * (time.endsWith("s") && !time.endsWith("ms") ? 1000 : 1)
 }
 
+/** scroll 事件不穿过 Shadow DOM，独立窗口和聊天区分别在自己的根节点监听。 */
+export function bindScrollbarActivity(root: Document | ShadowRoot): void {
+  const timers = new WeakMap<HTMLElement, number>()
+  const delay = cssTimeMs(getComputedStyle(document.documentElement).getPropertyValue("--scrollbar-idle-delay"))
+  root.addEventListener("scroll", event => {
+    const target = event.target
+    if (!(target instanceof HTMLElement) || target.dataset.ignoreScrollActive === "true") return
+    target.classList.add("scrollbar-active")
+    window.clearTimeout(timers.get(target))
+    timers.set(target, window.setTimeout(() => target.classList.remove("scrollbar-active"), delay))
+  }, true)
+}
+
 function timing(duration: Duration, ease: Ease): KeyframeAnimationOptions | undefined {
   const style = getComputedStyle(document.documentElement)
   const ms = cssTimeMs(style.getPropertyValue(`--duration-${duration}`))

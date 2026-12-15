@@ -28,6 +28,19 @@ export function aiChatAuxiliaryStyle(): string {
     :where(:focus, :focus-visible) { outline: none; }
     #chat-view { grid-template-rows: minmax(0, 1fr) auto; }
     #messages { min-height: 0; }
+    /* 对话区的独立样式树不继承主窗口滚动条伪元素。 */
+    ::-webkit-scrollbar { width: var(--space-xs); height: var(--space-xs); }
+    ::-webkit-scrollbar-track { margin: var(--space-xs); background: transparent; }
+    ::-webkit-scrollbar-corner { background: transparent; }
+    ::-webkit-scrollbar-thumb { border-radius: ${radiusFull}; background: transparent; }
+    .scrollbar-active::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); }
+    @media (hover: hover) and (pointer: fine) {
+      .scrollbar-active::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
+    }
+    @supports not selector(::-webkit-scrollbar) {
+      * { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+      .scrollbar-active { scrollbar-color: var(--scrollbar-thumb) transparent; }
+    }
     .outer-message-container { padding: 0 var(--_chat-right) 0 var(--_chat-left); }
     .outer-message-container:first-child { padding-top: var(--space-md); }
     .outer-message-container:last-child { padding-bottom: var(--space-md); }

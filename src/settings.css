@@ -126,9 +126,6 @@
   scroll-padding-inline: var(--space-xs);
 }
 .settings-preview-list > * { scroll-snap-align: start; }
-@media (pointer: fine) {
-  .settings-preview-list { scrollbar-color: var(--scrollbar-thumb) transparent; }
-}
 @media (max-width: 760px), (max-width: 950px) and (max-height: 600px) {
   #settings-workspace #settings-overview-row { display: none; }
 }
@@ -703,8 +700,15 @@
   #settings-workspace .mobile-settings-back { display: grid; --_height: var(--mobile-control-height); margin-left: calc((var(--mobile-control-height) - var(--icon-size-lg)) / -2); }
   #settings-workspace[data-mobile-settings="detail"] .settings-header h2 { font-size: var(--font-size-title); }
   #settings-workspace .settings-layout { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
-  /* 页面左右边距同样由 .settings-layout 提供，详情页正文不再重复内边距。 */
-  #settings-workspace .settings-content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-md) 0 var(--_mobile-page-bottom); }
+  /* 让滚动条落在页面右侧留白内，远离开关和行尾箭头。 */
+  #settings-workspace :is(.mobile-settings-overview, .settings-content) {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin-right: var(--space-2xs);
+    padding: var(--space-md) calc(var(--mobile-page-right) - var(--space-2xs)) var(--_mobile-page-bottom) var(--mobile-page-left);
+  }
   #settings-workspace .settings-page:not([hidden]) { gap: var(--space-lg); }
   #settings-workspace[data-mobile-settings="index"] :is(.settings-content, .mobile-settings-back),
   #settings-workspace .settings-sidebar { display: none; }
@@ -738,8 +742,7 @@
   #settings-workspace .settings-about .settings-row > span:first-child { flex: 1 1 auto; }
   #settings-workspace .settings-about .settings-row > span:first-child:has(small) { flex-basis: 0; }
   #settings-workspace .settings-about .ui-button { min-height: var(--mobile-control-height); border-radius: var(--radius-full); }
-  /* 页面左右边距由 .settings-layout 提供，概览不再重复内边距，标题与卡片左边对齐。 */
-  #settings-workspace[data-mobile-settings="index"] .mobile-settings-overview { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: var(--space-lg); overflow-y: auto; padding: var(--space-md) 0 var(--_mobile-page-bottom, var(--space-lg)); overscroll-behavior: contain; }
+  #settings-workspace[data-mobile-settings="index"] .mobile-settings-overview { display: flex; flex-direction: column; gap: var(--space-lg); }
   .mobile-settings-group { flex: none; display: grid; gap: var(--space-xs); }
   .mobile-settings-group > h3 { display: flex; align-items: center; gap: var(--space-xs); margin: 0; padding-inline: 0; color: var(--tertiary); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); }
   .mobile-settings-rows { overflow: hidden; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
@@ -793,9 +796,8 @@
   :root[data-mobile-page="settings"] .settings-header { min-height: var(--titlebar-height); padding: var(--mobile-header-top) var(--mobile-page-right) var(--space-sm) var(--mobile-page-left); border-bottom: 1px solid var(--line-soft); background: var(--panel); }
   :root[data-mobile-page="settings"] #settings-workspace[data-mobile-settings="detail"] .settings-header { border-bottom: 1px solid var(--line-soft); background: var(--panel); }
   :root[data-mobile-page="settings"] .settings-header h2 { font-size: var(--font-size-page); }
-  :root[data-mobile-page="settings"] .settings-layout { flex: 1; min-height: 0; overflow: hidden; padding: 0 var(--mobile-page-right) 0 var(--mobile-page-left); }
   :root[data-mobile-page="settings"] .settings-sidebar { display: none; }
-  :root[data-mobile-page="settings"] .settings-content { display: block; max-width: none; padding: var(--space-md) 0 var(--_mobile-page-bottom); }
+  :root[data-mobile-page="settings"] .settings-content { display: block; max-width: none; }
   :root[data-mobile-page="settings"] .settings-category-header { display: none; }
   :root[data-mobile-page="settings"] .settings-group { padding: var(--space-sm) 0; border: 0; }
   :root[data-mobile-page="settings"] .settings-row { min-height: var(--mobile-control-height); }

@@ -233,7 +233,6 @@
   padding: 0 var(--space-md) var(--space-md);
   overflow: auto;
   list-style: none;
-  scrollbar-width: thin;
 }
 #ai-design-panel .ai-draft-files > li {
   min-width: 0;
