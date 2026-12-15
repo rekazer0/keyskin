@@ -821,3 +821,104 @@ test("get_skin_context exposes skinAuthor and validate_skin checks author/name m
   }, sxiHost)
   assert.ok(JSON.parse(sxiRes.result.content[0].text).warnings.some((w) => w.code === "info_missing_author"))
 })
+
+test("image tools accept local filePath and referenceFilePath with validation", async (t) => {
+  mockImageApis(t)
+  const readCalls = []
+  const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3])
+  const jpgBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16])
+  const host = createMockHost()
+  host.readLocalImage = async (filePath) => {
+    readCalls.push(filePath)
+    return /\.jpe?g$/i.test(filePath) ? jpgBytes : pngBytes
+  }
+
+  // Schema exposes filePath / referenceFilePath and makes pngBase64 optional
+  const tools = new Map(mcpTools(true, true).map((tool) => [tool.name, tool]))
+  assert.deepEqual(tools.get("paint_image").inputSchema.required, ["path"])
+  assert.ok(tools.get("paint_image").inputSchema.properties.filePath)
+  assert.deepEqual(tools.get("create_image").inputSchema.required, ["path"])
+  assert.ok(tools.get("create_image").inputSchema.properties.filePath)
+  assert.ok(tools.get("update_skin_preview").inputSchema.properties.filePath)
+  assert.ok(tools.get("generate_image").inputSchema.properties.referenceFilePath)
+
+  // paint_image via POSIX filePath
+  const painted = await callProjectTool(host, "paint_image", {
+    path: "light/skin/port/res/key.png",
+    slice: 1,
+    filePath: "/Users/test/generated/key.png",
+    keepShape: false,
+  })
+  assert.equal(painted.isError, undefined)
+  assert.equal(JSON.parse(painted.content[0].text).painted, true)
+  assert.equal(readCalls.at(-1), "/Users/test/generated/key.png")
+
+  // create_image via Windows JPEG filePath (transcoded to PNG)
+  const created = await callProjectTool(host, "create_image", {
+    path: "light/skin/res/banner.png",
+    filePath: "D:\\art\\banner.JPG",
+  })
+  assert.equal(created.isError, undefined)
+  assert.equal(JSON.parse(created.content[0].text).created, true)
+  assert.equal(readCalls.at(-1), "D:\\art\\banner.JPG")
+  assert.ok(host.images.has("light/skin/res/banner.png"))
+
+  // update_skin_preview via JPEG filePath (transcoded to PNG)
+  const updatedPreview = await callProjectTool(host, "update_skin_preview", {
+    filePath: "/tmp/preview.jpeg",
+  })
+  assert.equal(updatedPreview.isError, undefined)
+  assert.equal(JSON.parse(updatedPreview.content[0].text).path, "demo.png")
+  assert.deepEqual(host.images.get("demo.png").bytes.slice(0, 4), new Uint8Array([137, 80, 78, 71]))
+
+  // generate_image with referenceFilePath (both standalone and targeting a path)
+  const genWithRef = await callProjectTool(host, "generate_image", {
+    path: "light/skin/port/res/key.png",
+    slice: 1,
+    prompt: "porcelain keycap",
+    referenceFilePath: "/tmp/ref.webp",
+  })
+  assert.equal(genWithRef.isError, undefined)
+  assert.equal(readCalls.at(-1), "/tmp/ref.webp")
+  assert.ok(host.lastGenerateCall.referencePng)
+
+  host.state.open = false
+  const genStandaloneRef = await callProjectTool(host, "generate_image", {
+    prompt: "sakura badge",
+    referenceFilePath: "/tmp/ref.png",
+  })
+  host.state.open = true
+  assert.equal(genStandaloneRef.isError, undefined)
+  assert.equal(readCalls.at(-1), "/tmp/ref.png")
+  assert.ok(host.lastGenerateCall.referencePng)
+
+  // Validation errors: missing input, conflicting inputs, unsafe paths, unsupported extensions
+  for (const [tool, args] of [
+    ["paint_image", { path: "light/skin/port/res/key.png" }],
+    ["create_image", { path: "light/skin/res/a.png" }],
+    ["paint_image", { path: "light/skin/port/res/key.png", filePath: "/tmp/a.png", pngBase64: "iVBORw0KGgo=" }],
+    ["create_image", { path: "light/skin/res/a.png", filePath: "/tmp/a.png", pngBase64: "iVBORw0KGgo=" }],
+    ["update_skin_preview", { filePath: "/tmp/a.png", pngBase64: "iVBORw0KGgo=" }],
+    ["generate_image", { prompt: "x", referenceFilePath: "/tmp/a.png", referencePngBase64: "iVBORw0KGgo=" }],
+    ["paint_image", { path: "light/skin/port/res/key.png", filePath: "relative.png" }],
+    ["paint_image", { path: "light/skin/port/res/key.png", filePath: "/tmp/../secret.png" }],
+    ["paint_image", { path: "light/skin/port/res/key.png", filePath: "https://example.com/a.png" }],
+    ["create_image", { path: "light/skin/res/a.png", filePath: "/etc/passwd" }],
+    ["create_image", { path: "light/skin/res/a.png", filePath: "/tmp/icon.svg" }],
+  ]) {
+    const res = await callProjectTool(host, tool, args)
+    assert.equal(res.isError, true, `${tool} should reject ${JSON.stringify(args)}`)
+  }
+
+  // Host read errors are sanitized and missing host capability is reported cleanly
+  host.readLocalImage = async () => { throw new Error("读取失败 /Users/secret/a.png") }
+  const readFailed = await callProjectTool(host, "create_image", { path: "light/skin/res/fail.png", filePath: "/tmp/a.png" })
+  assert.equal(readFailed.isError, true)
+  assert.match(readFailed.content[0].text, /读取失败/)
+  assert.doesNotMatch(readFailed.content[0].text, /Users\/secret/)
+
+  host.readLocalImage = undefined
+  const unsupported = await callProjectTool(host, "paint_image", { path: "light/skin/port/res/key.png", filePath: "/tmp/a.png" })
+  assert.equal(unsupported.isError, true)
+  assert.match(unsupported.content[0].text, /不支持读取本地图片/)
+})

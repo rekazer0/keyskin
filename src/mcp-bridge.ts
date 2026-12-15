@@ -1,4 +1,4 @@
-import { AiSkinImages, type AiSkinImageFile } from "./ai-skin-images.ts"
+import { AiSkinImages, ensurePngBytes, type AiSkinImageFile } from "./ai-skin-images.ts"
 import { aiSkinSkill } from "./ai-skin-skill.ts"
 import { AiSkinWorkspace, type AiSkinDraftChange, type AiSkinEditableFile } from "./ai-skin-workspace.ts"
 import { iniPreviewClip } from "./animation-preview-model.ts"
@@ -70,6 +70,7 @@ export interface McpDesignHost {
   applyChanges(scope: McpScope, snapshot: McpSkinSnapshot, changes: readonly AiSkinDraftChange[]): void
   switchView?(view: McpViewSwitch): Promise<void> | void
   playAnimationStyle?(styleId: string): void
+  readLocalImage?(path: string): Promise<Uint8Array> | Uint8Array
   generateImage?: (path: string | undefined, slice: number | undefined, prompt: string, referencePng?: string) => Promise<Uint8Array>
 }
 
@@ -158,6 +159,61 @@ function stripDataUrlPrefix(raw: string): string {
   return trimmed.startsWith("data:") && comma >= 0 ? trimmed.slice(comma + 1) : trimmed
 }
 
+const LOCAL_IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif|bmp)$/i
+
+function isSafeAbsolutePath(path: string): boolean {
+  return /^(?:\/(?![\\/])|[a-z]:[\\/])/i.test(path) && !/[\x00-\x1f]/.test(path) && !path.split(/[\\/]/).includes("..")
+}
+
+async function resolveImageBytes(
+  args: Record<string, unknown>,
+  host: McpDesignHost,
+  { base64Key = "pngBase64", filePathKey = "filePath", required = false } = {},
+): Promise<Uint8Array | undefined> {
+  const hasBase64 = args[base64Key] !== undefined
+  const hasFilePath = args[filePathKey] !== undefined
+  if (hasBase64 && hasFilePath) throw new Error(`${base64Key} 和 ${filePathKey} 不能同时传入`)
+  if (hasFilePath) {
+    const filePath = asString(args[filePathKey], filePathKey).trim()
+    if (!isSafeAbsolutePath(filePath) || !LOCAL_IMAGE_EXT_RE.test(filePath)) {
+      throw new Error(`${filePathKey} 必须是受支持的本地图片文件绝对路径（PNG/JPG/WebP/GIF/BMP）`)
+    }
+    if (!host.readLocalImage) throw new Error("当前环境不支持读取本地图片文件")
+    try {
+      const bytes = await host.readLocalImage(filePath)
+      if (!bytes.length) throw new Error("图片文件为空")
+      return bytes
+    } catch (error) {
+      throw new Error(operationErrorDetail(error))
+    }
+  }
+  if (hasBase64) {
+    const data = stripDataUrlPrefix(asString(args[base64Key], base64Key))
+    if (!data.trim()) throw new Error(`${base64Key} 不能为空`)
+    try {
+      return base64ToBytes(data)
+    } catch {
+      throw new Error(`${base64Key} 不是有效的 Base64 数据`)
+    }
+  }
+  if (required) throw new Error(`必须传入 ${filePathKey} 或 ${base64Key}`)
+  return undefined
+}
+
+async function resolveReferencePngBase64(args: Record<string, unknown>, host: McpDesignHost): Promise<string | undefined> {
+  if (args.referencePngBase64 !== undefined && args.referenceFilePath !== undefined) {
+    throw new Error("referencePngBase64 和 referenceFilePath 不能同时传入")
+  }
+  if (args.referenceFilePath !== undefined) {
+    const bytes = await resolveImageBytes(args, host, { base64Key: "referencePngBase64", filePathKey: "referenceFilePath", required: true })
+    return bytes ? bytesToBase64(await ensurePngBytes(bytes)) : undefined
+  }
+  if (typeof args.referencePngBase64 === "string" && args.referencePngBase64.trim()) {
+    return stripDataUrlPrefix(args.referencePngBase64)
+  }
+  return undefined
+}
+
 function projectSource(tool: string, args: Record<string, unknown>, host: McpDesignHost): ProjectSource {
   const create = tool === "create_project"
   const allowed = create ? ["templateId", "name", "scope"] : ["path", "fileName", "skinBase64", "scope"]
@@ -176,8 +232,7 @@ function projectSource(tool: string, args: Record<string, unknown>, host: McpDes
   if (args.path !== undefined) {
     if (args.fileName !== undefined || args.skinBase64 !== undefined) throw new Error("path 和上传内容不能同时传入")
     const path = asString(args.path, "path").trim()
-    if (!/^(?:\/(?![\\/])|[a-z]:[\\/])/i.test(path) || /[\x00-\x1f]/.test(path) ||
-        path.split(/[\\/]/).includes("..") || !exportFormatFromPath(path)) {
+    if (!isSafeAbsolutePath(path) || !exportFormatFromPath(path)) {
       throw new Error("path 必须是受支持的本地皮肤文件绝对路径")
     }
     return { path }
@@ -371,9 +426,7 @@ export async function handleMcpRequest(request: McpBridgeRequest, host: McpDesig
     try {
       const prompt = asString(args.prompt, "prompt").trim()
       if (!prompt) throw new Error("prompt 不能为空")
-      const reference = typeof args.referencePngBase64 === "string" && args.referencePngBase64.trim()
-        ? stripDataUrlPrefix(args.referencePngBase64)
-        : undefined
+      const reference = await resolveReferencePngBase64(args, host)
       const picture = await host.generateImage(undefined, undefined, prompt, reference)
       const mimeType = detectImageMimeType(picture)
       return {
@@ -418,7 +471,7 @@ export async function handleMcpRequest(request: McpBridgeRequest, host: McpDesig
   }
 
   try {
-    const workspace = new AiSkinWorkspace(snapshot.files)
+    const workspace = new AiSkinWorkspace(snapshot.files, {}, snapshot.format === "bds" ? "bds" : "first")
     const images = new AiSkinImages(snapshot.images)
     switch (name) {
       case "list_project_files": {
@@ -620,10 +673,8 @@ export async function handleMcpRequest(request: McpBridgeRequest, host: McpDesig
       case "paint_image": {
         const path = asString(args.path, "path")
         const slice = asOptionalInt(args.slice)
-        const pngBase64 = stripDataUrlPrefix(asString(args.pngBase64, "pngBase64"))
-        if (!pngBase64) throw new Error("pngBase64 不能为空")
+        const bytes = (await resolveImageBytes(args, host, { required: true }))!
         const keepShape = typeof args.keepShape === "boolean" ? args.keepShape : true
-        const bytes = base64ToBytes(pngBase64)
         await images.paint(path, bytes, slice, keepShape)
         const changes = images.changes()
         if (changes.length) host.applyChanges(scope, snapshot, changes)
@@ -631,9 +682,7 @@ export async function handleMcpRequest(request: McpBridgeRequest, host: McpDesig
       }
       case "create_image": {
         const path = asString(args.path, "path")
-        const pngBase64 = stripDataUrlPrefix(asString(args.pngBase64, "pngBase64"))
-        if (!pngBase64) throw new Error("pngBase64 不能为空")
-        const bytes = base64ToBytes(pngBase64)
+        const bytes = (await resolveImageBytes(args, host, { required: true }))!
         const size = await images.createImage(path, bytes)
         const changes = images.changes()
         if (changes.length) host.applyChanges(scope, snapshot, changes)
@@ -668,12 +717,13 @@ export async function handleMcpRequest(request: McpBridgeRequest, host: McpDesig
               ? "square_preview.png"
               : "demo.png"
         const targetPath = typeof args.path === "string" && args.path.trim() ? args.path.trim() : defaultPath
+        const inputBytes = await resolveImageBytes(args, host)
         let pngBytes: Uint8Array
-        if (typeof args.pngBase64 === "string" && args.pngBase64.trim()) {
-          pngBytes = base64ToBytes(stripDataUrlPrefix(args.pngBase64))
+        if (inputBytes) {
+          pngBytes = await ensurePngBytes(inputBytes)
         } else {
           const captured = await host.capturePreviewPng?.()
-          if (!captured) throw new Error("当前画布预览尚未就绪，请先切换到概览或传入 pngBase64")
+          if (!captured) throw new Error("当前画布预览尚未就绪，请先切换到概览或传入 filePath / pngBase64")
           pngBytes = captured
         }
         const existing = snapshot.images.find((img) => img.path === targetPath)
@@ -691,9 +741,7 @@ export async function handleMcpRequest(request: McpBridgeRequest, host: McpDesig
         const prompt = asString(args.prompt, "prompt").trim()
         if (!prompt) throw new Error("prompt 不能为空")
         const keepShape = typeof args.keepShape === "boolean" ? args.keepShape : true
-        const customReference = typeof args.referencePngBase64 === "string" && args.referencePngBase64.trim()
-          ? stripDataUrlPrefix(args.referencePngBase64)
-          : undefined
+        const customReference = await resolveReferencePngBase64(args, host)
         const exists = snapshot.images.some((img) => img.path === path)
         if (exists) {
           const reference = customReference ?? (args.useReference === false ? undefined : (await images.view(path, slice)).png)

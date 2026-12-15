@@ -37,6 +37,12 @@ const SLICE_PROP = {
   description: "可选切片序号（.til 中的 IMGn）；省略表示整张图",
 }
 
+const IMAGE_FILE_PATH_PROP = {
+  type: "string",
+  minLength: 1,
+  description: "键设所在电脑上的本地图片绝对路径（支持 PNG/JPG/WebP/GIF/BMP，最大 32 MB）；与 pngBase64 二选一，优先推荐以节省上下文",
+}
+
 export function mcpTools(allowWrite: boolean, hasImageModel = false): McpToolDef[] {
   const readTools: McpToolDef[] = [
     {
@@ -422,14 +428,15 @@ export function mcpTools(allowWrite: boolean, hasImageModel = false): McpToolDef
     },
     {
       name: "paint_image",
-      description: "将自定义 PNG（Base64）绘制到指定图片或切片区域；默认按原切片透明轮廓裁剪（keepShape=true）以保持圆角按键形状。",
+      description: "将自定义图片绘制到指定图片或切片区域（支持本地绝对路径 filePath 或 pngBase64 二选一）；默认按原切片透明轮廓裁剪（keepShape=true）以保持圆角按键形状。",
       inputSchema: {
         type: "object",
-        required: ["path", "pngBase64"],
+        required: ["path"],
         properties: {
           path: { type: "string" },
           slice: SLICE_PROP,
-          pngBase64: { type: "string", description: "PNG 图片的 Base64 数据（可不含 data: 前缀）" },
+          filePath: IMAGE_FILE_PATH_PROP,
+          pngBase64: { type: "string", description: "图片 Base64 数据（可不含 data: 前缀）；与 filePath 二选一" },
           keepShape: { type: "boolean", description: "默认 true：按原图透明通道裁剪；重绘不透明背景板时可设 false" },
           scope: SCOPE_PROP,
         },
@@ -437,13 +444,14 @@ export function mcpTools(allowWrite: boolean, hasImageModel = false): McpToolDef
     },
     {
       name: "create_image",
-      description: "在皮肤资源目录中新建 PNG 图片资源（例如粒子贴图 light/skin/res/dew_particle.png 或工具栏图标图集 light/skin/res/logo/pop_menu_icons.png）。若为工具栏图集，须配套 pop_menu_icons.til（TILE_NUM > 最大 IMG 编号）、gen.ini [LOGO] 与 logo.ini（VERSION=1）。",
+      description: "在皮肤资源目录中新建 PNG 图片资源（支持本地绝对路径 filePath 或 pngBase64 二选一，非 PNG 格式会自动转码为 PNG；例如粒子贴图 light/skin/res/dew_particle.png 或工具栏图标图集 light/skin/res/logo/pop_menu_icons.png）。若为工具栏图集，须配套 pop_menu_icons.til（TILE_NUM > 最大 IMG 编号）、gen.ini [LOGO] 与 logo.ini（VERSION=1）。",
       inputSchema: {
         type: "object",
-        required: ["path", "pngBase64"],
+        required: ["path"],
         properties: {
           path: { type: "string", description: "相对路径，例如 light/skin/res/dew_particle.png" },
-          pngBase64: { type: "string", description: "PNG 图片 Base64（可不含 data: 前缀）" },
+          filePath: IMAGE_FILE_PATH_PROP,
+          pngBase64: { type: "string", description: "图片 Base64（可不含 data: 前缀）；与 filePath 二选一" },
           scope: SCOPE_PROP,
         },
       },
@@ -463,11 +471,12 @@ export function mcpTools(allowWrite: boolean, hasImageModel = false): McpToolDef
     },
     {
       name: "update_skin_preview",
-      description: "更新皮肤包的效果预览图（如 demo.png / preview.png / square_preview.png）。传入 pngBase64 时写入自定义预览图，省略时直接截取当前键盘画布保存为效果预览图。",
+      description: "更新皮肤包的效果预览图（如 demo.png / preview.png / square_preview.png）。传入 filePath 或 pngBase64 时写入自定义预览图，均省略时直接截取当前键盘画布保存为效果预览图。",
       inputSchema: {
         type: "object",
         properties: {
-          pngBase64: { type: "string", description: "可选：自定义 PNG 预览图 Base64；留空则自动截取当前画布" },
+          filePath: { type: "string", minLength: 1, description: "可选：键设所在电脑上的本地预览图绝对路径（支持 PNG/JPG/WebP/GIF/BMP，最大 32 MB）；与 pngBase64 二选一" },
+          pngBase64: { type: "string", description: "可选：自定义预览图 Base64；与 filePath 二选一，均留空则自动截取当前画布" },
           path: { type: "string", description: "可选目标路径（默认按格式使用 demo.png / preview.png / square_preview.png）" },
           scope: SCOPE_PROP,
         },
@@ -488,7 +497,8 @@ export function mcpTools(allowWrite: boolean, hasImageModel = false): McpToolDef
           slice: SLICE_PROP,
           keepShape: { type: "boolean", description: "重绘已有图片/切片时是否保留原透明轮廓（默认 true）" },
           useReference: { type: "boolean", description: "重绘已有图片/切片时是否将当前图片作为参考图传给生图模型（默认 true）" },
-          referencePngBase64: { type: "string", description: "可选自定义参考图 Base64（可不含 data: 前缀）；仅支持参考图的生图模型会使用" },
+          referenceFilePath: { type: "string", minLength: 1, description: "可选自定义参考图本地绝对路径（支持 PNG/JPG/WebP/GIF/BMP，最大 32 MB）；与 referencePngBase64 二选一，仅支持参考图的生图模型会使用" },
+          referencePngBase64: { type: "string", description: "可选自定义参考图 Base64（可不含 data: 前缀）；与 referenceFilePath 二选一，仅支持参考图的生图模型会使用" },
           scope: SCOPE_PROP,
         },
       },

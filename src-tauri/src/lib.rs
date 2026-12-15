@@ -68,6 +68,7 @@ static RELEASE_PAGE_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
 });
 
 const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_IMAGE_FILE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_SOURCE_BYTES: usize = 256 * 1024 * 1024;
 // Keep in sync with MAX_FILES in src/skin-zip.ts.
 const MAX_SOURCE_FILES: usize = 5000;
@@ -276,6 +277,25 @@ fn is_skin_file_extension(path: &Path) -> bool {
             .as_deref(),
         Some("bdi" | "bds" | "bda" | "ssf" | "mssf" | "sxi" | "it" | "itx")
     )
+}
+
+fn is_image_file_extension(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|value| value.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp")
+    )
+}
+
+fn is_supported_image_bytes(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        || (bytes.len() >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff)
+        || (bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP")
+        || bytes.starts_with(b"GIF87a")
+        || bytes.starts_with(b"GIF89a")
+        || bytes.starts_with(b"BM")
 }
 
 #[cfg(desktop)]
@@ -1571,6 +1591,53 @@ fn read_file_bytes(path: &str) -> Result<Vec<u8>, String> {
 /// 皮肤动辄十几 MB：必须走二进制 IPC，把 `Vec<u8>` 序列化成 JSON 数字数组会额外产生
 /// 数倍体积的字符串和上亿个数字对象，既慢又占内存。
 /// 读写大文件的命令都用 async：同步命令跑在主线程，会卡住窗口拖动与点击。
+fn read_image_file_bytes(
+    raw: &str,
+    config_dir: Option<&Path>,
+    source_root: Option<&Path>,
+) -> Result<Vec<u8>, String> {
+    let trimmed = raw.trim();
+    let path = Path::new(trimmed);
+    if trimmed.is_empty()
+        || !path.is_absolute()
+        || path.components().any(|part| part == Component::ParentDir)
+    {
+        return Err("无效的图片文件路径".into());
+    }
+    let canonical = fs::canonicalize(path).map_err(|error| error.to_string())?;
+    if is_protected_app_config_path(&canonical, config_dir, source_root) {
+        return Err("不允许访问应用配置目录".into());
+    }
+    if !canonical.is_file() {
+        return Err("目标路径不是普通文件".into());
+    }
+    if !is_image_file_extension(&canonical) {
+        return Err("仅支持读取本地图片文件（PNG/JPG/WebP/GIF/BMP）".into());
+    }
+    let bytes = read_regular_file_capped(&canonical, MAX_IMAGE_FILE_BYTES, "图片文件不能超过 32 MB")?;
+    if !is_supported_image_bytes(&bytes) {
+        return Err("无效的图片文件格式".into());
+    }
+    Ok(bytes)
+}
+
+#[tauri::command]
+async fn read_image_file(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<tauri::ipc::Response, String> {
+    ensure_main_window(&window)?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let config_dir = app_config_dir_canonical(&app);
+        let source_root = default_source_root_canonical(&app);
+        read_image_file_bytes(&path, config_dir.as_deref(), source_root.as_deref())
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 #[tauri::command]
 async fn read_file(
     window: tauri::WebviewWindow,
@@ -2815,11 +2882,12 @@ mod tests {
     use super::{
         acrylic_alpha, append_client_log_path, apply_source_changes_path, model_list_url,
         model_stream_error, parse_model_list, prune_source_workspaces, read_client_log_path,
-        read_file_bytes, read_model_configuration_path, read_source_changes_path,
+        read_file_bytes, read_image_file_bytes, read_model_configuration_path, read_source_changes_path,
         read_source_files, safe_source_path, strip_verbatim_prefix_str,
         test_model_connection_inner, valid_share_filename, validate_model_configuration,
         validate_model_http_url, windows_material_kind, write_model_configuration_path,
-        write_source_files, ModelConfiguration, MAX_ARCHIVE_BYTES, SOURCE_MANIFEST, SOURCE_MARKER,
+        write_source_files, ModelConfiguration, MAX_ARCHIVE_BYTES, MAX_IMAGE_FILE_BYTES,
+        SOURCE_MANIFEST, SOURCE_MARKER,
     };
     use std::fs;
     use std::thread;
@@ -3124,6 +3192,84 @@ mod tests {
             .expect("size sparse test file");
         assert!(read_file_bytes(&oversized.to_string_lossy()).is_err());
         fs::remove_file(oversized).expect("cleanup sparse test file");
+    }
+
+    #[test]
+    fn read_image_file_validates_extension_header_scope_and_size() {
+        let root = std::env::temp_dir().join(format!("keyskin-image-read-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let protected = root.join("config");
+        fs::create_dir_all(&protected).expect("create test dirs");
+        let canonical_protected = fs::canonicalize(&protected).expect("canonicalize protected");
+
+        let png = root.join("ok.png");
+        let png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
+        fs::write(&png, &png_bytes).expect("write png");
+        assert_eq!(
+            read_image_file_bytes(
+                &png.to_string_lossy(),
+                Some(&canonical_protected),
+                None,
+            )
+            .expect("valid png should succeed"),
+            png_bytes
+        );
+
+        let jpg = root.join("ok.JPEG");
+        let jpg_bytes = vec![0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10];
+        fs::write(&jpg, &jpg_bytes).expect("write jpeg");
+        assert_eq!(
+            read_image_file_bytes(&jpg.to_string_lossy(), Some(&canonical_protected), None)
+                .expect("valid jpeg should succeed"),
+            jpg_bytes
+        );
+
+        let webp = root.join("ok.webp");
+        let webp_bytes = b"RIFF\x12\x00\x00\x00WEBPVP8 ".to_vec();
+        fs::write(&webp, &webp_bytes).expect("write webp");
+        assert_eq!(
+            read_image_file_bytes(&webp.to_string_lossy(), Some(&canonical_protected), None)
+                .expect("valid webp should succeed"),
+            webp_bytes
+        );
+
+        // Plain text disguised as .png must be rejected by header check.
+        let fake_png = root.join("fake.png");
+        fs::write(&fake_png, b"not a real png").expect("write fake png");
+        assert!(read_image_file_bytes(&fake_png.to_string_lossy(), None, None).is_err());
+
+        // Non-image extension must be rejected even with PNG magic bytes.
+        let wrong_ext = root.join("secret.txt");
+        fs::write(&wrong_ext, &png_bytes).expect("write txt");
+        assert!(read_image_file_bytes(&wrong_ext.to_string_lossy(), None, None).is_err());
+
+        // Protected app config directory must be rejected.
+        let protected_png = protected.join("inside.png");
+        fs::write(&protected_png, &png_bytes).expect("write protected png");
+        assert!(read_image_file_bytes(
+            &protected_png.to_string_lossy(),
+            Some(&canonical_protected),
+            None,
+        )
+        .is_err());
+
+        // Relative path and parent-dir traversal must be rejected.
+        assert!(read_image_file_bytes("ok.png", None, None).is_err());
+        assert!(read_image_file_bytes(
+            &root.join("config/../ok.png").to_string_lossy(),
+            None,
+            None,
+        )
+        .is_err());
+
+        // Oversized image must be rejected.
+        let oversized = root.join("huge.png");
+        let file = fs::File::create(&oversized).expect("create oversized png");
+        file.set_len(MAX_IMAGE_FILE_BYTES + 1)
+            .expect("size oversized png");
+        assert!(read_image_file_bytes(&oversized.to_string_lossy(), None, None).is_err());
+
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -3724,6 +3870,7 @@ pub fn run() {
         resource_drag::start_resource_drag,
         move_macos_window,
         read_file,
+        read_image_file,
         skin_file_size,
         skin_file_stamp,
         delete_skin_files,
@@ -3785,6 +3932,7 @@ pub fn run() {
     #[cfg(not(target_os = "macos"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         read_file,
+        read_image_file,
         skin_file_size,
         skin_file_stamp,
         delete_skin_files,

@@ -222,6 +222,9 @@ async function createHost(): Promise<McpDesignHost> {
     playAnimationStyle(styleId: string) {
       previewStyleAnimation([styleId])
     },
+    async readLocalImage(path: string) {
+      return new Uint8Array(await invoke<ArrayBuffer>("read_image_file", { path }))
+    },
     applyChanges(_scope, snapshot, drafts) {
       const target = appState.archive
       if (!target) throw new Error("当前未打开皮肤项目")

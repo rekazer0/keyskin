@@ -102,6 +102,19 @@ async function encode(canvas: OffscreenCanvas): Promise<Uint8Array> {
   return new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer())
 }
 
+/** Returns valid PNG bytes, transcoding browser-decodable formats (JPEG/WebP/GIF/BMP) when needed. */
+export async function ensurePngBytes(bytes: Uint8Array): Promise<Uint8Array> {
+  if (isPngBytes(bytes)) return bytes.slice()
+  const image = await createImageBitmap(new Blob([bytes as BlobPart]))
+  try {
+    const [canvas, context] = canvas2d(image.width, image.height)
+    context.drawImage(image, 0, 0)
+    return await encode(canvas)
+  } finally {
+    image.close()
+  }
+}
+
 export async function previewImageDataUrl(bytes: Uint8Array): Promise<string> {
   const image = await createImageBitmap(new Blob([bytes as BlobPart]))
   try {
