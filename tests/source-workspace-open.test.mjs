@@ -3,6 +3,7 @@ import test from 'node:test'
 import { strToU8, unzipSync } from 'fflate'
 import { base64ToBytes } from '../src/bytes.ts'
 import { SkinArchive } from '../src/skin.ts'
+import { isPreviewImagePath } from '../src/template-preview.ts'
 import { exportFormatFromPath } from '../src/export.ts'
 import { declarations, run as runSource } from './helpers/app-source.mjs'
 import { consumeSourceWriteSnapshot, prefixedSourcePath, sourcePathLookup, writePendingSourcePaths } from '../src/source-tree.ts'
@@ -135,6 +136,7 @@ test('full directory notifications keep pending local edits, additions and delet
   let enumerations = 0
   archive.sourcePaths = () => { enumerations++; return paths() }
   const noop = () => {}
+  let previewRefreshes = 0
   const pending = new Set(['port/modified.ini', 'port/added.ini', 'port/deleted.ini'])
   const context = run(declarations('refreshExternalSourceFiles', 'sourcePathForWorkspace', 'sourceWriteKey'), {
     Uint8Array, sourcePathLookup, consumeSourceWriteSnapshot, archive, sourceWorkspacePath: '/dark', sourceWorkspacePrefix: 'dark/',
@@ -144,6 +146,7 @@ test('full directory notifications keep pending local edits, additions and delet
       ...['modified', 'deleted', 'remote'].map(key => ({ path: `port/${key}.ini`, data: [...strToU8('on disk')], directory: false })),
     ],
     updateHistoryButtons: noop, renderFiles: noop, selectFile: noop,
+    isPreviewImagePath, refreshVisibleRecentPreviews: () => { previewRefreshes++ },
     refreshPreview: noop, populateKeyInspector: noop, updateDirty: noop, showStatus: noop, showError: assert.fail,
   })
   await context.refreshExternalSourceFiles('/dark', [''])
@@ -154,6 +157,10 @@ test('full directory notifications keep pending local edits, additions and delet
   assert.equal(archive.getBytes('dark/skin/port/removed.ini'), undefined)
   assert.deepEqual([...pending], ['port/modified.ini', 'port/added.ini', 'port/deleted.ini'])
   assert.equal(enumerations, 1, 'enumerate archive paths once per batch, not once per changed file')
+  assert.equal(previewRefreshes, 0, 'INI changes leave recent thumbnails intact')
+  context.invoke = async () => [{ path: 'demo.png', data: [1, 2, 3], directory: false }]
+  await context.refreshExternalSourceFiles('/dark', ['demo.png'])
+  assert.equal(previewRefreshes, 1, 'a changed demo image refreshes recent thumbnails')
 })
 
 test('a delayed source notification runs after writes and cannot refresh a replaced document', async () => {

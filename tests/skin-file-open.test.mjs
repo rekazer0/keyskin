@@ -150,14 +150,20 @@ test('Android content URIs open ZIP SSF, encrypted SSF and Baidu skins by their 
   ]) {
     const path = 'content://provider/document/42'
     let loaded = false
+    let refreshed = false
     const modules = []
     const code = declarations('loadNativePath', 'openSkinBytes', 'isSupportedSkinPath', 'UNSUPPORTED_SKIN_MESSAGE')
     // The VM runs extracted declarations, so provide the dynamic module through its loader stub.
     const context = run(code.replaceAll('import("../ssf/ssf-package.ts")', 'importSsfPackage()'), {
       exportFormatFromPath, parseZip, psdBundleMarker,
       importSsfPackage: async () => { modules.push('ssf'); return ssfPackage },
+      refreshRecentFiles: async () => { refreshed = true },
       sourceDirectoryEnabledBySettings: () => false,
-      readFile: async (uri) => { assert.equal(uri, path); return bytes },
+      readFile: async (uri) => {
+        assert.equal(refreshed, true)
+        assert.equal(uri, path)
+        return bytes
+      },
       readNativeSkinFile: () => assert.fail('content URIs must use the filesystem plugin'),
       loadArchive: async (data, uri) => {
         assert.equal(uri, path)
