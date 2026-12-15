@@ -116,6 +116,32 @@ try {
       assert.ok(rows.length > 1 && rows.every((row, i) => !i || row.top >= rows[i - 1].bottom), "概览布局为单列列表")
       await overviewGroups.locator('[data-group="数字与符号"]').tap()
       assert.ok(await isVisible(page, '[data-overview-group="数字与符号"]') && !await isVisible(page, '[data-overview-group="键盘布局"]'))
+      await overviewGroups.locator('[data-group="皮肤"]').tap()
+      const skinGroupLayout = await page.evaluate(() => {
+        const card = document.querySelector(".skin-card")
+        const preview = card.querySelector(".skin-card-preview")
+        const info = card.querySelector(".skin-card-info")
+        const hint = preview.querySelector(".skin-card-preview-hint")
+        const opening = document.querySelector("[data-opening-animation]")
+        return {
+          cardBg: getComputedStyle(card).backgroundColor,
+          card: card.getBoundingClientRect().toJSON(),
+          preview: preview.getBoundingClientRect().toJSON(),
+          info: info.getBoundingClientRect().toJSON(),
+          hintVisible: Boolean(hint && getComputedStyle(hint).display !== "none"),
+          opening: opening && !opening.hidden ? opening.getBoundingClientRect().toJSON() : null,
+          overflowX: document.documentElement.scrollWidth > innerWidth,
+        }
+      })
+      assert.equal(skinGroupLayout.cardBg, "rgba(0, 0, 0, 0)", "移动端皮肤分组去掉外层卡片底色")
+      assert.ok(Math.abs(skinGroupLayout.preview.width - skinGroupLayout.card.width) < 1, "移动端皮肤预览舞台全宽展示")
+      assert.ok(skinGroupLayout.preview.height >= 128, `移动端皮肤预览舞台大于桌面缩略图 (${skinGroupLayout.preview.height}px)`)
+      assert.ok(skinGroupLayout.info.top >= skinGroupLayout.preview.bottom, "皮肤信息行位于预览舞台下方")
+      assert.ok(skinGroupLayout.info.height >= 44, "皮肤信息行保留移动端触控高度")
+      assert.equal(skinGroupLayout.hintVisible, true, "缺图时显示移动端上传提示")
+      assert.ok(skinGroupLayout.opening && skinGroupLayout.opening.top >= skinGroupLayout.card.bottom && skinGroupLayout.opening.height >= 44, "开场动画行在皮肤信息下方保持完整触控高度")
+      assert.ok(Math.abs(skinGroupLayout.opening.left - skinGroupLayout.card.left) < 1 && Math.abs(skinGroupLayout.opening.width - skinGroupLayout.card.width) < 1, "开场动画行与皮肤分组等宽对齐")
+      assert.equal(skinGroupLayout.overflowX, false, "移动端皮肤分组无横向溢出")
       await layoutGroup.tap()
       await projectTabs.getByRole("button", { name: "源文件" }).tap()
       assert.ok(!await overviewGroups.isVisible() && await isVisible(page, "#source-file-toolbar"))

@@ -92,7 +92,11 @@ function addSkinPreviewUpload(card: HTMLElement, path: string): void {
   button.className = "ui-list-item ui-empty skin-card-preview"
   button.title = "上传效果预览图"
   button.setAttribute("aria-label", button.title)
-  button.append(createIcon("plus", 20))
+  const hint = document.createElement("span")
+  hint.className = "skin-card-preview-hint"
+  hint.setAttribute("aria-hidden", "true")
+  hint.textContent = button.title
+  button.append(createIcon("plus", 20), hint)
   button.addEventListener("click", () => {
     if (!isEditing()) return requestEditMode()
     skinPreviewOpen.oncancel = () => { skinPreviewOpen.onchange = null }
@@ -450,7 +454,10 @@ export function renderFiles(): void {
     opening.className = "ui-list-item nav-item"
     opening.dataset.openingAnimation = ""
     opening.hidden = true
-    opening.append(symbolSpan("clapperboard"), OPENING_ANIMATION_LABEL)
+    const label = document.createElement("span")
+    label.className = "nav-label"
+    label.textContent = OPENING_ANIMATION_LABEL
+    opening.append(symbolSpan("clapperboard"), label)
     overview.append(opening)
   }
   syncSkinInfoPreview()

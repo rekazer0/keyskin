@@ -44,8 +44,9 @@ export function wireMobileOverview(project: HTMLElement): () => void {
     selected = current
     const groups = new Map<string, HTMLElement[]>()
     for (const item of root.children) {
-      if (!(item instanceof HTMLElement) || item.hidden) continue
+      if (!(item instanceof HTMLElement)) continue
       const key = item.dataset.overviewGroup ?? "皮肤"
+      if (item.hidden && !("openingAnimation" in item.dataset && groups.has(key))) continue
       if (!groups.has(key)) groups.set(key, [])
       groups.get(key)!.push(item)
       if (item instanceof HTMLDetailsElement) {

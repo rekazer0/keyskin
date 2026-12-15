@@ -508,6 +508,7 @@
     --radius-xl: 18px;
     --mobile-sheet-radius: 22px;
     --mobile-home-preview-height: 148px;
+    --mobile-skin-preview-height: 184px;
     --mobile-header-height: 48px;
     --mobile-toolbar-height: 44px;
     --mobile-editor-rail-width: 56px;
@@ -627,12 +628,16 @@
     --mobile-toolbar-height: 40px;
   }
   @media (max-width: 359px) {
-    :root { --mobile-editor-rail-width: 60px; }
+    :root { --mobile-editor-rail-width: 60px; --mobile-skin-preview-height: 144px; }
   }
   @supports (width: clamp(1px, 2px, 3px)) {
     :root {
       /* 灵动岛与刘海的 safe-area-top 已包含下方余量，收紧多出的 8px 空白；小状态栏（≤24px）保持原值。 */
       --mobile-safe-area-top: calc(var(--safe-area-top) - clamp(0px, calc(var(--safe-area-top) - 24px), 8px));
+      --mobile-skin-preview-height: clamp(128px, 22vh, 196px);
+    }
+    :root[data-mobile-inspector-fullscreen] {
+      --mobile-skin-preview-height: clamp(184px, 32vh, 260px);
     }
   }
   @supports (width: max(1px, 2px)) {
