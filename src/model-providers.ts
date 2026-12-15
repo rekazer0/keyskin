@@ -18,6 +18,7 @@ interface ModelProviderPreset {
   protocol: ModelProtocol
   apiUrl: string
   model: string
+  fallbackModels?: readonly string[]
   /** Signs in with an account in the browser instead of an API key (see src-tauri/src/model_oauth.rs). */
   subscription?: true
 }
@@ -50,14 +51,16 @@ export function modelProviderPreset(id: string): ModelProviderPreset {
   return MODEL_PROVIDER_PRESETS.find((provider) => provider.id === id) ?? MODEL_PROVIDER_PRESETS.find((provider) => provider.id === "openai")!
 }
 
+const GPT_IMAGE_FALLBACK_MODELS = ["gpt-image-2.6", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-2.5"] as const
+
 /**
  * Image-generation services. "openai-chat" here means the OpenAI-compatible /images/generations
  * endpoint; MiniMax and Google use their own endpoints, chosen by preset id in ai-design.ts.
  * The ChatGPT subscription shares its id with the chat preset, so one sign-in serves both.
  */
 export const IMAGE_MODEL_PRESETS: readonly ModelProviderPreset[] = [
-  { id: "chatgpt-subscription", label: "ChatGPT 订阅 (Plus/Pro)", protocol: "openai-codex", apiUrl: "https://chatgpt.com/backend-api", model: "gpt-image-2.5", subscription: true },
-  { id: "openai-image", label: "OpenAI", protocol: "openai-chat", apiUrl: "https://api.openai.com/v1", model: "gpt-image-1" },
+  { id: "chatgpt-subscription", label: "ChatGPT 订阅 (Plus/Pro)", protocol: "openai-codex", apiUrl: "https://chatgpt.com/backend-api", model: "gpt-image-2.5", subscription: true, fallbackModels: GPT_IMAGE_FALLBACK_MODELS },
+  { id: "openai-image", label: "OpenAI", protocol: "openai-chat", apiUrl: "https://api.openai.com/v1", model: "gpt-image-1", fallbackModels: GPT_IMAGE_FALLBACK_MODELS },
   { id: "volcengine-image", label: "火山方舟 Seedream", protocol: "openai-chat", apiUrl: "https://ark.cn-beijing.volces.com/api/v3", model: "doubao-seedream-4-0-250828" },
   { id: "google-image", label: "Google Gemini", protocol: "google", apiUrl: "https://generativelanguage.googleapis.com/v1beta", model: "gemini-2.5-flash-image" },
   { id: "minimax-image", label: "MiniMax", protocol: "openai-chat", apiUrl: "https://api.minimaxi.com/v1", model: "image-01" },

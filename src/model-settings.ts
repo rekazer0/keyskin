@@ -443,22 +443,26 @@ export function initializeModelSettings(section: HTMLElement, options: {
       if (report) setImageStatus("请在桌面应用中连接模型服务", "error")
       return
     }
-    if (imageModelPreset(image.provider)?.subscription && !accounts.has(image.provider)) {
+    const preset = imageModelPreset(image.provider)
+    if (preset?.subscription && !accounts.has(image.provider)) {
       if (report) setImageStatus("请先登录账号后获取模型列表", "error")
       return
     }
     if (report) setImageStatus("正在从 API 获取模型…", "busy")
     imageRefresh.disabled = true
+    const fallbackHint = preset?.fallbackModels ? "，已显示内置模型" : ""
     try {
       const models = imageModelIds(await invoke<string[]>("fetch_model_list", { configuration: { ...image, model: "" } }))
       if (imageDraft !== image) return
       imageFetched = models
-      renderImage()
-      setImageStatus(models.length ? `已获取 ${models.length} 个生图模型` : "官方接口未返回生图模型，请手动输入模型 ID", models.length ? "success" : "idle")
+      if (models.length) setImageStatus(`已获取 ${models.length} 个生图模型`, "success")
+      else setImageStatus(`接口未返回生图模型${fallbackHint || "，请手动输入模型 ID"}`)
     } catch (error) {
-      if (imageDraft === image) setImageStatus(`获取模型失败：${String(error)}`, "error")
+      if (imageDraft !== image) return
+      if (preset?.fallbackModels) imageFetched = []
+      setImageStatus(`获取模型失败：${String(error)}${fallbackHint}`, "error")
     } finally {
-      if (imageDraft === image) imageRefresh.disabled = false
+      if (imageDraft === image) renderImage()
     }
   }
   imageRefresh.addEventListener("click", () => void fetchImageModels(true))
@@ -471,11 +475,13 @@ export function initializeModelSettings(section: HTMLElement, options: {
     imageApiKey.value = imageDraft?.apiKey ?? ""
     imageName.value = imageDraft?.model ?? ""
     // A subscription uses the signed-in account and picks from image models only.
-    const subscription = Boolean(imageDraft && imageModelPreset(imageDraft.provider)?.subscription)
+    const preset = imageDraft && imageModelPreset(imageDraft.provider)
+    const subscription = Boolean(preset?.subscription)
     imageApiUrl.disabled = !imageDraft || subscription
     for (const row of imageKeyRows) row.hidden = subscription
     imageAccountRow.hidden = !subscription
-    imageOptions.replaceChildren(...imageFetched.map((model) => new Option(model)))
+    const models = imageFetched.length ? imageFetched : preset?.fallbackModels ?? []
+    imageOptions.replaceChildren(...models.map((model) => new Option(model)))
     renderAccount()
   }
 

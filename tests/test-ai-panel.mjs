@@ -64,7 +64,7 @@ try {
       ] }
       if (command === 'fetch_model_list') {
         if (window.failImageList) throw new Error('test API unavailable')
-        return ['gpt-6', 'gpt-image-official', 'gpt-image-next']
+        return window.imageList ?? ['gpt-6', 'gpt-image-official', 'gpt-image-next']
       }
       throw new Error(`Unexpected command: ${command}`)
     } }
@@ -482,13 +482,31 @@ try {
   assert.equal(await thinkingTarget.isVisible(), false)
   await page.locator('#refresh-image-model-list').click()
   await page.waitForFunction(() => document.querySelector('#image-model-status').textContent.includes('2 个生图模型'))
-  assert.deepEqual(await page.locator('#image-model-options option').evaluateAll(items => items.map(item => item.value)), ['gpt-image-official', 'gpt-image-next'])
+  const imageOptions = () => page.locator('#image-model-options option').evaluateAll(items => items.map(item => item.value))
+  const builtIn = ['gpt-image-2.6', 'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'gpt-image-2.5']
+  assert.deepEqual(await imageOptions(), ['gpt-image-official', 'gpt-image-next'])
   assert.equal(await page.evaluate(() => modelCalls.findLast(call => call.command === 'fetch_model_list').args.configuration.kind), 'image')
   assert.equal(await page.locator('#image-model-api-key').isVisible(), false)
   await page.evaluate(() => { window.failImageList = true })
   await page.locator('#refresh-image-model-list').click()
   await page.waitForFunction(() => document.querySelector('#image-model-status').textContent.includes('test API unavailable'))
   assert.equal(await page.locator('#refresh-image-model-list').isDisabled(), false)
+  assert.deepEqual(await imageOptions(), builtIn)
+  assert.equal(await page.locator('#image-model-name').inputValue(), 'gpt-image-test')
+  await page.evaluate(() => { window.failImageList = false; window.imageList = ['gpt-6'] })
+  await page.locator('#image-model-provider').selectOption('openai-image')
+  await page.locator('#refresh-image-model-list').click()
+  await page.waitForFunction(() => document.querySelector('#image-model-status').textContent.includes('内置模型'))
+  assert.deepEqual(await imageOptions(), builtIn)
+  await page.evaluate(() => { window.imageList = ['gpt-image-live'] })
+  await page.locator('#refresh-image-model-list').click()
+  assert.deepEqual(await imageOptions(), ['gpt-image-live'])
+  await page.evaluate(() => { window.imageList = [] })
+  await page.locator('#refresh-image-model-list').click()
+  assert.deepEqual(await imageOptions(), builtIn)
+  await page.locator('#image-model-provider').selectOption('google-image')
+  await page.locator('#refresh-image-model-list').click()
+  assert.deepEqual(await imageOptions(), [])
   assert.deepEqual(errors, [])
   console.log('PASS: model efforts/default, image test preview, preview read-only and mode switch, send and stop controls, session title/icon/dismiss/transcript/input/attachments/context/keyboard, subscription image API list and errors')
 } finally {
