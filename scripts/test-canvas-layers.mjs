@@ -64,6 +64,14 @@ async function run() {
     files['skin/res/default.css'] = strToU8(new TextDecoder().decode(files['skin/res/default.css'])
       .replace('SHOW=Q\n', 'SHOW=WXYZ\nNM_COLOR=FF3322\nHL_COLOR=7744CC\n') + '[STYLE7]\nSHOW=JKL\nFONT_SIZE=20\n[STYLE8]\nNM_COLOR=885522\n')
   }
+  const overflow = process.argv.includes('--overflow')
+  if (overflow) {
+    files['skin/port/gen.ini'] = strToU8('[PANEL]\nSIZE=420,200\nBACK_STYLE=4\n[OFFSET1]\nPOS=83,-77\n')
+    const second = batchOnly ? 'FORE_STYLE=2,6,5\nFORE_OFFSET=0,0;0,-20;-84,84\n' : ''
+    files['skin/port/py_26.ini'] = strToU8('[PANEL]\nKEY_NUM=2\n' +
+      '[KEY1]\nVIEW_RECT=20,20,160,160\nCENTER=q\nBACK_STYLE=1\nFORE_STYLE=2,3,5\nPOS_TYPE=0,0,1\n' +
+      '[KEY2]\nVIEW_RECT=240,20,160,160\nCENTER=w\nBACK_STYLE=1\n' + second)
+  }
   const skin = zipSync(format === 'bds'
     ? Object.fromEntries(Object.entries(files).map(([path, bytes]) => [path.replace(/^skin\//, 'light/'), bytes]))
     : files)
@@ -617,6 +625,62 @@ async function run() {
     return original
   }
   await status.waitFor()
+  if (overflow) {
+    await preview.focus()
+    for (const label of ['键盘背景', '按键背景', '按键前景 1', '按键前景 2', '按键前景 3']) await tab(label)
+    const first = edit.and(page.locator('[data-section="KEY1"]'))
+    const second = edit.and(page.locator('[data-section="KEY2"]'))
+    for (const node of batchOnly ? [first, second] : [first]) await node.locator('[data-grip="left"]').waitFor()
+    const checkFrame = async (node, left, top, width, height) => {
+      const a = await at(left, top), b = await at(left + width, top + height)
+      const box = await node.boundingBox()
+      assert.ok(Math.abs(box.x - a.x) < 2 && Math.abs(box.y - a.y) < 2 &&
+        Math.abs(box.width - (b.x - a.x)) < 2 && Math.abs(box.height - (b.y - a.y)) < 2,
+        `the edit frame includes the entire floating image: ${JSON.stringify({ box, a, b })}`)
+    }
+    const checkArtwork = async resized => {
+      await waitPixel(210, 23, pink)
+      await waitPixel(225, 38, pink, resized)
+      if (batchOnly) await waitPixel(310, 192, pink, resized)
+      const width = resized ? 146 : 126, height = resized ? 28 : 16
+      await checkFrame(first, 120, 15, width, height)
+      if (batchOnly) await checkFrame(second, 173, 176, width, height)
+    }
+    await checkArtwork(false)
+    const before = await state()
+    const corner = await first.locator('[data-grip="se"]').boundingBox()
+    const start = await at(246, 31), end = await at(266, 43)
+    const x = corner.x + corner.width / 2, y = corner.y + corner.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + end.x - start.x, y + end.y - start.y)
+    await checkArtwork(true)
+    await page.mouse.up()
+    await nextChange(before)
+    await page.waitForFunction(async () => !(await import('/src/app/canvas-interaction.ts')).preview.layerDraft)
+    await checkArtwork(true)
+    assert.equal((await state()).gen, before.gen)
+    await page.locator('#desktop-undo').click()
+    await checkArtwork(false)
+    assert.equal((await state()).layout, before.layout)
+    if (!batchOnly) {
+      // Starting a Ctrl+drag on the overflowing region outside the key still moves the foreground.
+      const from = await at(210, 23), to = await at(170, 58)
+      await page.keyboard.down('Control')
+      await page.mouse.move(from.x, from.y)
+      await page.mouse.down()
+      await page.mouse.move(to.x, to.y)
+      await page.mouse.up()
+      await page.keyboard.up('Control')
+      await nextChange(before)
+      await checkFrame(first, 80, 50, 126, 16)
+      await page.locator('#desktop-undo').click()
+      await checkArtwork(false)
+      assert.equal((await state()).gen, before.gen)
+    }
+    console.log(`${format}: ${batchOnly ? 'batch' : 'single'} floating foreground frame, resize and undo passed`)
+    return
+  }
   if (!floating) {
     assert.deepEqual((await state()).selected, [])
 

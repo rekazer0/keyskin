@@ -1,4 +1,5 @@
-import { drawNineSliceImage, isNativeAtlasSample, nineSliceRegion, nineSliceSampleScale, setCanvasSize } from "../preview-draw.ts"
+import { drawNineSliceImage, fitsFrame, isNativeAtlasSample, nineSliceRegion, nineSliceSampleScale, setCanvasSize } from "../preview-draw.ts"
+import { designPixelBudget } from "../raster-budget.ts"
 import { createDragSnap } from "../layout.ts"
 import { paintGuides } from "../preview-drag-guides.ts"
 import { foregroundSlot, type PreviewLayer } from "../preview-planes.ts"
@@ -86,7 +87,8 @@ export function previewTransforms(transforms: readonly Transform[]): void {
       else if (slot !== undefined && target.section && isMove(active)) {
         moves.set(target.section, { slot, dx: bounds.x - selection.bounds.x, dy: bounds.y - selection.bounds.y, clip: active.drop?.rect })
       } else if (stretch || slot === undefined || bounds.width !== selection.bounds.width || bounds.height !== selection.bounds.height) {
-        artworkDrafts.set(target.section ?? "", { layer: target.layer, rect: frame, image: draftImage(active) })
+        const rect = draftFrame(active)
+        artworkDrafts.set(target.section ?? "", { layer: target.layer, rect, image: draftImage(active, rect) })
       }
     } else if (keySection) keys.set(keySection, { rect: bounds })
     const guide = stretch ? source ? projectedBand(source, stretch, source.rect, frame, sample) : stretch : movedStretch(active)
@@ -281,9 +283,8 @@ function transformedRect({ selection: current, bounds }: Transform, rect: Rect):
     width: rect.width * sx, height: rect.height * sy }
 }
 
-function movedStretch(active: Transform): TileRect | undefined {
+function movedStretch(active: Transform, frame = active.selection.frame): TileRect | undefined {
   const { selection: current } = active
-  const { frame } = current
   const source = current.artwork?.source
   if (source) {
     return projectedBand(source, sourceBand(source), transformedRect(active, source.rect), frame)
@@ -294,18 +295,32 @@ function movedStretch(active: Transform): TileRect | undefined {
   return [rect.x - frame.x, rect.y - frame.y, rect.width, rect.height]
 }
 
-function draftImage(active: Transform): HTMLCanvasElement {
+// 跨键图片按原偏移中心对称留白，缩放时固定对角，保存后正常态和按下态仍共用同一偏移。
+function draftFrame(active: Transform): Rect {
+  const { frame, artwork, target } = active.selection
+  const rect = artwork?.source?.rect
+  if (!rect || !target?.section || foregroundSlot(target.layer) === undefined ||
+    !artwork.overflow && fitsFrame(active.bounds, frame)) return frame
+  const cx = rect.x + rect.width / 2, cy = rect.y + rect.height / 2
+  const { x, y, width, height } = active.bounds
+  const w = Math.ceil(Math.max(cx - x, x + width - cx) * 2)
+  const h = Math.ceil(Math.max(cy - y, y + height - cy) * 2)
+  return { x: cx - w / 2, y: cy - h / 2, width: w, height: h }
+}
+
+function draftImage(active: Transform, frame = draftFrame(active)): HTMLCanvasElement {
   const { selection: current, bounds, stretch } = active
-  const { frame, artwork } = current
+  const { artwork } = current
   const source = artwork?.source
   const scale = source?.visual.nineSlicePixelScale ?? 1
+  designPixelBudget()(Math.ceil(frame.width * scale) * Math.ceil(frame.height * scale))
   const canvas = artworkCanvas({ ...frame, width: frame.width * scale, height: frame.height * scale })
   const ctx = canvas.getContext("2d")!
   ctx.scale(canvas.width / frame.width, canvas.height / frame.height)
   const scaling = bounds.width !== current.bounds.width || bounds.height !== current.bounds.height
   const inner = stretch ?? source?.visual.inner
   const relative = (rect: Rect) => ({ ...rect, x: rect.x - frame.x, y: rect.y - frame.y })
-  const rect = relative(transformedRect(active, frame))
+  const rect = relative(transformedRect(active, artwork?.overflow ?? current.frame))
   if (source && inner) {
     drawNineSliceImage(ctx, { ...source.visual, inner }, relative(transformedRect(active, source.rect)))
   } else if (artwork?.stretch && scaling) {
@@ -370,8 +385,9 @@ function isMove({ selection, bounds }: Transform): boolean {
 }
 
 function imageOptions(active: Transform, canvas: HTMLCanvasElement) {
-  const { artwork, frame } = active.selection
-  const stretch = artwork?.stretch ? movedStretch(active)?.map((n, i) => n * (i % 2 ? canvas.height / frame.height : canvas.width / frame.width)) as TileRect | undefined : undefined
+  const { artwork } = active.selection
+  const frame = draftFrame(active)
+  const stretch = artwork?.stretch ? movedStretch(active, frame)?.map((n, i) => n * (i % 2 ? canvas.height / frame.height : canvas.width / frame.width)) as TileRect | undefined : undefined
   const scale = artwork?.source?.visual.nineSlicePixelScale ?? 1
-  return { stretch, geometry: scale === 1 ? "positioned" as const : "source" as const }
+  return { stretch, geometry: scale === 1 && frame === active.selection.frame ? "positioned" as const : "source" as const }
 }

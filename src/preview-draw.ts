@@ -94,12 +94,15 @@ function nineSliceAxis(size: number, leading: number, trailing: number): [number
   return [0, first, second, size]
 }
 
+export function fitsFrame({ x, y, width, height }: Rect, frame: Rect): boolean {
+  return x >= frame.x && y >= frame.y && x + width <= frame.x + frame.width && y + height <= frame.y + frame.height
+}
+
 export function isNativeAtlasSample(visual: Pick<Visual, "source" | "atlasTile" | "nineSlicePixelScale">, destination: Rect, frame: Rect): boolean {
-  const { x, y, width, height } = destination
+  const { width, height } = destination
   const pixelScale = visual.nineSlicePixelScale ?? 1
   return Boolean(visual.atlasTile && visual.source?.[2] === Math.round(width * pixelScale) &&
-    visual.source[3] === Math.round(height * pixelScale) &&
-    x >= frame.x && y >= frame.y && x + width <= frame.x + frame.width && y + height <= frame.y + frame.height)
+    visual.source[3] === Math.round(height * pixelScale) && fitsFrame(destination, frame))
 }
 
 export function nineSliceSampleScale(source: TileRect, destination: Pick<Rect, "width" | "height">): readonly [number, number] {

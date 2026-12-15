@@ -2,7 +2,7 @@ import { designPixelBudget } from "../raster-budget.ts"
 import { alphaMask, detectGridCells } from "../layout-scan.ts"
 import { isPng } from "../png-size.ts"
 import { paintPreview, inkExtent } from "../preview-paint.ts"
-import { constrainedCanvasSize, nineSliceRegion } from "../preview-draw.ts"
+import { constrainedCanvasSize, fitsFrame, nineSliceRegion, setCanvasSize } from "../preview-draw.ts"
 import { foregroundSlot, layerImageTarget, type PreviewLayer } from "../preview-planes.ts"
 import { privatePanelStateSection } from "../panel-tools.ts"
 import { effectivePreviewItem, foregroundOffset, paddedRect, visiblePreviewItems, type Rect } from "../preview-items.ts"
@@ -23,7 +23,7 @@ export type LayerArtworkTarget = { layer: PreviewLayer; section?: string }
 type ArtworkStyle = { path: string } & (
   { kind: "foreground" | "keyboard"; id: string } | { kind: "background"; id: string; highlight: string }
 )
-export type LayerArtwork = { canvas: HTMLCanvasElement; bounds: Rect; stretch?: TileRect;
+export type LayerArtwork = { canvas: HTMLCanvasElement; bounds: Rect; stretch?: TileRect; overflow?: Rect;
   source?: { visual: Visual & { image: ImageBitmap; source: TileRect }; rect: Rect }; hasImage: boolean; empty: boolean; text?: { anchor?: { x: number; y: number } } }
 export type ClipboardArtwork = { normal: LayerArtwork; highlight?: LayerArtwork; style?: ArtworkStyle }
 
@@ -131,8 +131,10 @@ export async function captureArtwork(target: LayerArtworkTarget, frame: Rect, pr
   designPixelBudget()(Math.ceil(frame.width) * Math.ceil(frame.height))
   const canvas = artworkCanvas(frame)
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!
-  ctx.setTransform(canvas.width / frame.width, 0, 0, canvas.height / frame.height,
-    -frame.x * canvas.width / frame.width, -frame.y * canvas.height / frame.height)
+  const align = (rect: Rect) => ctx.setTransform(canvas.width / rect.width, 0, 0, canvas.height / rect.height,
+    -rect.x * canvas.width / rect.width, -rect.y * canvas.height / rect.height)
+  align(frame)
+  let overflow: Rect | undefined
   let stretch: TileRect | undefined
   let source: LayerArtwork["source"]
   let hasImage = false
@@ -142,14 +144,21 @@ export async function captureArtwork(target: LayerArtworkTarget, frame: Rect, pr
     image: (visual, rect) => {
       if (!hasImage && isBaiduAtlas() && visual.image && visual.source) source = { visual: { ...visual, image: visual.image, source: visual.source }, rect }
       else source = undefined
+      // 百度前景可以跨键。绘制前改用贴纸自身的范围截取，按键仍是偏移和吸附的参照。
+      if (source && target.section && foregroundSlot(target.layer) !== undefined && !fitsFrame(rect, frame)) {
+        designPixelBudget()(Math.ceil(rect.width) * Math.ceil(rect.height))
+        overflow = rect
+        setCanvasSize(canvas, Math.ceil(rect.width), Math.ceil(rect.height))
+        align(rect)
+      }
       hasImage = true
       if (!visual.inner || !visual.source) return
       const [x, y, width, height] = nineSliceRegion(visual, rect)
       stretch = [rect.x - frame.x + x, rect.y - frame.y + y, width, height]
     },
   })
-  const bounds = inkBounds(ctx, frame)
-  return { canvas, bounds: bounds ?? frame, stretch, source, hasImage, text, empty: !bounds }
+  const bounds = inkBounds(ctx, overflow ?? frame)
+  return { canvas, bounds: bounds ?? frame, overflow, stretch, source, hasImage, text, empty: !bounds }
 }
 
 export async function captureClipboardArtwork(target: LayerArtworkTarget, frame: Rect): Promise<ClipboardArtwork> {

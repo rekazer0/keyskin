@@ -457,7 +457,7 @@ export function initCanvasLayers(shell: { status: HTMLButtonElement; activeName:
     if (!current || !grip || current.target && (!current.artwork || move && current.artwork.empty) || guide && !current.artwork?.hasImage) return
     if (frames.size > 1 && [...frames.values()].some(frame => frame.target && !frame.artwork)) return
     const start = layerPointAt(event, current.surface)
-    if (!Number.isFinite(start.x + start.y) || move && !contains(current.frame, start.x, start.y)) return
+    if (!Number.isFinite(start.x + start.y) || move && !contains(current.frame, start.x, start.y) && !contains(current.bounds, start.x, start.y)) return
     event.preventDefault()
     event.stopPropagation()
     if (move) canvasWrap.dataset.layerGuideDrag = "move"
