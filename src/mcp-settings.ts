@@ -57,7 +57,7 @@ const DEFAULT_SETTINGS: McpSettings = {
   enabled: false,
   port: 23579,
   allowWrite: true,
-  defaultScope: "panel",
+  defaultScope: "project",
 }
 
 export function formatMcpClientConfig(endpoint: string, token = "<替换为你的密钥>"): string {
@@ -270,13 +270,15 @@ export function initializeMcpSettings(section: HTMLElement, options: McpSettings
     secretBanner.hidden = true
   }
 
+  const readScope = (): McpScope => scopeSelect.value === "panel" ? "panel" : DEFAULT_SETTINGS.defaultScope
+
   const readControlsToDraft = () => {
     const parsedPort = Number.parseInt(portInput.value, 10)
     draft = {
       enabled: enabledInput.checked,
       port: Number.isFinite(parsedPort) ? parsedPort : draft.port,
       allowWrite: allowWriteInput.checked,
-      defaultScope: scopeSelect.value === "project" ? "project" : "panel",
+      defaultScope: readScope(),
     }
     emitChange()
   }
@@ -421,7 +423,7 @@ export function initializeMcpSettings(section: HTMLElement, options: McpSettings
         enabled: enabledInput.checked,
         port,
         allowWrite: allowWriteInput.checked,
-        defaultScope: scopeSelect.value === "project" ? "project" : "panel",
+        defaultScope: readScope(),
       }
       const state = await invoke<McpState>("save_mcp_settings", { settings: next })
       loaded = true

@@ -15,7 +15,7 @@ impl Default for McpSettings {
             enabled: false,
             port: 23579,
             allow_write: true,
-            default_scope: "panel".into(),
+            default_scope: "project".into(),
         }
     }
 }

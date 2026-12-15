@@ -53,7 +53,7 @@ try {
     }
 
     // Install Tauri mock and run wireMcpHost()
-    await page.evaluate(async () => {
+    const initialScope = await page.evaluate(async () => {
       window.mcpCalls = []
       window.mcpListeners = new Map()
       window.mcpState = {
@@ -129,11 +129,13 @@ try {
       }
       const { wireMcpHost } = await import("/src/app/mcp-host.ts")
       wireMcpHost()
+      return document.querySelector("#mcp-default-scope").value
     })
 
     assert.equal(await page.locator("#settings-mcp-nav").evaluate((el) => !el.hidden), expectedVisible, `${label}: nav visibility`)
 
     if (expectedVisible && label === "tauri-macos") {
+      assert.equal(initialScope, "project", "MCP defaults to the whole skin before loading saved settings")
       await page.evaluate(() => {
         window.copiedTexts = []
         Object.defineProperty(navigator, "clipboard", {
@@ -150,6 +152,7 @@ try {
       await page.locator("#settings-mcp-nav").click()
       await page.locator("#settings-panel-mcp").waitFor({ state: "visible" })
       assert.equal(await page.locator("#settings-category-title").textContent(), "MCP 服务")
+      assert.equal(await page.locator("#mcp-default-scope").inputValue(), "panel", "saved panel scope takes precedence")
       assert.match(await page.locator("#mcp-configuration-path").textContent(), /mcp-config\.json/)
       assert.match(await page.locator("#mcp-keys-list").textContent(), /尚未创建访问密钥/)
       assert.equal(await page.locator("#mcp-ai-prompt").count(), 0)
