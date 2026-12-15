@@ -63,6 +63,7 @@ export function loadTiles(path: string, selected?: number): void {
 
 export function initAtlasWorkspaceProxy(): void {
   appState.atlasWorkspace = {
+    imageActions: [],
     viewportCanvas: () => undefined,
     update(state) {
       if (!state.active && !state.styleActive && !state.soundActive && !state.reference) return

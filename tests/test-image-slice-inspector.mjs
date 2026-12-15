@@ -54,13 +54,20 @@ try {
       await page.locator('[data-resource-page="image"]').click()
       const card = page.locator('#resource-gallery .ui-image-card[data-path$="/btn.png"]')
       await card.click()
+      await page.locator('#image-resource-preview-frame img[alt="btn.png"]').waitFor()
       await page.locator('#image-resource-slices [role="option"]').first().waitFor()
       assert.equal(await page.locator('#image-resource-slices [role="option"]').count(), 2)
       assert.equal(await page.locator('#image-resource-preview-frame img').isVisible(), true)
       assert.equal(await page.locator('#resource-list-view :is(#resource-rename, #resource-delete)').count(), 0)
-      for (const id of ['resource-rename', 'resource-delete', 'atlas-copy-image', 'atlas-create-image', 'atlas-import-folder']) {
-        assert.equal(await page.locator(`.resource-detail-heading #${id}`).isVisible(), true, id)
+      assert.equal(await page.locator('.resource-detail-heading button:visible').count(), 0)
+      assert.equal(await page.locator('#image-resource-slices').getByRole('button', { name: '编辑图片参数' }).count(), 0)
+      await card.click({ button: 'right' })
+      const menu = page.getByRole('menu', { name: '资源操作' })
+      for (const name of ['重命名…', '删除选中图片', '复制图片及切片', '新建图片', '导入图片目录']) {
+        assert.equal(await menu.getByRole('menuitem', { name, exact: true }).isEnabled(), true, name)
       }
+      await page.keyboard.press('Escape')
+      await menu.waitFor({ state: 'hidden' })
       const savedState = () => page.evaluate(async () => {
         const { appState } = await import("/src/app/state.ts")
         return { undo: appState.undoStack.length, til: appState.archive.getText("light/res/btn.til") }

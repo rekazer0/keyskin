@@ -8,7 +8,6 @@ import "./atlas-workspace.css"
 
 type AtlasState = {
   active: boolean
-  preview: boolean
   reference?: { allStyles?(): void; saveAs?(): string | undefined }
   styleActive: boolean
   soundActive: boolean
@@ -185,10 +184,7 @@ export function createAtlasWorkspace(actions: {
     input.value = ""
   })
   const folder = button("atlas-import-folder", "导入图片目录", "folder-input", () => input.click())
-  const extras = element("span", "atlas-resource-extras")
-  extras.hidden = true
-  extras.append(copy, create, folder, input)
-  get("#resource-selection-actions").after(extras)
+  document.body.append(input)
   const grid = button("atlas-grid", "显示切片网格", "grid-2x2", actions.guides)
   const autoSlice = button("atlas-auto-slice", "自动切片", "wand-sparkles", actions.autoSlice)
   const undo = button("atlas-undo", "撤销", "undo-2", () => actions.history("undo"))
@@ -406,7 +402,6 @@ export function createAtlasWorkspace(actions: {
         option.tabIndex = selected || !next.selected && option === sliceList.firstElementChild ? 0 : -1
       }
     }
-    extras.hidden = !desktopEditor || !next.active || !next.preview
     imageParameters.hidden = !next.selected || Boolean(next.reference) || next.dirty || Boolean(next.ssf)
     const message = next.feedback || (next.dirty ? (next.ssf ? "有未保存的图片修改" : "有未保存的切片修改") : "")
     status.classList.toggle("ui-field-error", Boolean(next.feedback))
@@ -481,7 +476,7 @@ export function createAtlasWorkspace(actions: {
   new MutationObserver(() => {
     if (desktopEditor !== isDesktopEditor()) syncLayout()
   }).observe(canvasWrap, { attributes: true, attributeFilter: ["class"] })
-  return { update, viewportCanvas: () => editorActive ? viewport : undefined }
+  return { update, imageActions: [copy, create, folder], viewportCanvas: () => editorActive ? viewport : undefined }
 }
 
 /** 新建图片：.ui-dialog，校验错误显示在框内，通过前不关闭。 */

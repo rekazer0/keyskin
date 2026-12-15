@@ -149,7 +149,7 @@ export function syncMobileDialogActions(options: {
   if (close) close.hidden = mobile
   if (mobile) {
     if (cancel.parentElement !== headerHost) headerHost.append(cancel, save)
-  } else {
+  } else if (cancel.parentElement !== footer || save.parentElement !== footer) {
     if (beforeCancel && beforeCancel.parentElement === footer) beforeCancel.before(cancel)
     else footer.append(cancel)
     footer.append(save)

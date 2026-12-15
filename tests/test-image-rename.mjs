@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
+import { dismissStartupDisclaimer } from './helpers/open-editor-template.mjs'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { bdsFixture } from '../tests/helpers/baidu-fixture.mjs'
@@ -13,17 +14,19 @@ try {
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/`)
+    await dismissStartupDisclaimer(page)
     await page.locator('#browser-open').setInputFiles({ name: 'rename.bds', mimeType: 'application/octet-stream', buffer: Buffer.from(bdsFixture()) })
     await page.waitForFunction(() => !document.querySelector('#open').disabled)
     const close = page.locator('#file-operation-dialog[open] #file-operation-close')
     if (await close.isVisible()) await close.click()
-    const button = page.locator('#resource-rename')
+    const button = page.getByRole('menu', { name: '资源操作' }).getByRole('menuitem', { name: '重命名…' })
     const cardPath = '.ui-image-card[data-path="light/skin/res/btn.png"]'
+    const originalCard = page.locator(cardPath)
+    const openMenu = () => width < 760 ? originalCard.locator('[data-resource-more]').tap() : originalCard.click({ button: 'right' })
     if (width < 760) {
       await page.locator("#mobile-more").click()
       await page.locator('#mobile-workbench [data-workbench-page="resources"]').click()
       await page.locator('[data-mobile-resource-choice="image"]').click()
-      await page.locator(cardPath).dblclick()
     } else {
       const selectMode = value => page.evaluate(async value => {
         const { mode } = await import('/src/app/dom.ts')
@@ -33,18 +36,20 @@ try {
       await selectMode('preview')
       await page.locator('[data-workspace-page="resources"]').click()
       await page.locator('[data-resource-page="image"]').click()
-      await page.locator(cardPath).click()
+      await openMenu()
       assert.equal(await button.isVisible(), true)
       assert.equal(await button.isDisabled(), true, 'preview cannot rename')
+      await page.keyboard.press('Escape')
       await selectMode('edit')
     }
-    const originalCard = page.locator(cardPath)
+    await openMenu()
     assert.equal(await button.isVisible(), true)
     assert.equal(await button.isEnabled(), true)
-    const actions = page.locator('.resource-detail-heading')
-    assert.equal(await actions.evaluate(el => el.scrollWidth > el.clientWidth + 1), false, 'inspector header fits')
-    const rows = await actions.locator('button:visible').evaluateAll(buttons => buttons.map(el => el.getBoundingClientRect().y + el.getBoundingClientRect().height / 2))
-    assert.ok(rows.length > 1 && Math.max(...rows) - Math.min(...rows) < 1, 'inspector actions stay on one row')
+    if (width >= 760) {
+      const heading = page.locator('.resource-detail-heading')
+      assert.equal(await heading.evaluate(el => el.scrollWidth > el.clientWidth + 1), false, 'inspector header fits')
+      assert.equal(await heading.locator('button:visible').count(), 0)
+    }
     const snapshot = () => page.evaluate(async () => {
       const { appState } = await import('/src/app/state.ts')
       return { names: appState.archive.names(), undo: appState.undoStack.length, css: appState.archive.getText('light/skin/res/default.css'), selected: appState.selectedResourceGalleryPath }
@@ -59,9 +64,8 @@ try {
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'detached' })
     assert.deepEqual(await snapshot(), original)
-    if (width < 760) await page.locator('#resource-back').click()
-    await originalCard.click({ button: 'right' })
-    await page.getByRole('menu', { name: '资源操作' }).getByRole('menuitem', { name: '重命名…' }).click()
+    await openMenu()
+    await button.click()
     for (const name of ['', '../bad.png', 'wrong.jpg', 'BG.png']) {
       await input.fill(name)
       await dialog.getByRole('button', { name: '重命名', exact: true }).click()
@@ -96,7 +100,7 @@ try {
     assert.deepEqual((await snapshot()).names, renamed.names)
     assert.deepEqual(errors, [])
     await page.close()
-    console.log(`image rename ${width}px: validation, cancel, references, slices, selection, undo/redo, F2 and toolbar layout passed`)
+    console.log(`image rename ${width}px: validation, cancel, references, slices, selection, undo/redo, F2 and resource menu passed`)
   }
 } finally {
   await browser.close()

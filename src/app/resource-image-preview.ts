@@ -53,17 +53,11 @@ export function showImageBrowser(path: string): void {
     if (!current()) return
     imageResourcePreviewNote.textContent = `${image.naturalWidth} × ${image.naturalHeight} · ${slices.length ? `${slices.length} 个切片` : "整张图片"}`
     if (!slices.length) return
-    const parameters = Object.assign(element("button", "ui-button"), { type: "button", textContent: "编辑图片参数" })
-    parameters.dataset.size = "sm"
-    const canOpenParameters = count <= 1
-    let selected = slices[0].index
     const usages = new Map(bda?.usages.map(usage => [usage.index, usage]))
-    parameters.addEventListener("click", () => openResourceImageParameters(path, selected, usages.get(selected)))
     const list = element("div", "ui-resource-grid")
     list.setAttribute("role", "listbox")
     list.setAttribute("aria-label", "图片切片")
     const choose = (card: HTMLElement) => {
-      selected = Number(card.dataset.sliceIndex)
       for (const option of list.querySelectorAll<HTMLElement>('[role="option"]')) {
         option.setAttribute("aria-selected", String(option === card))
         option.tabIndex = option === card ? 0 : -1
@@ -90,7 +84,7 @@ export function showImageBrowser(path: string): void {
     for (const slice of slices) {
       const card = element("div", "ui-image-card")
       card.setAttribute("role", "option")
-      card.setAttribute("aria-selected", String(canOpenParameters && slice.index === selected))
+      card.setAttribute("aria-selected", String(count <= 1 && !list.childElementCount))
       card.tabIndex = list.childElementCount ? -1 : 0
       card.dataset.sliceIndex = String(slice.index)
       const preview = element("span", "ui-image-card-preview ui-checker")
@@ -118,7 +112,7 @@ export function showImageBrowser(path: string): void {
       list.append(card)
     }
     bindListboxKeys(list, choose)
-    host.append(section("切片", [list], { count: String(slices.length), actions: canOpenParameters ? [parameters] : undefined }))
+    host.append(section("切片", [list], { count: String(slices.length) }))
     releaseOnRemove(list, () => {
       visibility.disconnect()
       for (const canvas of sources.keys()) if (canvas.width) canvas.width = canvas.height = 0

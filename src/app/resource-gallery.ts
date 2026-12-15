@@ -149,6 +149,9 @@ function replacementPath(): string | undefined {
 function resourceMenuActions(): HTMLButtonElement[] {
   const actions = [...resourceSelectionActions.querySelectorAll<HTMLButtonElement>("button")]
     .filter(button => !resourceSelectionActions.contains(button.closest("[hidden]")))
+  if (!mobileLayoutQuery.matches && !appState.resourceCatalog && appState.resourceInspectorMode === "image" && appState.atlasWorkspace) {
+    actions.push(...appState.atlasWorkspace.imageActions)
+  }
   const path = replacementPath()
   if (path && resourceReplacementExtension(path)) {
     const replace = iconButton("upload", "上传并替换", () => chooseResourceReplacement(path))

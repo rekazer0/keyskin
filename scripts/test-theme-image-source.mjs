@@ -45,7 +45,9 @@ try {
     const slices = page.getByRole("listbox", { name: "图片切片" }).getByRole("option")
     await slices.nth(1).click()
     const selection = await slices.nth(1).textContent()
-    const openParameters = page.getByRole("button", { name: "编辑图片参数" })
+    assert.equal(await slices.nth(1).getAttribute("aria-selected"), "true")
+    await slices.nth(1).press("Enter")
+    const openParameters = page.locator("#atlas-editor-dialog").getByRole("button", { name: "编辑图片参数" })
     await openParameters.press("Enter")
     await page.locator("#source-editor .cm-source-selected").first().waitFor()
     assert.equal(await page.locator("#source-context").textContent(), "深色 · 图片参数")
@@ -69,8 +71,9 @@ try {
     }
     if (template === "default-android") {
       await page.setViewportSize({ width: 390, height: 844 })
-      await page.locator('[data-mobile-page="resources"]').tap()
-      await page.locator("#mobile-resource-category").selectOption("image")
+      await page.locator("#mobile-more").tap()
+      await page.locator('#mobile-workbench [data-workbench-page="resources"]').tap()
+      await page.locator('[data-mobile-resource-choice="image"]').tap()
       await page.locator(`#resource-gallery [data-path=${JSON.stringify(usedImage)}]`).tap()
       await openParameters.tap()
       await page.locator('#source-editor:visible .cm-source-selected').first().waitFor()

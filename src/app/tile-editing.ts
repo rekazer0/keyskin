@@ -231,7 +231,6 @@ export function syncAtlasWorkspace(): void {
   appState.atlasWorkspace?.update({
     active: appState.resourceConfigActive && appState.resourceInspectorMode === "image",
     reference: appState.atlasStyleEdit,
-    preview: Boolean(appState.selectedResourceGalleryPath),
     styleActive: appState.resourceConfigActive && appState.resourceInspectorMode === "style",
     soundActive: appState.resourceConfigActive && appState.resourceInspectorMode === "sound",
     styleSelected: Boolean(appState.selectedStyleID),
