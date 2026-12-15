@@ -17,9 +17,9 @@ async function createHost(): Promise<McpDesignHost> {
     { bdaConfigPath },
     { sxiFragmentPath },
     { aiEditableProjectFiles, aiEditableProjectImages, aiPreviewImage, aiSelectedKeyContext, refreshAfterAiChanges, validatedAiChanges },
-    { source, previewRegions },
+    { activateSkinState, source, previewRegions },
     { preferredPath },
-    { documentName, layout, orientation, theme },
+    { documentName, layout, orientation, skinState, theme },
     { commitBatch, isEditing, prepareDocumentReplacement },
     formats,
     { loadModelPreferences },
@@ -73,6 +73,10 @@ async function createHost(): Promise<McpDesignHost> {
     return appState.savedImageModel
   }
 
+  const waitPreviewRendered = async (): Promise<void> => {
+    await Promise.all(previewRegions.map(([region]) => region.rendered()))
+  }
+
   return {
     projectTemplates() {
       return [...newProjectForm.querySelectorAll<HTMLInputElement>('input[name="project-template"]')].map(input => ({
@@ -115,7 +119,7 @@ async function createHost(): Promise<McpDesignHost> {
         }
       })
       if (failure !== undefined) throw failure
-      if (completed) await Promise.all(previewRegions.map(([region]) => region.rendered()))
+      if (completed) await waitPreviewRendered()
       return completed
     },
     appInstance() {
@@ -142,10 +146,12 @@ async function createHost(): Promise<McpDesignHost> {
       return {
         format: target.format,
         skinName: documentName.textContent?.trim() ?? "",
+        skinAuthor: target.infoField("Author"),
         skinPath: appState.currentPath.split(/[\\/]/).pop() ?? "",
         theme: theme.value,
         orientation: orientation.value,
         layout: currentLayoutName,
+        skinState: skinState.value ? Number(skinState.value) : undefined,
         availableLayouts: availableLayoutPaths().map((path) => path.split("/").pop() ?? path),
         panelPath,
         editing: isEditing(),
@@ -155,11 +161,13 @@ async function createHost(): Promise<McpDesignHost> {
         hasImageModel: Boolean(appState.savedImageModel),
       }
     },
-    previewImage() {
+    async previewImage() {
+      await waitPreviewRendered()
       const shot = aiPreviewImage()
       return shot ? { data: shot.data, mimeType: shot.mimeType } : undefined
     },
-    capturePreviewPng() {
+    async capturePreviewPng() {
+      await waitPreviewRendered()
       const snapshot = keyboardSnapshot(theme.value === "dark" ? "#17191f" : "#f6f7f9")
       if (!snapshot) return undefined
       try {
@@ -188,15 +196,25 @@ async function createHost(): Promise<McpDesignHost> {
         const targetPath = paths.find((path) => path === view.layout || path.endsWith(`/${view.layout}`))
         if (targetPath) {
           await selectFile(targetPath, appState.sidebarView)
-          return
-        }
-        const match = [...layout.options].find((opt) => opt.value === view.layout || opt.textContent?.trim() === view.layout)
-        if (!match) throw new Error(`找不到布局：${view.layout}`)
-        if (layout.value !== match.value) {
-          layout.value = match.value
-          layout.dispatchEvent(new Event("change", { bubbles: true }))
+        } else {
+          const match = [...layout.options].find((opt) => opt.value === view.layout || opt.textContent?.trim() === view.layout)
+          if (!match) throw new Error(`找不到布局：${view.layout}`)
+          if (layout.value !== match.value) {
+            layout.value = match.value
+            layout.dispatchEvent(new Event("change", { bubbles: true }))
+          }
         }
       }
+      if (view.state !== undefined) {
+        const nextState = view.state === 0 ? undefined : view.state
+        const value = nextState === undefined ? "" : String(nextState)
+        if (value && ![...skinState.options].some((opt) => opt.value === value)) {
+          skinState.append(new Option(`S${nextState}`, value))
+        }
+        skinState.value = value
+        activateSkinState(nextState)
+      }
+      await waitPreviewRendered()
     },
     isBusy() {
       return appState.aiDesignBusy

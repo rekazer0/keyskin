@@ -227,3 +227,47 @@ test('Preview.destroy aborts listeners, cancels queued frames, ignores late scen
   assert.equal(preview2.destroyed, true)
   assert.equal(scheduledTimers, 0)
 })
+
+test('BDS paints cross-key foreground stickers unclipped with LIST behind keys and higher KEY numbers on top', async () => {
+  const keys = previewItems(IniDocument.parse([
+    '[LIST]', 'BACK_STYLE=1', 'CELL_SIZE=40,80', 'POS=0,0', 'LIST_NUM=1', 'NAMES=,',
+    '[KEY6]', 'VIEW_RECT=50,0,50,50', 'FORE_STYLE=10', 'FORE_OFFSET=30,0',
+    '[KEY7]', 'VIEW_RECT=50,50,50,50', 'FORE_STYLE=11', 'FORE_OFFSET=-35,0',
+    '[KEY11]', 'VIEW_RECT=100,0,50,50', 'BACK_STYLE=2',
+  ].join('\n')), 160, 110, undefined, false, true)
+  const draws = []
+  let clips = 0
+  const context = {
+    setTransform() {}, clearRect() {},
+    save() {}, restore() {}, beginPath() {}, rect() {},
+    clip() { clips++ },
+    drawImage(image, _sx, _sy, _sw, _sh, dx, dy, dw, dh) { draws.push({ name: image.name, dx, dy, dw, dh }) },
+    measureText: () => ({ width: 10 }),
+    fillText() {},
+  }
+  const preview = Object.assign(Object.create(Preview.prototype), {
+    keys, drawID: 0, panelWidth: 160, panelHeight: 110, panelTopInset: 0,
+    theme: 'light', transparent: true, mode: 'preview', selected: new Set(), draftSections: new Set(),
+    legacyAnimationStates: new Map(), legacyClipStates: [], nativePressHistory: [], scenes: new Map(),
+    canvas: { width: 160, height: 110, getContext: () => context },
+    resolver: {
+      androidKeyLayers: true,
+      resolve: async () => undefined,
+      resolveText: () => undefined,
+      resolveStyleText: () => undefined,
+    },
+    resolveVisual: async (style) => ({
+      1: { image: { name: 'list-bg' }, source: [0, 0, 40, 80] },
+      2: { image: { name: 'key11-bg' }, source: [0, 0, 50, 50] },
+      10: { image: { name: 'bell-sticker' }, source: [0, 0, 40, 40] },
+      11: { image: { name: 'door-sticker' }, source: [0, 0, 40, 40] },
+    }[style]),
+    resolveToolbar: async () => [],
+  })
+
+  await paintPreview(preview)
+  assert.equal(clips, 0, 'Android BDS does not clip cross-key foreground stickers to key.rect')
+  assert.deepEqual(draws.map(item => item.name), ['list-bg', 'bell-sticker', 'door-sticker', 'key11-bg'])
+  const door = draws.find(item => item.name === 'door-sticker')
+  assert.ok(door.dx < 40, 'door sticker overflows across LIST boundary without clipping')
+})

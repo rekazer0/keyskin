@@ -30,10 +30,12 @@ export type McpBridgeResponse =
 export interface McpSkinSnapshot {
   format: ExportFormat
   skinName: string
+  skinAuthor?: string
   skinPath: string
   theme: string
   orientation: string
   layout: string
+  skinState?: number
   availableLayouts?: string[]
   panelPath: string
   editing: boolean
@@ -47,6 +49,7 @@ export interface McpViewSwitch {
   theme?: "light" | "dark"
   orientation?: "port" | "land"
   layout?: string
+  state?: number
 }
 
 type ProjectSource =
@@ -61,8 +64,8 @@ export interface McpDesignHost {
   snapshot(scope: McpScope): McpSkinSnapshot | undefined
   appInstance?(): Partial<McpInstanceInfo> | undefined
   hasImageModel?(): Promise<boolean> | boolean
-  previewImage(): { data: string; mimeType: string } | undefined
-  capturePreviewPng?(): Uint8Array | undefined
+  previewImage(): Promise<{ data: string; mimeType: string } | undefined> | { data: string; mimeType: string } | undefined
+  capturePreviewPng?(): Promise<Uint8Array | undefined> | Uint8Array | undefined
   isBusy(): boolean
   applyChanges(scope: McpScope, snapshot: McpSkinSnapshot, changes: readonly AiSkinDraftChange[]): void
   switchView?(view: McpViewSwitch): Promise<void> | void
@@ -132,10 +135,12 @@ function contextSummary(
     ...(appInstance ? { appInstance } : {}),
     format: snapshot.format,
     skinName: snapshot.skinName,
+    ...(snapshot.skinAuthor ? { skinAuthor: snapshot.skinAuthor } : {}),
     skinPath: snapshot.skinPath,
     theme: snapshot.theme,
     orientation: snapshot.orientation,
     layout: snapshot.layout,
+    ...(snapshot.skinState !== undefined ? { skinState: snapshot.skinState } : {}),
     availableLayouts: snapshot.availableLayouts,
     panelPath: snapshot.panelPath,
     scope,
@@ -245,7 +250,7 @@ export async function handleMcpRequest(request: McpBridgeRequest, host: McpDesig
     }
     if (uri === "keyskin://skin/preview") {
       if (!snap) return { ok: false, code: -32602, message: noProject() }
-      const preview = host.previewImage()
+      const preview = await host.previewImage()
       if (!preview) return { ok: false, code: -32602, message: "当前没有可用的画布预览图" }
       return { ok: true, result: { contents: [{ uri, mimeType: preview.mimeType, blob: preview.data }] } }
     }
@@ -276,7 +281,7 @@ export async function handleMcpRequest(request: McpBridgeRequest, host: McpDesig
       aiSkinSkill(snap.format),
       `当前皮肤上下文：\n${JSON.stringify(contextSummary(snap, request.defaultScope, snap.hasImageModel, appInstance), null, 2)}`,
       goal ? `设计目标：${goal}` : "请先查看当前皮肤预览图与样式配置，并给出设计方案。",
-      "交付前请依次完成：1) 调用 validate_skin(scope=\"project\") 确认 0 项错误；2) 切换浅/深色调用 get_skin_preview 核验视觉与工具栏图标；3) 如做了整体视觉重设计，调用 update_skin_preview 更新预览图。",
+      "交付前请依次完成：1) 调用 validate_skin(scope=\"project\") 确认 0 项错误并排查皮肤信息、STAT_STYLE/TIP 遮蔽与跨键层级告警；2) 新建或整套原创重设计时更新皮肤名称、作者与简介（Info.txt / phoneTheme.ini / skin.json/info），不要遗留模板原作者；3) 用 switch_view 切换浅/深色、核心布局与关键状态（默认、state=34、state=21）并调用 get_skin_preview 核验视觉、跨键贴纸、空格/回车与工具栏图标；4) 如做了整体视觉重设计，调用 update_skin_preview 更新预览图。",
     ] : [noProject(), "打开后调用 get_skin_context 与 get_skin_skill。", goal && `设计目标：${goal}`].filter(Boolean)
     return {
       ok: true,
@@ -325,13 +330,13 @@ export async function handleMcpRequest(request: McpBridgeRequest, host: McpDesig
   if (name === "get_skin_preview") {
     const snap = host.snapshot(scope)
     if (!snap) return toolError(noProject())
-    const preview = host.previewImage()
+    const preview = await host.previewImage()
     if (!preview) return toolError("当前画布预览尚未就绪，请先切换到概览或编辑画布。")
     return {
       ok: true,
       result: {
         content: [
-          { type: "text", text: JSON.stringify({ ...(appInstance ? { appInstance } : {}), format: snap.format, theme: snap.theme, orientation: snap.orientation, layout: snap.layout, panelPath: snap.panelPath }) },
+          { type: "text", text: JSON.stringify({ ...(appInstance ? { appInstance } : {}), format: snap.format, theme: snap.theme, orientation: snap.orientation, layout: snap.layout, ...(snap.skinState !== undefined ? { skinState: snap.skinState } : {}), panelPath: snap.panelPath }) },
           { type: "image", data: preview.data, mimeType: preview.mimeType },
         ],
       },
@@ -346,6 +351,12 @@ export async function handleMcpRequest(request: McpBridgeRequest, host: McpDesig
     if (args.theme === "light" || args.theme === "dark") view.theme = args.theme
     if (args.orientation === "port" || args.orientation === "land") view.orientation = args.orientation
     if (typeof args.layout === "string" && args.layout.trim()) view.layout = args.layout.trim()
+    if (args.state !== undefined) {
+      if (typeof args.state !== "number" || !Number.isInteger(args.state) || args.state < 0 || args.state > 122) {
+        return toolError("参数 state 必须是 0–122 之间的整数（0 表示默认状态）")
+      }
+      view.state = args.state
+    }
     try {
       await host.switchView(view)
       const updated = host.snapshot(scope)
@@ -460,7 +471,7 @@ export async function handleMcpRequest(request: McpBridgeRequest, host: McpDesig
         const section = asString(args.section, "section")
         const file = snapshot.files.find((entry) => entry.path === path)
         if (!file || file.syntax !== "ini") throw new Error(`找不到动画配置文件：${path}`)
-        const clip = iniPreviewClip(IniDocument.parse(file.text), section)
+        const clip = iniPreviewClip(IniDocument.parse(file.text, snapshot.format === "bds" ? "bds" : "first"), section)
         const styleId = typeof args.styleId === "string" && args.styleId.trim() ? args.styleId.trim() : undefined
         if (styleId && host.playAnimationStyle) host.playAnimationStyle(styleId)
         return toolOk({
@@ -661,7 +672,7 @@ export async function handleMcpRequest(request: McpBridgeRequest, host: McpDesig
         if (typeof args.pngBase64 === "string" && args.pngBase64.trim()) {
           pngBytes = base64ToBytes(stripDataUrlPrefix(args.pngBase64))
         } else {
-          const captured = host.capturePreviewPng?.()
+          const captured = await host.capturePreviewPng?.()
           if (!captured) throw new Error("当前画布预览尚未就绪，请先切换到概览或传入 pngBase64")
           pngBytes = captured
         }

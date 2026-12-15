@@ -196,13 +196,15 @@ export function previewDrawOrder(
   android = false,
 ): PreviewItem[] {
   if (android) {
-    // S0 layouts paint state layers above the ordinary keys. A TIP mapping alone switches artwork.
+    // Android Baidu IME draws LIST behind KEY1..KEYn (ascending by key number),
+    // and S0 layouts paint state layers above the ordinary keys. A TIP mapping alone switches artwork.
     const stacked = items.some(isLayeredKey)
     return items.map(item => {
       const key = item.section.match(/^KEY(\d+)$/i)
       const number = Number(key?.[1] ?? 0)
       const stateful = stacked && Boolean(item.statStyle.trim())
-      const layer = item.section === topSection ? 3 : !key ? 2 : stateful ? 1 : 0
+      const listItem = item.section === "LIST" || isListCell(item.section)
+      const layer = item.section === topSection ? 3 : listItem ? -1 : !key ? 2 : stateful ? 1 : 0
       return { item, layer, order: stateful ? -number : number }
     }).sort((left, right) => left.layer - right.layer || left.order - right.order).map(({ item }) => item)
   }

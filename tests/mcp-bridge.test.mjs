@@ -608,3 +608,216 @@ test("MCP responses explicitly identify the connected KeySkin application instan
   const resourcePayload = JSON.parse(resourceCtx.result.contents[0].text)
   assert.equal(resourcePayload.appInstance.instanceId, instance.instanceId)
 })
+
+test("switch_view supports skinState switching and preview/capture await async rendering", async () => {
+  const host = createMockHost()
+  let previewWaited = false
+  let captureWaited = false
+  host.switchView = async (view) => {
+    if (view.theme) host.state.theme = view.theme
+    if (view.orientation) host.state.orientation = view.orientation
+    if (view.layout) host.state.layout = view.layout
+    if (view.state !== undefined) host.state.skinState = view.state === 0 ? undefined : view.state
+  }
+  const origSnapshot = host.snapshot.bind(host)
+  host.snapshot = (scope) => {
+    const snap = origSnapshot(scope)
+    return snap ? { ...snap, skinState: host.state.skinState } : undefined
+  }
+  host.previewImage = async () => {
+    await Promise.resolve()
+    previewWaited = true
+    return { data: "ASYNC_PREVIEW", mimeType: "image/jpeg" }
+  }
+  host.capturePreviewPng = async () => {
+    await Promise.resolve()
+    captureWaited = true
+    return new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 7])
+  }
+
+  const switched = await handleMcpRequest({
+    requestId: "sv-1",
+    method: "tools/call",
+    params: { name: "switch_view", arguments: { layout: "en_26.ini", state: 34 } },
+    allowWrite: true,
+    defaultScope: "project",
+  }, host)
+  assert.equal(switched.result.isError, undefined)
+  assert.equal(JSON.parse(switched.result.content[0].text).skinState, 34)
+
+  const preview = await handleMcpRequest({
+    requestId: "sv-2",
+    method: "tools/call",
+    params: { name: "get_skin_preview", arguments: {} },
+    allowWrite: true,
+    defaultScope: "project",
+  }, host)
+  assert.equal(previewWaited, true)
+  assert.equal(JSON.parse(preview.result.content[0].text).skinState, 34)
+  assert.equal(preview.result.content[1].data, "ASYNC_PREVIEW")
+
+  const reset = await handleMcpRequest({
+    requestId: "sv-3",
+    method: "tools/call",
+    params: { name: "switch_view", arguments: { state: 0 } },
+    allowWrite: true,
+    defaultScope: "project",
+  }, host)
+  assert.equal(JSON.parse(reset.result.content[0].text).skinState, undefined)
+
+  const invalid = await handleMcpRequest({
+    requestId: "sv-4",
+    method: "tools/call",
+    params: { name: "switch_view", arguments: { state: 200 } },
+    allowWrite: true,
+    defaultScope: "project",
+  }, host)
+  assert.equal(invalid.result.isError, true)
+
+  const demo = await handleMcpRequest({
+    requestId: "sv-5",
+    method: "tools/call",
+    params: { name: "update_skin_preview", arguments: {} },
+    allowWrite: true,
+    defaultScope: "project",
+  }, host)
+  assert.equal(demo.result.isError, undefined)
+  assert.equal(captureWaited, true)
+})
+
+test("validate_skin detects gen.ini OFFSET_NUM overflow, STAT_STYLE/TIP shadowing, and BDS cross-key Z-order occlusion", async () => {
+  const host = createMockHost()
+  host.files.set("light/skin/port/gen.ini", {
+    path: "light/skin/port/gen.ini",
+    syntax: "ini",
+    text: "[PANEL]\nSIZE=1080,585\nOFFSET_NUM=10\n[OFFSET125]\nPOS=116,-71\n",
+  })
+  host.files.set("light/skin/res/stickers.til", {
+    path: "light/skin/res/stickers.til",
+    syntax: "ini",
+    text: "[GLOBAL]\nUSE_ALPHA=1\nTILE_NUM=2\n[IMG1]\nSOURCE_RECT=0,0,80,80\n[IMG2]\nSOURCE_RECT=80,0,65,65\n",
+  })
+  host.files.set("light/skin/port/res/default.css", {
+    path: "light/skin/port/res/default.css",
+    syntax: "ini",
+    text: [
+      "[GLOBAL]", "STYLE_NUM=820",
+      "[STYLE118]", "NM_COLOR=FFFFFF",
+      "[STYLE414]", "NM_COLOR=FF4444",
+      "[STYLE801]", "NM_IMG=stickers,1",
+      "[STYLE804]", "NM_IMG=stickers,2",
+      "[STYLE812]", "NM_COLOR=FFE066",
+      "[STYLE816]", "NM_COLOR=FF5566",
+    ].join("\n"),
+  })
+  host.files.set("light/skin/port/py_9.ini", {
+    path: "light/skin/port/py_9.ini",
+    syntax: "ini",
+    text: [
+      "[PANEL]", "KEY_NUM=4",
+      "[KEY6]", "VIEW_RECT=663,145,230,136", "BACK_STYLE=118", "FORE_STYLE=804", "POS_TYPE=125",
+      "[KEY10]", "VIEW_RECT=362,434,356,136", "BACK_STYLE=812", "FORE_STYLE=512,503,801", "STAT_STYLE=S34_7|S36_8|S37_9",
+      "[KEY11]", "VIEW_RECT=901,1,167,135", "BACK_STYLE=118",
+      "[KEY12]", "VIEW_RECT=901,290,167,280", "BACK_STYLE=816", "STAT_STYLE=S17_1|S21_4",
+      "[KEY17]", "VIEW_RECT=901,145,167,136", "BACK_STYLE=118",
+      "[TIP1]", "BACK_STYLE=414",
+      "[TIP4]", "BACK_STYLE=414",
+      "[TIP7]", "BACK_STYLE=118", "FORE_STYLE=512",
+      "[TIP8]", "BACK_STYLE=118", "FORE_STYLE=512,503",
+      "[TIP9]", "BACK_STYLE=118", "FORE_STYLE=512",
+    ].join("\n"),
+  })
+
+  const res = await handleMcpRequest({
+    requestId: "v3",
+    method: "tools/call",
+    params: { name: "validate_skin", arguments: { scope: "project" } },
+    allowWrite: false,
+    defaultScope: "project",
+  }, host)
+  const report = JSON.parse(res.result.content[0].text)
+  assert.equal(report.ok, false)
+  assert.ok(report.errors.some((item) => item.code === "gen_offset_num_too_small"))
+  const tipWarnings = report.warnings.filter((item) => item.code === "stat_style_tip_shadows_key")
+  assert.equal(tipWarnings.length, 3, "reports space BACK_STYLE, space FORE_STYLE STYLE801, and enter BACK_STYLE shadowing")
+  const occWarnings = report.warnings.filter((item) => item.code === "cross_key_fore_occluded")
+  assert.equal(occWarnings.length, 1)
+  assert.match(occWarnings[0].message, /KEY6.*STYLE804.*KEY11.*KEY17/)
+
+  // Verify get_skin_skill documents STAT_STYLE/TIP sync, cross-key Z-order, OFFSET_NUM, and author/metadata rules across formats
+  for (const [format, patterns] of [
+    ["bds", [/S34\/S36\/S37/, /跨键前景/, /OFFSET_NUM/, /Author/, /严禁遗留内置模板原作者/]],
+    ["bda", [/Info\.txt/, /Author/, /模板原作者/]],
+    ["ssf", [/phoneTheme\.ini/, /skin_author/, /skin_name/, /模板原作者/]],
+    ["sxi", [/skin\.json\/info/, /author/, /description/, /模板原作者/]],
+  ]) {
+    const skill = await handleMcpRequest({
+      requestId: `sk-${format}`,
+      method: "tools/call",
+      params: { name: "get_skin_skill", arguments: { format } },
+      allowWrite: false,
+      defaultScope: "project",
+    }, host)
+    const text = skill.result.content[0].text
+    for (const pattern of patterns) assert.match(text, pattern, `${format} skill matches ${pattern}`)
+  }
+})
+
+test("get_skin_context exposes skinAuthor and validate_skin checks author/name metadata across formats", async () => {
+  const host = createMockHost()
+  const origSnap = host.snapshot.bind(host)
+  host.snapshot = (scope) => {
+    const snap = origSnap(scope)
+    return snap ? { ...snap, skinAuthor: "测试作者" } : undefined
+  }
+  const ctx = await handleMcpRequest({
+    requestId: "meta-1",
+    method: "tools/call",
+    params: { name: "get_skin_context", arguments: {} },
+    allowWrite: false,
+    defaultScope: "project",
+  }, host)
+  assert.equal(JSON.parse(ctx.result.content[0].text).skinAuthor, "测试作者")
+
+  // BDI/BDS: missing Author + mismatched light/skin/Info.txt
+  host.files.set("Info.txt", { path: "Info.txt", syntax: "ini", text: "Name=云朵口袋\r\n" })
+  host.files.set("light/skin/Info.txt", { path: "light/skin/Info.txt", syntax: "ini", text: "Name=原模板\r\nAuthor=模板作者\r\n" })
+  const bdsRes = await handleMcpRequest({
+    requestId: "meta-2",
+    method: "tools/call",
+    params: { name: "validate_skin", arguments: { scope: "project" } },
+    allowWrite: false,
+    defaultScope: "project",
+  }, host)
+  const bdsCodes = new Set(JSON.parse(bdsRes.result.content[0].text).warnings.map((w) => w.code))
+  assert.ok(bdsCodes.has("info_missing_author"))
+  assert.ok(bdsCodes.has("info_theme_mismatch"))
+
+  // SSF: missing skin_author
+  const ssfHost = createMockHost()
+  const ssfOrig = ssfHost.snapshot.bind(ssfHost)
+  ssfHost.snapshot = (scope) => ({ ...ssfOrig(scope), format: "ssf" })
+  ssfHost.files.set("phoneTheme.ini", { path: "phoneTheme.ini", syntax: "ini", text: "[General]\nskin_name=测试搜狗\n" })
+  const ssfRes = await handleMcpRequest({
+    requestId: "meta-3",
+    method: "tools/call",
+    params: { name: "validate_skin", arguments: { scope: "project" } },
+    allowWrite: false,
+    defaultScope: "project",
+  }, ssfHost)
+  assert.ok(JSON.parse(ssfRes.result.content[0].text).warnings.some((w) => w.code === "info_missing_author"))
+
+  // SXI: missing author in skin.json/info
+  const sxiHost = createMockHost()
+  const sxiOrig = sxiHost.snapshot.bind(sxiHost)
+  sxiHost.snapshot = (scope) => ({ ...sxiOrig(scope), format: "sxi" })
+  sxiHost.files.set("skin.json/info", { path: "skin.json/info", syntax: "json", text: JSON.stringify({ name: "测试手心", author: "" }) })
+  const sxiRes = await handleMcpRequest({
+    requestId: "meta-4",
+    method: "tools/call",
+    params: { name: "validate_skin", arguments: { scope: "project" } },
+    allowWrite: false,
+    defaultScope: "project",
+  }, sxiHost)
+  assert.ok(JSON.parse(sxiRes.result.content[0].text).warnings.some((w) => w.code === "info_missing_author"))
+})

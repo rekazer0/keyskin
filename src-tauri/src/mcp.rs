@@ -253,7 +253,7 @@ mod desktop {
     const MAX_HEADER_BYTES: usize = 32 * 1024;
     const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
     const BRIDGE_TIMEOUT: Duration = Duration::from_secs(120);
-    const MCP_INSTRUCTIONS: &str = "KeySkin AI Design MCP Server: call get_skin_context first. If no skin is open, use list_project_templates and ask the user to choose a built-in skin or upload their own. Wait for their choice. With write access, use create_project for the chosen template or import_skin for their file. In read-only mode ask them to open it in KeySkin. Call get_skin_skill before editing. After edits, use validate_skin (scope=project) and get_skin_preview to verify compatibility and visuals, and update_skin_preview after full redesigns.";
+    const MCP_INSTRUCTIONS: &str = "KeySkin AI Design MCP Server: call get_skin_context first. If no skin is open, use list_project_templates and ask the user to choose a built-in skin or upload their own. Wait for their choice. With write access, use create_project for the chosen template or import_skin for their file. In read-only mode ask them to open it in KeySkin. Call get_skin_skill before editing (pay special attention to syncing TIPn sections for STAT_STYLE keys like space/enter, Android cross-key KEY-number draw order, and updating skin metadata Name/Author/Description in Info.txt, phoneTheme.ini, or skin.json/info for new/redesigned skins without leaving template author credits). After edits, use validate_skin (scope=project), switch_view (light/dark, key layouts, and states such as 34/21), and get_skin_preview to verify real-device parity and visuals, and update_skin_preview after full redesigns.";
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase")]

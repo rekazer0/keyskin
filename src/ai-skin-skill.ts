@@ -4,9 +4,12 @@ const INI_SKILL = `## 皮肤格式技能（BDI/BDS）
 
 ### 文件分工
 - \`<主题>/skin/<port|land>/*.ini\`：面板布局（如 py_9.ini、en_26.ini）。每个按键是一个配置节（KEY1、KEY2…），只描述几何（VIEW_RECT/TOUCH_RECT）、动作（CENTER/UP/DOWN/LEFT/RIGHT/HOLD）、样式引用（BACK_STYLE/FORE_STYLE）和 SHOW 序号。布局里的“文字”通常不在这里。
-- \`<主题>/skin/<port|land>/gen.ini\`：全局面板配置，[PANEL] 的 SIZE、BACK_STYLE 是键盘整体尺寸和底板样式；[CAND]/[INPUT] 是候选栏和输入码区域。
+- \`<主题>/skin/<port|land>/gen.ini\`：全局面板配置，[PANEL] 的 SIZE、BACK_STYLE 是键盘整体尺寸和底板样式，OFFSET_NUM 须 ≥ 最大 \`[OFFSETn]\` 编号；[CAND]/[INPUT] 是候选栏和输入码区域。
 - \`<主题>/skin/<port|land>/res/default.css\`，不存在时用 \`<主题>/skin/res/default.css\`：样式表。扩展名是 .css，但语法是 INI，用 set_ini_value 修改。按键上看到的文字、字体、字号、颜色、背景图引用全部定义在这里。布局里的 SHOW 是传给内核的键值/样式引用，不是显示文字。
-- 状态切换：按键节的 STAT_STYLE 会让特定输入状态改用布局里的 TIPn 节。
+- **状态切换（STAT_STYLE → TIPn，极易踩坑）**：百度安卓按 \`STAT_STYLE\` 书写顺序取**第一个成立状态**对应的 \`[TIPn]\`，用其中声明的 \`BACK_STYLE\`、\`FORE_STYLE\`、\`POS_TYPE\`、\`FORE_OFFSET\`、\`ANIM_STYLE\` 等覆盖原 \`[KEYn]\`（未写字段继承原键）：
+  - **空格键（S34/S36/S37 互斥且必中其一）**：真机必处于长按语音关（\`S34\`）、长按语音开（\`S36\`）或多语言（\`S37\`）之一；只改 \`KEY10\` 的 \`BACK_STYLE\` / \`FORE_STYLE\` / 贴纸而不同步对应 \`TIPn\`，**真机和预览都会完全看不到改动**。
+  - **回车键（S17/S21/S23/S27/S4 等）与其他带 STAT_STYLE 的键（如 S67/S68/S69）**：在搜索/发送/完成等输入框下同样会切到对应 \`TIPn\`；修改这些按键的键帽样式、前景或贴纸时，**必须同步更新所有关联的 \`TIPn\`**。
+- **面板尺寸与小米底部栏**：\`gen.ini\` 的 \`[PANEL] SIZE\`（如 \`1080,585\`）是标准百度安卓面板区域，底图在普通安卓手机上完整映射到该尺寸。小米模板中位于 \`y ≥ PANEL.SIZE.height\` 的 \`KEY50\`/\`KEY51\` 属于小米全面屏底部优化栏专用键，普通安卓设备不显示；设计背景主视觉时应把核心构图放在 \`PANEL.SIZE\` 区域内。
 
 ### 样式引用解析（最重要）
 - BACK_STYLE=N：取第一个数字，背景样式是样式表 [STYLEN]。
@@ -20,6 +23,12 @@ const INI_SKILL = `## 皮肤格式技能（BDI/BDS）
   - 候选栏候选字和输入码文字在真机使用用户字体；皮肤只能控制 FONT_SIZE、NM_COLOR/HL_COLOR、FIRST_FORE/FIRST_BACK 和背景样式，不能改它们的字体或字重。
 - [GLOBAL]：必须位于 \`default.css\` 首节；\`STYLE_NUM\`（预定义样式总数，须 ≥ 最大 STYLE 编号，否则超出样式在安卓真机不生效）、\`FONT_PATH\`（内嵌字体路径，相对 CSS 所在目录如 \`../../res/font.ttf\`，主要作用于按键前景）。
 - 图片文件数上限：百度安卓单主题仅加载前 128 张 PNG，多图标/装饰/粒子优先合并图集（\`.png\` + \`.til\`）。
+
+### 跨键前景与真机绘制层级（BDS/BDI）
+- **跨键贴纸/角色做法**：在目标按键的 \`FORE_STYLE\` 追加前景槽位（指向配置了 \`NM_IMG\`/\`HL_IMG\` 且**不写 \`INNER_RECT\`** 的 \`[STYLEn]\`），并通过 \`POS_TYPE\`（指向 \`gen.ini\` 的 \`[OFFSETn]\`，须同步更新 \`OFFSET_NUM\`）或 \`FORE_OFFSET\`（相对按键中心偏移 \`dx,dy\`，按槽位用分号分隔）移到键缝或跨键位置。
+- **不裁剪但严格按层级遮挡**：百度安卓（BDS）与 BDI **均不会**把单键前景裁剪在 \`VIEW_RECT\` 内，跨键前景会完整溢出到邻近按键与键缝上。真机从底到顶的绘制顺序为：**面板底图 → \`[LIST]\`（九键左侧符号栏）→ \`KEY1\`、\`KEY2\`… 按 \`KEY\` 编号从小到大依次绘制**（S0 叠层皮肤的状态层在普通键之上）。
+- **挂键避坑规则**：跨键前景**必须挂在被跨越按键中 \`KEY\` 编号最大的键上**，否则编号更大的邻近键会在之后绘制并盖住贴纸边缘（例：贴纸跨 \`KEY6\` 与 \`KEY11\`/\`KEY17\` 时应挂在 \`KEY17\`/\`KEY11\` 而非 \`KEY6\`；跨 \`[LIST]\` 与 \`KEY7\` 时挂在 \`KEY7\` 即可盖在 \`[LIST]\` 之上）。
+- **贴纸与按键动画解耦**：若不希望跨键贴纸随按键缩放抖动，给该键改用 \`BACK_ANIM_STYLE\` 绑定键帽动画，或用 \`FORE_ANIM_STYLE\` 按槽位控制并将贴纸槽位设为 \`0\`。若贴纸挂在带 \`STAT_STYLE\` 的键（如空格）上，务必同步追加到对应所有 \`TIPn\`。
 
 ### 切片与九宫格（.til）
 - \`SOURCE_RECT=x,y,w,h\` 必须落在对应 PNG 实际尺寸内且 \`w,h > 0\`；\`[GLOBAL] TILE_NUM\` 须 ≥ 最大 \`IMGn\` 编号。
@@ -40,26 +49,31 @@ const INI_SKILL = `## 皮肤格式技能（BDI/BDS）
   2. 功能索引与切片对应：\`IMG25\` 光标、\`IMG26\` 表情、\`IMG27\` 键盘类型、\`IMG29\` 语音输入、\`IMG31\` 搜索、\`IMG50\` 剪贴板、\`IMG67\` 收起键盘。**务必核对每个 \`IMGn\` 的 \`SOURCE_RECT\` 与 PNG 中实际图标位置一一对应**，写完后用 \`view_image(path, slice=n)\` 抽查避免错位。
   3. \`pop_menu_icons.til\`：\`[GLOBAL]\` 必须写 \`USE_ALPHA=1\` 且 \`TILE_NUM\` **严格大于最大 IMG 编号**（含 \`IMG67\` 时写 \`TILE_NUM=68\`，百度 \`LogoIconSource\` 只读取 \`n < TILE_NUM\`）。
   4. \`gen.ini\` 与 \`logo.ini\`：每个主题的 \`port/gen.ini\` 和 \`land/gen.ini\` 均须声明 \`[LOGO]\nLAYOUT_NAME=logo\`，并在同目录创建 \`port/logo.ini\` 与 \`land/logo.ini\`（可用 \`create_project_file\` 创建），内容包含 \`[GLOBAL]\nICON_NUM=1\nVERSION=1\n\n[PANEL]\nBACK_STYLE=<纯色样式ID>\nICON_INDEX=1\n\n[ICON1]\nFORE_STYLE=<候选文字样式ID>\nTEXT_STYLE=<候选文字样式ID>\`。缺少 \`VERSION=1\` 时百度安卓不会加载 \`pop_menu_icons\`。
-- **皮肤信息与效果预览图**：\`Info.txt\` 保存皮肤名称（\`Name\`，只写展示名，不要带 \`.bds\`/\`.bdi\` 后缀）、作者（\`Author\`）与简短说明，**每行 UTF-8 严禁超过 127 字节**（否则百度安卓 \`SkinSysIO.readInfo\` 报 \`index=-128\` 并提示「存在兼容问题」无法启用）；\`SupportDarkMode\` 须与实际是否含双主题一致。\`demo.png\` 是皮肤包的效果预览图，完成整套视觉重设计后用 \`update_skin_preview\` 同步更新。
+- **皮肤信息、作者与效果预览图**：
+  - 元数据文件为根目录 \`Info.txt\`（全局区 \`""\`，无节名；双主题 BDI 若另含 \`light/skin/Info.txt\`、\`dark/skin/Info.txt\` 须同步保持一致），核心字段包括：\`Name\`（皮肤展示名，不要带 \`.bds\`/\`.bdi\` 后缀）、\`Author\`（作者署名）、\`Description\`（简短皮肤说明）、\`SupportDarkMode\`（\`1\`/\`0\`，须与实际是否含双主题一致）、\`Abilities\`（含按键音效时保留 \`Sound\`）。
+  - **作者与署名规则（必守）**：基于内置模板新建或整套原创重设计皮肤时，**必须更新 \`Name\`、\`Author\` 与 \`Description\`**（若用户未指定作者名，先确认或使用用户指定署名，未特别指定可署名 \`KeySkin\`，**严禁遗留内置模板原作者信息**）；二次修改用户导入的已有皮肤时，**默认保留原作者 \`Author\` 与原名称**，仅在用户明确要求时修改。
+  - **真机兼容限制**：\`Info.txt\` **每行 UTF-8 严禁超过 127 字节**（否则百度安卓 \`SkinSysIO.readInfo\` 报 \`index=-128\` 并提示「存在兼容问题」无法启用）。
+  - \`demo.png\` 是皮肤包的效果预览图，完成整套视觉重设计后用 \`update_skin_preview\` 同步更新。
 
 ### 推荐工作流与交付前自检
 1. 在布局 ini 中定位目标按键节，读出 BACK_STYLE / FORE_STYLE。
 2. 按上面的规则换算出样式节名，用 read_ini_sections 直接读取样式表中的这些节（样式表很大时不要分页通读）。
 3. 找到真正提供目标字段（SHOW、颜色、字体…）的那个节再修改；画布上看到的文字或图标要先在样式节里找到来源。
-4. 样式节可能被多个按键、多个面板共享（拼音与英文 9 键常共用字母样式）。修改前在当前布局中确认还有哪些按键引用同一节，在总结里说明受影响的按键，并提醒可能影响其他面板；需要只改一处时，可用 add_ini_section 复制出新的 STYLEn 并改该按键的引用。
-5. 修改多个键或样式时，优先用 set_ini_values 一次批量写入；确认返回状态无误即可，不要逐节重复复读。
-6. **交付前自检**：调用 \`validate_skin(scope="project")\` 确认 0 项错误；切换 \`light\` / \`dark\` 及关键布局调用 \`get_skin_preview\` 核验视觉对比度与工具栏图标；若修改了 \`pop_menu_icons\`，用 \`view_image(slice=...)\` 核对关键切片；整体重设计后调用 \`update_skin_preview\` 刷新预览图。`
+4. 样式节可能被多个按键、多个面板共享（拼音与英文 9 键常共用字母样式）。修改前在当前布局中确认还有哪些按键引用同一节，在总结里说明受影响的按键，并提醒可能影响其他面板；需要只改一处时，可用 add_ini_section 复制出新的 STYLEn 并改该按键的引用。注意横竖屏、浅深色各自 \`default.css\` 的 \`[GLOBAL] STYLE_NUM\` 与 \`gen.ini\` 的 \`[PANEL] OFFSET_NUM\` 均须 ≥ 最大编号。
+5. 修改多个键或样式时，优先用 set_ini_values 一次批量写入；确认返回状态无误即可，不要逐节重复复读。调用 \`generate_image\` 时若知名版权角色触发安全审核拒绝，改用无版权风险的通用视觉特征描述（或生成背景/纹理后再搭配自定义贴纸），不要反复重试被拒提示词。
+6. **交付前自检（不要用离线脚本自绘代替键设预览）**：调用 \`validate_skin(scope="project")\` 确认 0 项错误，并逐条处理 \`STAT_STYLE\`/\`TIP\` 遮蔽、跨键层级遮挡及皮肤信息告警；核对 \`Info.txt\` 中的 \`Name\`、\`Author\`、\`Description\` 与 \`SupportDarkMode\`（新建/重设计皮肤不可遗留模板原作者）；使用 \`switch_view\` 切换 \`light\` / \`dark\`、核心布局（如 \`py_9.ini\`、\`py_26.ini\`）及关键状态（默认、\`state=34\` 空格无语音、\`state=21\` 搜索）并调用 \`get_skin_preview\` 核验真实渲染效果、空格/回车状态、跨键贴纸遮挡与工具栏图标；若修改了 \`pop_menu_icons\`，用 \`view_image(slice=...)\` 核对关键切片；整体重设计后调用 \`update_skin_preview\` 刷新预览图。`
 
 const BDA_SKILL = `## 皮肤格式技能（BDA）
 - 当前面板的 appearanceConfig 是一个 JSON 文件，按键、候选栏以及 imageStyles / textStyles / colorStyles 样式表都在同一个文件里。
 - 按键通过样式引用（type 为 image/text/color，key 为样式表中的序号）指向样式；按键显示文字、字体、颜色要到被引用的 textStyles / colorStyles 条目中修改，不要改按键的动作字段。
-- 优先用 read_json_paths 定位需要改动的样式条目（例如 textStyles/N、colorStyles/N），再用 set_json_values / set_json_value 修改；仅在路径不便表达时再用 read_project_file + replace_project_text 做精确小片段替换。同一样式可能被多个按键共享，需在总结中说明影响范围。`
+- 优先用 read_json_paths 定位需要改动的样式条目（例如 textStyles/N、colorStyles/N），再用 set_json_values / set_json_value 修改；仅在路径不便表达时再用 read_project_file + replace_project_text 做精确小片段替换。同一样式可能被多个按键共享，需在总结中说明影响范围。
+- **皮肤信息与作者**：\`Info.txt\`（若另有 \`light/skin/Info.txt\`、\`dark/skin/Info.txt\` 须同步）使用 INI 全局区 \`""\` 保存 \`Name\`（展示名，不带后缀）、\`Author\`（作者）、\`Description\`（简介）、\`SupportDarkMode\` 等字段，可用 \`set_ini_values\` 修改，每行 UTF-8 不超过 127 字节。基于内置模板新建或整套原创重设计时须更新名称、作者与简介（不可遗留模板原作者）；修改用户导入皮肤时默认保留原署名。`
 
 // 规则须与 ssf/ssf-parts.ts、ssf/ssf-keymap.ts 的实际解析保持一致。
 const SSF_SKILL = `## 皮肤格式技能（搜狗 SSF）
 
 ### 文件分工
-- \`phoneTheme.ini\`：皮肤名称（skin_name）、作者、版本。
+- \`phoneTheme.ini\`：\`[General]\` 节保存皮肤信息与作者——\`skin_name\`（皮肤名称）、\`skin_author\`（作者）、\`skin_tip\`（简介说明）、\`skin_contact\`（联系方式，可选）、\`skin_version\` / \`skin_version_self\`（版本号）。基于模板新建或整套原创重设计时须同步更新 \`skin_name\`、\`skin_author\`、\`skin_tip\`（不可遗留模板原作者）；修改用户导入皮肤时默认保留原作者署名。
 - \`time.ini\`：哪个外观文件夹（statusN）在哪些时段显示；中午显示的是白天外观，另一个是夜间外观。
 - \`<分辨率>/<statusN>/phoneSkin.ini\`：当前外观的主文件，按键类、背景图、文字颜色、候选栏、键盘背景都在这里。
 - \`<分辨率>/<statusN>/keys.ini\`：按键前景图（FG_IMAGES、FG_RECT）和按键动画引用（ANIM_STYLE）。
@@ -84,6 +98,7 @@ const SSF_SKILL = `## 皮肤格式技能（搜狗 SSF）
 
 const SXI_SKILL = `## 皮肤格式技能（SXI 手心皮肤）
 - 唯一数据源是 skin.json，按片段授权给你，路径形如 \`skin.json/<主题>/<段>/...\`（default 为浅色，night 为深色），全部是 JSON：
+  - \`skin.json/info\`：皮肤元数据信息，包含 \`name\`（皮肤名称）、\`author\`（作者）、\`description\`（简介说明）、\`dark_mode\`（深色标记）。基于模板新建或整套原创重设计时须用 \`set_json_values\` 同步更新 \`name\`、\`author\`、\`description\`（不可遗留模板原作者）；修改用户导入皮肤时默认保留原署名。
   - \`skin.json/<主题>/<port_layout|land_layout>/b/<面板类型>\`：面板布局（full26Pinyin、t9Pinyin、defaultGlobal 为全局面板配置等）。board.size 为面板尺寸 [宽,高]；keys 数组是按键：id、rect（显示区 [[x,y],[宽,高]]）、hit_rect（触摸区）、values（扁平 [类型,值,…]，类型 0 上 1 下 2 左 3 右 4 点击 5 显示 6 长按）、b（样式引用）；key_fix 是状态补丁（对应 INI 的 TIPn）。
   - \`.../c/<名>\` 候选栏，\`.../h/<名>\` 气泡。
   - \`skin.json/<主题>/<s_info|s_port|s_land>/ss_1\`：样式表（s_port/s_land 是竖屏/横屏实际生效的样式，优先于 s_info）；\`.../info/<图片名>\`：该图片的切片数组（rect1 源矩形，rect2 拉伸内区）。

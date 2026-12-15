@@ -70,6 +70,9 @@ export function aiEditableProjectFiles(
   return target.names().flatMap((path) => {
     if (scope === "panel" && !panelFiles.has(path)) return []
     if (target.format === "bda") {
+      if (/(?:^|\/)Info\.txt$/i.test(path) && target.isText(path)) {
+        return [{ path, syntax: "ini" as const, text: target.getText(path) }]
+      }
       if (!target.isBdaConfig(path) || !bdaDecodedSourceEditable(path)) return []
       const bytes = target.getBytes(path)
       if (!bytes) return []
@@ -99,11 +102,15 @@ function sxiEditableFragments(
   const tables = ["s_info", `s_${orientationKey}`]
   const board = sxiPointer(appState.layoutPath)
   const panel = new Set([board && sxiFragmentPath(board), sxiBoardAddress(PALM_SHARED_BOARD, themeKey, orientationKey), ...tables.map((table) => sxiFragmentPath([themeKey, table, "ss_1"]))])
-  return sxiPartAddresses(text).flatMap((path) => {
+  const parts = sxiPartAddresses(text).flatMap((path) => {
     const pointer = sxiAddressPointer(path)!
     const granted = scope === "panel" ? panel.has(path) : pointer[0] === themeKey && [`${orientationKey}_layout`, ...tables].includes(pointer[1])
     return granted ? [{ path, syntax: "json" as const, text: JSON.stringify(sxiFragment(skin, pointer), null, 2) }] : []
   })
+  if (scope === "project" && skin.info !== undefined) {
+    parts.unshift({ path: sxiFragmentPath(["info"]), syntax: "json" as const, text: JSON.stringify(skin.info, null, 2) })
+  }
+  return parts
 }
 
 /** A Palm package's skin.json, or nothing when it does not parse. */
@@ -264,7 +271,7 @@ export function validatedAiChanges(target: SkinArchive, drafts: readonly AiSkinD
       fragments.push({ path: draft.path, text: draft.after })
       return []
     }
-    if (target.format !== "bda") {
+    if (target.format !== "bda" || /(?:^|\/)Info\.txt$/i.test(draft.path)) {
       return [{ kind: "text" as const, path: draft.path, before: draft.before, after: draft.after }]
     }
     const before = target.getBytes(draft.path)
@@ -539,7 +546,7 @@ function applyAiChanges(
 
 export function refreshAfterAiChanges(target: SkinArchive): void {
   if (target.format === "bda") refreshBdaLayout(appState.layoutPath)
-  else if (target.isText(appState.layoutPath)) appState.layoutDocument = IniDocument.parse(target.getText(appState.layoutPath))
+  else if (target.isText(appState.layoutPath)) appState.layoutDocument = target.readIni(appState.layoutPath)
   renderFiles()
   if (appState.selectedPath && (
     target.getBytes(appState.selectedPath) || bdaEditor?.isBdaAppearancePartPath(appState.selectedPath) ||

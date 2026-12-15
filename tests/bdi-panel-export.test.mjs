@@ -114,11 +114,13 @@ test('BDI export preserves cross-key pixels, touches and panel layering in every
   assert.deepEqual(await converted.toBytesAsync('bds'), converted.toBytes(), 'BDS save never adds duplicate fragments')
 })
 
-test('Android preview uses numeric key draw order rather than moving full-panel keys behind the others', () => {
+test('Android preview uses numeric key draw order with LIST behind keys rather than moving full-panel keys behind the others', () => {
   const items = previewItems(IniDocument.parse(layout), 120, 90)
   const list = { ...items[0], section: 'LIST' }
   assert.equal(previewDrawOrder(items, 120, 90)[0].section, 'KEY10')
-  assert.deepEqual(previewDrawOrder([...items, list], 120, 90, undefined, true).slice(-2).map(item => item.section), ['KEY10', 'LIST'])
+  const androidOrder = previewDrawOrder([...items, list], 120, 90, undefined, true).map(item => item.section)
+  assert.equal(androidOrder[0], 'LIST')
+  assert.deepEqual(androidOrder.slice(-2), ['KEY8', 'KEY10'])
 })
 
 test('SXI to BDS adapts native cross-key artwork and panel backgrounds only once', async () => {

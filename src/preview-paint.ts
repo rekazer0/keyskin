@@ -235,16 +235,9 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
   const captureSceneImage = (layer: SceneLayer) => {
     if (layer.kind === "image") captureImage(layer.visual, layer.rect)
   }
-  const drawDraft = (context: CanvasRenderingContext2D, draft: { rect: Rect; image: HTMLCanvasElement }, clip?: Rect) => {
+  const drawDraft = (context: CanvasRenderingContext2D, draft: { rect: Rect; image: HTMLCanvasElement }) => {
     const { x, y, width, height } = draft.rect
-    if (clip) {
-      context.save()
-      context.beginPath()
-      context.rect(clip.x, clip.y, clip.width, clip.height)
-      context.clip()
-    }
     context.drawImage(draft.image, x, y, width, height)
-    if (clip) context.restore()
   }
   const paintPanel = (context: CanvasRenderingContext2D) => {
     const draft = drafts?.get("")
@@ -447,26 +440,15 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
       const destination = key.foreRect ?? foregroundLayerRect(area, fore.source, offset)
       if (move?.slot === slot && !key.foreRect) { destination.x += move.dx; destination.y += move.dy }
       captureImage(fore, destination)
-      const clip = (move?.slot === slot && move.clip) || key.rect
-      const clipKey = android && /^KEY\d+$/.test(key.section) && fore.source && animationElapsed < 0 && (
-        destination.x < clip.x || destination.y < clip.y || destination.x + destination.width > clip.x + clip.width ||
-        destination.y + destination.height > clip.y + clip.height)
       const [,, sourceWidth = 0, sourceHeight = 0] = fore.source ?? []
       const dx = Math.max(0, (sourceWidth - destination.width) / 2)
       const dy = Math.max(0, (sourceHeight - destination.height) / 2)
       const bounds = capture && (dx || dy) ? { x: destination.x - dx, y: destination.y - dy,
         width: destination.width + 2 * dx, height: destination.height + 2 * dy } : destination
-      const context = part(slot + 1, clipKey ? clip : bounds)
-      if (clipKey) {
-        context.save()
-        context.beginPath()
-        context.rect(clip.x, clip.y, clip.width, clip.height)
-        context.clip()
-      }
+      const context = part(slot + 1, bounds)
       withMotion(context, area, foreMotion(key.foreAnimStyles[slot]), () => {
         drawKeyImage(context, fore, destination, slot + 1)
       })
-      if (clipKey) context.restore()
     }
 
     if (material && !material.includeText) return
@@ -504,16 +486,15 @@ export async function paintPreview(self: Preview, capture?: PreviewLayerCapture 
     const draft = drafts?.get(key.section)
     if (!scratch || !draft) return paintKeyArtwork(key, flat, layer, part, focus?.slot)
     const draftSlot = slotForDraft(draft.layer)
-    const clip = android && !scene && draftSlot > 0 && /^KEY\d+$/.test(key.section) ? key.rect : undefined
     let drawn = false
     const route: KeyPlane = (slot, rect, wireframe) => {
       const context = part(slot, rect, wireframe)
       if (slot !== draftSlot) return context
-      if (!drawn) { drawDraft(context, draft, clip); drawn = true }
+      if (!drawn) { drawDraft(context, draft); drawn = true }
       return scratch
     }
     paintKeyArtwork(key, flat, layer, route, focus?.slot)
-    if (!drawn && (!focus || focus.slot === draftSlot)) drawDraft(part(draftSlot), draft, clip)
+    if (!drawn && (!focus || focus.slot === draftSlot)) drawDraft(part(draftSlot), draft)
   }
   const toolbarRect = toolbarImages.length && self.document
     ? dynamicToolbarRect(self.document, self.panelWidth, self.panelHeight)

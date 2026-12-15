@@ -719,12 +719,11 @@ async function run() {
       console.log(`${format}: cross-key image and WXYZ transfers, re-selection, undo and redo passed`)
       return
     }
-    const bds = format === 'bds'
-    // Keep part of the original foreground inside the key so the clipped result remains visible on BDS.
+    // Real Android Baidu IME draws cross-key foregrounds unclipped just like BDI.
     await dragForeground(60, 160, [170], true)
-    await dragForeground(60, 160, bds ? [170] : [170, 210])
+    await dragForeground(60, 160, [170, 210])
     await waitPixel(60, 80, pink, false)
-    assert.equal(await pixel(210, 80).then(value => value.join() === pink.join()), !bds, 'BDS keeps native clipping')
+    assert.equal(await pixel(210, 80).then(value => value.join() === pink.join()), true, 'cross-key foreground renders unclipped')
     const { layout, gen, selected } = await state()
     assert.deepEqual(selected, ['KEY1'], 'the foreground remains attached to the original key')
     assert.deepEqual(layout.match(/^\[KEY\d+\]$/gm), ['[KEY1]', '[KEY2]'])

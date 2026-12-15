@@ -46,7 +46,7 @@ export function mcpTools(allowWrite: boolean, hasImageModel = false): McpToolDef
     },
     {
       name: "get_skin_context",
-      description: "获取当前连接的键设应用实例信息，以及当前打开皮肤的基本信息、格式、当前外观/方向/布局、选中按键与授权文件/图片摘要。",
+      description: "获取当前连接的键设应用实例信息，以及当前打开皮肤的名称、作者、格式、当前外观/方向/布局、选中按键与授权文件/图片摘要。",
       inputSchema: { type: "object", properties: { scope: SCOPE_PROP } },
     },
     {
@@ -61,18 +61,19 @@ export function mcpTools(allowWrite: boolean, hasImageModel = false): McpToolDef
     },
     {
       name: "get_skin_preview",
-      description: "截取当前键盘画布的实时渲染预览图，便于检查视觉效果、对比度与排版。",
+      description: "等待画布完成渲染并截取当前键盘画布的实时预览图，便于检查视觉效果、对比度、跨键层级与各状态排版。",
       inputSchema: { type: "object", properties: {} },
     },
     {
       name: "switch_view",
-      description: "切换键设当前预览的外观（light/dark）、方向（port/land）或键盘布局（如 py_9.ini、en_26.ini），便于检查或编辑不同布局。",
+      description: "切换键设当前预览的外观（light/dark）、方向（port/land）、键盘布局（如 py_9.ini、en_26.ini）或皮肤输入状态（0 默认、34 空格无语音、36 空格带语音、21 搜索等），并等待画布重绘完成。",
       inputSchema: {
         type: "object",
         properties: {
           theme: { type: "string", enum: ["light", "dark"], description: "浅色或深色外观" },
           orientation: { type: "string", enum: ["port", "land"], description: "竖屏或横屏方向" },
           layout: { type: "string", description: "目标布局文件名或名称（可先从 get_skin_context 的 availableLayouts 查看）" },
+          state: { type: "integer", minimum: 0, maximum: 122, description: "可选皮肤输入状态编号（0 恢复默认态；例如 34 空格无语音、36 空格带语音、21 搜索、23 发送、27 完成）" },
         },
       },
     },
@@ -182,7 +183,7 @@ export function mcpTools(allowWrite: boolean, hasImageModel = false): McpToolDef
     },
     {
       name: "validate_skin",
-      description: "对当前皮肤执行真机兼容性与结构预检（检查 Info.txt 单行 127 字节上限、.til 切片尺寸与 INNER_RECT 绝对坐标、pop_menu_icons 工具栏图集与 logo.ini VERSION=1、default.css STYLE_NUM 与 [GLOBAL] 位置、anim.ini 计数等）。建议每次完成整套修改后在 scope=project 下调用。",
+      description: "对当前皮肤执行真机兼容性与结构预检（检查 Info.txt 单行 127 字节上限、.til 切片尺寸与 INNER_RECT 绝对坐标、pop_menu_icons 工具栏图集与 logo.ini VERSION=1、default.css STYLE_NUM 与 [GLOBAL] 位置、gen.ini OFFSET_NUM、anim.ini 计数、STAT_STYLE/TIP 遮蔽与跨键前景层级遮挡等）。建议每次完成整套修改后在 scope=project 下调用。",
       inputSchema: {
         type: "object",
         properties: { scope: SCOPE_PROP },
@@ -202,7 +203,7 @@ export function mcpTools(allowWrite: boolean, hasImageModel = false): McpToolDef
         additionalProperties: false,
         properties: {
           templateId: { type: "string", minLength: 1, description: "list_project_templates 返回的模板 ID" },
-          name: { type: "string", minLength: 1, description: "可选项目文件名，不含路径和扩展名，不改动包内作者和名称" },
+          name: { type: "string", minLength: 1, description: "可选项目文件名，不含路径和扩展名；仅作本地项目名，不改动包内皮肤名称、作者与简介（需通过 Info.txt / phoneTheme.ini / skin.json/info 单独更新）" },
           scope: SCOPE_PROP,
         },
       },
