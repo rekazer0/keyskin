@@ -1,7 +1,7 @@
 {
   "name": "keyskin",
   "private": true,
-  "version": "2.10.162",
+  "version": "2.10.176",
   "type": "module",
   "scripts": {
     "dev": "vite",
