@@ -254,7 +254,6 @@ h2 {
 :is(.nav-item, .source-tree-row) > .system-symbol { color: var(--tertiary); }
 .source-folder-row > .system-symbol { color: var(--accent); }
 :is(.nav-label, .nav-meta) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.source-tree-scrollbar { display: none; }
 .source-tree-row > .nav-label { flex: 1; }
 .source-thumbnail { box-sizing: border-box; flex: none; width: var(--icon-size-md); height: var(--icon-size-md); padding: var(--space-2xs); border: 1px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--content); object-fit: contain; }
 .source-tree-group { margin: var(--space-xs) 0 var(--space-xs) var(--space-xl); padding-left: var(--space-sm); position: relative; border-left: 1px solid transparent; }
@@ -1983,6 +1982,29 @@ main {
   display: none;
 }
 
+.source-tree-scrollbar {
+  position: absolute;
+  z-index: 1;
+  right: var(--space-xs);
+  width: var(--space-md);
+  min-height: var(--control-height-md);
+  touch-action: none;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+.source-tree-scrollbar::after {
+  content: "";
+  position: absolute;
+  inset: var(--space-2xs) var(--space-xs) var(--space-2xs) auto;
+  width: var(--space-xs);
+  background: var(--scrollbar-thumb);
+  border-radius: var(--radius-full);
+}
+.source-tree-scrollbar:active::after { background: var(--scrollbar-thumb-hover); }
+@media (hover: hover) {
+  .sidebar:not(:hover) > .source-tree-scrollbar:not(:active) { opacity: 0; pointer-events: none; }
+  .source-tree-scrollbar:hover::after { background: var(--scrollbar-thumb-hover); }
+}
+
 /* The panes are content, never scrollers: #files handles scrolling.
    The phone layout keeps its own two-column overview grid, so this stays desktop-only. */
 
@@ -2685,24 +2707,11 @@ body:has(.canvas-wrap.empty) .titlebar :is(.desktop-quick-actions, .mobile-quick
   .source[data-project-list] > #project-sidebar { display: flex; flex: 1; flex-direction: column; min-height: 0; border: 0; background: var(--panel); }
   .source[data-project-list] > :is(#quick-inspector, #source-editor, #ai-design-panel, #asset) { display: none; }
   .source[data-project-list] > #project-sidebar:has(.raw-files:not([hidden])) { position: relative; }
-  .source-tree-scrollbar:not([hidden]) {
-    display: block;
-    position: absolute;
-    z-index: 1;
+  .source-tree-scrollbar {
     right: var(--safe-area-right);
     width: var(--space-lg);
     min-height: var(--mobile-control-height);
-    touch-action: none;
   }
-  .source-tree-scrollbar::after {
-    content: "";
-    position: absolute;
-    inset: var(--space-2xs) var(--space-xs) var(--space-2xs) auto;
-    width: var(--space-xs);
-    background: var(--scrollbar-thumb);
-    border-radius: var(--radius-full);
-  }
-  .source-tree-scrollbar:active::after { background: var(--scrollbar-thumb-hover); }
   #project-sidebar #files { height: auto; padding: var(--space-sm) var(--mobile-page-right) var(--_mobile-page-bottom) var(--mobile-page-left); }
   #project-sidebar > .inspector-rail { display: none; }
   #project-sidebar:has(.sidebar-overview:not([hidden])) { flex-direction: row; padding-right: var(--safe-area-right); }

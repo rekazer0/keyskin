@@ -289,7 +289,7 @@ export function filterSourceFiles(): void {
   updateSourceFileActions()
 }
 
-/** iOS 会自动隐藏系统滚动条，文件树展开时保留可拖动的滑块。 */
+/** 文件树共用浮动滑块，显隐不改变文件行的可用宽度。 */
 export function bindSourceScrollbar(tree: HTMLElement): void {
   const thumb = document.createElement("div")
   thumb.className = "source-tree-scrollbar"
@@ -302,7 +302,7 @@ export function bindSourceScrollbar(tree: HTMLElement): void {
   }
   const resize = new ResizeObserver(() => {
     const height = files.clientHeight, range = files.scrollHeight - height
-    thumb.hidden = !mobilePortraitQuery.matches || !tree.clientHeight || range <= 0
+    thumb.hidden = !tree.clientHeight || range <= 0
     if (thumb.hidden) return
     thumb.style.top = `${files.offsetTop}px`
     thumb.style.height = `${height * height / files.scrollHeight}px`
@@ -312,6 +312,13 @@ export function bindSourceScrollbar(tree: HTMLElement): void {
   resize.observe(files)
   resize.observe(tree)
   files.addEventListener("scroll", position, { passive: true })
+  // 滑块和文件列表同级，指针停在滑块上时滚轮也应滚动文件列表。
+  thumb.addEventListener("wheel", event => {
+    if (event.ctrlKey || event.metaKey || !event.deltaY) return
+    event.preventDefault()
+    const unit = event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? files.clientHeight : event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1
+    files.scrollTop += event.deltaY * unit
+  })
   let origin = 0
   thumb.addEventListener("pointerdown", event => {
     if (!event.isPrimary || event.button !== 0 || scale <= 0) return
